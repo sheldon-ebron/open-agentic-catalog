@@ -23,7 +23,9 @@ func (s *fixtureState) pagedManifest(w http.ResponseWriter, r *http.Request) {
 		}}})
 		return
 	}
-	entries := []map[string]any{agentEntry("paging-alpha", "Pagingproof Alpha")}
+	alpha := agentEntry("paging-alpha", "Pagingproof Alpha")
+	alpha["tags"] = []string{"oasf:1.0.0:skills:natural_language_processing/natural_language_understanding/contextual_comprehension"}
+	entries := []map[string]any{alpha}
 	doc := map[string]any{"specVersion": "1.0"}
 	switch mode {
 	case "initial":

@@ -3,7 +3,7 @@
 package federation
 
 import (
-	"github.com/open-agentic-catalog/open-agentic-catalog/test/identityfixture"
+	"fmt"
 	"slices"
 	"strings"
 	"testing"
@@ -12,6 +12,7 @@ import (
 	"github.com/open-agentic-catalog/open-agentic-catalog/internal/identity"
 	"github.com/open-agentic-catalog/open-agentic-catalog/internal/platform/clock"
 	"github.com/open-agentic-catalog/open-agentic-catalog/internal/platform/id"
+	"github.com/open-agentic-catalog/open-agentic-catalog/test/identityfixture"
 )
 
 // TestUnicodeTagScopesAndObservationSearch checks shared character semantics
@@ -75,5 +76,40 @@ func TestUnicodeTagScopesAndObservationSearch(t *testing.T) {
 	page, err = manager.Search(other, SearchQuery{Tags: []string{padded}})
 	if err != nil || len(page) != 0 {
 		t.Fatalf("cross-tenant Unicode search: %+v, %v", page, err)
+	}
+}
+
+func TestIndexedSearchTags(t *testing.T) {
+	t.Parallel()
+	const directoryTag = "oasf:1.0.0:skills:natural_language_processing/natural_language_understanding/contextual_comprehension"
+	limit := strings.Repeat("É", 80)
+	full := make([]string, 0, 101)
+	for i := range 99 {
+		full = append(full, fmt.Sprintf("tag-%02d", i))
+	}
+	declared := append(slices.Clone(full), directoryTag, " TAG-00 ")
+	for _, tc := range []struct {
+		name             string
+		declared, want   []string
+		omitted, invalid bool
+	}{
+		{name: "whole Unicode tags", declared: []string{" b ", limit + "x", limit, directoryTag, "B", " "}, want: []string{"b", strings.ToLower(limit)}, omitted: true},
+		{name: "all omitted", declared: []string{limit + "x", directoryTag}, want: []string{}, omitted: true},
+		{name: "accepted", declared: []string{limit}, want: []string{strings.ToLower(limit)}},
+		{name: "100 distinct before omission", declared: declared, want: full, omitted: true},
+		{name: "101 distinct before omission", declared: append(slices.Clone(declared), limit+"x"), invalid: true},
+		{name: "invalid UTF-8 in long tag", declared: []string{limit + "\xff"}, invalid: true},
+		{name: "NUL in long tag", declared: []string{limit + "\x00"}, invalid: true},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			tags, omitted, err := indexedSearchTags(tc.declared)
+			if tc.invalid {
+				if catalog.ErrorCodeOf(err) != catalog.CodeInvalidArgument || matchesIndexedSearchTags(tc.declared, nil) {
+					t.Fatalf("invalid declaration admitted: %q, %v", tags, err)
+				}
+			} else if err != nil || omitted != tc.omitted || !slices.Equal(tags, tc.want) {
+				t.Fatalf("tags=%q omitted=%v err=%v", tags, omitted, err)
+			}
+		})
 	}
 }

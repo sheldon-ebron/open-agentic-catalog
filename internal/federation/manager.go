@@ -2360,8 +2360,15 @@ func ValidateRetainedInspectionIntegrity(inspection Inspection) error {
 		}
 		totalKinds += count
 	}
-	if totalKinds > inspection.EntryCount || !sortedUniqueSafeStrings(inspection.Publishers, 512) || !sortedUniqueSafeStrings(inspection.Tags, 256) {
+	if totalKinds > inspection.EntryCount || !sortedUniqueSafeStrings(inspection.Publishers, 512) {
 		return catalog.E(catalog.CodeInvalidArgument, "source inspection summary evidence is invalid")
+	}
+	// Inspection records the sorted, distinct declarations before Search trims
+	// them. Empty or padded strings can therefore occur in genuine evidence.
+	for i, tag := range inspection.Tags {
+		if len(tag) > maxSyncDecodedBytes || !utf8.ValidString(tag) || strings.ContainsRune(tag, 0) || i > 0 && tag <= inspection.Tags[i-1] {
+			return catalog.E(catalog.CodeInvalidArgument, "source inspection tags are invalid")
+		}
 	}
 	if inspection.PolicyID == "" && inspection.PolicyRevision == 0 && inspection.PolicyDigest == "" {
 		return catalog.E(catalog.CodeDependencyUnavailable, "source inspection requires current policy evidence")
@@ -2522,6 +2529,10 @@ func (m *Manager) sync(ctx context.Context, sourceID string, expectedRevision in
 	if credentialRevision != "" {
 		snapshot.CredentialRevision = credentialRevision
 	}
+	var observations []Observation
+	if err == nil {
+		observations, err = m.snapshotObservations(source, snapshot, entries, complete)
+	}
 	if err != nil {
 		completed := catalog.TransitionTime(m.clock.Now(), completionFloor)
 		snapshot.State = SnapshotFailed
@@ -2546,21 +2557,6 @@ func (m *Manager) sync(ctx context.Context, sourceID string, expectedRevision in
 			return snapshot, errors.Join(err, commitErr)
 		}
 		return snapshot, err
-	}
-	observations := make([]Observation, 0, len(entries))
-	for index, entry := range entries {
-		if !scopeMatches(source.Scope, entry) {
-			continue
-		}
-		observation, observationErr := m.observation(actor.TenantID, source, snapshot.ID, entry, index, now)
-		if observationErr != nil {
-			findings = appendBoundedFinding(findings, catalog.Finding{Code: "ENTRY_RETAINED_WITH_ERROR", Severity: catalog.SeverityWarning, Path: fmt.Sprintf("/entries/%d", index), Message: observationErr.Error()})
-			continue
-		}
-		if !complete {
-			observation.Freshness = FreshStale
-		}
-		observations = append(observations, observation)
 	}
 	completed := catalog.TransitionTime(m.clock.Now(), completionFloor)
 	snapshot.State = SnapshotComplete
@@ -2624,6 +2620,26 @@ func (m *Manager) sync(ctx context.Context, sourceID string, expectedRevision in
 		return snapshot, catalog.E(catalog.CodeDependencyUnavailable, "source inventory enumeration was incomplete")
 	}
 	return snapshot, nil
+}
+
+// An in-scope entry that cannot be retained must not disappear from an
+// authoritative inventory. The caller records the failure on the whole attempt.
+func (m *Manager) snapshotObservations(source Source, snapshot Snapshot, entries []sourceEntry, complete bool) ([]Observation, error) {
+	observations := make([]Observation, 0, len(entries))
+	for index, entry := range entries {
+		if !scopeMatches(source.Scope, entry) {
+			continue
+		}
+		observation, err := m.observation(snapshot.TenantID, source, snapshot.ID, entry, index, snapshot.StartedAt)
+		if err != nil {
+			return nil, err
+		}
+		if !complete {
+			observation.Freshness = FreshStale
+		}
+		observations = append(observations, observation)
+	}
+	return observations, nil
 }
 
 // mustJobExecution retrieves Job attribution, returning its zero value when the
@@ -4034,7 +4050,17 @@ func (m *Manager) observation(tenantID string, source Source, snapshotID string,
 		}
 		observation.SearchDisplayName = projection.DisplayName
 		observation.SearchDescription = projection.Description
-		observation.SearchTags = normalizedSearchTags(projection.Tags)
+		tags, omitted, err := indexedSearchTags(entry.Tags)
+		if err != nil {
+			return Observation{}, err
+		}
+		observation.SearchTags = tags
+		if omitted {
+			observation.Compatibility.Findings = append(observation.Compatibility.Findings, catalog.Finding{
+				Code: "INDEXED_TAG_TOO_LONG", Severity: catalog.SeverityWarning, Path: "/tags",
+				Message: "Tags longer than 80 Unicode characters are retained in the observation and omitted from indexed search.",
+			})
+		}
 		observation.SearchQueries = projection.RepresentativeQueries
 		observation.SearchPublisher = searchPublisher
 	}

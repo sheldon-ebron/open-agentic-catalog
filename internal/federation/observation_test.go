@@ -3,6 +3,7 @@ package federation
 import (
 	"bytes"
 	"encoding/json"
+	"slices"
 	"strings"
 	"testing"
 	"time"
@@ -509,5 +510,69 @@ func TestSnapshotRejectsPreReleaseWithdrawalAlias(t *testing.T) {
 	raw, err := json.Marshal(snapshot)
 	if err != nil || bytes.Contains(raw, []byte("possiblyWithdrawn")) || !bytes.Contains(raw, []byte(`"withdrawn":3`)) {
 		t.Fatalf("current snapshot encoding = %s, %v", raw, err)
+	}
+}
+
+func TestChangeToOmittedTagChangesObservationEvidence(t *testing.T) {
+	t.Parallel()
+	manager := &Manager{ids: id.Generator{}}
+	source := Source{ID: "source", TenantID: "tenant", ProfileID: "ai-catalog-1.0-b062278", Revision: 1}
+	observe := func(longTag string) Observation {
+		t.Helper()
+		entry := sourceEntry{Identifier: "urn:air:source.example:default:agent", Type: "application/a2a-agent-card+json", Data: json.RawMessage(`{}`), Tags: []string{"short", longTag}}
+		now := time.Date(2026, 9, 4, 12, 0, 0, 0, time.UTC)
+		observation, err := manager.observation(source.TenantID, source, "snapshot", entry, 0, now)
+		if err != nil || !slices.Equal(observation.SearchTags, []string{"short"}) {
+			t.Fatalf("indexed tags = %q, %v", observation.SearchTags, err)
+		}
+		if err := ValidateRetainedObservationIntegrity(observation, "", true); err != nil {
+			t.Fatal(err)
+		}
+		return observation
+	}
+	before := observe(strings.Repeat("x", 81))
+	after := observe(strings.Repeat("x", 82))
+	if before.ExactEntryDigest == after.ExactEntryDigest || before.NormalizedEntryDigest == after.NormalizedEntryDigest {
+		t.Fatal("change to a retained tag was lost from the observation digests")
+	}
+}
+
+func TestIndexedTagProjectionMustMatchEvidenceAtCommitAndRestore(t *testing.T) {
+	t.Parallel()
+	now := time.Date(2026, 9, 4, 12, 0, 0, 0, time.UTC)
+	source := Source{ID: "source", TenantID: "tenant", ProfileID: "ai-catalog-1.0-b062278", Revision: 1}
+	snapshot := Snapshot{ID: "snapshot", TenantID: source.TenantID, SourceID: source.ID, SourceRevision: source.Revision, State: SnapshotComplete, EnumerationComplete: true, MemberCount: 1, StartedAt: now, CompletedAt: &now}
+	prefix := strings.Repeat("x", 80)
+	entry := sourceEntry{
+		Identifier: "urn:air:source.example:default:agent", Type: "application/a2a-agent-card+json", Data: json.RawMessage(`{}`),
+		Tags: []string{" Status ", prefix + "y"}, RetrievalDigest: "sha256:" + strings.Repeat("a", 64), EntryLocation: "/entries/0",
+	}
+	manager := &Manager{ids: id.Generator{}}
+	obs, err := manager.observation(source.TenantID, source, snapshot.ID, entry, 0, now)
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, tc := range []struct {
+		name  string
+		tags  []string
+		valid bool
+	}{
+		{"only the declared searchable tag", []string{"status"}, true},
+		{"truncated prefix added", []string{"status", prefix}, false},
+		{"searchable tag dropped", []string{}, false},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			candidate := obs
+			candidate.SearchTags = tc.tags
+			commitErr := ValidateSnapshotCommit(snapshot, []Observation{candidate})
+			restoreErr := ValidateRetainedObservationIntegrity(candidate, "", true)
+			if tc.valid {
+				if commitErr != nil || restoreErr != nil {
+					t.Fatalf("valid projection: commit=%v restore=%v", commitErr, restoreErr)
+				}
+			} else if catalog.ErrorCodeOf(commitErr) != catalog.CodeInvalidArgument || catalog.ErrorCodeOf(restoreErr) != catalog.CodeDependencyUnavailable {
+				t.Fatalf("inconsistent projection: commit=%v restore=%v", commitErr, restoreErr)
+			}
+		})
 	}
 }

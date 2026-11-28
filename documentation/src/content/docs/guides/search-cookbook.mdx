@@ -229,6 +229,8 @@ catalogctl remote search \
 
 In B's UI at `https://browse-b.test:9445`, select only **Indexed external** for the same query. Expect **Federation tutorial Agent**, identifier `urn:air:tutorial.catalog.example:agents:federation-demo`, version `1.0.0`. Inspect `type: "indexed"` and its retained `indexed.sourceIds`. No local release ID is created by synchronization. Readers receive attribution without permission to read private source evidence.
 
+For indexed external results, each searchable tag can contain up to 80 Unicode code points. Search skips longer tags entirely, so neither their prefixes nor words found only in those tags match. Use the identifier to find the entry. A Source administrator can inspect the full declaration.
+
 If an administrator also governs and publishes a matching local counterpart on B, indexed-only Search can still return the external counterpart. Selecting **Local Catalog** and **Indexed external** together allows local releases to take precedence for matching identities. The indexed tutorial itself leaves the synchronized entry external. Keep exact identifier and version-presence/value when comparing them. [Result interpretation](understand-results.mdx#read-an-external-result) explains the provenance fields.
 
 ### Optional: include live external results

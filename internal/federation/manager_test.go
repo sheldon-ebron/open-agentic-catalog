@@ -35,7 +35,7 @@ func TestRetainedFederationEvidenceRejectsObsoleteAndCorruptState(t *testing.T) 
 		ID: "00000000-0000-7000-8000-000000000010", TenantID: "00000000-0000-7000-8000-000000000001",
 		RequestedURL: "https://source.example/.well-known/ard.json", ResolvedURL: "https://source.example/catalog.json",
 		SourceType: SourceARDManifest, ProfileID: "ard-test", MediaType: "application/ard+json", BodyDigest: federationTestPolicyDigest,
-		EntryCount: 2, KindCounts: map[string]int{"agent": 1, "skill": 1}, Publishers: []string{"source.example"}, Tags: []string{"agent", "search"}, Capabilities: map[string]bool{"enumerable": true},
+		EntryCount: 2, KindCounts: map[string]int{"agent": 1, "skill": 1}, Publishers: []string{"source.example"}, Tags: []string{"", " " + strings.Repeat("🙂", 81) + " ", "agent", "search"}, Capabilities: map[string]bool{"enumerable": true},
 		PolicyID: "test-policy", PolicyRevision: 1, PolicyDigest: federationTestPolicyDigest, CreatedAt: now, ExpiresAt: now.Add(15 * time.Minute),
 	}
 	err := ValidateRetainedInspectionIntegrity(inspection)
@@ -62,6 +62,10 @@ func TestRetainedFederationEvidenceRejectsObsoleteAndCorruptState(t *testing.T) 
 		"type":                  func(value *Inspection) { value.SourceType = SourceType("unknown") },
 		"access":                func(value *Inspection) { value.RegistryListURL = "http://source.example/v0/servers" },
 		"aggregate":             func(value *Inspection) { value.Publishers = []string{"one", "two", "three"} },
+		"duplicate empty tags":  func(value *Inspection) { value.Tags = []string{"", ""} },
+		"unsorted tags":         func(value *Inspection) { value.Tags = []string{"search", "agent"} },
+		"invalid tag UTF-8":     func(value *Inspection) { value.Tags = []string{"\xff"} },
+		"tag with NUL":          func(value *Inspection) { value.Tags = []string{"a\x00b"} },
 		"kind":                  func(value *Inspection) { value.KindCounts = map[string]int{"agent": 3} },
 		"empty unmapped count":  func(value *Inspection) { value.KindCounts = map[string]int{"": 0} },
 		"excess unmapped count": func(value *Inspection) { value.KindCounts = map[string]int{"agent": 1, "": 2} },
@@ -714,19 +718,17 @@ func TestAdoptObservationPreservesImmutableSourceEvidence(t *testing.T) {
 				entry.Data = nil
 				entry.URL = "https://source.example/skill.zip"
 			}
+			// Adoption hands the retained declaration to local authoring, including tags omitted from Search.
+			if kind == catalog.KindAgent && test.versioned {
+				entry.Tags = append(entry.Tags, strings.Repeat("z", 81))
+			}
 			normalized, normalizedDigest := normalizeObservationEntry(entry, identifier, kind)
 			if len(normalized) == 0 || normalizedDigest == "" {
 				t.Fatal("valid observation did not normalize")
 			}
-			raw := json.RawMessage(`{"identifier":"urn:air:source.example:default:adoptable-agent","version":"1.2.3","displayName":"Adoptable agent","description":"Govern this observed agent locally.","type":"application/a2a-agent-card+json","url":"https://source.example/agent.json","data":{"name":"Adoptable agent"},"tags":["observed"],"representativeQueries":["Find an adoptable agent"]}`)
-			if kind == catalog.KindPlugin {
-				raw = json.RawMessage(`{"identifier":"urn:air:source.example:default:adoptable-agent","version":"1.2.3","displayName":"Adoptable agent","description":"Govern this observed agent locally.","type":"application/agent-plugins+zip","url":"https://source.example/plugin.zip","metadata":{"packageDigest":"sha256:` + strings.Repeat("a", 64) + `","packageSize":500},"tags":["observed"],"representativeQueries":["Find an adoptable agent"]}`)
-			}
-			if test.media != "" {
-				raw = json.RawMessage(`{"identifier":"urn:air:source.example:default:adoptable-agent","version":"1.2.3","displayName":"Adoptable Skill","description":"Use inspected package authoring","type":"` + test.media + `","url":"https://source.example/skill.zip"}`)
-			}
-			if !test.versioned {
-				raw = json.RawMessage(strings.Replace(string(raw), `,"version":"1.2.3"`, "", 1))
+			raw, err := json.Marshal(entry)
+			if err != nil {
+				t.Fatal(err)
 			}
 			exactDigest := observationDigest(raw)
 			retrievalDigest := "sha256:" + strings.Repeat("f", 64)
@@ -816,7 +818,7 @@ func TestAdoptObservationPreservesImmutableSourceEvidence(t *testing.T) {
 				t.Fatal("Plugin adoption lost the archive checksum or selected the discovery profile as a package profile")
 			}
 			wantProvenance := catalog.AdoptionProvenance{ObservationID: itemID, SourceID: sourceID, SourceRevision: 1, SnapshotID: snapshotID, RetrievalDigest: retrievalDigest, EntryLocation: "/entries/0", ExactEntryDigest: exactDigest, NormalizedEntryDigest: normalizedDigest, NormalizationProfile: observationNormalizationProfile}
-			if !reflect.DeepEqual(adopter.input.Provenance, wantProvenance) || adopter.input.CanonicalIdentifier != identifier || adopter.input.Kind != kind || adopter.input.Representation.Role != catalog.RepresentationPrimary || adopter.input.NamespaceID != "namespace" || adopter.input.PublisherID != "publisher" || adopter.input.License != "Apache-2.0" || adopter.input.Visibility != catalog.VisibilityPrivate || !reflect.DeepEqual(adopter.input.Tags, []string{"observed"}) || !reflect.DeepEqual(adopter.input.RepresentativeQueries, []string{"Find an adoptable agent"}) {
+			if !reflect.DeepEqual(adopter.input.Provenance, wantProvenance) || adopter.input.CanonicalIdentifier != identifier || adopter.input.Kind != kind || adopter.input.Representation.Role != catalog.RepresentationPrimary || adopter.input.NamespaceID != "namespace" || adopter.input.PublisherID != "publisher" || adopter.input.License != "Apache-2.0" || adopter.input.Visibility != catalog.VisibilityPrivate || !slices.Equal(adopter.input.Tags, entry.Tags) || !reflect.DeepEqual(adopter.input.RepresentativeQueries, []string{"Find an adoptable agent"}) {
 				t.Fatalf("adoption lost selected occurrence or local authoring fields: %+v", adopter.input)
 			}
 			input.DisplayName, input.Description = " Local name ", " Local description "
