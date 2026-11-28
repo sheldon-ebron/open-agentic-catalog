@@ -47,7 +47,9 @@ test("real HTTP opinion commands accept 201, retain private text, enforce ETags 
     receipts = new Map();
   let lostAccess = false,
     dropReply = false,
-    refuseReplay = false;
+    refuseReplay = false,
+    ratingMismatch,
+    previousRating;
   const server = createServer(async (req, res) => {
     const reply = (status, body, revision) => {
       res.writeHead(status, {
@@ -81,13 +83,43 @@ test("real HTTP opinion commands accept 201, retain private text, enforce ETags 
             version: { version: "1" },
             release: { id },
           });
-    if (req.url === "/api/v1/ratings/read")
+    const own = records.get("ratings");
+    const otherVersion = own && {
+      ...own.target,
+      versionRevisionId: "00000000-0000-7000-8000-000000000004",
+      version: "2",
+    };
+    if (req.url === "/api/v1/ratings/read") {
       return reply(200, {
-        count: 0,
-        ...(records.get("ratings") ? { own: records.get("ratings") } : {}),
+        target:
+          ratingMismatch === "view"
+            ? { ...body.target, version: "2" }
+            : body.target,
+        count: own ? 1 : 0,
+        changedEntry: false,
+        ...(own
+          ? {
+              average: own.score,
+              own: {
+                ...(previousRating ?? own),
+                target: ratingMismatch === "own" ? otherVersion : own.target,
+              },
+            }
+          : {}),
       });
+    }
     const family = req.url.includes("/ratings") ? "ratings" : "feedback",
       current = records.get(family);
+    if (
+      req.method === "GET" &&
+      req.url === "/api/v1/ratings/" + id &&
+      ratingMismatch === "exact"
+    )
+      return reply(
+        200,
+        { ...own, target: otherVersion, consent: true },
+        own.revision,
+      );
     if (req.method === "GET")
       return req.url.includes("?")
         ? reply(200, { items: current ? [current] : [] })
@@ -97,8 +129,14 @@ test("real HTTP opinion commands accept 201, retain private text, enforce ETags 
     const key = req.headers["idempotency-key"];
     assert.ok(key);
     if (refuseReplay && receipts.has(key)) return reply(403, {});
-    if (receipts.has(key))
-      return reply(200, receipts.get(key), receipts.get(key).revision);
+    if (receipts.has(key)) {
+      const receipt = receipts.get(key);
+      return reply(
+        receipt.revision === 1 ? 201 : 200,
+        receipt,
+        receipt.revision,
+      );
+    }
     if (current && req.headers["if-match"] !== `"rev-${current.revision}"`)
       return reply(412, {});
     const revision = (current?.revision ?? 0) + 1;
@@ -118,6 +156,7 @@ test("real HTTP opinion commands accept 201, retain private text, enforce ETags 
       delete value.response;
       value.score = 0;
     }
+    if (family === "ratings") previousRating = current;
     records.set(family, value);
     receipts.set(key, { id, revision });
     if (dropReply) {
@@ -137,9 +176,33 @@ test("real HTTP opinion commands accept 201, retain private text, enforce ETags 
   let context = await api.rating(item);
   await api.submitRating(context, 4);
   assert.equal(records.get("ratings").consent, false);
+  await t.test(
+    "another version cannot supply the selected rating or its sharing preference",
+    async () => {
+      for (const mismatch of ["view", "own", "exact"]) {
+        ratingMismatch = mismatch;
+        const start = calls.length;
+        await assert.rejects(api.rating(item), { code: "invalid_response" });
+        const expected = [
+          "/api/v1/catalog/resources/" + id,
+          "/api/v1/ratings/read",
+        ];
+        if (mismatch === "exact") expected.push("/api/v1/ratings/" + id);
+        assert.deepEqual(
+          calls.slice(start).map((call) => call.path),
+          expected,
+        );
+      }
+    },
+  );
+  ratingMismatch = undefined;
   context = await api.rating(item);
+  assert.equal(context.own.value.consent, false);
   await api.submitRating(context, 5, true);
   assert.equal(records.get("ratings").consent, true);
+  const refreshed = await api.rating(item);
+  assert.equal(refreshed.own.etag, '"rev-2"');
+  assert.equal(refreshed.own.value.consent, true);
   await assert.rejects(
     api.submitRating(context, 2),
     (error) => error.status === 412,

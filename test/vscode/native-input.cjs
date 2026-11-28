@@ -26,15 +26,21 @@ exports.nativeInput = (ui) => {
   };
   const pick = async (text, label) => {
     await ui.until(title(text));
+    // Type into the focused native control. After filtering, VS Code can
+    // display a matching row before it becomes the keyboard selection.
     await ui.evaluate(
-      `(()=>{const input=${field};input.value=${JSON.stringify(label)};input.dispatchEvent(new Event('input',{bubbles:true}));})()`,
+      `(()=>{const input=${field};input.focus();input.select();})()`,
     );
+    await ui.until(`document.activeElement=== (${field})`);
+    await ui.insertText(label);
+    const wanted = JSON.stringify(label);
     await ui.until(
-      `[...document.querySelectorAll(${JSON.stringify(`${visible} .quick-input-list .monaco-list-row`)})].some(row=>row.textContent.includes(${JSON.stringify(label)}))`,
+      `(${field})?.value===${wanted} && [...document.querySelectorAll(${JSON.stringify(`${visible} .quick-input-list .monaco-list-row`)})].some(row=>row.textContent.includes(${wanted}))`,
     );
-    await focus();
+    const selected = `document.getElementById((${field})?.getAttribute('aria-activedescendant'))?.textContent.includes(${wanted})`;
+    if (!(await ui.evaluate(selected))) await ui.key("ArrowDown");
     await ui.until(
-      `document.querySelector(${JSON.stringify(`${visible} .quick-input-list .monaco-list-row.focused`)})?.textContent.includes(${JSON.stringify(label)})`,
+      `(${title(text)}) && document.activeElement===(${field}) && (${selected})`,
     );
     await ui.key("Enter");
   };

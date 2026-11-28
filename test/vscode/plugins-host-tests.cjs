@@ -223,6 +223,19 @@ exports.qualifyPlugins = async (api) => {
     assert.equal(settings().get("pluginLocations")[destination], false);
     await native(false);
     // Switch to another inspected exact variant, whose archive has a wrapper root.
+    const refusedUpdate = assert.rejects(
+      api.installPlugin(1, root),
+      /package_integrity_failed/u,
+    );
+    await click("Install Plugin disabled");
+    await refusedUpdate;
+    assert.deepEqual(await readFile(receiptPath), comparisonReceipt);
+    assert.deepEqual(await readFile(support), supportBytes);
+    assert.deepEqual(settings().get("pluginLocations"), comparisonSettings);
+    assert.deepEqual(await api.installedPlugins(), [
+      { name: "owned.tools", workspace: root, enabled: false },
+    ]);
+    await sentinel();
     install = api.installPlugin(1, root);
     await click("Install Plugin disabled");
     await install;
@@ -230,6 +243,26 @@ exports.qualifyPlugins = async (api) => {
     assert.equal(
       await readFile(join(destination, "readme.txt"), "utf8"),
       "Owned variant 1",
+    );
+    const updatedReceipt = JSON.parse(await readFile(receiptPath, "utf8"));
+    assert.notEqual(
+      updatedReceipt.identity,
+      JSON.parse(comparisonReceipt).identity,
+    );
+    const receiptFile = updatedReceipt.files.find(
+      (file) => file.path === "owned.tools/readme.txt",
+    );
+    assert.ok(
+      receiptFile,
+      "Updated receipt must include the installed Plugin's readme",
+    );
+    assert.equal(
+      receiptFile.digest,
+      "sha256:" +
+        require("node:crypto")
+          .createHash("sha256")
+          .update("Owned variant 1")
+          .digest("hex"),
     );
     assert.equal(settings().get("pluginLocations")[destination], false);
     const manifest = join(destination, "plugin.json"),
@@ -254,11 +287,11 @@ exports.qualifyPlugins = async (api) => {
     await sentinel();
     assert.equal(
       networkEvents,
-      2,
-      "Archive diagnostics observe the two actual acquisitions",
+      3,
+      "Archive diagnostics observe the install, refused update and successful retry",
     );
     console.log(
-      "Actual native Plugins: exact HTTPS archives, disabled install, cancelled consent, native policy refusal, whole-package activation and Skill loading, disable, wrapper update, local-edit refusal, no-op, offline removal, preserved settings and zero hook/MCP sentinel execution passed",
+      "Actual native Plugins: exact HTTPS archives, disabled install, cancelled consent, native policy refusal, whole-package activation and Skill loading, disable, corrupt update preserved the installation, verified retry, local-edit refusal, no-op, offline removal, preserved settings and zero hook/MCP sentinel execution passed",
     );
   } finally {
     subscriptions.forEach((unsubscribe) => unsubscribe());

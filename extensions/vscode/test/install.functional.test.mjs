@@ -3,7 +3,15 @@ import test from "node:test";
 import assert from "node:assert/strict";
 import { spawn } from "node:child_process";
 import { once } from "node:events";
-import { mkdir, mkdtemp, readFile, readdir, rm, stat } from "node:fs/promises";
+import {
+  mkdir,
+  mkdtemp,
+  readFile,
+  readdir,
+  rm,
+  stat,
+  writeFile,
+} from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { content, files, hash, representation } from "./package-fixtures.mjs";
@@ -419,4 +427,78 @@ test("actual journaled writers recover exact old trees after abrupt update and r
     await assert.rejects(stat(target), { code: "ENOENT" });
     assert.deepEqual(await readdir(store.state), ["receipts"]);
   }
+});
+
+test("a reopened Plugin installation rechecks the reviewed tree at activation and rolls back an uncertain settings write", async (t) => {
+  const { PluginLocations, unpackPackage, pluginPreview } = await import(
+    process.env.CATALOG_VSCODE_LIB
+  );
+  const { fixture } = await import("./plugin-fixtures.mjs");
+  const workspace = await mkdtemp(join(tmpdir(), "oac-plugin-reopen-"));
+  t.after(() => rm(workspace, { recursive: true, force: true }));
+  const { plan, archive } = fixture(
+    {
+      "mcp.json": JSON.stringify({
+        mcpServers: {
+          local: { type: "stdio", command: "node", args: ["--version"] },
+        },
+      }),
+    },
+    "release",
+  );
+  const first = new SkillStore(workspace, "plugin");
+  const noop = () => {};
+  await first.install(plan, unpackPackage(plan, archive), noop);
+  const reopened = new SkillStore(workspace, "plugin");
+  const receipt = await reopened.get(plan.name);
+  const path = await reopened.ownedPath(receipt);
+  assert.equal(path, join(reopened.destination, plan.name));
+  const preview = pluginPreview(plan, await reopened.content(plan.name));
+  assert.deepEqual(preview.refusals, []);
+  assert.match(preview.text, /Harmless instructions/);
+  assert.match(preview.text, /--version/);
+  let settings = { "/unrelated": true, [path]: false },
+    lostReply = false;
+  const locations = new PluginLocations({
+    read: () => ({ target: settings, effective: settings, shadowed: false }),
+    write: async (next) => {
+      settings = { ...next };
+      if (lostReply && next[path]) {
+        settings["/concurrent"] = true;
+        throw new Error("settings reply lost");
+      }
+    },
+  });
+  const activate = (refresh = noop) =>
+    reopened.activatePlugin(plan, refresh, () =>
+      locations.set(path, false, true, noop),
+    );
+  const file = join(path, "skills/owned-plugin/SKILL.md");
+  const original = await readFile(file);
+  await assert.rejects(
+    activate(() => writeFile(file, "changed during review")),
+    { code: "local_skill_changed" },
+  );
+  assert.deepEqual(settings, { "/unrelated": true, [path]: false });
+  await writeFile(file, original);
+  lostReply = true;
+  await assert.rejects(activate(), /settings reply lost/);
+  assert.deepEqual(settings, {
+    "/unrelated": true,
+    "/concurrent": true,
+    [path]: false,
+  });
+  lostReply = false;
+  await activate();
+  assert.equal(locations.value(path), true);
+  await reopened.remove(
+    plan.name,
+    noop,
+    receipt,
+    () => locations.set(path, true, false, noop),
+    () => locations.set(path, false, undefined, noop),
+  );
+  assert.deepEqual(settings, { "/unrelated": true, "/concurrent": true });
+  assert.deepEqual(await first.list(), []);
+  await assert.rejects(readFile(file), { code: "ENOENT" });
 });

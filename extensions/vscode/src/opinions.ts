@@ -26,11 +26,26 @@ export function localRelease(item: Item): string {
     throw new ClientError("local_release_required");
   return uuid(item.releaseId);
 }
+function checkLocalRatingTarget(
+  value: unknown,
+  expected: { resourceId: string; versionRevisionId: string },
+) {
+  const target = record(value);
+  if (
+    target.origin !== "local" ||
+    uuid(target.resourceId).toLowerCase() !==
+      expected.resourceId.toLowerCase() ||
+    uuid(target.versionRevisionId).toLowerCase() !==
+      expected.versionRevisionId.toLowerCase()
+  )
+    throw new ClientError("invalid_response");
+  return target;
+}
 /** Private opinions never enter globalState, logs, exports or public projections. */
 export class Opinions {
   private pending:
     | {
-        family: OpinionFamily;
+        expectedId: string | undefined;
         path: string;
         method: "POST" | "PATCH";
         body: string;
@@ -166,9 +181,22 @@ export class Opinions {
       body: JSON.stringify({ target, releaseId }),
     });
     check();
-    const own = view.own
-      ? await this.get("ratings", uuid(record(view.own).id))
-      : undefined;
+    const admitted = checkLocalRatingTarget(view.target, target);
+    if (
+      admitted.identifier !== target.identifier ||
+      admitted.kind !== target.kind ||
+      admitted.versionPresent !== true ||
+      (admitted.version === undefined ? "" : admitted.version) !==
+        target.version
+    )
+      throw new ClientError("invalid_response");
+    let own;
+    if (view.own !== undefined) {
+      const listed = record(view.own);
+      checkLocalRatingTarget(listed.target, target);
+      own = await this.get("ratings", uuid(listed.id));
+      checkLocalRatingTarget(own.value.target, target);
+    }
     check();
     return { target, releaseId, own };
   }
@@ -221,6 +249,7 @@ export class Opinions {
         consent: sharing,
       },
       context.own?.etag,
+      context.own && uuid(context.own.value.id),
     );
   }
   async submitFeedback(
@@ -246,18 +275,21 @@ export class Opinions {
       existing ? "PATCH" : "POST",
       body,
       existing?.etag,
+      existing?.id,
     );
   }
   async withdraw(
     family: OpinionFamily,
     current: { value: Record<string, unknown>; etag: string },
   ) {
+    const id = uuid(current.value.id);
     return this.mutate(
       family,
-      `/api/v1/${family}/${uuid(current.value.id)}:withdraw`,
+      `/api/v1/${family}/${id}:withdraw`,
       "POST",
       {},
       current.etag,
+      id,
     );
   }
   private async mutate(
@@ -266,6 +298,7 @@ export class Opinions {
     method: "POST" | "PATCH",
     body: unknown,
     etag?: string,
+    expectedId?: string,
   ) {
     this.control();
     if (this.sending) throw new ClientError("opinion_command_in_progress");
@@ -274,7 +307,7 @@ export class Opinions {
     if (Buffer.byteLength(encoded) > (family === "feedback" ? 65536 : 8192))
       throw new ClientError("opinion_body_limit");
     this.pending = {
-      family,
+      expectedId,
       path,
       method,
       body: encoded,
@@ -322,10 +355,14 @@ export class Opinions {
       );
       check();
       const receipt = record(decodeJSON(result.text()));
-      uuid(receipt.id);
+      const id = uuid(receipt.id);
+      const etag = result.headers.get("etag");
       if (
         !Number.isSafeInteger(receipt.revision) ||
-        (receipt.revision as number) < 1
+        (receipt.revision as number) < 1 ||
+        (command.expectedId !== undefined &&
+          id.toLowerCase() !== command.expectedId.toLowerCase()) ||
+        (etag !== null && etag !== `"rev-${receipt.revision}"`)
       )
         throw new ClientError("invalid_response");
       this.pending = undefined;

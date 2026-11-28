@@ -1201,11 +1201,15 @@ export class Browser {
         return {
           field,
           buckets: list(f.buckets, 100).map((b) => {
-            const value = metadataText(record(b).value),
+            const bucket = record(b),
+              value = metadataText(bucket.value),
+              count = number(bucket.count),
               filter = facetFilter(field, value);
+            if (!published && count === 0)
+              throw new ClientError("invalid_response");
             return {
               value,
-              count: number(record(b).count),
+              count,
               ...(filter ? { filter } : {}),
             };
           }),
