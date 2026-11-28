@@ -207,7 +207,7 @@ func TestPostgresSearchNormalizationUpgradeAndBoundedRepair(t *testing.T) {
         ALTER TABLE observations DROP COLUMN search_vector_version;
         DROP FUNCTION catalog_core_lexical_terms_v1(text);
         DROP FUNCTION catalog_core_sort_name_v1(text);
-        DELETE FROM catalog_schema_migrations WHERE version=27;
+        DELETE FROM catalog_schema_migrations WHERE version IN (27,56);
         DROP TRIGGER observations_control_filter_projection ON observations;
         DROP FUNCTION project_observation_control_filters();
         DROP FUNCTION catalog_observation_license_v1(jsonb);
@@ -235,16 +235,16 @@ func TestPostgresSearchNormalizationUpgradeAndBoundedRepair(t *testing.T) {
 	for _, entry := range plan {
 		if !entry.Applied {
 			pending++
-			if entry.Version != 27 && entry.Version != 29 && entry.Version != 30 && entry.Version != 39 {
+			if entry.Version != 27 && entry.Version != 29 && entry.Version != 30 && entry.Version != 39 && entry.Version != 56 {
 				t.Fatalf("unexpected pending migration %d", entry.Version)
 			}
 		}
 	}
-	if pending != 4 {
+	if pending != 5 {
 		t.Fatalf("pending=%d", pending)
 	}
 	applied, reports, err := ApplyAndReconcileRuntimePrivileges(t.Context(), db.operator, db.api.Config().ConnConfig.User, db.worker.Config().ConnConfig.User)
-	if err != nil || len(applied) != 4 || len(reports) != 2 {
+	if err != nil || len(applied) != 5 || len(reports) != 2 {
 		t.Fatalf("upgrade applied=%d reports=%d err=%v", len(applied), len(reports), err)
 	}
 	request := catalog.CatalogSearchRepositoryRequest{Limit: 10}
@@ -413,6 +413,16 @@ func seedLexicalSourceEndpoint(tb testing.TB, db *housekeepingDatabase, reposito
 
 func seedLexicalSourceBody(tb testing.TB, db *housekeepingDatabase, repository *PostgresRepository, body []byte, mediaType, endpoint string, count int) *federation.Manager {
 	tb.Helper()
+	manager, syncSource := connectLexicalSource(tb, db, repository, body, mediaType, endpoint)
+	if snapshot, err := syncSource(body); err != nil || snapshot.Added != count {
+		tb.Fatalf("sync added=%d want=%d error=%v", snapshot.Added, count, err)
+	}
+	return manager
+}
+
+// connectLexicalSource lets a worker refresh the same approved source from successive manifests.
+func connectLexicalSource(tb testing.TB, db *housekeepingDatabase, repository *PostgresRepository, body []byte, mediaType, endpoint string) (*federation.Manager, func([]byte) (federation.Snapshot, error)) {
+	tb.Helper()
 	principal, err := ProvisionIdentity(tb.Context(), db.operator, IdentityProvisioningInput{TenantID: housekeepingTenantA, TenantDisplayName: "Housekeeping tenant A", Issuer: "https://identity.performance.example", TenancyMode: "dedicated", Subject: "lexical-source", ActorType: identity.ActorHuman, Roles: []identity.Role{identity.RoleSourceAdmin}, Operator: "lexical-test", Reason: "synthetic lexical source", AcknowledgeOutbox: true})
 	if err != nil {
 		tb.Fatal(err)
@@ -448,10 +458,10 @@ func seedLexicalSourceBody(tb testing.TB, db *housekeepingDatabase, repository *
 	if err != nil {
 		tb.Fatal(err)
 	}
-	if snapshot, err := syncClaimedFixture(tb, db, actor, workerManager, source.ID); err != nil || snapshot.Added != count {
-		tb.Fatalf("sync added=%d want=%d error=%v", snapshot.Added, count, err)
+	return manager, func(nextBody []byte) (federation.Snapshot, error) {
+		outbound.result.Body = nextBody
+		return syncClaimedFixture(tb, db, actor, workerManager, source.ID)
 	}
-	return manager
 }
 
 // Identical entries from separate sources remain one result with complete

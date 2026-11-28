@@ -103,7 +103,9 @@ func syncClaimedFixture(tb testing.TB, db *housekeepingDatabase, user context.Co
 	if err != nil {
 		return federation.Snapshot{}, err
 	}
-	job := jobs.Job{NotBefore: now, ID: jobID, TenantID: actor.TenantID, Kind: "source.sync", State: jobs.StateQueued, Actor: actor.MembershipID, PayloadVersion: 2, Payload: payload, AttemptLimit: 3, CreatedAt: now, UpdatedAt: now}
+	// Each call exercises one attempt. A failed fixture job must not absorb
+	// the next manual refresh through the queue's active-job deduplication.
+	job := jobs.Job{NotBefore: now, ID: jobID, TenantID: actor.TenantID, Kind: "source.sync", State: jobs.StateQueued, Actor: actor.MembershipID, PayloadVersion: 2, Payload: payload, AttemptLimit: 1, CreatedAt: now, UpdatedAt: now}
 	if _, _, err = store.Enqueue(user, job); err != nil {
 		return federation.Snapshot{}, err
 	}

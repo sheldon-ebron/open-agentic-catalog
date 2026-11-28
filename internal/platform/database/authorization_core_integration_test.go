@@ -357,7 +357,7 @@ func TestPostgresAuthorizationCoreForwardMigration(t *testing.T) {
 				if _, err := pool.Exec(t.Context(), `UPDATE idempotency_keys SET released_at=clock_timestamp(), repair_reason='Owned cutover repair',execution_token=NULL WHERE tenant_id=$1 AND idempotency_key='unfinished'`, housekeepingTenantA); err != nil {
 					t.Fatal(err)
 				}
-				if resumed, err := applyMigrationsForTest(t.Context(), pool); err != nil || len(resumed) != 20 || resumed[0].Version != 36 || resumed[1].Version != 37 || resumed[2].Version != 38 || resumed[3].Version != 39 || resumed[4].Version != 40 || resumed[5].Version != 41 || resumed[6].Version != 42 || resumed[7].Version != 43 || resumed[8].Version != 44 || resumed[9].Version != 45 || resumed[10].Version != 46 || resumed[11].Version != 47 || resumed[12].Version != 48 || resumed[13].Version != 49 || resumed[14].Version != 50 || resumed[15].Version != 51 || resumed[16].Version != 52 || resumed[17].Version != 53 || resumed[18].Version != 54 || resumed[19].Version != 55 {
+				if resumed, err := applyMigrationsForTest(t.Context(), pool); err != nil || !hasMigrationRange(resumed, 36, 56) {
 					t.Fatalf("repaired cutover did not resume: %v %v", resumed, err)
 				}
 			case invalidGate:
@@ -369,7 +369,7 @@ func TestPostgresAuthorizationCoreForwardMigration(t *testing.T) {
 					t.Fatal("failed migration left new state", err)
 				}
 			default:
-				if err != nil || len(applied) != 22 || applied[0].Version != 34 || applied[1].Version != 35 || applied[2].Version != 36 || applied[3].Version != 37 || applied[4].Version != 38 || applied[5].Version != 39 || applied[6].Version != 40 || applied[7].Version != 41 || applied[8].Version != 42 || applied[9].Version != 43 || applied[10].Version != 44 || applied[11].Version != 45 || applied[12].Version != 46 || applied[13].Version != 47 || applied[14].Version != 48 || applied[15].Version != 49 || applied[16].Version != 50 || applied[17].Version != 51 || applied[18].Version != 52 || applied[19].Version != 53 || applied[20].Version != 54 || applied[21].Version != 55 {
+				if err != nil || !hasMigrationRange(applied, 34, 56) {
 					t.Fatalf("%v %v", applied, err)
 				}
 				var reference string
@@ -447,4 +447,16 @@ func TestPostgresAuthorizationCoreStaleAdministratorAndMissingState(t *testing.T
 	if err != nil || usable || !slices.Equal(restoreFindingCodes(report), []string{"RESTORE_AUTHORIZATION_STATE_MISSING"}) {
 		t.Fatalf("missing-state restore usable=%t report=%+v err=%v", usable, report, err)
 	}
+}
+
+func hasMigrationRange(applied []Migration, first, last int64) bool {
+	if int64(len(applied)) != last-first+1 {
+		return false
+	}
+	for i, migration := range applied {
+		if migration.Version != first+int64(i) {
+			return false
+		}
+	}
+	return true
 }

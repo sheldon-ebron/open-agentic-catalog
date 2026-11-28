@@ -286,6 +286,7 @@ def qualify_paged_manifest(api, fixture, reader):
     source_id, revision = source["id"], source["revision"]
     alpha = "urn:air:functional.example:default:paging-alpha"
     beta = "urn:air:functional.example:default:paging-beta"
+    indexed_tags = {alpha: [], beta: ["functional", "order"]}
 
     def run(mode, terminal):
         set_fixture(fixture, mode)
@@ -302,12 +303,15 @@ def qualify_paged_manifest(api, fixture, reader):
         assert not page["partial"] and not page.get("nextCursor")
         assert sorted(item["identifier"] for item in page["items"]) == expected
         assert all(item["indexed"]["sourceIds"] == [source_id] for item in page["items"])
+        for item in page["items"]:
+            assert item["tags"] == indexed_tags[item["identifier"]], "indexed search returned the wrong source tags"
         digests = {row["identifier"]: row["normalizedEntryDigest"] for row in rows}
         for identifier in (alpha, beta):
             path = "/api/v1/catalog/indexed-record?" + urllib.parse.urlencode({"identifier": identifier, "versionPresent": "false"})
             if identifier in expected:
                 record, _ = reader.request("GET", path)
                 assert record["identifier"] == identifier and record["versionPresent"] is False
+                assert record["tags"] == indexed_tags[identifier], "indexed record returned the wrong source tags"
                 assert record["indexed"]["sourceIds"] == [source_id] and record["indexed"]["normalizedEntryDigest"] == digests[identifier]
             else:
                 problem, _ = reader.request("GET", path, expected=(404,))
@@ -319,6 +323,10 @@ def qualify_paged_manifest(api, fixture, reader):
         path = "/api/v1/observations/" + alpha_row["id"]
         raw_entry = api.request("GET", path + "/raw", decode_body=False)[0]
         assert raw_entry in child_body and json.loads(raw_entry) == json.loads(child_body)["entries"][0], "retained entry differs from the published bytes"
+        declared_tag, = json.loads(raw_entry)["tags"]
+        assert len(declared_tag) > 80, "the fixture must retain a tag over the search limit"
+        warning, = [f for f in alpha_row["compatibility"]["findings"] if f["code"] == "INDEXED_TAG_TOO_LONG"]
+        assert (warning["severity"], warning["path"]) == ("warning", "/tags") and declared_tag not in warning["message"]
         entry_digest = "sha256:" + hashlib.sha256(raw_entry).hexdigest()
         child_digest = "sha256:" + hashlib.sha256(child_body).hexdigest()
         assert alpha_row["exactEntryDigest"] == entry_digest

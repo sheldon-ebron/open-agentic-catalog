@@ -43,7 +43,7 @@ Unified Catalog Search uses one tenant-scoped, read-only PostgreSQL [repeatable-
 
 The stored `representations.agent_protocol_bindings` and `document_blobs.agent_protocol_bindings` arrays derive literal interface bindings from retained A2A bytes. Discovery joins these only through the released primary validated representation and current content authority. These are rebuildable derived data, not a replacement for immutable evidence.
 
-Migrations 000001-000055 are immutable historical steps. Later migrations replace earlier pre-release formats; descriptions below do not imply continued acceptance of those formats. The current runtime uses exact runtime privilege manifest v31. Optional semantic tables have a separate checksum ledger and explicit schema-owner setup. Core migrations remain independent of pgvector. Enabled runtimes validate semantic tables and exact grants but never install extensions or execute data definition language (DDL). See [hybrid-search storage and recovery](../operations/hybrid-search.mdx).
+Migrations 000001-000056 are immutable historical steps. Later migrations replace earlier pre-release formats; descriptions below do not imply continued acceptance of those formats. The current runtime uses exact runtime privilege manifest v31. Optional semantic tables have a separate checksum ledger and explicit schema-owner setup. Core migrations remain independent of pgvector. Enabled runtimes validate semantic tables and exact grants but never install extensions or execute data definition language (DDL). See [hybrid-search storage and recovery](../operations/hybrid-search.mdx).
 
 ### 000001 - Catalog foundation
 
@@ -404,3 +404,7 @@ Migration 000054 adds stored generated `native_capabilities` JSONB on representa
 ### 000055 - Private Listing follows
 
 The personal library accepts one follow per owner and local Listing. Its optional private acknowledgement stores the observed release ID and disposition revision. A partial unique index enforces the owner/Listing pair. Existing owner RLS, quotas and exact runtime grants apply.
+
+### 000056 - Indexed observation tags
+
+The observation trigger indexes whole tags up to 80 Unicode code points. It counts all distinct normalized tags toward the 100-tag limit. This changes the derived search array and lexical input for newly accepted entries. Existing observations need no backfill.

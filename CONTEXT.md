@@ -360,6 +360,8 @@ Source modes `indexed`, `live` and `hybrid` mean retained enumeration, live Regi
 
 Manual/scheduled synchronization share `source.sync` Jobs and revision deduplication. Workers retrieve bounded documents, retain raw observations/provenance, validate projections and atomically commit snapshots. Partial, failed, canceled or stale-revision work cannot replace the last complete view.
 
+Indexed observations retain the full declared tags in their evidence. Search indexes only whole tags of up to 80 Unicode code points, with a warning on observations where longer tags were omitted.
+
 Conditional bytes/validators bind source, profile, policy, credentials and request. A `304` produces fresh evidence without skipping child/context checks. List cursors are request-local, not incremental-sync state.
 
 Complete authoritative manifests can prove withdrawal. Pinned Registry List lacks cross-page snapshot guarantees: unseen evidence becomes stale, not proven deleted. Search-only Registries remain live-only; projection expiry is not deletion.

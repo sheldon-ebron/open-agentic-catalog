@@ -289,7 +289,7 @@ func ValidateRetainedObservationIntegrity(observation Observation, normalization
 	}
 	var normalized normalizedObservationEntry
 	identifier, identifierErr := catalog.ParseAIRIdentifier(observation.Identifier)
-	if err := json.Unmarshal(observation.NormalizedEntry, &normalized); err != nil || normalized.Profile != observation.NormalizationProfile || normalized.Identifier != observation.Identifier || normalized.VersionPresent != observation.VersionPresent || normalized.Version != observation.Version || normalized.Kind != observation.Kind || normalized.MediaType != strings.ToLower(strings.TrimSpace(observation.MediaType)) || identifierErr != nil || observation.SearchDisplayName != normalized.DisplayName || observation.SearchDescription != normalized.Description || !slices.Equal(observation.SearchTags, normalizedSearchTags(normalized.Tags)) || !slices.Equal(observation.SearchQueries, normalized.RepresentativeQueries) || observation.SearchPublisher != identifier.Publisher || !validCatalogSearchProjection(observation.SearchDisplayName, observation.SearchDescription, observation.SearchTags, observation.SearchQueries, observation.SearchPublisher) {
+	if err := json.Unmarshal(observation.NormalizedEntry, &normalized); err != nil || normalized.Profile != observation.NormalizationProfile || normalized.Identifier != observation.Identifier || normalized.VersionPresent != observation.VersionPresent || normalized.Version != observation.Version || normalized.Kind != observation.Kind || normalized.MediaType != strings.ToLower(strings.TrimSpace(observation.MediaType)) || identifierErr != nil || observation.SearchDisplayName != normalized.DisplayName || observation.SearchDescription != normalized.Description || !matchesIndexedSearchTags(normalized.Tags, observation.SearchTags) || !slices.Equal(observation.SearchQueries, normalized.RepresentativeQueries) || observation.SearchPublisher != identifier.Publisher || !validCatalogSearchProjection(observation.SearchDisplayName, observation.SearchDescription, observation.SearchTags, observation.SearchQueries, observation.SearchPublisher) {
 		return catalog.E(catalog.CodeDependencyUnavailable, "source observation normalized evidence and derived projection are inconsistent")
 	}
 	return nil
@@ -315,7 +315,7 @@ func validateObservationCommit(snapshot Snapshot, observation Observation) error
 		}
 		var normalized normalizedObservationEntry
 		identifier, identifierErr := catalog.ParseAIRIdentifier(observation.Identifier)
-		if err := json.Unmarshal(observation.NormalizedEntry, &normalized); err != nil || normalized.Profile != observation.NormalizationProfile || normalized.Identifier != observation.Identifier || normalized.VersionPresent != observation.VersionPresent || normalized.Version != observation.Version || normalized.Kind != observation.Kind || normalized.MediaType != strings.ToLower(strings.TrimSpace(observation.MediaType)) || observation.Identifier == "" || !observation.Kind.Valid() || observation.Compatibility.Structural != "valid" || observation.Compatibility.Support != "supported" || observation.VersionPresent && (observation.Version == "" || !validDiscoveryVersion(observation.Version)) || !observation.VersionPresent && observation.Version != "" || identifierErr != nil || observation.SearchDisplayName != normalized.DisplayName || observation.SearchDescription != normalized.Description || !slices.Equal(observation.SearchTags, normalizedSearchTags(normalized.Tags)) || !slices.Equal(observation.SearchQueries, normalized.RepresentativeQueries) || observation.SearchPublisher != identifier.Publisher || !validCatalogSearchProjection(observation.SearchDisplayName, observation.SearchDescription, observation.SearchTags, observation.SearchQueries, observation.SearchPublisher) {
+		if err := json.Unmarshal(observation.NormalizedEntry, &normalized); err != nil || normalized.Profile != observation.NormalizationProfile || normalized.Identifier != observation.Identifier || normalized.VersionPresent != observation.VersionPresent || normalized.Version != observation.Version || normalized.Kind != observation.Kind || normalized.MediaType != strings.ToLower(strings.TrimSpace(observation.MediaType)) || observation.Identifier == "" || !observation.Kind.Valid() || observation.Compatibility.Structural != "valid" || observation.Compatibility.Support != "supported" || observation.VersionPresent && (observation.Version == "" || !validDiscoveryVersion(observation.Version)) || !observation.VersionPresent && observation.Version != "" || identifierErr != nil || observation.SearchDisplayName != normalized.DisplayName || observation.SearchDescription != normalized.Description || !matchesIndexedSearchTags(normalized.Tags, observation.SearchTags) || !slices.Equal(observation.SearchQueries, normalized.RepresentativeQueries) || observation.SearchPublisher != identifier.Publisher || !validCatalogSearchProjection(observation.SearchDisplayName, observation.SearchDescription, observation.SearchTags, observation.SearchQueries, observation.SearchPublisher) {
 			return catalog.E(catalog.CodeInvalidArgument, "source observation normalized entry does not match its identity and compatibility")
 		}
 	} else if occurrence.NormalizedEntryDigest != "" || observation.SearchDisplayName != "" || observation.SearchDescription != "" || len(observation.SearchTags) != 0 || len(observation.SearchQueries) != 0 || observation.SearchPublisher != "" {
@@ -344,6 +344,30 @@ func validCatalogSearchProjection(displayName, description string, tags, queries
 		}
 	}
 	return true
+}
+
+// indexedSearchTags omits whole overlong values from Search. Every distinct
+// normalized tag still counts toward the declaration budget, including omissions.
+func indexedSearchTags(declared []string) (tags []string, omitted bool, err error) {
+	for _, value := range declared {
+		if !utf8.ValidString(value) || strings.ContainsRune(value, 0) {
+			return nil, false, catalog.E(catalog.CodeInvalidArgument, "source observation contains invalid tag text")
+		}
+	}
+	tags = normalizedSearchTags(declared)
+	if len(tags) > maxCatalogSearchTags {
+		return nil, false, catalog.E(catalog.CodeInvalidArgument, "source observation exceeds the distinct tag limit")
+	}
+	count := len(tags)
+	tags = slices.DeleteFunc(tags, func(tag string) bool {
+		return utf8.RuneCountInString(tag) > maxCatalogSearchTagCharacters
+	})
+	return tags, len(tags) != count, nil
+}
+
+func matchesIndexedSearchTags(declared, stored []string) bool {
+	tags, _, err := indexedSearchTags(declared)
+	return err == nil && slices.Equal(tags, stored)
 }
 
 // normalizedSearchTags canonicalizes tag values for deterministic indexed

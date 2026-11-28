@@ -270,6 +270,10 @@ Refreshing occurrences preserves the selected exact occurrence and adoption draf
 
 Snapshot history and detail show state, entry counts, **All entries enumerated** and **Withdrawal authority** separately. Only a complete snapshot with withdrawal authority can mark absent earlier entries withdrawn. A complete Registry List reconciliation can remove missing entries from current results without proving upstream withdrawal. Failed or incomplete synchronization preserves the prior complete view and retained evidence.
 
+An observation with `INDEXED_TAG_TOO_LONG` contains one or more tags longer than 80 Unicode code points after normalization. Synchronization retains the original declaration and indexes the tags within the limit. Even if every tag is too long, an eligible entry remains searchable by identifier.
+
+If an in-scope entry eligible for indexed search has more than 100 distinct normalized tags, the refresh fails and the last complete inventory stays searchable. Overlong tags count toward this limit. Catalog skips this check for entries outside the Source's configured scope.
+
 If you see `MANIFEST_CONTINUATION_UNRESOLVED`, the upstream manifest advertised another page using AGNTCY Directory's `extensions["org.agntcy.dir.catalog.v1.Paging"]` key. Catalog treats the inventory as incomplete even if the token is empty or malformed. It retains the entries it read as evidence and leaves the last complete inventory searchable. On a first sync, those entries remain outside search.
 
 This applies to the root manifest and to linked or inline catalogs that the Source traverses. If two links resolve to the same URL, a paging marker in either response makes the sync incomplete. Retrying the same first page cannot complete the sync. Supply a complete manifest, or configure an approved Registry List endpoint if the source offers one. Registry List has its own pagination support. For a Source synchronized before this check, a new complete sync can restore entries that were previously marked withdrawn.

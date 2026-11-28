@@ -322,6 +322,7 @@ func TestCatalogLiveResultContractCoversSupportedKindsAndRejectsUnsafeProjection
 			result.Entry = []byte(fmt.Sprintf(`{"identifier":%q,"version":"1","type":%q,"displayName":%q}`, identifier, adapter.MediaA2AAgentCard, strings.Repeat("x", maxCatalogSearchDisplayNameBytes+1)))
 			return result
 		}()},
+		{name: "live tag exceeds indexed omission threshold", result: LiveResult{Identifier: identifier, Version: "1", VersionPresent: true, SourceID: "source-one", Source: "https://registry.remote.example/", Entry: []byte(fmt.Sprintf(`{"identifier":%q,"version":"1","type":%q,"displayName":"Remote resource","tags":[%q]}`, identifier, adapter.MediaA2AAgentCard, strings.Repeat("é", 81)))}},
 		{name: "lexical miss", result: valid(""), query: catalog.SearchQuery{Text: "unmatched"}},
 	}
 	for _, testCase := range invalid {
