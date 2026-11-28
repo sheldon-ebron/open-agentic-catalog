@@ -12,6 +12,7 @@ const id = "00000000-0000-7000-8000-000000000001",
 test("actual SDK exact references preserve version identity and fence each peer replay before HTTP", async (t) => {
   let version,
     refuse = false,
+    refuseRelease = false,
     held,
     entered,
     allow = true,
@@ -34,7 +35,7 @@ test("actual SDK exact references preserve version identity and fence each peer 
     type: "application/mcp-server-card+json",
     data: native,
   });
-  const local = {
+  let local = {
     resource: {
       id,
       namespaceId: id,
@@ -68,7 +69,10 @@ test("actual SDK exact references preserve version identity and fence each peer 
       authorization: request.headers.authorization,
     });
     response.setHeader("content-type", "application/json");
-    if (refuse) {
+    if (
+      refuse ||
+      (refuseRelease && url.pathname === `/api/v1/catalog/resources/${id}`)
+    ) {
       response.writeHead(403);
       response.end("{}");
       return;
@@ -174,6 +178,67 @@ test("actual SDK exact references preserve version identity and fence each peer 
     ])[0];
   await session.select(options("control"));
   await session.manual("owned-local-token");
+  await t.test(
+    "an install handoff rechecks access and package evidence even after leaving its detail view",
+    async (t) => {
+      const { fixture } = await import("./plugin-fixtures.mjs");
+      const release = local;
+      local = structuredClone(release);
+      const { representation } = fixture();
+      local.resource.kind = "plugin";
+      local.versionRevision.representations = [representation];
+      t.after(() => {
+        local = release;
+        refuseRelease = false;
+      });
+      const ref = JSON.stringify({
+        origin: "local",
+        identifier,
+        versionPresent: true,
+        version: "1.0.0",
+        releaseId: id,
+      });
+      await browser.openReference(ref);
+      const detail = projection(browser, "control", 1).detail;
+      assert.deepEqual(detail.packages, [
+        {
+          index: 0,
+          label: "Review and install Plugin disabled",
+          type: "plugin",
+        },
+      ]);
+      const index = detail.documents.findIndex(
+        (d) => d.label === "skills/owned-plugin/SKILL.md",
+      );
+      assert.ok(index >= 0);
+      const doc = await browser.document(index);
+      assert.equal(
+        Buffer.from(doc.bytes).toString(),
+        representation.plugin.documents.find((d) => d.path === doc.label)
+          .content,
+      );
+      const currentPackage = browser.packageConsumer(0);
+      browser.back();
+      assert.equal(browser.state.detail, undefined);
+      assert.deepEqual(await currentPackage(), representation);
+      const requestsBefore = seen.length;
+      const changed = fixture({
+        "skills/owned-plugin/SKILL.md": "Revised instructions.",
+      }).representation;
+      local.versionRevision.representations = [changed];
+      await assert.rejects(currentPackage(), { code: "selection_changed" });
+      local.versionRevision.representations = [representation];
+      refuseRelease = true;
+      await assert.rejects(currentPackage(), { code: "access_refused" });
+      assert.equal(seen.at(-1).path, `/api/v1/catalog/resources/${id}`);
+      assert.equal(browser.state.detail, undefined);
+      assert.ok(
+        seen.slice(requestsBefore).every((r) => r.path.startsWith("/api/v1/")),
+      );
+      refuseRelease = false;
+      assert.deepEqual(await currentPackage(), representation);
+    },
+  );
   await browser.openReference(
     JSON.stringify({
       origin: "local",

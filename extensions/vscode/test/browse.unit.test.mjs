@@ -200,7 +200,7 @@ test("declared discovery filters preserve exact values, paging and local-only sc
       assert.equal(body.query.origins, undefined);
       return reply({
         facets: {
-          kind: { buckets: [{ value: "agent", count: 1 }], otherCount: 0 },
+          kind: { buckets: [{ value: "agent", count: 1 }] },
         },
       });
     },
@@ -1174,6 +1174,38 @@ test("facets stay local, accept only supported fields and do not mix peer counts
   const before = f.calls.length;
   await assert.rejects(f.browser.explore(), /facets_are_local/u);
   assert.equal(f.calls.length, before);
+});
+test("Explore accepts zero-count published buckets and refuses them in Control filters", async (t) => {
+  for (const mode of ["published", "control"]) {
+    const field = mode === "published" ? "tags" : "tag";
+    let count = 1;
+    const f = setup({
+      mode,
+      handler: (_url, _options, response) =>
+        response({
+          ...(mode === "published"
+            ? { resultType: "facets" }
+            : { matched: count }),
+          facets: { [field]: { buckets: [{ value: "owned", count }] } },
+        }),
+    });
+    t.after(() => f.close());
+    await f.start();
+    const [initial] = await f.browser.explore();
+    assert.deepEqual(initial.buckets[0].filter, {
+      field: "tag",
+      value: "owned",
+    });
+    count = 0;
+    if (mode === "published") {
+      const [facet] = await f.browser.explore();
+      assert.equal(facet.buckets[0].value, "owned");
+      assert.equal(facet.buckets[0].count, 0);
+    } else {
+      await assert.rejects(f.browser.explore(), { code: "invalid_response" });
+      assert.equal(f.browser.state.facets, undefined);
+    }
+  }
 });
 test("integrity failures and refused continuations clear detail without replay", async (t) => {
   let corrupt = false;

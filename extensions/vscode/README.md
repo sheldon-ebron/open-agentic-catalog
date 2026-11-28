@@ -311,7 +311,7 @@ Control mode provides **Rate this release** and **Private item feedback** on exa
 3. Choose **Private** or explicitly allow the publisher summary.
 4. Open **My ratings** to read, edit or withdraw your opinion.
 
-New and previously withdrawn ratings default to private. An active rating retains its existing sharing choice unless you change it. Consent permits the Catalog's aggregate sharing rules; it does not publish a signed endorsement or prove trust. Existing foreign-target opinions remain readable and withdrawable through your own list; the editor does not offer them a local submission form.
+New and previously withdrawn ratings default to private. An active rating retains its existing sharing choice for that Resource version unless you change it. If the Catalog returns a rating for another version, the editor stops before asking about sharing. Consent permits the Catalog's aggregate sharing rules; it does not publish a signed endorsement or prove trust. Existing foreign-target opinions remain readable and withdrawable through your own list; the editor does not offer them a local submission form.
 
 Submission needs active human membership and current target-scoped `ratings.own`; the Reader template already includes this permission. With OAuth scope enforcement, reads need `catalog.read` and writes need `ratings.write`. The server decides current authority. Own-list reads and withdrawal do not require the target to remain visible or submission permission to remain available.
 
@@ -332,7 +332,7 @@ Choose **Recent addressed outcomes** in **My private feedback** to find replies 
 
 Writes send an idempotency key; edits and withdrawal also send the current revision ETag. A concurrent change returns HTTP 412: reread the item before a new edit. The extension does not repeat a failed mutation automatically.
 
-After a timeout or lost response, first read **My ratings** or **My private feedback**. Run **Catalog: Recover Opinion Command** to replay the identical in-memory body, key and precondition. This is available for ten minutes from the original attempt. A failed recovery does not establish the original outcome. You can explicitly forget the pending command after checking the list; forgetting changes no server state.
+The editor keeps a command available for recovery if an edit or withdrawal reply names the wrong item, or if a receipt's revision disagrees with its ETag. After an inconsistent reply, timeout or lost response, first read **My ratings** or **My private feedback**. Run **Catalog: Recover Opinion Command** to replay the identical in-memory body, key and precondition. This is available for ten minutes from the original attempt. A failed recovery does not establish the original outcome. You can explicitly forget the pending command after checking the list; forgetting changes no server state.
 
 Only one personal mutation can be in flight or uncertain per window. Closing the window or changing Catalog identity clears its recovery record. After that, or after expiry, inspect your own list before making a deliberate new command. Private comments and pending bodies are never saved in global state, diagnostics or receipts.
 

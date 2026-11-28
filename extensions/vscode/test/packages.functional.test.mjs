@@ -206,9 +206,12 @@ setInterval(()=>{},100);
   );
 });
 
-// A real credentialed OCI peer. Only loopback TLS requests participate; the
-// private acquisition path deliberately does not run ORAS or use ambient auth.
-async function privateRegistry(t, mediaType = "application/agent-skills+zip") {
+// The private client and the anonymous ORAS process share the same loopback registry.
+async function localRegistry(
+  t,
+  mediaType = "application/agent-skills+zip",
+  anonymous = false,
+) {
   const { createServer, get } = await import("node:https");
   const { readFile } = await import("node:fs/promises");
   const { execFileSync } = await import("node:child_process");
@@ -357,7 +360,7 @@ async function privateRegistry(t, mediaType = "application/agent-skills+zip") {
       );
       return;
     }
-    if (req.headers.authorization !== bearer || state.repeat) {
+    if (!anonymous && (req.headers.authorization !== bearer || state.repeat)) {
       const realm =
         state.challenge === "foreign"
           ? foreignOrigin + "/token"
@@ -376,9 +379,22 @@ async function privateRegistry(t, mediaType = "application/agent-skills+zip") {
         "content-type",
         "application/vnd.oci.image.manifest.v1+json",
       );
+      res.setHeader("docker-content-digest", hash(manifest));
+      res.setHeader("content-length", manifest.length);
       res.end(manifest);
-    } else if (url.pathname.startsWith("/v2/skills/owned/blobs/")) {
+    } else if (url.pathname === "/v2/skills/owned/blobs/" + hash("{}")) {
+      res.writeHead(200, {
+        "content-type": "application/vnd.oci.empty.v1+json",
+        "docker-content-digest": hash("{}"),
+        "content-length": 2,
+      });
+      res.end("{}");
+    } else if (url.pathname === "/v2/skills/owned/blobs/" + hash(archive)) {
       res.setHeader("content-type", mediaType);
+      if (state.blob === "valid") {
+        res.setHeader("docker-content-digest", hash(archive));
+        res.setHeader("content-length", archive.length);
+      }
       if (state.blob === "pending") {
         res.once("close", disconnected.resolve);
         res.write(archive.subarray(0, 2));
@@ -411,7 +427,7 @@ async function privateRegistry(t, mediaType = "application/agent-skills+zip") {
     },
     layers: [{ ...layer }],
   });
-  const acquire = (
+  const acquire = async (
     value = document(),
     signal = AbortSignal.timeout(10000),
     corrupt = false,
@@ -429,6 +445,24 @@ async function privateRegistry(t, mediaType = "application/agent-skills+zip") {
       : exact;
     input.handoff.oci.reference = `${new URL(origin).host}/skills/owned@${hash(exact)}`;
     const plan = skillPlan(input, hash("owned registry account"));
+    if (anonymous) {
+      const work = await mkdtemp(join(directory, "oras-"));
+      try {
+        return await acquirePackage(
+          plan,
+          plan.sources.find((s) => s.type === "oci"),
+          work,
+          {
+            orasPath: process.env.CATALOG_VSCODE_ORAS,
+            timeoutMs: 10000,
+            caFile: join(directory, "cert"),
+          },
+          signal,
+        );
+      } finally {
+        await rm(work, { force: true, recursive: true });
+      }
+    }
     return acquirePackage(
       plan,
       plan.sources.find((source) => source.type === "oci"),
@@ -479,8 +513,40 @@ async function privateRegistry(t, mediaType = "application/agent-skills+zip") {
   };
 }
 
+test("anonymous ORAS pulls the one matching Skill layer and refuses ambiguous or size-mismatched layers before downloading a blob", async (t) => {
+  const f = await localRegistry(t, "application/agent-skills+zip", true);
+  const manifest = f.document();
+  const unrelated = manifest.config;
+  manifest.layers.unshift(unrelated);
+  f.expectContent(await f.acquire(manifest));
+  const blobs = () =>
+    f.seen.filter((r) => r.path.includes("/blobs/") && r.method === "GET");
+  assert.equal(blobs().length, 1);
+  assert.equal(blobs()[0].path, "/v2/skills/owned/blobs/" + f.layer.digest);
+  for (const [layers, code] of [
+    [[unrelated], "ambiguous_package_layer"],
+    [[f.layer, f.layer], "ambiguous_package_layer"],
+    [[{ ...f.layer, size: f.layer.size + 1 }], "package_integrity_failed"],
+  ]) {
+    const before = f.seen.length;
+    await assert.rejects(f.acquire({ ...manifest, layers }), { code });
+    const calls = f.seen.slice(before);
+    assert.ok(
+      calls.some((r) => r.method === "GET" && r.path.includes("/manifests/")),
+    );
+    assert.ok(calls.every((r) => !r.path.includes("/blobs/")));
+  }
+  assert.ok(
+    f.seen.every(
+      (r) =>
+        r.headers.authorization === undefined && r.headers.cookie === undefined,
+    ),
+  );
+  assert.equal(f.counts().tokens, 0);
+});
+
 test("real private OCI authentication binds one token exchange to the selected origin and repository", async (t) => {
-  const f = await privateRegistry(t);
+  const f = await localRegistry(t);
   f.expectContent(await f.acquire());
   assert.deepEqual(f.counts(), { manifests: 2, tokens: 1, blobs: 1 });
   assert.deepEqual(
@@ -578,7 +644,7 @@ test("real private OCI authentication binds one token exchange to the selected o
 
 test("private OCI gzip Skill verifies the retrieved layer and individual file contents", async (t) => {
   const mediaType = "application/agent-skills+gzip";
-  const f = await privateRegistry(t, mediaType);
+  const f = await localRegistry(t, mediaType);
   const blobPath = "/v2/skills/owned/blobs/" + f.layer.digest;
   const blobReads = () =>
     f.seen.filter(
@@ -605,7 +671,7 @@ test("private OCI gzip Skill verifies the retrieved layer and individual file co
 });
 
 test("real private OCI acquisition verifies exact manifest and layer evidence and closes a cancelled blob", async (t) => {
-  const f = await privateRegistry(t);
+  const f = await localRegistry(t);
   f.expectContent(await f.acquire());
   for (const [value, corrupt, code] of [
     [f.document(), true, "package_integrity_failed"],
@@ -683,9 +749,14 @@ test("real HTTPS Plugin download verifies private trust, identity and streaming 
   const { readFile } = await import("node:fs/promises");
   const { execFileSync } = await import("node:child_process");
   const { zip, hash } = await import("./package-fixtures.mjs");
-  const { pluginPlan, acquireArchive, transport } = await import(
-    process.env.CATALOG_VSCODE_LIB
-  );
+  const {
+    pluginPlan,
+    acquireArchive,
+    transport,
+    PackageCredentials,
+    credentialAccess,
+    packageHash,
+  } = await import(process.env.CATALOG_VSCODE_LIB);
   const directory = await mkdtemp(join(tmpdir(), "oac-plugin-tls-"));
   t.after(() => rm(directory, { recursive: true, force: true }));
   execFileSync(
@@ -936,6 +1007,32 @@ test("real HTTPS Plugin download verifies private trust, identity and streaming 
   }
   mode = "valid";
   assert.equal((await acquire()).size, 1);
+  const secrets = new Map([["unrelated", "preserve"]]);
+  const secretPort = {
+    get: async (key) => secrets.get(key),
+    store: async (key, value) => secrets.set(key, value),
+    delete: async (key) => secrets.delete(key),
+    keys: async () => [...secrets.keys()],
+  };
+  const writer = new PackageCredentials(
+    secretPort,
+    credentialAccess(directory),
+  );
+  const reader = new PackageCredentials(
+    secretPort,
+    credentialAccess(directory),
+  );
+  const account = packageHash("owned package account").slice(7);
+  const source = plan.sources[0];
+  const download = async (signal) =>
+    acquireArchive(
+      plan,
+      url,
+      tools,
+      signal ?? AbortSignal.timeout(10000),
+      undefined,
+      await reader.get(account, source),
+    );
   for (const credential of [
     {
       type: "https",
@@ -956,16 +1053,16 @@ test("real HTTPS Plugin download verifies private trust, identity and streaming 
         ? "Basic " + Buffer.from("owned:private-password").toString("base64")
         : "Bearer private.token";
     await assert.rejects(acquire(), { code: "package_archive_unavailable" });
-    const download = (signal) =>
-      acquireArchive(
-        plan,
-        url,
-        tools,
-        signal ?? AbortSignal.timeout(10000),
-        undefined,
-        credential,
-      );
-    assert.equal((await download()).size, 1);
+    await writer.save(account, credential);
+    assert.equal(
+      await reader.get(packageHash("another account").slice(7), source),
+      undefined,
+    );
+    assert.deepEqual(
+      (await download()).get("owned.tools/plugin.json").bytes,
+      bytes,
+    );
+    assert.equal(seen.at(-1).headers.authorization, expectedAuthorization);
     const count = seen.length;
     mode = "redirect";
     await assert.rejects(download(), { code: "package_archive_unavailable" });
@@ -991,5 +1088,54 @@ test("real HTTPS Plugin download verifies private trust, identity and streaming 
     await assert.rejects(download(AbortSignal.abort()), {
       code: "package_cancelled",
     });
+    await writer.forget(account, "https", credential.origin);
+    await assert.rejects(download(), { code: "package_archive_unavailable" });
+    assert.equal(seen.at(-1).headers.authorization, undefined);
+    assert.deepEqual([...secrets], [["unrelated", "preserve"]]);
   }
+  await t.test(
+    "offline recovery after an uncertain credential save allows a clean authenticated download",
+    async () => {
+      const credential = {
+        type: "https",
+        scheme: "bearer",
+        origin: new URL(url).origin,
+        token: "recovered.token",
+      };
+      expectedAuthorization = "Bearer recovered.token";
+      const interrupted = new PackageCredentials(
+        {
+          ...secretPort,
+          store: async (key, value) => {
+            await secretPort.store(key, value);
+            throw new Error("secret storage did not acknowledge the write");
+          },
+        },
+        credentialAccess(directory),
+      );
+      const before = seen.length;
+      await assert.rejects(
+        interrupted.save(account, credential),
+        /did not acknowledge/,
+      );
+      await assert.rejects(writer.save(account, credential), {
+        code: "credential_in_use",
+      });
+      assert.deepEqual(await reader.forgetAll(() => false, true), {
+        deleted: 1,
+        remaining: 0,
+        failed: 0,
+      });
+      assert.equal(seen.length, before, "credential recovery is offline");
+      assert.deepEqual([...secrets], [["unrelated", "preserve"]]);
+      await assert.rejects(download(), { code: "package_archive_unavailable" });
+      assert.equal(seen.at(-1).headers.authorization, undefined);
+      await writer.save(account, credential);
+      assert.deepEqual(
+        (await download()).get("owned.tools/plugin.json").bytes,
+        bytes,
+      );
+      assert.equal(seen.at(-1).headers.authorization, expectedAuthorization);
+    },
+  );
 });

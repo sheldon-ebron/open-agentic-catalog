@@ -284,3 +284,120 @@ test("real chunked MCP documents preserve UTF-8 bytes, close overflowing streams
     ),
   );
 });
+
+test("native resolution re-reads the selected registry package after prompting and only retains inputs for the approved bytes", async (t) => {
+  const pkg = {
+    registryType: "npm",
+    identifier: "@owned/fixture",
+    version: "1.2.3",
+    transport: { type: "stdio" },
+    packageArguments: [{ type: "named", name: "--mode", value: "read" }],
+    environmentVariables: [
+      { name: "REGION", choices: ["east", "west"], default: "east" },
+      { name: "FIXTURE_TOKEN", isSecret: true, isRequired: true },
+    ],
+  };
+  const doc = {
+    name: "io.example/owned",
+    description: "Owned registry fixture",
+    version: "1.0.0",
+    remotes: [{ type: "sse", url: "https://never-contacted.invalid" }],
+    packages: [pkg],
+  };
+  const requests = [];
+  const server = createServer((req, res) => {
+    requests.push([req.method, req.url, req.headers.authorization]);
+    res.writeHead(200, { "content-type": "application/json" });
+    res.end(JSON.stringify(doc));
+  });
+  await listenFixture(server);
+  t.after(() => {
+    server.closeAllConnections();
+    return new Promise((done) => server.close(done));
+  });
+  const url = `http://127.0.0.1:${server.address().port}/server.json`;
+  const secrets = new Map([["unrelated", "preserve"]]),
+    prompts = [];
+  let changeDuringPrompt = true;
+  const selections = new McpSelections({
+    trusted: () => true,
+    acquire: (ref, signal) =>
+      mcpDocument(
+        ref,
+        { allowLoopbackHTTP: true, timeoutMs: 5000 },
+        async () => true,
+        undefined,
+        signal,
+      ),
+    confirm: async () => true,
+    input: async (input, previous) => {
+      prompts.push([input.name, previous]);
+      if (input.name === "REGION") return "west";
+      if (changeDuringPrompt) pkg.version = "1.2.4";
+      return previous ?? "owned-test-value";
+    },
+    secrets: {
+      get: async (k) => secrets.get(k),
+      store: async (k, v) => secrets.set(k, v),
+      delete: async (k) => secrets.delete(k),
+    },
+    changed: () => {},
+  });
+  const selected = await selections.add(
+    async () => ({ url, mediaType: "application/vnd.mcp.server+json" }),
+    () => {},
+    async ([remote, local]) => {
+      assert.match(remote.reason, /SSE/);
+      assert.equal(local.recipe.command, "npx");
+      return 1;
+    },
+    false,
+    "owned-account",
+  );
+  await assert.rejects(selections.resolve(selected.id), {
+    code: "selection_changed",
+  });
+  assert.deepEqual([...secrets.keys()], ["unrelated"]);
+  assert.equal(
+    requests.length,
+    3,
+    "add and both sides of the prompt read actual registry bytes",
+  );
+  pkg.version = "1.2.3";
+  changeDuringPrompt = false;
+  for (const previous of [undefined, "owned-test-value"]) {
+    prompts.length = 0;
+    const resolved = await selections.resolve(selected.id);
+    assert.deepEqual(resolved.recipe.args, [
+      "--yes",
+      "--",
+      "@owned/fixture@1.2.3",
+      "--mode=read",
+    ]);
+    assert.deepEqual(
+      { ...resolved.values },
+      { REGION: "west", FIXTURE_TOKEN: "owned-test-value" },
+    );
+    assert.deepEqual(prompts, [
+      ["REGION", "east"],
+      ["FIXTURE_TOKEN", previous],
+    ]);
+  }
+  assert.equal(requests.length, 7);
+  assert.ok(
+    requests.every(
+      ([method, path, auth]) =>
+        method === "GET" && path === "/server.json" && auth === undefined,
+    ),
+  );
+  await selections.remove(selected.id);
+  assert.deepEqual([...secrets], [["unrelated", "preserve"]]);
+  await assert.rejects(selections.resolve(selected.id), {
+    code: "selection_changed",
+  });
+  assert.equal(
+    requests.length,
+    7,
+    "a removed selection cannot start a new read",
+  );
+});

@@ -22,7 +22,7 @@ import authorization_recovery
 import backup_ratings
 import restore_pages
 from core import exact_record, mutate, records
-from federation import Client, observations, sync, wait_job, wait_until
+from federation import Client, key, observations, snapshot_items, sync, wait_job, wait_until
 from http_client import decode
 from journeys import header, namespace_state
 from postgres_archive import dump_archive, temporary_archive
@@ -33,7 +33,7 @@ from webhooks import Journey, TENANT
 
 OTHER = "00000000-0000-7000-8000-000000000002"
 TENANTS = (TENANT, OTHER)
-PHASES = ("baseline", "capture", "dump", "restore", "verify", "runtime", "complete")
+PHASES = ("baseline", "capture", "dump", "restore", "verify", "changed-policy", "runtime", "complete")
 PAGE_LIMIT = restore_pages.PAGE_LIMIT
 MAX_PAGES = restore_pages.MAX_PAGES
 MAX_DUMP = restore_pages.MAX_DUMP
@@ -61,9 +61,9 @@ def valid_evidence(value, *, physical=False):
               "retainedState", "replay", "jobRecovered", "signedDelivery", "policyRetained", "tenantSettingsRetained",
               "pluginRetained", "personalItemsRetained", "ratingsRetained", "archiveStopped", "runtimeRoleWrites"}
     if not physical:
-        fields.add("failedRestoreRolledBack")
+        fields.update(("failedRestoreRolledBack", "changedPolicySyncRecovered"))
     return (isinstance(value, dict) and set(value) == fields
-            and (physical or value["failedRestoreRolledBack"] is True)
+            and (physical or (value["failedRestoreRolledBack"] is True and value["changedPolicySyncRecovered"] is True))
             and all(isinstance(value[k], str) and DIGEST.fullmatch(value[k]) for k in (digest_field, "inventoryDigest", "bindingDigest"))
             and type(value[size_field]) is int and 0 < value[size_field] <= (512 << 20 if physical else MAX_DUMP)
             and type(value["tenantCount"]) is int and value["tenantCount"] == 2
@@ -88,7 +88,8 @@ class BackupRestore(Journey):
         if environment.get("CATALOG_FUNCTIONAL_PROFILE") not in ("backup-restore", "pitr-recovery"):
             raise Failure("invalid-backup-profile")
         super().__init__(environment)
-        self.env.update(CATALOG_FUNCTIONAL_BACKUP_DATABASE="postgres", CATALOG_FUNCTIONAL_WEBHOOK_ENABLED="true", COMPOSE_PROFILES="")
+        self.env.update(CATALOG_FUNCTIONAL_BACKUP_DATABASE="postgres", CATALOG_FUNCTIONAL_BACKUP_DBNAME="catalog",
+                        CATALOG_FUNCTIONAL_WEBHOOK_ENABLED="true", COMPOSE_PROFILES="")
         self.writer = "postgres"
         self.end = time.monotonic() + 600
         self.point = "logical-backup-" + self.env["CATALOG_FUNCTIONAL_SUFFIX"]
@@ -454,6 +455,90 @@ class BackupRestore(Journey):
             self, self.rating_seed, self.rating_expectations, self.rating_capture_digest)
         self.evidence.update(tenantCount=2, verificationPages=pages, auditRows=self.audit_rows, retainedState=True)
 
+    def changed_policy_recovery(self):
+        self.phase("changed-policy")
+        self.stopped("api", "worker", "postgres")
+        # Exercise both policies against the same restored Job. Leave the verified
+        # catalog database untouched for the matching-policy and webhook checks.
+        self.compose("exec", "-T", "restored", "createdb", "-U", "catalog", "--template", "catalog", "policy_restore")
+        self.sql("GRANT CONNECT ON DATABASE policy_restore TO catalog_api,catalog_worker", database="policy_restore")
+        policy = read_document(self.fixture / "policy.json")
+        policy["revision"] += 1
+        path = self.inputs / "revised-policy.json"
+        write_document(path, policy)
+        path.chmod(0o444)
+        original = self.env
+        self.env = dict(original, CATALOG_FUNCTIONAL_BACKUP_DATABASE="restored", CATALOG_FUNCTIONAL_BACKUP_DBNAME="policy_restore",
+                        CATALOG_COMPOSE_FEDERATION_POLICY_FILE=str(path), CATALOG_FUNCTIONAL_WEBHOOK_ENABLED="false")
+        try:
+            digests = set()
+            for role in ("api", "worker"):
+                raw = self.compose("run", "--rm", "--no-deps", "--entrypoint", "/usr/local/bin/catalogctl", role,
+                                   "config", "validate", "--config", "/config/config.json", "--role", role, capture=True)
+                effective = decode(raw)["configuration"]["federation"]
+                assert (effective["policyId"], effective["policyRevision"]) == (policy["policyId"], policy["revision"])
+                digests.add(effective["policyDigest"])
+            digest, = digests
+            assert DIGEST.fullmatch(digest)
+            self.compose("up", "--no-deps", "--force-recreate", "--detach", "--wait", "--wait-timeout", "60", "api")
+            self.verify_changed_policy_job(policy["revision"], digest)
+            self.compose("stop", "--timeout", "20", "worker", "api")
+        finally:
+            self.env = original
+        self.evidence["changedPolicySyncRecovered"] = True
+
+    def verify_changed_policy_job(self, policy_revision, digest):
+        path = "/api/v1/federation/sources/" + self.source_id
+        source, headers = self.api.request("GET", path)
+        etag = header(headers, "ETag")
+        assert etag == f'"rev-{source["revision"]}"' and source["lastCompleteSnapshotId"] == self.initial_snapshot
+        assert source["policyRevision"] == policy_revision - 1 and DIGEST.fullmatch(source["policyDigest"]) and source["policyDigest"] != digest
+        snapshots = snapshot_items(self.api, self.source_id)
+        assert [item["id"] for item in snapshots] == [self.initial_snapshot]
+        assert snapshots[0]["state"] == "complete" and snapshots[0]["policyDigest"] == source["policyDigest"]
+        members = observations(self.api, self.source_id)
+        assert self.sync_member in members
+        pending = self.api.request("GET", "/api/v1/jobs/" + self.job)[0]
+        assert (pending["tenantId"], pending["id"], pending["kind"], pending["state"], pending["attempt"], pending["attemptLimit"]) == (
+            TENANT, self.job, "source.sync", "queued", 0, 2)
+
+        peer = self.receiver.request("GET", "/state")[0]
+        assert peer["manifestRequests"] > 0 and peer["listRequests"] > 0
+        self.compose("up", "--no-deps", "--force-recreate", "--detach", "--wait", "--wait-timeout", "60", "worker")
+        failed = wait_job(self.api, self.job, {"failed"})
+        assert (failed["id"], failed["failureClass"], failed["attempt"], failed["attemptLimit"]) == (self.job, "invalid_input", 1, 2)
+        assert self.receiver.request("GET", "/state")[0] == peer, "stale Job contacted the peer"
+        assert snapshot_items(self.api, self.source_id) == snapshots and observations(self.api, self.source_id) == members
+        assert self.api.request("GET", path)[0] == source, "stale Job changed the restored Source"
+
+        tested, headers = self.api.request("POST", path + ":test", {}, headers={"If-Match": etag, "Idempotency-Key": key("retest")})
+        revision = source["revision"] + 1
+        assert (tested["status"], tested["sourceId"], tested["sourceRevision"], tested["policyRevision"], tested["policyDigest"]) == (
+            "succeeded", self.source_id, revision, policy_revision, digest)
+        etag = header(headers, "ETag")
+        assert etag == f'"rev-{revision}"'
+        approved = self.api.request("GET", path)[0]
+        assert (approved["revision"], approved["policyDigest"], approved["lastCompleteSnapshotId"]) == (revision, digest, self.initial_snapshot)
+        list_requests = self.receiver.request("GET", "/state")[0]["listRequests"]
+        fresh, _ = self.api.request("POST", path + ":sync", {}, (202,), {"If-Match": etag, "Idempotency-Key": key("fresh-sync")})
+        job_id = fresh["job"]["id"]
+        assert fresh["existing"] is False and job_id != self.job
+        recovered = wait_job(self.api, job_id, {"succeeded"})
+        assert recovered["id"] == job_id and self.receiver.request("GET", "/state")[0]["listRequests"] > list_requests
+        snapshot = self.recovered_snapshot(recovered["result"])
+        assert (snapshot["sourceRevision"], snapshot["policyRevision"], snapshot["policyDigest"], snapshot["enumerationComplete"]) == (
+            revision, policy_revision, digest, True)
+        # Retesting advanced the Source revision. Snapshot comparison requires
+        # equal revisions, so follow the current observation to its occurrence.
+        identity = ("identifier", "versionPresent", "version", "exactEntryDigest")
+        member, = [item for item in observations(self.api, self.source_id)
+                   if all(item.get(k) == self.sync_member.get(k) for k in identity)]
+        page, _ = self.api.request("GET", "/api/v1/observations/" + member["id"] + "/occurrences?limit=100")
+        assert not page.get("nextCursor")
+        occurrence, = [item for item in page["items"] if item["snapshotId"] == snapshot["id"]]
+        assert (occurrence["sourceId"], occurrence["sourceRevision"], occurrence["observationId"], occurrence["exactEntryDigest"]) == (
+            self.source_id, revision, member["id"], self.sync_member["exactEntryDigest"])
+
     def verified_delivery(self, event_id):
         """Wait for retained work, not for failed HTTP/contract checks to disappear.
 
@@ -579,16 +664,21 @@ class BackupRestore(Journey):
         write_document(self.state / "backup-restore.json", self.evidence)
         self.phase("complete")
 
-    def verify_sync_result(self, result):
-        """Follow the restored Job's result to the source and its immutable members."""
+    def recovered_snapshot(self, result):
+        """Follow the Job to the complete snapshot now selected by its Source."""
         assert (result["type"], result["state"], result["sourceId"]) == ("source_snapshot", "complete", self.source_id)
         snapshot_id = result["snapshotId"]
         assert snapshot_id != self.initial_snapshot, "recovered Job points to the pre-backup snapshot"
         source, _ = self.api.request("GET", "/api/v1/federation/sources/" + self.source_id)
         assert source["lastCompleteSnapshotId"] == snapshot_id, "source did not advance to the recovered Job's snapshot"
-        snapshots = "/api/v1/federation/snapshots/"
-        snapshot, _ = self.api.request("GET", snapshots + snapshot_id)
+        snapshot, _ = self.api.request("GET", "/api/v1/federation/snapshots/" + snapshot_id)
         assert (snapshot["id"], snapshot["sourceId"], snapshot["state"]) == (snapshot_id, self.source_id, "complete")
+        return snapshot
+
+    def verify_sync_result(self, result):
+        """Compare the immutable entries recovered under the original Source revision."""
+        snapshot_id = self.recovered_snapshot(result)["id"]
+        snapshots = "/api/v1/federation/snapshots/"
         comparison, _ = self.api.request("GET", snapshots + self.initial_snapshot + "/comparison?otherSnapshotId=" + snapshot_id + "&view=all")
         assert (comparison["sourceId"], comparison["before"]["id"], comparison["after"]["id"]) == (self.source_id, self.initial_snapshot, snapshot_id)
         assert not comparison.get("nextCursor"), "owned two-entry source exceeded one comparison page"
@@ -608,6 +698,8 @@ class BackupRestore(Journey):
         self.dump()
         self.restore()
         self.verify()
+        if self.env["CATALOG_FUNCTIONAL_PROFILE"] == "backup-restore":
+            self.changed_policy_recovery()
         self.runtime()
 
 

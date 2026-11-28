@@ -860,7 +860,9 @@ Run these read-only checks through the endpoint that clients actually use. Recor
 | Authenticated host with another tenant's valid token | 403; no snapshot disclosure. |
 | Authenticated host with the correct tenant | Current `discovery.read` and any enforced `catalog.read` scope still apply. Only its tenant/public audience is eligible. |
 | Unknown or disabled discovery host | 404, without selecting another tenant or a default host. |
-| Enabled host without an available matching publication | 503 `PUBLICATION_NOT_READY`; no draft or unrelated snapshot fallback. |
+| Manifest request on an enabled host with no active snapshot | 404 `NOT_FOUND`. Both well-known manifests require an active snapshot for the selected host and audience. |
+| Manifest request when the active snapshot fails publication validity checks | 503 `PUBLICATION_NOT_READY`. |
+| Manifest request when a dependency failure prevents reading the snapshot | 503 `DEPENDENCY_UNAVAILABLE`. |
 | Document outside the active snapshot's authority | 404; knowing its identifier does not authorize its bytes. |
 
 Anonymous cache policies start with `public`; authenticated policies start with `private`. Authenticated responses vary on `Authorization`.

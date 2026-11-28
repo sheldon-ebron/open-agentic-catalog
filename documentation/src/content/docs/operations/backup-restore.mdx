@@ -20,6 +20,8 @@ make test-backup-restore
 
 The target builds Catalog and fixture images, populates a temporary database, and restores a logical backup into a second PostgreSQL instance. It verifies both tenants before starting the API. Using its normal database role, the API creates a new namespace and reads it back after a restart. The other tenant receives a 404. The worker resumes the queued synchronization Job using its own role. Its result must identify a new complete snapshot containing the expected source entry. The receiver verifies signatures on events from before and after recovery. The original database stays stopped. Backup tools run inside containers, so no existing Catalog or host PostgreSQL installation is needed. Keep source files unchanged throughout the run.
 
+If the federation egress policy has changed since the backup, a queued synchronization can fail on its first attempt with `invalid_input`. The last complete snapshot remains available. Check the Source against the current policy, then [test the Source and request a fresh synchronization](federation.mdx#test-synchronize-and-inspect-the-result). The drill exercises this recovery on a copy of the restored database and checks that the stale Job made no peer requests.
+
 This opt-in test is separate from `make test-functional`. It accepts no existing database and does not use persistent development Compose data. It checks a logical backup round trip. It does not qualify managed snapshots, WAL archives or point-in-time recovery.
 
 The target prints its report path under `output/functional/run-<id>/`. A pass requires all assertions and independently checked cleanup. Cleanup runs after success or failure. It removes only the invocation's containers, volumes, temporary dump and audit files, keys and image aliases. Shared upstream images remain cached.
@@ -72,7 +74,7 @@ The test takes a physical backup, creates a Namespace through the API, and recor
 
 A separate restore copy has one required WAL segment removed. PostgreSQL must fail before reaching the target, with application traffic still disabled. The intact copy must pause at the exact named point. The first Namespace must exist; the second must be absent. Earlier rating values must also return. Named points avoid dependence on the WSL host clock.
 
-The drill verifies the source timeline and cluster identity before completing recovery onto a new timeline. It then checks all tenants, table digests, exact roles and matching audit evidence. It runs the same API reads, writes, restart and worker checks as the [logical restore](#test-backup-and-restore-locally).
+The drill verifies the source timeline and cluster identity before completing recovery onto a new timeline. It then checks all tenants, table digests, exact roles and matching audit evidence. As in the [logical restore](#test-backup-and-restore-locally), the API creates a namespace and reads it back after a restart. The worker resumes the queued Job under its original federation policy.
 
 The command prints its report path under `output/functional/run-<id>/`. Passing requires all recovery assertions and independently checked cleanup. Private backup files, archive copies, keys and containers are removed after the run. See the [historical-recovery harness](../../../../../test/functional/README.md#postgresql-historical-recovery) for limits and failure diagnostics.
 

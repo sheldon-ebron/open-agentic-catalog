@@ -5,7 +5,7 @@ import assert from "node:assert/strict";
 import { createServer } from "node:http";
 import { text as readText } from "node:stream/consumers";
 import { createHash } from "node:crypto";
-const { Browser, Session, connections } = await import(
+const { Browser, Session, connections, projection } = await import(
   process.env.CATALOG_VSCODE_LIB
 );
 const id = "00000000-0000-7000-8000-000000000001";
@@ -207,8 +207,14 @@ test("real SDK exchanges preserve partial live evidence, exact indexed identity,
     });
     assert.equal(seen.length, before);
   }
+  const panel = () => projection(browser, "control", 1, "verified");
   await browser.search({ origin: "indexed" });
   await browser.select(browser.state.page.items[0].key);
+  assert.deepEqual(panel().detail.artwork, [
+    { index: 0, label: "Load icon from Catalog" },
+  ]);
+  assert.equal(panel().detail.item.sourceCount, 1);
+  assert.equal(panel().detail.item.conflict, false);
   const image = await browser.image(0);
   assert.equal(image.value, `data:image/png;base64,${png.toString("base64")}`);
   assert.equal(image.alt, "Owned image");
@@ -245,6 +251,8 @@ test("real SDK exchanges preserve partial live evidence, exact indexed identity,
     p.summary,
     /0 durable matches; 1 live results on this page; partial results/u,
   );
+  assert.equal(panel().guidance.phase, "partial");
+  assert.match(panel().summary, /insufficient_evidence/);
   await browser.select(p.items[0].key);
   assert.equal(
     browser.state.detail.documents[0].label,
@@ -260,9 +268,15 @@ test("real SDK exchanges preserve partial live evidence, exact indexed identity,
   badJSON = false;
   refused = true;
   await assert.rejects(browser.search(), /access_refused/u);
+  assert.deepEqual(panel().items, []);
+  assert.equal(panel().detail, undefined);
+  assert.equal(panel().image, undefined);
+  assert.deepEqual(panel().guidance.actions, ["connect", "help"]);
+  assert.match(panel().guidance.message, /account cannot/);
   assert.equal(browser.state.detail, undefined);
   refused = false;
   await browser.search();
+  assert.equal(panel().guidance.phase, "partial");
   let invalidated = false;
   const listener = session.onChange(() => {
     invalidated = true;
@@ -460,48 +474,71 @@ test("real retained-document reads are lazy, preserve bytes and recheck access b
     },
     release: { id, state: "published" },
   };
-  const searchResult = {
-    id: `local:${id}`,
+  const secondRelease = "00000000-0000-7000-8000-000000000002";
+  const searchResult = (recordId, canonicalIdentifier) => ({
+    id: `local:${recordId}`,
     type: "local",
-    identifier: localIdentifier,
+    identifier: canonicalIdentifier,
     versionPresent: true,
     version: "1.0.0",
     kind: "mcp_server",
     displayName: "Owned",
     description: "Owned",
-    tags: [],
+    tags: ["reports", "pdf"],
     score: 0,
     local: {
-      resource: { ...summary.resource, tenantId: id },
-      version: { id, version: "1.0.0" },
-      versionRevision: {
-        id,
-        contentSetDigest: `sha256:${artifact}`,
-        evidenceSetId: id,
+      resource: {
+        ...summary.resource,
+        id: recordId,
+        canonicalIdentifier,
+        tenantId: id,
       },
-      listing: { id, namespaceId: id },
-      listingRevision: { id, visibility: "private" },
+      version: { id: recordId, version: "1.0.0" },
+      versionRevision: {
+        id: recordId,
+        contentSetDigest: `sha256:${artifact}`,
+        evidenceSetId: recordId,
+      },
+      listing: { id: recordId, namespaceId: id },
+      listingRevision: { id: recordId, visibility: "private" },
       release: {
-        id,
-        versionRevisionId: id,
-        listingRevisionId: id,
+        id: recordId,
+        versionRevisionId: recordId,
+        listingRevisionId: recordId,
         state: "published",
         activatedAt: "2026-11-09T00:00:00Z",
       },
       evidence: {
-        id,
+        id: recordId,
         digest: `sha256:${artifact}`,
         state: "complete",
         trust: { state: "not_assessed" },
         legalRights: { state: "not_assessed" },
       },
     },
-  };
+  });
   let size = bytes.length,
     returned = bytes,
-    denyRelease = false;
+    denyRelease = false,
+    corruptNextMatch = true;
   const seen = [];
-  const server = createServer((req, res) => {
+  const searches = [];
+  const toolMatch = {
+    representationId: id,
+    contentDigest: "sha256:" + artifact,
+    matchedToolCount: 4,
+    truncated: true,
+    tools: [
+      {
+        name: "extract_pdf_tables",
+        description: "Extract PDF tables",
+        descriptionTruncated: false,
+      },
+      { name: "pdf_tables_preview", descriptionTruncated: false },
+      { name: "list_pdf_tables", descriptionTruncated: false },
+    ],
+  };
+  const server = createServer(async (req, res) => {
     const path = new URL(req.url, "http://127.0.0.1").pathname;
     seen.push({ path, authorization: req.headers.authorization });
     if (path === artifactPath) {
@@ -515,12 +552,28 @@ test("real retained-document reads are lazy, preserve bytes and recheck access b
     }
     res.setHeader("content-type", "application/json");
     if (path === "/api/v1/catalog/search") {
+      const query = JSON.parse(await readText(req));
+      searches.push(query);
+      const result = query.cursor
+        ? searchResult(secondRelease, "urn:air:owned.example:team:second")
+        : searchResult(id, localIdentifier);
+      const match =
+        query.cursor && corruptNextMatch
+          ? { ...toolMatch, truncated: false }
+          : toolMatch;
       res.end(
         JSON.stringify({
-          items: [searchResult],
-          durableTotal: 1,
+          items: [
+            query.includeMcpTools ? { ...result, toolMatch: match } : result,
+          ],
+          ...(query.includeMcpTools && !query.cursor
+            ? { nextCursor: "tools+/=" }
+            : {}),
+          durableTotal: query.includeMcpTools ? 2 : 1,
           liveCount: 0,
-          profile: "core-lexical-v1",
+          profile: query.includeMcpTools
+            ? "core-mcp-tools-v1"
+            : "core-lexical-v1",
           generation: `sha256:${artifact}`,
           tier: "core",
           partial: false,
@@ -696,6 +749,62 @@ test("real retained-document reads are lazy, preserve bytes and recheck access b
       ({ authorization }) => authorization === "Bearer owned-document-token",
     ),
   );
+  await t.test(
+    "a private tool-search continuation keeps all selected filters and drops inconsistent match evidence",
+    async () => {
+      const filters = {
+        text: "pdf tables",
+        origins: ["local"],
+        kinds: ["mcp_server"],
+        tags: ["reports", "pdf"],
+        categories: ["data", "tools"],
+        namespace: id,
+        visibility: "private",
+        includeMcpTools: true,
+        limit: 1,
+      };
+      const { namespace, ...criteria } = structuredClone(filters);
+      const expected = { ...criteria, namespaceId: namespace };
+      const before = searches.length;
+      await browser.search(filters);
+      const panel = () =>
+        projection(browser, "control", 1, session.connectionState());
+      assert.deepEqual(panel().items[0].toolMatch, toolMatch);
+      assert.equal(panel().next, true);
+      // A caller's edited form cannot change the already submitted continuation.
+      filters.tags.pop();
+      await assert.rejects(browser.search(filters, true), {
+        code: "query_changed",
+      });
+      assert.equal(searches.length, before + 1);
+      await assert.rejects(browser.search(browser.state.query, true), {
+        code: "invalid_response",
+      });
+      assert.deepEqual(searches.slice(before), [
+        expected,
+        { ...expected, cursor: "tools+/=" },
+      ]);
+      assert.deepEqual(panel().items, []);
+      assert.equal(panel().detail, undefined);
+      assert.equal(panel().next, false);
+      await assert.rejects(browser.search(browser.state.query, true), {
+        code: "no_next_page",
+      });
+      assert.equal(searches.length, before + 2);
+      await browser.search(browser.state.query);
+      assert.deepEqual(searches.at(-1), expected);
+      assert.deepEqual(panel().items[0].toolMatch, toolMatch);
+      corruptNextMatch = false;
+      const second = await browser.search(browser.state.query, true);
+      assert.equal(
+        second.items[0].identifier,
+        "urn:air:owned.example:team:second",
+      );
+      assert.equal(panel().items[0].key, second.items[0].key);
+      assert.deepEqual(panel().items[0].toolMatch, toolMatch);
+      assert.equal(panel().next, false);
+    },
+  );
 });
 
 async function publishedBrowser(t, handle) {
@@ -712,8 +821,9 @@ async function publishedBrowser(t, handle) {
     if (req.url === "/.well-known/ard.json") {
       res.end(JSON.stringify({ entries: [] }));
     } else if (
-      req.method === "POST" &&
-      ["/ard/v1/explore", "/ard/v1/search"].includes(req.url)
+      (req.method === "POST" &&
+        ["/ard/v1/explore", "/ard/v1/search"].includes(req.url)) ||
+      (req.method === "GET" && req.url.startsWith("/ard/v1/agents?"))
     ) {
       res.end(JSON.stringify(handle(request, res)));
     } else {
@@ -883,4 +993,172 @@ test("published Search retries the same POST continuation once on request and cl
   const before = requests.length;
   await assert.rejects(browser.search(input, true), { code: "no_next_page" });
   assert.equal(requests.length, before);
+});
+
+test("anonymous publication detail keeps ratings on the exact version and offers native actions only for usable metadata", async (t) => {
+  const ratingsKey =
+    "https://github.com/open-agentic-catalog/open-agentic-catalog/schemas/ratings/v1#summary";
+  const native = {
+    $schema:
+      "https://static.modelcontextprotocol.io/schemas/v1/server-card.schema.json",
+    name: "io.example/owned",
+    description: "Owned",
+    version: "1",
+    remotes: [
+      { type: "streamable-http", url: "https://uncontacted.invalid/mcp" },
+    ],
+  };
+  const rated = {
+    identifier,
+    version: "1",
+    type: "application/mcp-server-card+json",
+    displayName: "Reviewed tools",
+    source: "https://owned.invalid",
+    score: 90,
+    tags: ["owned"],
+    metadata: { license: "MIT" },
+    data: native,
+    [ratingsKey]: {
+      identifier,
+      version: "1",
+      versionPresent: true,
+      reporter: "https://owned.invalid",
+      count: 2,
+      sum: 9,
+      minimum: 1,
+      maximum: 5,
+    },
+  };
+  const legacy = {
+    ...rated,
+    version: "2",
+    data: {
+      ...native,
+      remotes: [{ type: "sse", url: "https://uncontacted.invalid/sse" }],
+    },
+  };
+  let refused = false;
+  const { browser, publicationRequests } = await publishedBrowser(
+    t,
+    (_, res) => {
+      if (refused) {
+        res.statusCode = 403;
+        return {};
+      }
+      return { results: [rated, legacy] };
+    },
+  );
+  const panel = () => projection(browser, "published", 1, "anonymous");
+  await browser.search({ text: "tools", federation: "none" });
+  assert.deepEqual(
+    panel().items.map(({ version, license, ratings }) => [
+      version,
+      license,
+      ratings,
+    ]),
+    [
+      ["1", "MIT", "Publisher-declared: 4.5 / 5 (2 ratings)"],
+      ["2", "MIT", undefined],
+    ],
+  );
+  for (const item of panel().items) {
+    await browser.select(item.key);
+    const detail = panel().detail;
+    assert.equal(detail.bookmark, false);
+    assert.equal(detail.identifier, identifier);
+    const declaration = detail.documents.find(
+      (d) => d.label === "Peer-declared inline metadata",
+    );
+    assert.ok(declaration.readable);
+    if (item.version === "1") {
+      assert.equal(declaration.action, "mcp");
+      assert.match(declaration.notice, /Native VS Code/);
+    } else {
+      assert.equal(declaration.action, undefined);
+      assert.match(declaration.reason, /Legacy SSE/);
+    }
+  }
+  assert.equal(
+    publicationRequests().length,
+    1,
+    "opening inline metadata uses the returned page",
+  );
+  refused = true;
+  await assert.rejects(browser.search(), { code: "access_refused" });
+  assert.deepEqual(panel().items, []);
+  assert.equal(panel().detail, undefined);
+  assert.match(panel().guidance.message, /publication refused/);
+  refused = false;
+  await browser.search();
+  assert.equal(panel().guidance.phase, "loaded");
+  assert.equal(publicationRequests().length, 3);
+});
+
+test("native handoff from page two of a published List replays the exact filtered GET and detects withdrawal", async (t) => {
+  const token = "opaque/2+&=";
+  const entry = (key) => ({
+    identifier: "urn:air:owned.example:team:" + key,
+    displayName: key,
+    type: "application/mcp-server-card+json",
+    data: {
+      $schema:
+        "https://static.modelcontextprotocol.io/schemas/v1/server-card.schema.json",
+      name: "io.example/" + key,
+      version: "1.0.0",
+      description: "Owned",
+      remotes: [
+        { type: "streamable-http", url: "https://uncontacted.invalid/mcp" },
+      ],
+    },
+  });
+  const pageOne = entry("first"),
+    pageTwo = entry("second");
+  let withdrawn = false;
+  const { browser, publicationRequests } = await publishedBrowser(
+    t,
+    ({ path }) => {
+      const query = new URL(path, "http://127.0.0.1").searchParams;
+      if (!query.has("pageToken"))
+        return { items: [pageOne], total: 2, pageToken: token };
+      return {
+        items: withdrawn ? [] : [pageTwo],
+        total: withdrawn ? 1 : 2,
+      };
+    },
+  );
+  const filters = { kind: "mcp_server", publisher: "owned.example", limit: 1 };
+  assert.equal(
+    (await browser.search(filters)).items[0].identifier,
+    pageOne.identifier,
+  );
+  assert.equal(
+    (await browser.search(filters, true)).items[0].identifier,
+    pageTwo.identifier,
+  );
+  await browser.select(browser.state.page.items[0].key);
+  const read = browser.consumer(1);
+  assert.deepEqual(
+    JSON.parse(Buffer.from((await read()).bytes).toString()),
+    pageTwo.data,
+  );
+  withdrawn = true;
+  await assert.rejects(read(), { code: "selection_changed" });
+  const requests = publicationRequests();
+  assert.deepEqual(
+    requests.map((r) => r.method),
+    ["GET", "GET", "GET", "GET"],
+  );
+  const [first, second, ...replays] = requests.map(
+    (r) => new URL(r.path, "http://127.0.0.1"),
+  );
+  assert.equal(first.pathname, "/ard/v1/agents");
+  assert.equal(first.searchParams.get("pageSize"), "1");
+  assert.equal(first.searchParams.get("pageToken"), null);
+  const filter = first.searchParams.get("filter");
+  assert.match(filter, /type = 'application\/mcp-server-card\+json,/);
+  assert.ok(filter.endsWith(" AND publisherId = 'owned.example'"));
+  assert.equal(second.searchParams.get("filter"), filter);
+  assert.equal(second.searchParams.get("pageSize"), "1");
+  assert.equal(second.searchParams.get("pageToken"), token);
+  assert.ok(replays.every((r) => r.href === second.href));
 });

@@ -6,7 +6,7 @@ const { Session, Browser, Opinions, connections, transport } = await import(
 /** Composed Catalog, real HTTP, real permission/lifecycle/idempotency owners. */
 export async function qualifyCapabilities(origin) {
   const sessions = [];
-  const connect = async (token) => {
+  const connect = async (token, openTransport = transport) => {
     const data = new Map();
     const session = new Session(
       {
@@ -15,7 +15,7 @@ export async function qualifyCapabilities(origin) {
         delete: async (k) => data.delete(k),
       },
       "owned-capabilities",
-      transport,
+      openTransport,
     );
     sessions.push(session);
     await session.select(
@@ -131,6 +131,7 @@ export async function qualifyCapabilities(origin) {
     );
     current = await opinions.get("feedback", submitted.id);
     assert.equal(current.value.comment, "Private composed Catalog feedback");
+    await verifyFeedbackRecovery(connect, session, feedbackContext, current);
     const adminRead = await admin.read(`/api/v1/feedback/${submitted.id}`);
     await admin.read(`/api/v1/feedback/${submitted.id}:address`, {
       method: "POST",
@@ -184,10 +185,94 @@ export async function qualifyCapabilities(origin) {
     assert.equal(current.value.state, "withdrawn");
     assert.equal(current.value.comment, undefined);
     console.log(
-      "Real composed Catalog: combined filters/paging/all-categories, rating sharing/edit/withdraw/concurrency, private feedback/administrator response/reopen/withdraw and cross-tenant denial passed",
+      "Real composed Catalog: combined filters/paging/all-categories, rating sharing/edit/withdraw/concurrency, private feedback recovery after a later edit, administrator response/reopen/withdraw and cross-tenant denial passed",
     );
   } finally {
     browser?.dispose();
     for (const session of sessions) await session.dispose();
   }
+}
+
+async function verifyFeedbackRecovery(connect, reader, context, original) {
+  const path = "/api/v1/feedback/" + original.value.id;
+  const reads = new Opinions(reader);
+  const other = await reads.submitFeedback(
+    context,
+    "other",
+    "Keep this item unchanged",
+  );
+  const untouched = await reader.json("/api/v1/feedback/" + other.id);
+  const attempts = [];
+  const writer = new Opinions(
+    await connect("reader", async (connection) => {
+      const network = await transport(connection);
+      return {
+        ...network,
+        fetch: async (request) => {
+          if (request.method !== "PATCH") return network.fetch(request);
+          const attempt = {
+            method: request.method,
+            url: request.url,
+            body: await request.clone().text(),
+            precondition: request.headers.get("if-match"),
+            key: request.headers.get("idempotency-key"),
+          };
+          const reply = await network.fetch(request);
+          attempts.push({
+            attempt,
+            status: reply.status,
+            replay: reply.headers.get("idempotency-replayed"),
+            etag: reply.headers.get("etag"),
+          });
+          if (attempts.length !== 1 || !reply.ok) return reply;
+          const receipt = await reply.json();
+          assert.equal(receipt.id, original.value.id);
+          // Only the acknowledgement is changed. The Catalog has committed A.
+          return new Response(JSON.stringify({ ...receipt, id: other.id }), {
+            status: reply.status,
+            headers: reply.headers,
+          });
+        },
+      };
+    }),
+  );
+  await assert.rejects(
+    writer.submitFeedback({}, "suggestion", "Committed first edit", {
+      id: original.value.id,
+      etag: original.etag,
+    }),
+    { code: "invalid_response" },
+  );
+  assert.equal(writer.hasPending(), true);
+  assert.equal(attempts.length, 1);
+  const committed = await reads.get("feedback", original.value.id);
+  assert.equal(committed.value.revision, original.value.revision + 1);
+  assert.equal(committed.value.comment, "Committed first edit");
+  await reads.submitFeedback({}, "other", "Later edit from another window", {
+    id: original.value.id,
+    etag: committed.etag,
+  });
+  const later = await reader.json(path);
+  assert.equal(later.revision, committed.value.revision + 1);
+  assert.equal(later.comment, "Later edit from another window");
+
+  assert.deepEqual(await writer.recover(), {
+    id: original.value.id,
+    revision: committed.value.revision,
+  });
+  assert.equal(writer.hasPending(), false);
+  assert.equal(attempts.length, 2);
+  const [first, replay] = attempts;
+  assert.equal(new URL(first.attempt.url).pathname, path);
+  assert.equal(first.attempt.precondition, original.etag);
+  assert.ok(first.attempt.key);
+  assert.deepEqual(replay.attempt, first.attempt);
+  assert.equal(replay.status, 200);
+  assert.equal(replay.replay, "true");
+  assert.equal(replay.etag, committed.etag);
+  assert.deepEqual(await reader.json(path), later);
+  assert.deepEqual(
+    await reader.json("/api/v1/feedback/" + other.id),
+    untouched,
+  );
 }

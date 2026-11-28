@@ -10,11 +10,13 @@ import runner
 class BackupTests(unittest.TestCase):
     def test_owned_environment_cannot_select_another_database_or_disable_webhooks(self):
         env = runner.compose_environment({"CATALOG_FUNCTIONAL_COMMIT": "a" * 40, "CATALOG_FUNCTIONAL_PROFILE": "backup-restore",
-            "CATALOG_FUNCTIONAL_BACKUP_DATABASE": "shared", "CATALOG_FUNCTIONAL_WEBHOOK_ENABLED": "false", "COMPOSE_PROFILES": "unrelated",
+            "CATALOG_FUNCTIONAL_BACKUP_DATABASE": "shared", "CATALOG_FUNCTIONAL_BACKUP_DBNAME": "unrelated",
+            "CATALOG_FUNCTIONAL_WEBHOOK_ENABLED": "false", "COMPOSE_PROFILES": "unrelated",
             "CATALOG_FUNCTIONAL_ARCHIVE_IP": "external.invalid", "CATALOG_FUNCTIONAL_ARCHIVE_UID": "other",
             "CATALOG_FUNCTIONAL_ARCHIVE_GID": "other"},
             "a" * 12, Path("/tmp/owned-fixture"))
         self.assertEqual(env["CATALOG_FUNCTIONAL_BACKUP_DATABASE"], "postgres")
+        self.assertEqual(env["CATALOG_FUNCTIONAL_BACKUP_DBNAME"], "catalog")
         self.assertEqual(env["CATALOG_FUNCTIONAL_WEBHOOK_ENABLED"], "true")
         self.assertEqual(env["COMPOSE_PROFILES"], "")
         self.assertEqual(env["CATALOG_FUNCTIONAL_ARCHIVE_IP"], str(ipaddress.ip_network(env["CATALOG_FUNCTIONAL_SUBNET"])[12]))

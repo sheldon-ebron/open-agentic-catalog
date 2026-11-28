@@ -18,7 +18,15 @@ const opinion = {
   revision: 2,
   consent: true,
   score: 4,
-  target: { origin: "local" },
+  target: {
+    origin: "local",
+    resourceId: id,
+    versionRevisionId: id,
+    identifier: item.identifier,
+    kind: item.kind,
+    versionPresent: true,
+    version: item.version,
+  },
   releaseId: id,
 };
 function fixture(now, wallNow = () => 0) {
@@ -45,7 +53,13 @@ function fixture(now, wallNow = () => 0) {
           version: { version: "1" },
           release: { id },
         };
-      if (path === "/api/v1/ratings/read") return { count: own ? 1 : 0, own };
+      if (path === "/api/v1/ratings/read")
+        return {
+          target: JSON.parse(options.body).target,
+          changedEntry: false,
+          count: own ? 1 : 0,
+          own,
+        };
       return { items: own ? [own] : [], nextCursor: "private-cursor" };
     },
     async read(path, options, accepted) {
@@ -53,7 +67,7 @@ function fixture(now, wallNow = () => 0) {
       if (failure) throw failure;
       const body = options ? { id, revision: 3 } : own;
       return {
-        headers: new Headers({ etag: '"rev-2"' }),
+        headers: new Headers({ etag: `"rev-${body.revision}"` }),
         text: () => JSON.stringify(body),
       };
     },
@@ -110,6 +124,27 @@ test("personal ratings use fresh exact targets, private defaults and existing re
     f.api.submitRating(context, 1, "yes"),
     /invalid_rating/u,
   );
+});
+test("the ratings POST accepts a server-assigned ID and binds subsequent edits to it", async () => {
+  const f = fixture();
+  const read = f.session.read;
+  let receipt = { id: "00000000-0000-7000-8000-00000000000b", revision: 1 };
+  f.session.read = async (path, options, accepted) => {
+    if (!options) return read(path, options, accepted);
+    return {
+      headers: new Headers({ etag: `"rev-${receipt.revision}"` }),
+      text: () => JSON.stringify(receipt),
+    };
+  };
+  const created = await f.api.submitRating(await f.api.rating(item), 4);
+  assert.deepEqual(created, receipt);
+  f.own({ ...opinion, ...created, consent: false });
+  const existing = await f.api.rating(item);
+  receipt = { id: "00000000-0000-7000-8000-00000000000c", revision: 2 };
+  await assert.rejects(f.api.submitRating(existing, 5), {
+    code: "invalid_response",
+  });
+  assert.equal(f.api.hasPending(), true);
 });
 test("own reads and withdrawal do not inspect resources or require submission authority", async () => {
   for (const family of ["ratings", "feedback"]) {
@@ -279,6 +314,23 @@ test("uncertain outcomes require explicit identical replay; denied/concurrent wr
   f.mode("published");
   await assert.rejects(f.api.page("ratings"), /control_mode_required/u);
 });
+test("an inconsistent receipt keeps the pending edit for explicit recovery", async () => {
+  const f = fixture();
+  const validRead = f.session.read;
+  f.session.read = async (...args) => {
+    const response = await validRead(...args);
+    response.headers.set("etag", '"rev-4"');
+    return response;
+  };
+  await assert.rejects(
+    f.api.submitFeedback({}, "other", "Edited", { id, etag: '"rev-2"' }),
+    { code: "invalid_response" },
+  );
+  assert.equal(f.api.hasPending(), true);
+  f.session.read = validRead;
+  assert.deepEqual(await f.api.recover(), { id, revision: 3 });
+  assert.equal(f.api.hasPending(), false);
+});
 test("opinion parsers refuse malformed server data and non-local submissions", async () => {
   const f = fixture();
   for (const value of [
@@ -343,7 +395,10 @@ test("uncertain replay stays exact after refusals, expires monotonically, and bl
   f.session.read = async () =>
     new Promise((resolve) => {
       finish = () =>
-        resolve({ text: () => JSON.stringify({ id, revision: 1 }) });
+        resolve({
+          headers: new Headers(),
+          text: () => JSON.stringify({ id, revision: 1 }),
+        });
     });
   const pending = f.api.submitFeedback(
     { resourceId: id },

@@ -564,6 +564,7 @@ func vscodePlugins(t *testing.T) (map[string][]byte, []string, string) {
 	sentinels := t.TempDir()
 	bodies := map[string][]byte{}
 	var calls atomic.Int32
+	var firstUpdateServed atomic.Bool
 	peer := vscodeTLS(t, http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		if r.Header.Get("Authorization") != "" || r.Header.Get("Cookie") != "" {
 			t.Error("Unexpected credential or cookie reached anonymous Plugin archive peer")
@@ -576,13 +577,18 @@ func vscodePlugins(t *testing.T) (map[string][]byte, []string, string) {
 			return
 		}
 		calls.Add(1)
+		if r.URL.Path == "/plugin-1.zip" && firstUpdateServed.CompareAndSwap(false, true) {
+			// Simulate a bad download without changing the Catalog's inspected bytes.
+			body = bytes.Clone(body)
+			body[len(body)/2] ^= 1
+		}
 		w.Header().Set("Content-Type", "application/zip")
 		_, _ = w.Write(body)
 	}))
 	t.Cleanup(func() {
 		peer.Close()
-		if got := calls.Load(); got != 3 {
-			t.Errorf("Plugin archive downloads: %d, want three (install, update and fresh consent in the remaining workspace)", got)
+		if got := calls.Load(); got != 4 {
+			t.Errorf("Plugin archive downloads: %d, want four (install, refused update, retry and fresh consent in the remaining workspace)", got)
 		}
 	})
 	var urls []string
