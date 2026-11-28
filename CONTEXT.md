@@ -364,6 +364,8 @@ Conditional bytes/validators bind source, profile, policy, credentials and reque
 
 Complete authoritative manifests can prove withdrawal. Pinned Registry List lacks cross-page snapshot guarantees: unseen evidence becomes stale, not proven deleted. Search-only Registries remain live-only; projection expiry is not deletion.
 
+A traversed manifest carrying AGNTCY Directory's exact `extensions["org.agntcy.dir.catalog.v1.Paging"]` key leaves the entire sync incomplete. Its entries remain occurrence evidence. The worker preserves the last complete view and does not follow the vendor token.
+
 Live discovery bounds topology, fan-out, hops, loops, time, bytes and results. Peer failures preserve valid results; valid-empty is success. ARD `none` uses the local snapshot, `referrals` adds descriptors without contact, and core `auto` can continue an unchanged bounded live window. Hybrid `auto` preserves exact durable order before a distinct live tail.
 
 The private [upstream changes inventory](documentation/src/content/docs/operations/federation.mdx#find-changes-across-adopted-resources) uses the Version adoption capability to find additional advertised labels and same-version metadata changes. It joins current complete indexed membership with authorized local adoption proofs. Same-version comparisons are inspection only. A paused Source refuses fresh Version appends, while an authorized original-key recovery remains available.

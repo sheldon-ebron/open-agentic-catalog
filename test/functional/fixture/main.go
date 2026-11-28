@@ -332,6 +332,8 @@ func serve(arguments []string) error {
 	mux.HandleFunc("GET /healthz", func(writer http.ResponseWriter, _ *http.Request) { writer.WriteHeader(http.StatusOK) })
 	mux.HandleFunc("GET /.well-known/ard.json", state.manifest)
 	registerArtworkSourceFixture(mux, state)
+	mux.HandleFunc("GET /paging/root.json", state.pagedManifest)
+	mux.HandleFunc("GET /paging/entries.json", state.pagedManifest)
 	if *credentials {
 		mux.HandleFunc("GET /credentials/{kind}/manifest.json", credentialManifest(*directory))
 	}

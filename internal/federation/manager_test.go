@@ -1324,6 +1324,56 @@ func TestAICatalogDocumentRejectsNullTagsBeforeProjection(t *testing.T) {
 	}
 }
 
+func TestManifestContinuationUsesOnlyTheExactTransportExtension(t *testing.T) {
+	const key = `"org.agntcy.dir.catalog.v1.Paging"`
+	for _, tc := range []struct {
+		name, field string
+		paged       bool
+	}{
+		{"absent", "", false},
+		{"empty extensions", `,"extensions":{}`, false},
+		{"token", `,"extensions":{` + key + `:{"nextPageToken":"opaque"}}`, true},
+		{"empty token", `,"extensions":{` + key + `:{"nextPageToken":""}}`, true},
+		{"missing token", `,"extensions":{` + key + `:{}}`, true},
+		{"numeric token", `,"extensions":{` + key + `:{"nextPageToken":12}}`, true},
+		{"null marker", `,"extensions":{` + key + `:null}`, true},
+		{"scalar marker", `,"extensions":{` + key + `:true}`, true},
+		{"unrelated extension", `,"extensions":{"example.org.other":{"nextPageToken":"abc"}}`, false},
+		{"marker inside another vendor's extension", `,"extensions":{"example.org.other":{` + key + `:{}}}`, false},
+		{"different case", `,"extensions":{"org.agntcy.dir.catalog.v1.paging":{"nextPageToken":"abc"}}`, false},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			body := []byte(`{"specVersion":"1.0","entries":[]` + tc.field + `}`)
+			for _, media := range []string{ardDocumentMediaType, aiCatalogDocumentMediaType} {
+				got, err := parseDocumentWithContextInputs(body, media, nil)
+				if err != nil || got.hasContinuation != tc.paged {
+					t.Fatalf("%s: continuation=%t, err=%v", media, got.hasContinuation, err)
+				}
+			}
+		})
+	}
+	// Only the AI Catalog profile requires an object for extensions.
+	body := []byte(`{"specVersion":"1.0","entries":[],"extensions":[` + key + `]}`)
+	ard, err := parseDocumentWithContextInputs(body, ardDocumentMediaType, nil)
+	if err != nil || ard.hasContinuation {
+		t.Fatalf("opaque ARD extension: continuation=%t, err=%v", ard.hasContinuation, err)
+	}
+	if _, err := parseDocumentWithContextInputs(body, aiCatalogDocumentMediaType, nil); catalog.ErrorCodeOf(err) != catalog.CodeInvalidArgument {
+		t.Fatalf("invalid AI Catalog extensions: %v", err)
+	}
+}
+
+func TestResourcePagingExtensionRemainsEntryEvidence(t *testing.T) {
+	const entry = `{"identifier":"urn:air:remote.example:default:one","displayName":"One","type":"application/a2a-agent-card+json","data":{},"extensions":{"org.agntcy.dir.catalog.v1.Paging":{"nextPageToken":"resource-token"}}}`
+	body := []byte(`{"specVersion":"1.0","entries":[` + entry + `]}`)
+	for _, media := range []string{ardDocumentMediaType, aiCatalogDocumentMediaType} {
+		doc, err := parseDocumentWithContextInputs(body, media, nil)
+		if err != nil || doc.hasContinuation || len(doc.entries) != 1 || string(doc.entries[0].Raw) != entry {
+			t.Fatalf("%s: resource-level paging affected the inventory or its original evidence: %+v, err=%v", media, doc, err)
+		}
+	}
+}
+
 // Explicit AI Catalog validation preserves exact source evidence and never
 // converts alternate identifiers into normalized native search records.
 func TestAICatalogNamespacesPreserveEvidenceAndProfiles(t *testing.T) {
@@ -1677,6 +1727,16 @@ func TestInlineNestedCatalogTraversal(t *testing.T) {
 	}
 	if len(fetches.requests) != 2 {
 		t.Fatalf("inline nesting made unexpected requests: %#v", fetches.requests)
+	}
+
+	paged := strings.Replace(root, `"data":{"specVersion":"1.0"`, `"data":{"specVersion":"1.0","extensions":{"org.agntcy.dir.catalog.v1.Paging":{}}`, 1)
+	result = federationResultAt(endpoint, paged)
+	result.MediaType = "application/json"
+	fetches.results["GET "+endpoint] = result
+	partial, err := manager.Sync(ctx, source.ID)
+	if catalog.ErrorCodeOf(err) != catalog.CodeDependencyUnavailable || partial.State != SnapshotIncomplete || partial.WithdrawalAuthority ||
+		partial.MemberCount != 1 || partial.Withdrawn != 0 || !hasFinding(partial.Findings, "MANIFEST_CONTINUATION_UNRESOLVED") || len(fetches.requests) != 3 {
+		t.Fatalf("inline page lost its entry or gained authority: %#v, requests=%d err=%v", partial, len(fetches.requests), err)
 	}
 }
 

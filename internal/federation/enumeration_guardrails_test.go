@@ -50,7 +50,8 @@ func TestEnumerationBindsEntriesToTheirUniqueNestedRetrieval(t *testing.T) {
 	// Four fetches suffice for this graph: a repeated canonical child URL
 	// consumes no contact, while redirect and content aliases add no members.
 	manager.maxFetches = 4
-	entries, rootDigest, _, complete, findings, err := manager.enumerate(t.Context(), Source{Endpoint: rootURL, Type: SourceARDManifest, Nesting: NestingPolicy{Enabled: true}})
+	source := Source{Endpoint: rootURL, Type: SourceARDManifest, Nesting: NestingPolicy{Enabled: true}}
+	entries, rootDigest, _, complete, findings, err := manager.enumerate(t.Context(), source)
 	wantRootDigest := fmt.Sprintf("sha256:%x", sha256.Sum256([]byte(root)))
 	wantChildDigest := fmt.Sprintf("sha256:%x", sha256.Sum256([]byte(child)))
 	if err != nil || !complete || rootDigest != wantRootDigest {
@@ -87,6 +88,21 @@ func TestEnumerationBindsEntriesToTheirUniqueNestedRetrieval(t *testing.T) {
 			t.Fatalf("alias changed enumeration completeness: %+v", finding)
 		}
 	}
+	// The same final URL can answer differently between the two GETs. Keep the
+	// original entry provenance, but honor the paging signal on the second body.
+	t.Run("redirect returns a changed paged body", func(t *testing.T) {
+		paged := federationResultAt(canonicalChildURL, `{"specVersion":"1.0","entries":[],"extensions":{"org.agntcy.dir.catalog.v1.Paging":{}}}`)
+		paged.MediaType = aiCatalogDocumentMediaType
+		requests.results["GET "+bounceURL] = paged
+		before := len(requests.requests)
+		got, _, _, complete, findings, err := manager.enumerate(t.Context(), source)
+		if err != nil || complete || !hasFinding(findings, "MANIFEST_CONTINUATION_UNRESOLVED") {
+			t.Fatalf("paged redirect: complete=%t, findings=%v, err=%v", complete, findings, err)
+		}
+		if !reflect.DeepEqual(got, entries) || len(requests.requests)-before != len(contacted) {
+			t.Fatal("paged redirect changed the retained entries or traversal bounds")
+		}
+	})
 }
 
 func TestRegistrySearchEndpointDiscoveryProbeAndFailures(t *testing.T) {

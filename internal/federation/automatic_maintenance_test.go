@@ -360,7 +360,8 @@ func TestConditionalRetrievalReusesValidatedRepresentation(t *testing.T) {
 	if err != nil || second.BodyDigest != first.BodyDigest || len(second.Retrievals) != 1 || !second.Retrievals[0].Reused || second.Retrievals[0].ReceivedBody {
 		t.Fatalf("304 snapshot = %#v, %v", second, err)
 	}
-	requestKey, _ := retrievalRequestIdentity(endpoint, fetcher.Request{Accept: []string{"application/ard+json", "application/ai-catalog+json", "application/json", "text/html;q=0.5"}})
+	request := fetcher.Request{Accept: []string{"application/ard+json", "application/ai-catalog+json", "application/json", "text/html;q=0.5"}}
+	requestKey, _ := retrievalRequestIdentity(endpoint, request)
 	state, found, err := store.GetRetrievalState(context.Background(), tenantID, source.ID, source.Revision, requestKey)
 	if err != nil || !found || len(state.VaryNames) != 1 || state.VaryNames[0] != "accept" {
 		t.Fatalf("304 did not preserve the omitted Vary binding: %#v found=%t, %v", state, found, err)
@@ -372,6 +373,57 @@ func TestConditionalRetrievalReusesValidatedRepresentation(t *testing.T) {
 	occurrences, total, err := manager.ObservationOccurrences(ctx, current[0].ID, 10)
 	if err != nil || total != 2 || len(occurrences) != 2 {
 		t.Fatalf("conditional occurrences = %#v total=%d, %v", occurrences, total, err)
+	}
+
+	// A server upgraded from an earlier release can still have an eligible
+	// ETag and retained page containing a previously unrecognized marker.
+	state.Body = []byte(`{"entries":[],"extensions":{"org.agntcy.dir.catalog.v1.Paging":{"nextPageToken":"private-fixture-token"}}}`)
+	state.RepresentationDigest = digestBytes(state.Body)
+	store.retrievals[retrievalStateKey(tenantID, source.ID, source.Revision, requestKey)] = state
+	fakeClock.Advance(time.Minute)
+	partial, err := manager.Sync(ctx, source.ID)
+	if catalog.ErrorCodeOf(err) != catalog.CodeDependencyUnavailable || partial.State != SnapshotIncomplete || partial.EnumerationComplete ||
+		partial.WithdrawalAuthority || partial.Withdrawn != 0 || partial.BodyDigest != state.RepresentationDigest ||
+		!hasFinding(partial.Findings, "MANIFEST_CONTINUATION_UNRESOLVED") || len(partial.RetrievalStates) != 0 {
+		t.Fatalf("cached first page gained authority: %#v, %v", partial, err)
+	}
+	if len(outbound.requests) != 3 || len(partial.Retrievals) != 1 || partial.Retrievals[0].Status != http.StatusNotModified ||
+		!partial.Retrievals[0].Reused || partial.Retrievals[0].ReceivedBody {
+		t.Fatal("expected one conditional request reusing the retained page")
+	}
+	retained, found, err := store.GetRetrievalState(ctx, tenantID, source.ID, source.Revision, requestKey)
+	if err != nil || !found || !retained.UpdatedAt.Equal(state.UpdatedAt) || retained.RepresentationDigest != state.RepresentationDigest {
+		t.Fatalf("incomplete sync replaced conditional state: found=%t, err=%v", found, err)
+	}
+	source, err = manager.GetSource(ctx, source.ID)
+	if err != nil || source.LastCompleteSnapshotID != second.ID {
+		t.Fatalf("cached first page replaced the last complete snapshot: %s, %v", source.LastCompleteSnapshotID, err)
+	}
+
+	// A 304 has no wire body, but parsing its retained page still consumes
+	// the decoded-byte budget left by the preceding documents in this sync.
+	for _, tc := range []struct {
+		name      string
+		remaining int
+	}{
+		{"cached page fits exactly", len(state.Body)},
+		{"cached page exceeds budget by one", len(state.Body) - 1},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			run := newSyncRun(source)
+			if err := run.accountBytes(maxSyncDecodedBytes - tc.remaining); err != nil {
+				t.Fatal(err)
+			}
+			runCtx := context.WithValue(ctx, syncRunContextKey{}, run)
+			result, accept, err := manager.fetchForParsing(runCtx, accessForSource(source, true), endpoint, state.ProfileID, request, true, false)
+			if tc.remaining == len(state.Body) {
+				if err != nil || accept == nil || !slices.Equal(result.Body, state.Body) || len(run.retrievals) != 1 || !run.retrievals[0].Reused {
+					t.Fatalf("eligible cached page was not returned for parsing: err=%v", err)
+				}
+			} else if catalog.ErrorCodeOf(err) != catalog.CodeDependencyUnavailable || accept != nil || len(result.Body) != 0 || len(run.states) != 0 {
+				t.Fatalf("over-budget cached page became available for parsing or reuse: err=%v", err)
+			}
+		})
 	}
 }
 
@@ -520,6 +572,58 @@ func TestUnusableNotModifiedRetriesOnceWithoutInventingARepresentation(t *testin
 				t.Fatalf("repeated unusable 304 evidence = %#v", snapshot.Retrievals[1])
 			}
 		})
+	}
+}
+
+func TestChanged304TargetCannotSupplyCachedInventoryAfterFailedRefetch(t *testing.T) {
+	const endpoint = "https://catalog.example/manifest.json"
+	const moved = "https://catalog.example/other.json"
+	source := Source{ID: "source", TenantID: "tenant", Revision: 1, Endpoint: endpoint, ProfileID: ardProfileID, PolicyDigest: federationTestPolicyDigest}
+	request := fetcher.Request{Accept: []string{ardDocumentMediaType}}
+	key, requestIdentity := retrievalRequestIdentity(endpoint, request)
+	body := []byte(`{"entries":[]}`)
+	store := NewMemoryStore()
+	store.retrievals[retrievalStateKey(source.TenantID, source.ID, source.Revision, key)] = RetrievalState{
+		TenantID: source.TenantID, SourceID: source.ID, SourceRevision: source.Revision, RequestKey: key,
+		RequestIdentityDigest: requestIdentity, RequestedURL: endpoint, FinalURL: endpoint, ProfileID: source.ProfileID,
+		PolicyDigest: source.PolicyDigest, VarySelectionDigest: retrievalVarySelection(request, nil),
+		Body: body, RepresentationDigest: digestBytes(body), MediaType: ardDocumentMediaType, ETag: `"original"`,
+	}
+	offline := errors.New("fixture peer unavailable")
+	outbound := &automaticFetcher{fetch: func(sent fetcher.Request, call int) (fetcher.Result, error) {
+		switch call {
+		case 1:
+			if sent.URL != endpoint || sent.ETag != `"original"` {
+				t.Fatalf("expected a conditional request for the retained manifest: %+v", sent)
+			}
+			return fetcher.Result{Status: http.StatusNotModified, FinalURL: moved}, nil
+		case 2:
+			if sent.URL != endpoint || sent.ETag != "" || sent.LastModified != "" {
+				t.Fatalf("expected an unconditional retry of the approved URL: %+v", sent)
+			}
+			return fetcher.Result{}, offline
+		default:
+			t.Fatalf("unexpected request %d", call)
+			return fetcher.Result{}, nil
+		}
+	}}
+	manager, err := NewManager(store, outbound, clock.NewFake(time.Date(2026, 9, 1, 13, 0, 0, 0, time.UTC)), id.Generator{})
+	if err != nil {
+		t.Fatal(err)
+	}
+	run := newSyncRun(source)
+	ctx := context.WithValue(t.Context(), syncRunContextKey{}, run)
+	result, accept, err := manager.fetchForParsing(ctx, accessForSource(source, true), endpoint, source.ProfileID, request, true, false)
+	if !errors.Is(err, offline) || len(result.Body) != 0 || accept != nil || len(outbound.requests) != 2 {
+		t.Fatalf("failed refetch returned inventory or lost its error: body=%q, calls=%d, err=%v", result.Body, len(outbound.requests), err)
+	}
+	attempts, states, invalidations := run.snapshotEvidence()
+	if len(states) != 0 || !slices.Equal(invalidations, []string{key}) || len(attempts) != 1 {
+		t.Fatalf("failed refetch evidence: attempts=%d states=%d invalidations=%v", len(attempts), len(states), invalidations)
+	}
+	attempt := attempts[0]
+	if attempt.Status != http.StatusNotModified || attempt.FinalURLDigest != digestText(moved) || attempt.Reused || attempt.ReceivedBody || attempt.RepresentationDigest != "" {
+		t.Fatalf("the 304 from a different URL claimed a usable representation: %+v", attempt)
 	}
 }
 
