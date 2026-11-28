@@ -2621,7 +2621,7 @@ func (m *Manager) sync(ctx context.Context, sourceID string, expectedRevision in
 		return Snapshot{}, err
 	}
 	if !complete {
-		return snapshot, catalog.E(catalog.CodeDependencyUnavailable, "source sync was incomplete within its configured nesting bounds")
+		return snapshot, catalog.E(catalog.CodeDependencyUnavailable, "source inventory enumeration was incomplete")
 	}
 	return snapshot, nil
 }
@@ -3575,9 +3575,10 @@ func validARDResultData(raw json.RawMessage) bool {
 }
 
 type parsedDocument struct {
-	sourceType SourceType
-	profileID  string
-	entries    []sourceEntry
+	sourceType      SourceType
+	profileID       string
+	entries         []sourceEntry
+	hasContinuation bool
 }
 
 type sourceEntry struct {
@@ -3618,7 +3619,8 @@ func parseDocumentWithContextInputs(body []byte, mediaType string, contextFetche
 		return parsedDocument{}, catalog.E(catalog.CodeInvalidArgument, "source is not an unambiguous ARD or AI Catalog JSON document")
 	}
 	var envelope struct {
-		Entries []json.RawMessage `json:"entries"`
+		Entries    []json.RawMessage `json:"entries"`
+		Extensions json.RawMessage   `json:"extensions"`
 	}
 	// Only "entries" supplies the inventory. Other top-level names are open.
 	if err := jsonv2.Unmarshal(body, &envelope); err != nil {
@@ -3638,6 +3640,17 @@ func parseDocumentWithContextInputs(body []byte, mediaType string, contextFetche
 		}
 		document.sourceType = SourceAICatalog
 		document.profileID = "ai-catalog-1.0-b062278"
+	}
+	// Directory omits this key on its terminal page. Its presence, even with
+	// an unusable token, precludes complete enumeration. ARD leaves other
+	// extension shapes opaque; the selected profile owns document validity.
+	if len(envelope.Extensions) > 0 {
+		var extension struct {
+			Paging json.RawMessage `json:"org.agntcy.dir.catalog.v1.Paging"`
+		}
+		if jsonv2.Unmarshal(envelope.Extensions, &extension) == nil {
+			document.hasContinuation = len(extension.Paging) != 0
+		}
 	}
 	for _, raw := range envelope.Entries {
 		parseRaw := raw
@@ -3712,6 +3725,7 @@ func (m *Manager) enumerate(ctx context.Context, source Source) ([]sourceEntry, 
 	rootDigest := ""
 	fetches := 0
 	complete := true
+	pagedManifest := false
 	access := accessForSource(source, true)
 	addFinding := func(finding catalog.Finding) { findings = appendBoundedFinding(findings, finding) }
 	maxDepth := m.maxDepth
@@ -3766,6 +3780,9 @@ func (m *Manager) enumerate(ctx context.Context, source Source) ([]sourceEntry, 
 			result = fetched
 			document = parsed
 		}
+		// A redirect can return new bytes at an already visited URL. Read its
+		// paging signal even when its entries will be skipped as an alias.
+		pagedManifest = pagedManifest || document.hasContinuation
 		finalURL := result.FinalURL
 		if finalURL == "" {
 			finalURL = endpoint
@@ -3835,6 +3852,7 @@ func (m *Manager) enumerate(ctx context.Context, source Source) ([]sourceEntry, 
 					addFinding(catalog.Finding{Code: "NESTED_CATALOG_CONTENT_INVALID", Severity: catalog.SeverityWarning, Message: "An inline nested Catalog document could not be parsed."})
 					continue
 				}
+				pagedManifest = pagedManifest || nestedDocument.hasContinuation
 				visitedDigests[digest] = struct{}{}
 				processDocument(baseURL, digest, nestedDocument, depth+1)
 				continue
@@ -3857,6 +3875,15 @@ func (m *Manager) enumerate(ctx context.Context, source Source) ([]sourceEntry, 
 	}
 	credentialRevision := ""
 	err := walk(source.Endpoint, 0)
+	if pagedManifest {
+		complete = false
+		// Retain the cause once even if earlier branches filled the finding budget.
+		otherFindings := findings
+		findings = []catalog.Finding{{Code: "MANIFEST_CONTINUATION_UNRESOLVED", Severity: catalog.SeverityWarning, Message: "A manifest advertised paging, so its entries cannot establish a complete inventory."}}
+		for _, finding := range otherFindings {
+			addFinding(finding)
+		}
+	}
 	if evidenceErr := access.operationError(); evidenceErr != nil {
 		err = errors.Join(err, evidenceErr)
 	}

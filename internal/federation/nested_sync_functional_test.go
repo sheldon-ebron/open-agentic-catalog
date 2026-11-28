@@ -92,6 +92,49 @@ func nestedHTTPSAgentDocument(name string) string {
 	return fmt.Sprintf(`{"specVersion":"1.0","entries":[{"identifier":"urn:air:remote.example:default:%s","displayName":%q,"type":"application/a2a-agent-card+json","data":{"name":%q}}]}`, name, name, name)
 }
 
+func TestSyncPreservesMembershipWhenEmbeddedHTMLManifestIsPaged(t *testing.T) {
+	const identifier = "urn:air:remote.example:default:alpha"
+	const entry = `{"identifier":"` + identifier + `","displayName":"Alpha","type":"application/a2a-agent-card+json","data":{},"extensions":{"org.agntcy.dir.catalog.v1.Paging":{"nextPageToken":"entry-token"}}}`
+	const page = `{"entries":[],"extensions":{"org.agntcy.dir.catalog.v1.Paging":{"nextPageToken":"manifest-token"}}}`
+	var paged atomic.Bool
+	server, outbound := newFederationHTTPSOrigin(t, http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		if r.URL.RawQuery != "" {
+			t.Errorf("unexpected continuation request: %s", r.URL.RequestURI())
+		}
+		if r.URL.Path != "/root.json" {
+			http.NotFound(w, r)
+			return
+		}
+		body := entry
+		if paged.Load() {
+			body = page
+		}
+		w.Header().Set("Content-Type", "text/html")
+		_, _ = io.WriteString(w, `<html><script type="application/ld+json">`+body+`</script></html>`)
+	}))
+	evidence := &recordingFederationEvidence{}
+	manager, err := NewManager(NewMemoryStore(evidence), outbound, clock.Real{}, id.Generator{}, WithEvidenceSink(evidence, true))
+	if err != nil {
+		t.Fatal(err)
+	}
+	ctx := auditEvidenceContext()
+	source := connectNestedHTTPSSource(t, ctx, manager, server.URL)
+	baseline, err := syncNestedHTTPSSource(t, ctx, manager, source, evidence)
+	if err != nil || baseline.State != SnapshotComplete || !baseline.WithdrawalAuthority || baseline.MemberCount != 1 {
+		t.Fatalf("embedded resource was not admitted: state=%s, members=%d, err=%v", baseline.State, baseline.MemberCount, err)
+	}
+	paged.Store(true)
+	partial, err := syncNestedHTTPSSource(t, ctx, manager, source, evidence)
+	if catalog.ErrorCodeOf(err) != catalog.CodeDependencyUnavailable || partial.State != SnapshotIncomplete || partial.EnumerationComplete ||
+		partial.WithdrawalAuthority || partial.Withdrawn != 0 || partial.BodyDigest != digestText(page) || !hasFinding(partial.Findings, "MANIFEST_CONTINUATION_UNRESOLVED") {
+		t.Fatalf("embedded paged manifest: state=%s, withdrawn=%d, findings=%v, err=%v", partial.State, partial.Withdrawn, partial.Findings, err)
+	}
+	current, err := manager.ObservationPage(ctx, ObservationListRequest{SourceID: source.ID, CurrentOnly: true, Limit: 10})
+	if err != nil || len(current) != 1 || current[0].Identifier != identifier || current[0].SnapshotID != baseline.ID {
+		t.Fatalf("embedded page replaced the previously admitted resource: %+v, err=%v", current, err)
+	}
+}
+
 func TestNestedSyncHTTPSDeduplicatesRemoteDocumentsAndRedirectAliases(t *testing.T) {
 	rootDocument := func(origin string) string {
 		entries := make([]string, 0, 6)
@@ -401,5 +444,43 @@ func TestNestedSyncHTTPSRejectsInvalidChildAndRecovers(t *testing.T) {
 				t.Fatalf("conditional requests = %#v, want %#v", gotRequests, wantRequests)
 			}
 		})
+	}
+}
+
+func TestPagedChildRemainsDiagnosableAfterEarlierTraversalWarnings(t *testing.T) {
+	server, outbound := newFederationHTTPSOrigin(t, http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		switch r.URL.RequestURI() {
+		case "/root.json":
+			rootURL := "https://" + r.Host + "/root.json"
+			var entries []string
+			for i := range 101 {
+				entries = append(entries, nestedHTTPSCatalogEntry(fmt.Sprintf("loop-%d", i), rootURL))
+			}
+			entries = append(entries, nestedHTTPSCatalogEntry("paged", "https://"+r.Host+"/child.json"))
+			w.Header().Set("Content-Type", ardDocumentMediaType)
+			_, _ = io.WriteString(w, `{"entries":[`+strings.Join(entries, ",")+`]}`)
+		case "/child.json":
+			w.Header().Set("Content-Type", aiCatalogDocumentMediaType)
+			_, _ = io.WriteString(w, `{"specVersion":"1.0","entries":[],"extensions":{"org.agntcy.dir.catalog.v1.Paging":{}}}`)
+		default:
+			t.Errorf("unexpected manifest request: %s", r.URL.RequestURI())
+			http.NotFound(w, r)
+		}
+	}))
+	evidence := &recordingFederationEvidence{}
+	manager, err := NewManager(NewMemoryStore(evidence), outbound, clock.Real{}, id.Generator{}, WithEvidenceSink(evidence, true))
+	if err != nil {
+		t.Fatal(err)
+	}
+	ctx := auditEvidenceContext()
+	source := connectNestedHTTPSSource(t, ctx, manager, server.URL)
+	snapshot, err := syncNestedHTTPSSource(t, ctx, manager, source, evidence)
+	if catalog.ErrorCodeOf(err) != catalog.CodeDependencyUnavailable || snapshot.State != SnapshotIncomplete ||
+		snapshot.EnumerationComplete || snapshot.WithdrawalAuthority || len(snapshot.RetrievalStates) != 0 {
+		t.Fatalf("paged child outcome: state=%s, complete=%t, authority=%t, err=%v", snapshot.State, snapshot.EnumerationComplete, snapshot.WithdrawalAuthority, err)
+	}
+	if len(snapshot.Findings) != 101 || !hasFinding(snapshot.Findings, "MANIFEST_CONTINUATION_UNRESOLVED") ||
+		!hasFinding(snapshot.Findings, "SOURCE_FINDINGS_TRUNCATED") {
+		t.Fatalf("missing bounded paging diagnostic: %d findings", len(snapshot.Findings))
 	}
 }

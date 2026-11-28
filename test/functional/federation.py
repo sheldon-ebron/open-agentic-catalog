@@ -3,6 +3,7 @@
 
 import argparse
 from datetime import datetime
+import hashlib
 import json
 import os
 import threading
@@ -267,12 +268,131 @@ def qualify_retry_hints(api, fixture, source_id):
     return results
 
 
+def qualify_paged_manifest(api, fixture, reader):
+    """Use a single approved Source for first admission, interrupted refresh and terminal withdrawal."""
+    set_fixture(fixture, "partial")
+    manifest_base = "https://federation-fixture:8443/paging"
+    root_bytes, _ = fixture.request("GET", "/paging/root.json", decode_body=False)
+    root_digest = "sha256:" + hashlib.sha256(root_bytes).hexdigest()
+    partial_bytes, _ = fixture.request("GET", "/paging/entries.json", decode_body=False)
+    inspection, _ = api.request("POST", "/api/v1/federation/source-inspections", {
+        "url": manifest_base + "/root.json", "networkProfile": "functional-fixture",
+    }, (201,), {"Idempotency-Key": key("inspect-paged")})
+    source, _ = api.request("POST", "/api/v1/federation/sources", {
+        "inspectionId": inspection["id"], "displayName": "Paged manifest", "retrievalMode": "indexed",
+        "updateMode": "manual_review", "scope": {"kinds": ["agent"]}, "nesting": {"enabled": True, "maxDepth": 1},
+        "networkProfile": "functional-fixture", "reason": "Verify partial inventory retention",
+    }, (201,), {"Idempotency-Key": key("connect-paged")})
+    source_id, revision = source["id"], source["revision"]
+    alpha = "urn:air:functional.example:default:paging-alpha"
+    beta = "urn:air:functional.example:default:paging-beta"
+
+    def run(mode, terminal):
+        set_fixture(fixture, mode)
+        accepted = sync(api, source_id, revision, mode)
+        assert accepted["existing"] is False
+        return wait_job(api, accepted["job"]["id"], {terminal})
+
+    def check_current(last_complete, expected):
+        retained = api.request("GET", "/api/v1/federation/sources/" + source_id)[0]
+        assert retained.get("lastCompleteSnapshotId") == last_complete and retained["revision"] == revision
+        rows = observations(api, source_id)
+        assert sorted(row["identifier"] for row in rows) == expected
+        page = reader.request("POST", "/api/v1/catalog/search", {"text": "Pagingproof", "origins": ["indexed"], "limit": 10})[0]
+        assert not page["partial"] and not page.get("nextCursor")
+        assert sorted(item["identifier"] for item in page["items"]) == expected
+        assert all(item["indexed"]["sourceIds"] == [source_id] for item in page["items"])
+        digests = {row["identifier"]: row["normalizedEntryDigest"] for row in rows}
+        for identifier in (alpha, beta):
+            path = "/api/v1/catalog/indexed-record?" + urllib.parse.urlencode({"identifier": identifier, "versionPresent": "false"})
+            if identifier in expected:
+                record, _ = reader.request("GET", path)
+                assert record["identifier"] == identifier and record["versionPresent"] is False
+                assert record["indexed"]["sourceIds"] == [source_id] and record["indexed"]["normalizedEntryDigest"] == digests[identifier]
+            else:
+                problem, _ = reader.request("GET", path, expected=(404,))
+                assert problem["code"] == "NOT_FOUND"
+        return current_members(rows)
+
+    def check_alpha_occurrences(snapshot_ids, child_body):
+        alpha_row, = [row for row in observations(api, source_id, "all") if row["identifier"] == alpha]
+        path = "/api/v1/observations/" + alpha_row["id"]
+        raw_entry = api.request("GET", path + "/raw", decode_body=False)[0]
+        assert raw_entry in child_body and json.loads(raw_entry) == json.loads(child_body)["entries"][0], "retained entry differs from the published bytes"
+        entry_digest = "sha256:" + hashlib.sha256(raw_entry).hexdigest()
+        child_digest = "sha256:" + hashlib.sha256(child_body).hexdigest()
+        assert alpha_row["exactEntryDigest"] == entry_digest
+        page = api.request("GET", path + "/occurrences?limit=100")[0]
+        assert not page.get("nextCursor")
+        for snapshot_id in snapshot_ids:
+            occurrence, = [item for item in page["items"] if item["snapshotId"] == snapshot_id]
+            assert (occurrence["sourceId"], occurrence["sourceRevision"], occurrence["observationId"]) == (source_id, revision, alpha_row["id"])
+            assert (occurrence["retrievalDigest"], occurrence["entryLocation"], occurrence["exactEntryDigest"]) == (
+                child_digest, "/entries/0", entry_digest), "occurrence points to the wrong document or entry"
+        return child_digest
+
+    def check_retrievals(snapshot, root_status, child_digest):
+        assert snapshot["bodyDigest"] == root_digest
+        for name, status, digest in (("root", root_status, root_digest), ("entries", 200, child_digest)):
+            url_digest = "sha256:" + hashlib.sha256(f"{manifest_base}/{name}.json".encode()).hexdigest()
+            attempt, = [r for r in snapshot["retrievals"] if r["requestedUrlDigest"] == url_digest]
+            assert (attempt["status"], attempt["receivedBody"], attempt["reused"], attempt["representationDigest"]) == (
+                status, status == 200, status == 304, digest), f"wrong retrieval evidence for {name} manifest"
+
+    def check_failed_attempts(job, last_failed_attempt, root_status):
+        failures = [e for e in audit_events(api, "source.sync.failed") if e["details"]["facts"].get("jobId") == job["id"]]
+        assert sorted(e["details"]["facts"]["jobAttempt"] for e in failures) == list(range(1, last_failed_attempt + 1))
+        snapshot_ids = [event["targetId"] for event in failures]
+        assert len(set(snapshot_ids)) == last_failed_attempt, "retries shared a snapshot"
+        child_digest = check_alpha_occurrences(snapshot_ids, partial_bytes)
+        for snapshot_id in snapshot_ids:
+            snapshot = api.request("GET", "/api/v1/federation/snapshots/" + snapshot_id)[0]
+            assert (snapshot["sourceId"], snapshot["sourceRevision"], snapshot["state"], snapshot["memberCount"]) == (source_id, revision, "incomplete", 1)
+            assert not snapshot["enumerationComplete"] and not snapshot["withdrawalAuthority"] and snapshot["withdrawn"] == 0
+            assert any(f["code"] == "MANIFEST_CONTINUATION_UNRESOLVED" for f in snapshot["findings"])
+            assert "fixture-only-continuation" not in json.dumps(snapshot)
+            check_retrievals(snapshot, root_status, child_digest)
+
+    def check_incomplete(job, root_status):
+        assert job["failureClass"] == "dependency" and job["attempt"] == job["attemptLimit"] > 1 and not job.get("result")
+        assert all(e["details"]["facts"].get("jobId") != job["id"] for e in audit_events(api, "source.sync.completed"))
+        check_failed_attempts(job, job["attempt"], root_status)
+
+    check_incomplete(run("partial", "dead_letter"), root_status=200)
+    check_current(None, [])
+    baseline = run("initial", "succeeded")["result"]["snapshotId"]
+    before_refresh = check_current(baseline, [alpha, beta])
+    check_incomplete(run("partial", "dead_letter"), root_status=304)
+    assert check_current(baseline, [alpha, beta]) == before_refresh, "partial refresh replaced a current observation"
+    waiting = run("partial", "waiting")
+    assert waiting["failureClass"] == "dependency" and waiting["attempt"] >= 1 and not waiting.get("result")
+    set_fixture(fixture, "replacement")
+    final = wait_job(api, waiting["id"], {"succeeded"})
+    assert final["id"] == waiting["id"] and waiting["attempt"] < final["attempt"] <= waiting["attemptLimit"]
+    assert not final.get("failureClass") and not final.get("safeError")
+    check_failed_attempts(final, final["attempt"] - 1, root_status=304)
+    completions = [e for e in audit_events(api, "source.sync.completed") if e["details"]["facts"].get("jobId") == final["id"]]
+    assert len(completions) == 1, "recovered job must complete exactly once"
+    check_job_completion(completions, final)
+    terminal = api.request("GET", "/api/v1/federation/snapshots/" + final["result"]["snapshotId"])[0]
+    assert terminal["id"] != baseline and terminal["state"] == "complete" and terminal["enumerationComplete"]
+    assert terminal["withdrawalAuthority"] and terminal["withdrawn"] == 1 and terminal["memberCount"] == 1
+    check_current(terminal["id"], [alpha])
+    history = {o["identifier"]: o for o in observations(api, source_id, "all")}
+    assert set(history) == {alpha, beta} and history[beta]["freshness"] == "withdrawn"
+    terminal_bytes, _ = fixture.request("GET", "/paging/entries.json", decode_body=False)
+    terminal_digest = check_alpha_occurrences([terminal["id"]], terminal_bytes)
+    check_retrievals(terminal, 304, terminal_digest)
+    assert not fixture.request("GET", "/state")[0]["modeRequests"].get("unexpected-manifest-continuation")
+
+
 def main():
     parser = argparse.ArgumentParser()
     parser.add_argument("--base-url", required=True)
     parser.add_argument("--fixture-url", required=True)
     parser.add_argument("--ca-file", required=True)
     parser.add_argument("--run-id", required=True)
+    parser.add_argument("--paged-manifest", action="store_true", help="qualify manifest completeness on a separate approved Source")
     parser.add_argument(
         "--admin-token",
         default=os.environ.get("CATALOG_FUNCTIONAL_ADMIN_TOKEN", "local-admin"),
@@ -284,6 +404,9 @@ def main():
     fixture_context = fixture_tls_context(args.ca_file)
     fixture = Client(args.fixture_url, ssl_context=fixture_context)
     fixture.request("GET", "/healthz")
+    if args.paged_manifest:
+        qualify_paged_manifest(api, fixture, Client(args.base_url, token="local-reader"))
+        return
 
     inspection, _ = api.request(
         "POST",

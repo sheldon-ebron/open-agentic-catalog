@@ -94,6 +94,24 @@ func TestFixtureManifestRequestsAreObservable(t *testing.T) {
 	}
 }
 
+func TestPagedManifestCountsContinuationRequestsAtEitherURL(t *testing.T) {
+	for _, path := range []string{"/paging/root.json", "/paging/entries.json"} {
+		t.Run(path, func(t *testing.T) {
+			state := &fixtureState{mode: "partial", modeRequests: make(map[string]int)}
+			for want, query := range []string{"", "?pageToken=fixture-only-continuation"} {
+				res := httptest.NewRecorder()
+				state.pagedManifest(res, httptest.NewRequestWithContext(t.Context(), http.MethodGet, path+query, nil))
+				if res.Code != http.StatusOK {
+					t.Fatalf("GET %s%s returned %d", path, query, res.Code)
+				}
+				if got := state.modeRequests["unexpected-manifest-continuation"]; got != want {
+					t.Fatalf("GET %s%s recorded %d continuation requests, want %d", path, query, got, want)
+				}
+			}
+		})
+	}
+}
+
 func TestSourceRetryModesRetainResponseHints(t *testing.T) {
 	for mode, status := range map[string]int{"throttled": http.StatusTooManyRequests, "unavailable": http.StatusServiceUnavailable, "denied": http.StatusForbidden} {
 		t.Run(mode, func(t *testing.T) {

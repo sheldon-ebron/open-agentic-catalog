@@ -2491,6 +2491,7 @@ test-functional-workflow: conformance-prerequisite
 		CATALOG_FUNCTIONAL_BASE_URL="$$base_url" $(PYTHON) test/functional/credentials.py; \
 		$(PYTHON) test/functional/core.py --base-url "$$base_url" --run-id "$$run_id" --verify; \
 		$(PYTHON) test/functional/runner.py mark credential-transport; \
+		$(PYTHON) test/functional/federation.py --paged-manifest --base-url "$$base_url" --fixture-url "$$fixture_url" --ca-file "$$fixture_directory/trust/functional-ca.pem" --run-id "$$run_id"; \
 		current_worker_id="$$(catalog_compose ps --all -q worker)"; \
 		catalog_compose -f test/functional/oidc-trust.compose.yaml up --no-deps --no-build --detach federation-fixture; \
 		$(CURL) --fail --silent --show-error --retry 20 --retry-all-errors --retry-max-time 30 --retry-delay 1 --connect-timeout 2 --max-time 5 --cacert "$$fixture_directory/trust/functional-ca.pem" "https://127.0.0.1:$$fixture_port/.well-known/openid-configuration" >/dev/null; \
