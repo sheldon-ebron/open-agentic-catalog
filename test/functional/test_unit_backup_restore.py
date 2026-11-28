@@ -427,6 +427,7 @@ class BackupTests(unittest.TestCase):
                              ("verificationPages", [1, 2]), ("verificationPages", [True, 2]),
                              ("auditRows", [0, 1]), ("postgresVersions", [180006, 180005]),
                              ("sourceStopped", False), ("failedRestoreRolledBack", False), ("failedRestoreRolledBack", 1),
+                             ("changedPolicySyncRecovered", False), ("changedPolicySyncRecovered", 1),
                              ("signedDelivery", 1), ("tenantSettingsRetained", False), ("runtimeRoleWrites", False),
                              ("pluginRetained", False), ("personalItemsRetained", 1), ("archiveStopped", False), ("ratingsRetained", False)):
             self.assertFalse(backup.valid_evidence(dict(original, **{field: value})), field)

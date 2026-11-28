@@ -73,6 +73,8 @@ class PITRRecoveryTests(unittest.TestCase):
         del value["dumpBytes"]
         self.assertFalse(backup_restore.valid_evidence(value, physical=True))
         del value["failedRestoreRolledBack"]
+        self.assertFalse(backup_restore.valid_evidence(value, physical=True))
+        del value["changedPolicySyncRecovered"]
         self.assertTrue(backup_restore.valid_evidence(value, physical=True))
         self.assertFalse(backup_restore.valid_evidence(value))
         value["backupBytes"] = (512 << 20) + 1
@@ -84,6 +86,7 @@ class PITRRecoveryTests(unittest.TestCase):
         value["backupManifestDigest"] = value.pop("dumpDigest")
         value["backupBytes"] = value.pop("dumpBytes")
         del value["failedRestoreRolledBack"]
+        del value["changedPolicySyncRecovered"]
         run_id = "functional-012345abcdef"
         native = physical_evidence()
         for parent, recovery, expected in (

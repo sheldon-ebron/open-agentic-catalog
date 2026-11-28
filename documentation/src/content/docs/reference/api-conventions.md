@@ -380,7 +380,7 @@ The table gives Control API status codes. ARD discovery uses `application/json` 
 | `PRECONDITION_FAILED` | 412 | Read the current ETag and review the change before submitting a new command. |
 | `VALIDATION_FAILED` | 422 | Correct the reported content or prerequisite. Use the available validation diagnostics. |
 | `UNSUPPORTED_PROFILE` | 422 | Select a profile supported by this deployment. Do not relabel incompatible content. |
-| `PUBLICATION_NOT_READY` | 422 | Inspect candidate validation, release eligibility and active publication state. ARD reads return 503 when their publication is unavailable. |
+| `PUBLICATION_NOT_READY` | 422 | Inspect candidate validation, release eligibility and active publication state. A discovery manifest returns this code with HTTP 503 when its active snapshot fails validation. If the host has no active snapshot, the manifest returns 404 `NOT_FOUND`. |
 | `AUDIT_EXPORT_RANGE_TOO_LARGE` | 422 | Narrow the export range. Preserve the documented ordering and verification procedure. |
 | `WORK_LIMIT_EXCEEDED` | 422 | Reduce the work through the operation's documented workflow. Pagination alone may not reduce construction work. |
 | `DEPENDENCY_UNAVAILABLE` | 503 | Inspect readiness, the affected dependency and any `Retry-After` header. Reconcile uncertain commands before another write. |

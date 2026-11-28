@@ -32,7 +32,7 @@ services:
     restart: "no"
   api:
     environment:
-      CATALOG_DATABASE_DSN: postgres://catalog_api:catalog-api@${CATALOG_FUNCTIONAL_BACKUP_DATABASE:-postgres}:5432/catalog?sslmode=disable
+      CATALOG_DATABASE_DSN: postgres://catalog_api:catalog-api@${CATALOG_FUNCTIONAL_BACKUP_DATABASE:-postgres}:5432/${CATALOG_FUNCTIONAL_BACKUP_DBNAME:-catalog}?sslmode=disable
       # Keep the initial and restored API's reported fallback identical.
       CATALOG_WORKER_SOURCE_MAINTENANCE_INTERVAL: 1h
       CATALOG_DEMO_ARCHIVES: '{"origin":"https://${CATALOG_FUNCTIONAL_ARCHIVE_IP:?}:8443","trustBundleFile":"/config/archives-cert.pem","allowlistFile":"/config/archives-allowlist.json"}'
@@ -41,7 +41,7 @@ services:
       - ${CATALOG_FUNCTIONAL_FIXTURE_DIRECTORY:?}/archives/allowlist.json:/config/archives-allowlist.json:ro
   worker:
     environment:
-      CATALOG_DATABASE_DSN: postgres://catalog_worker:catalog-worker@${CATALOG_FUNCTIONAL_BACKUP_DATABASE:-postgres}:5432/catalog?sslmode=disable
+      CATALOG_DATABASE_DSN: postgres://catalog_worker:catalog-worker@${CATALOG_FUNCTIONAL_BACKUP_DATABASE:-postgres}:5432/${CATALOG_FUNCTIONAL_BACKUP_DBNAME:-catalog}?sslmode=disable
       CATALOG_WORKER_SOURCE_MAINTENANCE_INTERVAL: 1h
       CATALOG_DEMO_ARCHIVES: '{"origin":"https://${CATALOG_FUNCTIONAL_ARCHIVE_IP:?}:8443","trustBundleFile":"/config/archives-cert.pem","allowlistFile":"/config/archives-allowlist.json"}'
     volumes:

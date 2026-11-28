@@ -714,7 +714,7 @@ def compose_environment(base, suffix, fixture):
         selected["CATALOG_FUNCTIONAL_REPLICATION_PASSWORD"] = secrets.token_hex(24)
         selected["COMPOSE_PROFILES"] = ""
     if base.get("CATALOG_FUNCTIONAL_PROFILE") in BACKUP_PROFILES:
-        selected.update(COMPOSE_PROFILES="", CATALOG_FUNCTIONAL_BACKUP_DATABASE="postgres",
+        selected.update(COMPOSE_PROFILES="", CATALOG_FUNCTIONAL_BACKUP_DATABASE="postgres", CATALOG_FUNCTIONAL_BACKUP_DBNAME="catalog",
                         CATALOG_FUNCTIONAL_WEBHOOK_ENABLED="true")
     if base.get("CATALOG_FUNCTIONAL_PROFILE") == "webhooks":
         selected.update(CATALOG_FUNCTIONAL_REPORT_UID=str(os.getuid()), CATALOG_FUNCTIONAL_REPORT_GID=str(os.getgid()))
