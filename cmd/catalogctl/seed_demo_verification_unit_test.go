@@ -75,8 +75,8 @@ func demoDiscoveryDocuments(r demoReceipt) (publication.ARDManifest, publication
 	aiCatalog := publication.AICatalog{}
 	search := catalog.CatalogSearchResponse{}
 	for _, item := range r.Items[:3] {
-		manifest.Entries = append(manifest.Entries, publication.Entry{Identifier: item.Identifier})
-		aiCatalog.Entries = append(aiCatalog.Entries, publication.AICatalogEntry{Identifier: item.Identifier})
+		manifest.Entries = append(manifest.Entries, publication.Entry{Identifier: item.Identifier, Version: "1.0.0"})
+		aiCatalog.Entries = append(aiCatalog.Entries, publication.AICatalogEntry{Identifier: item.Identifier, Version: "1.0.0"})
 		search.Items = append(search.Items, catalog.CatalogSearchResult{Identifier: item.Identifier, Kind: item.Kind, Local: new((catalog.CatalogRecord{
 			Release:  catalog.ListingRelease{ID: item.ReleaseID},
 			Evidence: catalog.EvidenceSet{LegalRights: catalog.LegalRightsSummary{State: catalog.LegalRightsNotAssessed}},
@@ -101,8 +101,8 @@ func demoVerificationResponses(t *testing.T, r demoReceipt) []smokeClientStep {
 			steps = append(steps, step)
 		}
 	}
-	add("snapshot", "/api/v1/publication/snapshots/"+r.SnapshotID+"?host=catalog.invalid", "local-admin", map[string]any{"id": r.SnapshotID, "tenantId": demoTenant, "host": "catalog.invalid", "state": "active", "audience": "anonymous"})
 	manifest, aiCatalog, search := demoDiscoveryDocuments(r)
+	add("snapshot", "/api/v1/publication/snapshots/"+r.SnapshotID+"?host=catalog.invalid", "local-admin", publication.Snapshot{ID: r.SnapshotID, TenantID: demoTenant, Host: "catalog.invalid", State: publication.SnapshotActive, Audience: publication.AudienceAnonymous, ARD: manifest, AICatalog: aiCatalog})
 	add("ARD", "/.well-known/ard.json", "", manifest)
 	add("AI Catalog", "/.well-known/ai-catalog.json", "", aiCatalog)
 	steps = append(steps, smokeClientStep{name: "search", method: "POST", path: "/api/v1/catalog/search", token: "local-reader", status: 200, body: demoUnitJSON(t, search)})
@@ -245,12 +245,16 @@ func TestVerifyDemoRequiresConsistentDiscovery(t *testing.T) {
 			case "domains", "approvedPublicationDomains":
 				body[field] = []string{"other.catalog.invalid"}
 			}
-			cases = append(cases, rejection{step.name + " " + field, step.name, demoUnitJSON(t, body), "fixture field " + field + " differs"})
+			want := "fixture field " + field + " differs"
+			if step.name == "snapshot" {
+				want = "active demo snapshot differs"
+			}
+			cases = append(cases, rejection{step.name + " " + field, step.name, demoUnitJSON(t, body), want})
 		}
 	}
-	for _, fault := range []string{"ARD count", "ARD excess", "Registry absent", "ARD duplicate", "ARD draft", "ARD pending", "AI count", "AI excess", "AI duplicate", "AI draft", "AI pending", "search count", "search excess", "search cursor", "search partial", "search local absent", "search release", "search identifier", "search kind", "search duplicate", "reordered"} {
+	for _, fault := range []string{"ARD count", "ARD excess", "Registry absent", "ARD duplicate", "ARD version", "ARD draft", "ARD pending", "AI count", "AI excess", "AI duplicate", "AI draft", "AI pending", "search count", "search excess", "search cursor", "search partial", "search local absent", "search release", "search identifier", "search kind", "search duplicate", "reordered"} {
 		manifest, aiCatalog, search := demoDiscoveryDocuments(r)
-		step, want := "ARD", "public discovery does not match demo lifecycle"
+		step, want := "ARD", "snapshot delivery differs"
 		var body any
 		switch fault {
 		case "ARD count":
@@ -262,11 +266,15 @@ func TestVerifyDemoRequiresConsistentDiscovery(t *testing.T) {
 		case "Registry absent":
 			manifest.Entries[0].Type = "application/json"
 			want = "public manifest must contain three Resources and the Registry"
+		case "ARD version":
+			manifest.Entries[1].Version = "2.0.1"
 		case "ARD duplicate":
 			manifest.Entries[1] = manifest.Entries[2]
 		case "ARD draft":
+			want = "public manifest must contain three Resources and the Registry"
 			manifest.Entries[0].Identifier = r.Items[3].Identifier
 		case "ARD pending":
+			want = "public manifest must contain three Resources and the Registry"
 			manifest.Entries[0].Identifier = r.Items[4].Identifier
 		case "AI count":
 			aiCatalog.Entries = aiCatalog.Entries[:2]
@@ -337,7 +345,7 @@ func TestVerifyDemoRequiresConsistentDiscovery(t *testing.T) {
 				}
 				steps[index].body = tc.body
 				// Membership comparisons require both manifests before deciding.
-				if tc.step == "ARD" && tc.want == "public discovery does not match demo lifecycle" {
+				if tc.step == "ARD" && tc.want == "snapshot delivery differs" {
 					index++
 				}
 				steps = steps[:index+1]

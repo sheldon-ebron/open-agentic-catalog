@@ -425,13 +425,16 @@ func TestExportBatchPartialFailureAndSharedDocuments(t *testing.T) {
 				t.Fatal(r)
 			}
 			if fault == "cancelled" || fault == "byte_limit" {
-				if r.Items[2].Outcome != "not_attempted" || calls != 2 {
+				if r.Items[1].Outcome != "failed" || r.Items[2].Outcome != "not_attempted" || calls != 2 {
 					t.Fatal(r, calls)
 				}
 			} else if calls != 3 {
 				t.Fatal("must continue independent failures", calls)
 			}
 			for i, item := range r.Items {
+				if item.Selection != items[i] {
+					t.Fatalf("result %d refers to %+v, want %+v", i, item.Selection, items[i])
+				}
 				raw, err := root.ReadFile(items[i].ReleaseID + "/native.json")
 				if item.Outcome == "complete" {
 					if err != nil || string(raw) != `{"large":9007199254740993,"decimal":1.200}` {

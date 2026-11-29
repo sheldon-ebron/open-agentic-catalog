@@ -12,6 +12,7 @@ import (
 	"os"
 	"path/filepath"
 	"reflect"
+	"slices"
 	"strings"
 	"sync"
 	"sync/atomic"
@@ -21,6 +22,7 @@ import (
 	"github.com/open-agentic-catalog/open-agentic-catalog/internal/catalog"
 	"github.com/open-agentic-catalog/open-agentic-catalog/internal/platform/config"
 	"github.com/open-agentic-catalog/open-agentic-catalog/internal/platform/demodata"
+	"github.com/open-agentic-catalog/open-agentic-catalog/internal/publication"
 	"github.com/open-agentic-catalog/open-agentic-catalog/test/demofixture"
 )
 
@@ -538,6 +540,14 @@ func (f *activationReadFault) verifyRetry(t *testing.T, path, base, origin strin
 	if _, err = os.Stat(journal); !os.IsNotExist(err) {
 		t.Fatal("verified activation recovery retained journal", err)
 	}
+	saved := readDemoRecoveryFile(t, path)
+	f.path.Store(&snapshotPath)
+	if _, err := run(); err == nil || !(strings.Contains(err.Error(), "owned snapshot state differs") || strings.Contains(err.Error(), "active demo snapshot differs")) || f.path.Load() != nil {
+		t.Fatal("completed receipt accepted a snapshot with the wrong audience", err)
+	}
+	if f.writes.Load() != before || !bytes.Equal(saved, readDemoRecoveryFile(t, path)) {
+		t.Fatal("rejected completed receipt changed stored state or issued a command")
+	}
 	return report.SnapshotID
 }
 
@@ -594,5 +604,134 @@ func TestConfiguredDemoActivationResponseBindsCommandPath(t *testing.T) {
 	})
 	if snapshotID == otherID || foreignReads.Load() != 0 {
 		t.Fatal("recovery followed the foreign snapshot ID")
+	}
+}
+
+// A committed candidate can have an unusable acknowledgement. Retrying must
+// recover that candidate from the Catalog before activating it.
+func TestDemoCandidateVersionRecovery(t *testing.T) {
+	const snapshots = "/api/v1/publication/snapshots"
+	const identifier = "urn:air:demo.catalog.example.com:demo:order-agent"
+	for _, profile := range []string{"minimal", "expanded", "configured"} {
+		t.Run(profile, func(t *testing.T) {
+			app, direct, origin, trust, _ := configuredDemoRuntime(t)
+			var corrupt atomic.Bool
+			var writes, activations, substitutions atomic.Int32
+			corrupt.Store(true)
+			server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+				if r.Method == http.MethodPost && r.URL.Path != "/api/v1/catalog/search" {
+					writes.Add(1)
+					if strings.HasSuffix(r.URL.Path, ":activate") {
+						activations.Add(1)
+					}
+				}
+				candidate := r.Method == http.MethodPost && r.URL.Path == snapshots
+				readback := r.Method == http.MethodGet && strings.HasPrefix(r.URL.Path, snapshots+"/")
+				public := r.Method == http.MethodGet && r.URL.Path == "/.well-known/ard.json"
+				if !corrupt.Load() || !(candidate || readback || public) {
+					app.HTTP.Handler().ServeHTTP(w, r)
+					return
+				}
+				reply := httptest.NewRecorder()
+				app.HTTP.Handler().ServeHTTP(reply, r)
+				var snapshot publication.Snapshot
+				manifest := &snapshot.ARD
+				var body any = &snapshot
+				if public {
+					body = manifest
+				}
+				if (reply.Code != http.StatusCreated && reply.Code != http.StatusOK) || json.Unmarshal(reply.Body.Bytes(), body) != nil {
+					t.Error("fixture did not receive the selected publication", reply.Code)
+					w.WriteHeader(http.StatusInternalServerError)
+					return
+				}
+				for i, entry := range manifest.Entries {
+					if entry.Identifier == identifier && entry.Version == "1.0.0" {
+						manifest.Entries[i].Version = "9.9.9"
+						substitutions.Add(1)
+					}
+				}
+				w.Header().Set("Content-Type", "application/json")
+				w.Header().Set("ETag", reply.Header().Get("ETag"))
+				w.WriteHeader(reply.Code)
+				if err := json.NewEncoder(w).Encode(body); err != nil {
+					t.Error(err)
+				}
+			}))
+			defer server.Close()
+			state := filepath.Join(canonicalTempDir(t), "receipt.json")
+			run := func() (demoReport, error) {
+				switch profile {
+				case "minimal":
+					return executeMinimalDemo(t.Context(), server.URL, state)
+				case "expanded":
+					return executeExpandedDemo(t.Context(), server.URL, state, origin, false)
+				default:
+					return executeConfiguredDemo(t.Context(), server.URL, state, origin, trust, false, demodata.DefaultPlan("minimal", origin))
+				}
+			}
+			if _, err := run(); err == nil || !strings.Contains(err.Error(), "snapshot delivery differs") || activations.Load() != 0 || substitutions.Load() != 1 {
+				t.Fatalf("bad candidate: err=%v, activations=%d, substitutions=%d", err, activations.Load(), substitutions.Load())
+			}
+			client := &smokeHTTPClient{baseURL: direct.URL, client: direct.Client(), safeErrors: true}
+			ids, err := demoPageIDs(t.Context(), client, snapshots+"?host=127.0.0.1", 10)
+			if err != nil || len(ids) != 1 {
+				t.Fatal("expected exactly one committed snapshot", ids, err)
+			}
+			detail := snapshots + "/" + ids[0] + "?host=127.0.0.1"
+			checkState := func(want publication.SnapshotState) {
+				t.Helper()
+				record, err := demoGet[publication.Snapshot](t.Context(), client, detail)
+				if err != nil || record.ID != ids[0] || record.State != want {
+					t.Fatalf("stored snapshot %q state %q, want %q: %v", record.ID, record.State, want, err)
+				}
+			}
+			checkState(publication.SnapshotCandidate)
+			if _, err := os.Stat(state); !os.IsNotExist(err) {
+				t.Fatal("rejected candidate produced a receipt", err)
+			}
+			// The embedded minimal loader has no recovery journal.
+			if profile == "minimal" {
+				return
+			}
+			p, exists, err := readDemoProgress(state+".progress", server.URL, origin)
+			if err != nil || !exists || len(p.Steps) == 0 {
+				t.Fatal("missing progress", err)
+			}
+			last := p.Steps[len(p.Steps)-1]
+			if last.Path != snapshots || len(last.Response) != 0 {
+				t.Fatal("journal acknowledged unverified candidate")
+			}
+			before := writes.Load()
+			if _, err := run(); err == nil || !strings.Contains(err.Error(), "snapshot delivery differs") || substitutions.Load() != 2 || writes.Load() != before || !bytes.Equal(p.diskBytes, readDemoRecoveryFile(t, state+".progress")) {
+				t.Fatal("bad recovery GET changed the journal or issued writes", err)
+			}
+			corrupt.Store(false)
+			report, err := run()
+			if err != nil || report.Status != "resumed" || report.SnapshotID != ids[0] || writes.Load() != before+1 || activations.Load() != 1 {
+				t.Fatalf("retry: status=%s snapshot=%s extra writes=%d activations=%d err=%v", report.Status, report.SnapshotID, writes.Load()-before, activations.Load(), err)
+			}
+			checkState(publication.SnapshotActive)
+			receipt, exists, err := readDemoReceipt(state, server.URL)
+			if err != nil || !exists || receipt.SnapshotID != ids[0] {
+				t.Fatal("receipt did not retain the recovered snapshot", err)
+			}
+			if _, err := os.Stat(state + ".progress"); !os.IsNotExist(err) {
+				t.Fatal("verified load retained journal", err)
+			}
+			// A matching active snapshot and public feed can both advertise the
+			// wrong version. The original input remains the authority on rerun.
+			corrupt.Store(true)
+			saved := readDemoRecoveryFile(t, state)
+			viaProxy := &smokeHTTPClient{baseURL: server.URL, client: server.Client(), safeErrors: true}
+			feed, err := demoExchange[publication.ARDManifest](t.Context(), viaProxy, http.MethodGet, "/.well-known/ard.json", "", "", "", nil, http.StatusOK)
+			if err != nil || !slices.ContainsFunc(feed.Entries, func(e publication.Entry) bool { return e.Identifier == identifier && e.Version == "9.9.9" }) {
+				t.Fatal("public read did not expose the injected version", err)
+			}
+			before = writes.Load()
+			if _, err := run(); err == nil || !strings.Contains(err.Error(), "snapshot delivery differs") || writes.Load() != before || !bytes.Equal(saved, readDemoRecoveryFile(t, state)) {
+				t.Fatal("completed receipt accepted incorrect publication or changed state", err)
+			}
+		})
 	}
 }

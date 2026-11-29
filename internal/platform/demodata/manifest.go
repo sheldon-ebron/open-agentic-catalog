@@ -124,6 +124,12 @@ func validKey(key string) bool { return catalog.ValidSkillName(key) }
 func boundedText(s string, maximum int) bool {
 	return strings.TrimSpace(s) != "" && len(s) <= maximum && utf8.ValidString(s) && !strings.ContainsRune(s, 0)
 }
+
+// Names and version labels must round-trip unchanged through the API.
+func validExactText(s string, maximum int) bool {
+	return s != "" && s == strings.TrimSpace(s) && utf8.ValidString(s) && !strings.ContainsRune(s, 0) && utf8.RuneCountInString(s) <= maximum
+}
+
 func manifestError() error { return errors.New("invalid sample manifest, asset or selected profile") }
 
 // Load reads one snapshot beneath the selected manifest directory. It never fetches URLs.
@@ -280,13 +286,13 @@ func prepareManifest(assets fs.FS, m Manifest, profile, origin string) (Plan, er
 	pub := map[string]Publisher{}
 	pubNames := map[string]bool{}
 	for _, n := range m.Namespaces {
-		if !validKey(n.Key) || !boundedText(n.DisplayName, 256) || ns[n.Key] {
+		if !validKey(n.Key) || !validExactText(n.DisplayName, 160) || ns[n.Key] {
 			return Plan{}, manifestError()
 		}
 		ns[n.Key] = true
 	}
 	for _, p := range m.Publishers {
-		if !validKey(p.Key) || !boundedText(p.DisplayName, 256) || len(p.Domains) == 0 || len(p.Domains) > 8 || pub[p.Key].Key != "" || pubNames[p.DisplayName] {
+		if !validKey(p.Key) || !validExactText(p.DisplayName, 160) || len(p.Domains) == 0 || len(p.Domains) > 8 || pub[p.Key].Key != "" || pubNames[p.DisplayName] {
 			return Plan{}, manifestError()
 		}
 		seenDomains := map[string]bool{}
@@ -303,7 +309,7 @@ func prepareManifest(assets fs.FS, m Manifest, profile, origin string) (Plan, er
 	ids := map[string]bool{}
 	total := 0
 	for _, r := range m.Resources {
-		if !validKey(r.Key) || all[r.Key].Resource.Key != "" || !r.Kind.Valid() || !boundedText(r.Name, 256) || !boundedText(r.Description, 4000) || !ns[r.Namespace] || pub[r.Publisher].Key == "" || !boundedText(r.Version, 128) || !slices.Contains([]string{"published", "draft", "pending_review"}, r.State) || !slices.Contains([]string{"synthetic", "adapted", "upstream"}, r.Origin) || !r.Listing.Visibility.Valid() || !boundedText(r.Listing.License, 256) || len(r.Listing.Tags) > 32 || len(r.Listing.RepresentativeQueries) > 8 || ids[r.Identifier] {
+		if !validKey(r.Key) || all[r.Key].Resource.Key != "" || !r.Kind.Valid() || !validExactText(r.Name, 160) || !boundedText(r.Description, 4000) || !ns[r.Namespace] || pub[r.Publisher].Key == "" || !validExactText(r.Version, 128) || !slices.Contains([]string{"published", "draft", "pending_review"}, r.State) || !slices.Contains([]string{"synthetic", "adapted", "upstream"}, r.Origin) || !r.Listing.Visibility.Valid() || !boundedText(r.Listing.License, 256) || len(r.Listing.Tags) > 32 || len(r.Listing.RepresentativeQueries) > 8 || ids[r.Identifier] {
 			return Plan{}, manifestError()
 		}
 		identifier, e := catalog.ParseAIRIdentifier(r.Identifier)
@@ -467,17 +473,12 @@ func prepareResource(assets fs.FS, r Resource, origin string) (PreparedResource,
 		return PreparedResource{}, manifestError()
 	}
 	result := PreparedResource{Resource: r, BodyDigest: digest(raw)}
+	var validation catalog.ValidationResult
 	if r.Kind == catalog.KindPlugin {
 		if !packageInput || source.MediaType != catalog.PluginMediaZIP || len(raw) > demoarchive.MaxArchiveBytes || source.Handoff != nil {
 			return PreparedResource{}, manifestError()
 		}
-		inspection := adapter.InspectPlugin(context.Background(), source.MediaType, raw, catalog.DefaultDiagnosticLimits())
-		for _, f := range inspection.Findings {
-			if f.Severity == catalog.SeverityError {
-				return PreparedResource{}, manifestError()
-			}
-			result.Warnings = append(result.Warnings, f.Code)
-		}
+		validation = adapter.InspectPlugin(context.Background(), source.MediaType, raw, catalog.DefaultDiagnosticLimits())
 		if origin != "" && demoarchive.ValidateOrigin(origin) != nil {
 			return PreparedResource{}, manifestError()
 		}
@@ -506,13 +507,14 @@ func prepareResource(assets fs.FS, r Resource, origin string) (PreparedResource,
 				rep.Content = string(raw)
 			}
 		}
-		validation := adapter.NewRegistry().Validate(context.Background(), r.Kind, rep)
-		for _, f := range validation.Findings {
-			if f.Severity == catalog.SeverityError {
-				return PreparedResource{}, manifestError()
-			}
-			result.Warnings = append(result.Warnings, f.Code)
+		validation = adapter.NewRegistry().Validate(context.Background(), r.Kind, rep)
+	}
+	validation.CheckNativeVersion(r.Version)
+	for _, f := range validation.Findings {
+		if f.Severity == catalog.SeverityError {
+			return PreparedResource{}, manifestError()
 		}
+		result.Warnings = append(result.Warnings, f.Code)
 	}
 	result.Representation = rep
 	// Check the actual base64/JSON envelope, not just unencoded native bytes.

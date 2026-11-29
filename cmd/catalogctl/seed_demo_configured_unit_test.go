@@ -351,18 +351,28 @@ func TestConfiguredKnownReceiptAdoption(t *testing.T) {
 }
 func TestConfiguredSnapshotSkillDelivery(t *testing.T) {
 	r, p := configuredUnitReceipt(t)
+	// Each published entry must use its own manifest version.
+	for i := range p.Resources {
+		if p.Resources[i].Resource.Key == "order-agent" {
+			p.Resources[i].Resource.Version = "2.3.1"
+		}
+	}
 	snapshot := publication.Snapshot{}
 	for _, item := range r.Items {
 		if item.State == "published" {
-			snapshot.ARD.Entries = append(snapshot.ARD.Entries, publication.Entry{Identifier: item.Identifier})
-			snapshot.AICatalog.Entries = append(snapshot.AICatalog.Entries, publication.AICatalogEntry{Identifier: item.Identifier})
+			version := "1.0.0"
+			if item.Key == "order-agent" {
+				version = "2.3.1"
+			}
+			snapshot.ARD.Entries = append(snapshot.ARD.Entries, publication.Entry{Identifier: item.Identifier, Version: version})
+			snapshot.AICatalog.Entries = append(snapshot.AICatalog.Entries, publication.AICatalogEntry{Identifier: item.Identifier, Version: version})
 		}
 	}
-	if err := verifyConfiguredSnapshot(snapshot, r, p); err != nil {
+	if err := verifyDemoSnapshot(snapshot, r, p); err != nil {
 		t.Fatal(err)
 	}
-	for _, document := range []string{"ARD", "AI Catalog", "input"} {
-		t.Run("missing-"+document, func(t *testing.T) {
+	for _, document := range []string{"ARD", "AI Catalog", "input", "wrong ARD version", "missing AI version", "extra ARD version"} {
+		t.Run(document, func(t *testing.T) {
 			s, plan := snapshot, p
 			want := "seed-demo: snapshot delivery differs for sample: " + r.Items[0].Key
 			switch document {
@@ -370,11 +380,21 @@ func TestConfiguredSnapshotSkillDelivery(t *testing.T) {
 				s.ARD.Entries = s.ARD.Entries[1:]
 			case "AI Catalog":
 				s.AICatalog.Entries = s.AICatalog.Entries[1:]
+			case "wrong ARD version":
+				s.ARD.Entries = slices.Clone(s.ARD.Entries)
+				s.ARD.Entries[0].Version = "2.3.0"
+			case "missing AI version":
+				s.AICatalog.Entries = slices.Clone(s.AICatalog.Entries)
+				s.AICatalog.Entries[0].Version = ""
+			case "extra ARD version":
+				other := s.ARD.Entries[0]
+				other.Version = "2.3.0"
+				s.ARD.Entries = append(slices.Clone(s.ARD.Entries), other)
 			case "input":
 				plan.Resources = nil
 				want = "seed-demo: missing snapshot input"
 			}
-			if err := verifyConfiguredSnapshot(s, r, plan); err == nil || err.Error() != want {
+			if err := verifyDemoSnapshot(s, r, plan); err == nil || err.Error() != want {
 				t.Fatalf("snapshot guard: %v; want %q", err, want)
 			}
 		})
@@ -393,7 +413,7 @@ func TestConfiguredSnapshotSkillDelivery(t *testing.T) {
 	prepared.Representation.PackageData = []byte("archive")
 	p.Resources = append(p.Resources, prepared)
 	snapshot = publication.Snapshot{Exclusions: []publication.Exclusion{{ResourceID: item.ResourceID, Reasons: []string{"PUBLIC_DELIVERY_FORM_REQUIRED"}}}}
-	if err := verifyConfiguredSnapshot(snapshot, r, p); err != nil {
+	if err := verifyDemoSnapshot(snapshot, r, p); err != nil {
 		t.Fatal(err)
 	}
 	for _, fault := range []string{"missing", "resource", "reason", "ard", "ai"} {
@@ -414,7 +434,7 @@ func TestConfiguredSnapshotSkillDelivery(t *testing.T) {
 				s.AICatalog.Entries = []publication.AICatalogEntry{{Identifier: item.Identifier}}
 				want = "seed-demo: snapshot delivery differs for sample: " + item.Key
 			}
-			if err := verifyConfiguredSnapshot(s, r, p); err == nil || err.Error() != want {
+			if err := verifyDemoSnapshot(s, r, p); err == nil || err.Error() != want {
 				t.Fatalf("package-only guard: %v; want %q", err, want)
 			}
 		})
@@ -422,7 +442,7 @@ func TestConfiguredSnapshotSkillDelivery(t *testing.T) {
 	snapshot.Exclusions = nil
 	for _, visibility := range []catalog.Visibility{catalog.VisibilityPrivate, catalog.VisibilityTenant} {
 		p.Resources[0].Resource.Listing.Visibility = visibility
-		if err := verifyConfiguredSnapshot(snapshot, r, p); err != nil {
+		if err := verifyDemoSnapshot(snapshot, r, p); err != nil {
 			t.Fatal("non-public Skill must not require public delivery exclusion", err)
 		}
 	}

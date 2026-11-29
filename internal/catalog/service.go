@@ -65,6 +65,13 @@ type ValidationResult struct {
 	Handoff         *SkillHandoff
 }
 
+// CheckNativeVersion adds a finding when a representation declares a different version.
+func (r *ValidationResult) CheckNativeVersion(label string) {
+	if native, _ := r.NormalizedFacts["version"].(string); native != "" && native != label {
+		r.Findings = append(r.Findings, Finding{Code: "NATIVE_VERSION_MISMATCH", Severity: SeverityError, Path: "/version", Message: "The representation version must match the Catalog version label."})
+	}
+}
+
 // RepresentationValidator checks supplied metadata or package bytes without
 // executing content. Findings are structural evidence, not publisher trust,
 // rights assessment or permission to invoke the resource.
@@ -1079,9 +1086,7 @@ func (s *Service) buildVersionRevision(ctx context.Context, actor identity.Actor
 		if err := ctx.Err(); err != nil {
 			return VersionRevision{}, EvidenceSet{}, nil, err
 		}
-		if nativeVersion, ok := validation.NormalizedFacts["version"].(string); ok && nativeVersion != "" && nativeVersion != expectedVersion {
-			validation.Findings = append(validation.Findings, Finding{Code: "NATIVE_VERSION_MISMATCH", Severity: SeverityError, Path: "/version", Message: "The representation version must match the Catalog version label."})
-		}
+		validation.CheckNativeVersion(expectedVersion)
 		validation.Findings = s.boundFindings(validation.Findings)
 		profile := validation.ProfileID
 		if profile == "" {
@@ -1364,9 +1369,7 @@ func (s *Service) revalidateStoredRevision(ctx context.Context, tenantID string,
 				validation.Findings = append(validation.Findings, Finding{Code: "UNKNOWN_PROPERTIES_CHANGED", Severity: SeverityError, Path: "/unknownProperties", Message: "Current validation preserves a different unknown-property projection; create a new VersionRevision."})
 			}
 		}
-		if nativeVersion, ok := validation.NormalizedFacts["version"].(string); ok && nativeVersion != "" && nativeVersion != versionLabel {
-			validation.Findings = append(validation.Findings, Finding{Code: "NATIVE_VERSION_MISMATCH", Severity: SeverityError, Path: "/version", Message: "The representation version must match the Catalog version label."})
-		}
+		validation.CheckNativeVersion(versionLabel)
 		currentValidationState := "valid"
 		for _, finding := range validation.Findings {
 			if finding.Severity == SeverityError {

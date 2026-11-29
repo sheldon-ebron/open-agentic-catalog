@@ -487,6 +487,11 @@ func qualifyExportBatchSignal(t *testing.T, parent context.Context, binary strin
 	if err != nil || json.Unmarshal(raw, &saved) != nil || !bytes.Equal(importTestJSON(t, saved), importTestJSON(t, report)) {
 		t.Fatal("SIGTERM did not preserve the final report", err)
 	}
+	for i, id := range []string{exportReleaseID, exportRepID, "00000000-0000-7000-8000-000000000099"} {
+		if report.Items[i].Selection.ReleaseID != id || saved.Items[i].Selection.ReleaseID != id {
+			t.Fatalf("SIGTERM row %d: stdout %q, saved %q, want %q", i, report.Items[i].Selection.ReleaseID, saved.Items[i].Selection.ReleaseID, id)
+		}
+	}
 	if _, err := os.Stat(filepath.Join(directory, exportReleaseID, "export.json")); err != nil {
 		t.Fatal("SIGTERM lost completed files", err)
 	}
@@ -517,7 +522,8 @@ func TestExportBatchCancellationRetainsReport(t *testing.T) {
 		t.Fatal("cancelled batch lost progress/report", err, output.String())
 	}
 	raw, err := os.ReadFile(filepath.Join(directory, "batch.json")) // #nosec G304 -- owned temporary batch output and fixed report filename.
-	if err != nil || json.Unmarshal(raw, &report) != nil || report.Complete {
+	var saved exportBatchReport
+	if err != nil || json.Unmarshal(raw, &saved) != nil || !bytes.Equal(importTestJSON(t, saved), importTestJSON(t, report)) {
 		t.Fatal("cancelled batch report was not saved", err)
 	}
 	if _, err := os.Stat(filepath.Join(directory, exportReleaseID, "export.json")); err != nil {

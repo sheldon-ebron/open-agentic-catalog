@@ -17,6 +17,7 @@ import (
 
 	"github.com/open-agentic-catalog/open-agentic-catalog/internal/catalog"
 	"github.com/open-agentic-catalog/open-agentic-catalog/internal/identity"
+	"github.com/open-agentic-catalog/open-agentic-catalog/internal/platform/demodata"
 	"github.com/open-agentic-catalog/open-agentic-catalog/internal/publication"
 	"github.com/open-agentic-catalog/open-agentic-catalog/internal/safeerr"
 )
@@ -199,8 +200,7 @@ func executeExpandedDemo(ctx context.Context, baseURL, stateFile, origin string,
 			return demoReport{}, recoveryErr
 		}
 		if found {
-			pending.Response, pending.ResponseETag = recovered.Body, recovered.Header.Get("ETag")
-			if err = p.save(); err != nil {
+			if err = p.acknowledge(pending, recovered); err != nil {
 				return demoReport{}, err
 			}
 			p.index = 0
@@ -343,7 +343,7 @@ func populateExpandedDemo(ctx context.Context, c *smokeHTTPClient, p *demoProgre
 	}
 	r.SnapshotID = snapshot.ID
 	// Verify every owned release is present without dropping unrelated eligible releases.
-	if err = verifyExpandedSnapshot(snapshot, r); err != nil {
+	if err = verifyDemoSnapshot(snapshot, r, demodata.DefaultPlan("expanded", r.ArchiveOrigin)); err != nil {
 		return r, err
 	}
 	_, err = demoExchange[publication.Snapshot](ctx, c, "POST", "/api/v1/publication/snapshots/"+snapshot.ID+":activate", "local-publisher", expandedDemoID+"-activate", etag, map[string]any{"host": host, "reason": "Publish twelve independently reviewed demo resources"}, 200)
@@ -376,17 +376,6 @@ func verifyDemoParents(ctx context.Context, c *smokeHTTPClient, r demoReceipt) e
 	return demoExpect(ctx, c, "/api/v1/publishers/"+r.PublisherID, map[string]any{"id": r.PublisherID, "tenantId": demoTenant, "displayName": demoPublisherName(), "domains": []string{demoDomain}, "approvedPublicationDomains": []string{demoDomain}, "revision": 2})
 }
 
-func verifyExpandedSnapshot(snapshot publication.Snapshot, r demoReceipt) error {
-	for _, item := range r.Items {
-		ard := slices.ContainsFunc(snapshot.ARD.Entries, func(e publication.Entry) bool { return e.Identifier == item.Identifier })
-		ai := slices.ContainsFunc(snapshot.AICatalog.Entries, func(e publication.AICatalogEntry) bool { return e.Identifier == item.Identifier })
-		if ard != (item.State == "published") || ai != ard {
-			return safeerr.New("seed-demo: snapshot membership differs from reviewed demo release: " + item.Key)
-		}
-	}
-	return nil
-}
-
 func verifyExpandedDemo(ctx context.Context, c *smokeHTTPClient, r demoReceipt) error {
 	if err := validateExpandedReceipt(r, c.baseURL); err != nil {
 		return err
@@ -399,10 +388,10 @@ func verifyExpandedDemo(ctx context.Context, c *smokeHTTPClient, r demoReceipt) 
 	if err != nil {
 		return err
 	}
-	if snapshot.ID != r.SnapshotID || snapshot.State != publication.SnapshotActive || snapshot.TenantID != demoTenant || snapshot.Host != u.Hostname() {
+	if snapshot.ID != r.SnapshotID || !demoSnapshotInScope(snapshot, u.Hostname(), publication.SnapshotActive) {
 		return safeerr.New("seed-demo: active demo snapshot differs")
 	}
-	if err = verifyExpandedSnapshot(snapshot, r); err != nil {
+	if err = verifyDemoSnapshot(snapshot, r, demodata.DefaultPlan("expanded", r.ArchiveOrigin)); err != nil {
 		return err
 	}
 	manifest, err := demoExchange[publication.ARDManifest](ctx, c, "GET", "/.well-known/ard.json", "", "", "", nil, 200)

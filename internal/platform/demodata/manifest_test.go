@@ -242,17 +242,45 @@ func TestManifestStrictYAML(t *testing.T) {
 		})
 	}
 }
+func TestManifestNamesAndVersionUseUnicodeCodePoints(t *testing.T) {
+	m, assets := manifestFixture(t)
+	name := "A " + strings.Repeat("界", 158)
+	m.Namespaces[0].DisplayName, m.Publishers[0].DisplayName, m.Resources[0].Name = name, name, name
+	for i := range m.Resources {
+		if m.Resources[i].Key != "order-skill" {
+			continue
+		}
+		// This Skill declares no native version. Only the label bound applies.
+		m.Resources[i].Version = strings.Repeat("界", 128)
+		if _, err := fixtureDecode(t, m, assets); err != nil {
+			t.Fatalf("valid multibyte names or version refused: %v", err)
+		}
+		m.Resources[i].Version = "1.0.0 "
+		if _, err := fixtureDecode(t, m, assets); err == nil {
+			t.Fatal("padded version accepted")
+		}
+		return
+	}
+	t.Fatal("missing order-skill fixture")
+}
+
 func TestManifestReferencesAndControls(t *testing.T) {
 	m, assets := manifestFixture(t)
 	if _, err := fixtureDecode(t, m, assets); err != nil {
 		t.Fatal("valid admission control", err)
 	}
 	for name, mutate := range map[string]func(*Manifest){
-		"empty revision":   func(m *Manifest) { m.Revision = " " },
-		"empty resources":  func(m *Manifest) { m.Resources = []Resource{} },
-		"empty namespaces": func(m *Manifest) { m.Namespaces = []Namespace{} },
-		"empty publishers": func(m *Manifest) { m.Publishers = []Publisher{} },
-		"empty profiles":   func(m *Manifest) { m.Profiles = map[string][]string{} },
+		"long namespace name":   func(m *Manifest) { m.Namespaces[0].DisplayName = strings.Repeat("n", 161) },
+		"padded namespace name": func(m *Manifest) { m.Namespaces[0].DisplayName = "Namespace " },
+		"long publisher name":   func(m *Manifest) { m.Publishers[0].DisplayName = strings.Repeat("p", 161) },
+		"padded publisher name": func(m *Manifest) { m.Publishers[0].DisplayName = " Publisher" },
+		"long resource name":    func(m *Manifest) { m.Resources[0].Name = strings.Repeat("r", 161) },
+		"padded resource name":  func(m *Manifest) { m.Resources[0].Name = "Resource\t" },
+		"empty revision":        func(m *Manifest) { m.Revision = " " },
+		"empty resources":       func(m *Manifest) { m.Resources = []Resource{} },
+		"empty namespaces":      func(m *Manifest) { m.Namespaces = []Namespace{} },
+		"empty publishers":      func(m *Manifest) { m.Publishers = []Publisher{} },
+		"empty profiles":        func(m *Manifest) { m.Profiles = map[string][]string{} },
 		"invalid namespace key": func(m *Manifest) {
 			previous := m.Namespaces[0].Key
 			m.Namespaces[0].Key = "../namespace"
@@ -282,19 +310,21 @@ func TestManifestReferencesAndControls(t *testing.T) {
 		"unnormalized publisher domain": func(m *Manifest) {
 			m.Publishers[0].Domains = append(m.Publishers[0].Domains, "DEMO.catalog.example.com")
 		},
-		"invalid profile key":        func(m *Manifest) { m.Profiles["../profile"] = []string{"order-agent"} },
-		"empty unselected profile":   func(m *Manifest) { m.Profiles["unused"] = []string{} },
-		"empty name":                 func(m *Manifest) { m.Resources[0].Name = " " },
-		"empty description":          func(m *Manifest) { m.Resources[0].Description = " " },
-		"empty version":              func(m *Manifest) { m.Resources[0].Version = " " },
-		"empty license":              func(m *Manifest) { m.Resources[0].Listing.License = " " },
-		"empty tag":                  func(m *Manifest) { m.Resources[0].Listing.Tags = []string{" "} },
-		"empty category":             func(m *Manifest) { m.Resources[0].Listing.Categories = []string{" "} },
-		"category NUL":               func(m *Manifest) { m.Resources[0].Listing.Categories = []string{"a\x00b"} },
-		"category length":            func(m *Manifest) { m.Resources[0].Listing.Categories = []string{strings.Repeat("🙂", 81)} },
-		"category count":             func(m *Manifest) { m.Resources[0].Listing.Categories = make([]string, 17) },
-		"empty query":                func(m *Manifest) { m.Resources[0].Listing.RepresentativeQueries[0] = " " },
-		"insecure documentation URL": func(m *Manifest) { m.Resources[0].Listing.DocumentationURL = "http://docs.example.com" },
+		"invalid profile key":              func(m *Manifest) { m.Profiles["../profile"] = []string{"order-agent"} },
+		"empty unselected profile":         func(m *Manifest) { m.Profiles["unused"] = []string{} },
+		"empty name":                       func(m *Manifest) { m.Resources[0].Name = " " },
+		"empty description":                func(m *Manifest) { m.Resources[0].Description = " " },
+		"version differs from native card": func(m *Manifest) { m.Resources[0].Version = "2.3.1" },
+		"long version":                     func(m *Manifest) { m.Resources[0].Version = strings.Repeat("v", 129) },
+		"empty version":                    func(m *Manifest) { m.Resources[0].Version = " " },
+		"empty license":                    func(m *Manifest) { m.Resources[0].Listing.License = " " },
+		"empty tag":                        func(m *Manifest) { m.Resources[0].Listing.Tags = []string{" "} },
+		"empty category":                   func(m *Manifest) { m.Resources[0].Listing.Categories = []string{" "} },
+		"category NUL":                     func(m *Manifest) { m.Resources[0].Listing.Categories = []string{"a\x00b"} },
+		"category length":                  func(m *Manifest) { m.Resources[0].Listing.Categories = []string{strings.Repeat("🙂", 81)} },
+		"category count":                   func(m *Manifest) { m.Resources[0].Listing.Categories = make([]string, 17) },
+		"empty query":                      func(m *Manifest) { m.Resources[0].Listing.RepresentativeQueries[0] = " " },
+		"insecure documentation URL":       func(m *Manifest) { m.Resources[0].Listing.DocumentationURL = "http://docs.example.com" },
 		"missing body asset": func(m *Manifest) {
 			m.Resources[0].Representation.Inline = nil
 			m.Resources[0].Representation.File = "cards/missing.json"

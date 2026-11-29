@@ -314,7 +314,7 @@ func executeConfiguredDemo(ctx context.Context, base, state, origin, trustFile s
 		return demoReport{}, err
 	}
 	if exists && additions == 0 && r.Bindings != nil {
-		if err = verifyConfiguredDemo(ctx, c, r, plan, "active"); err != nil {
+		if err = verifyConfiguredDemo(ctx, c, r, plan, publication.SnapshotActive); err != nil {
 			return demoReport{}, err
 		}
 		// A crash after receipt replacement but before journal removal is complete,
@@ -378,7 +378,7 @@ func executeConfiguredDemo(ctx context.Context, base, state, origin, trustFile s
 	p.PlanDigest = binding
 	if !resumed {
 		if exists {
-			if err = verifyConfiguredDemo(ctx, c, r, plan, "active"); err != nil {
+			if err = verifyConfiguredDemo(ctx, c, r, plan, publication.SnapshotActive); err != nil {
 				return demoReport{}, err
 			}
 			p.Original = &r
@@ -409,8 +409,7 @@ func executeConfiguredDemo(ctx context.Context, base, state, origin, trustFile s
 			return demoReport{}, e
 		}
 		if found {
-			step.Response, step.ResponseETag = recovered.Body, recovered.Header.Get("ETag")
-			if err = p.save(); err != nil {
+			if err = p.acknowledge(step, recovered); err != nil {
 				return demoReport{}, err
 			}
 			p.index = 0
@@ -421,10 +420,10 @@ func executeConfiguredDemo(ctx context.Context, base, state, origin, trustFile s
 		}
 	}
 	if p.Original != nil {
-		oldState := "active"
+		oldState := publication.SnapshotActive
 		for _, step := range p.Steps {
 			if strings.HasSuffix(step.Path, ":activate") && len(step.Response) > 0 {
-				oldState = "retired"
+				oldState = publication.SnapshotRetired
 			}
 		}
 		if err = verifyConfiguredDemo(ctx, c, *p.Original, plan, oldState); err != nil {
@@ -446,7 +445,7 @@ func executeConfiguredDemo(ctx context.Context, base, state, origin, trustFile s
 		return demoReport{}, fmt.Errorf("seed-demo: incomplete; retain receipt/progress and rerun the same inputs: %w", err)
 	}
 	c.demoProgress = nil
-	if err = verifyConfiguredDemo(ctx, c, result, plan, "active"); err != nil {
+	if err = verifyConfiguredDemo(ctx, c, result, plan, publication.SnapshotActive); err != nil {
 		return demoReport{}, err
 	}
 	if err = replaceDemoFile(state, result, original, exists); err != nil {
@@ -659,7 +658,7 @@ func populateConfiguredDemo(ctx context.Context, c *smokeHTTPClient, p *demoProg
 		return r, err
 	}
 	r.SnapshotID = snapshot.ID
-	if err = verifyConfiguredSnapshot(snapshot, r, plan); err != nil {
+	if err = verifyDemoSnapshot(snapshot, r, plan); err != nil {
 		return r, err
 	}
 	_, err = demoExchange[publication.Snapshot](ctx, c, "POST", "/api/v1/publication/snapshots/"+snapshot.ID+":activate", "local-publisher", key+"-activate", etag, map[string]any{"host": host, "reason": "Publish independently reviewed local samples"}, 200)
@@ -716,7 +715,7 @@ func verifyConfiguredRecords(ctx context.Context, c *smokeHTTPClient, r demoRece
 	}
 	return nil
 }
-func verifyConfiguredDemo(ctx context.Context, c *smokeHTTPClient, r demoReceipt, plan demodata.Plan, state string) error {
+func verifyConfiguredDemo(ctx context.Context, c *smokeHTTPClient, r demoReceipt, plan demodata.Plan, state publication.SnapshotState) error {
 	if err := validateDemoReceipt(r, c.baseURL); err != nil {
 		return err
 	}
@@ -728,13 +727,13 @@ func verifyConfiguredDemo(ctx context.Context, c *smokeHTTPClient, r demoReceipt
 	if err != nil {
 		return err
 	}
-	if snapshot.ID != r.SnapshotID || string(snapshot.State) != state || snapshot.TenantID != demoTenant || snapshot.Host != u.Hostname() {
+	if snapshot.ID != r.SnapshotID || !demoSnapshotInScope(snapshot, u.Hostname(), state) {
 		return safeerr.New("seed-demo: owned snapshot state differs")
 	}
-	if err = verifyConfiguredSnapshot(snapshot, r, plan); err != nil {
+	if err = verifyDemoSnapshot(snapshot, r, plan); err != nil {
 		return err
 	}
-	if state == "active" {
+	if state == publication.SnapshotActive {
 		manifest, e := demoExchange[publication.ARDManifest](ctx, c, "GET", "/.well-known/ard.json", "", "", "", nil, 200)
 		if e != nil {
 			return e
@@ -802,8 +801,34 @@ func demoWireDigest(f demoFixture) (string, error) {
 	return fmt.Sprintf("sha256:%x", sha256.Sum256(raw)), err
 }
 
+// A local Listing contributes one current version per profile. An excluded
+// Resource must be absent even if the entry advertises a different version.
+func demoDeliveryMatches(snapshot publication.Snapshot, id, version string, published bool) bool {
+	var ard, ai int
+	for _, entry := range snapshot.ARD.Entries {
+		if entry.Identifier == id {
+			if !published || entry.Version != version {
+				return false
+			}
+			ard++
+		}
+	}
+	for _, entry := range snapshot.AICatalog.Entries {
+		if entry.Identifier == id {
+			if !published || entry.Version != version {
+				return false
+			}
+			ai++
+		}
+	}
+	if published {
+		return ard == 1 && ai == 1
+	}
+	return true
+}
+
 // Inspected Skill archives have authenticated metadata/handoff, no public delivery URL.
-func verifyConfiguredSnapshot(snapshot publication.Snapshot, r demoReceipt, plan demodata.Plan) error {
+func verifyDemoSnapshot(snapshot publication.Snapshot, r demoReceipt, plan demodata.Plan) error {
 	for _, item := range r.Items {
 		i := slices.IndexFunc(plan.Resources, func(p demodata.PreparedResource) bool { return p.Resource.Key == item.Key })
 		if i < 0 {
@@ -811,9 +836,7 @@ func verifyConfiguredSnapshot(snapshot publication.Snapshot, r demoReceipt, plan
 		}
 		packageOnly := len(plan.Resources[i].Representation.PackageData) > 0
 		want := item.State == "published" && !packageOnly && plan.Resources[i].Resource.Listing.Visibility == catalog.VisibilityPublic
-		ard := slices.ContainsFunc(snapshot.ARD.Entries, func(e publication.Entry) bool { return e.Identifier == item.Identifier })
-		ai := slices.ContainsFunc(snapshot.AICatalog.Entries, func(e publication.AICatalogEntry) bool { return e.Identifier == item.Identifier })
-		if ard != want || ai != want {
+		if !demoDeliveryMatches(snapshot, item.Identifier, plan.Resources[i].Resource.Version, want) {
 			return safeerr.New("seed-demo: snapshot delivery differs for sample: " + item.Key)
 		}
 		if item.State == "published" && packageOnly && plan.Resources[i].Resource.Listing.Visibility == catalog.VisibilityPublic && !slices.ContainsFunc(snapshot.Exclusions, func(e publication.Exclusion) bool {

@@ -659,3 +659,88 @@ func TestConfiguredDemoNonPublicSkillPackages(t *testing.T) {
 		t.Fatal("non-public package rerun mutated", err)
 	}
 }
+
+func TestConfiguredDemoNameAndVersionBeforeWrites(t *testing.T) {
+	_, server, origin, trust, writes := configuredDemoRuntime(t)
+	file := copyConfiguredSampleManifest(t)
+	raw, err := os.ReadFile(file) // #nosec G304 -- copy of the sample manifest in this test's private directory.
+	if err != nil {
+		t.Fatal(err)
+	}
+	manifest := decodeConfiguredSampleManifest(t, raw)
+	save := func() {
+		t.Helper()
+		raw, err := json.Marshal(manifest)
+		if err != nil {
+			t.Fatal(err)
+		}
+		if err := os.WriteFile(file, raw, 0600); err != nil {
+			t.Fatal(err)
+		} // #nosec G703 -- update the test's own sample copy.
+	}
+	state := filepath.Join(canonicalTempDir(t), "receipt.json")
+	args := []string{"seed-demo", "--sample-set", "minimal", "--data-file", file, "--base-url", server.URL, "--state-file", state, "--archive-origin", origin, "--archive-trust-file", trust}
+	order := slices.IndexFunc(manifest.Resources, func(r demodata.Resource) bool { return r.Key == "order-agent" })
+	if order < 0 {
+		t.Fatal("missing order-agent fixture")
+	}
+	name := strings.Repeat("界", 160)
+	version := strings.Repeat("版", 128)
+	client := &smokeHTTPClient{baseURL: server.URL, client: server.Client(), safeErrors: true}
+	for _, invalid := range []struct{ name, version string }{
+		{strings.Repeat("n", 161), "1.0.0"},
+		{name, "1.0.0 "},
+		{name, "2.3.1"}, // The unchanged native card still declares 1.0.0.
+	} {
+		manifest.Publishers[0].DisplayName, manifest.Resources[order].Version = invalid.name, invalid.version
+		save()
+		if _, err := demodata.Load(file, "minimal", origin); err == nil {
+			t.Error("offline preview accepted the invalid sample")
+		}
+		if err := runArgs(args); err == nil || !strings.Contains(err.Error(), "invalid YAML/profile/assets") || writes.Load() != 0 {
+			t.Fatalf("invalid manifest: err=%v writes=%d", err, writes.Load())
+		}
+		for _, path := range []string{state, state + ".progress"} {
+			if _, err := os.Stat(path); !os.IsNotExist(err) {
+				t.Fatalf("invalid manifest left state at %s: %v", path, err)
+			}
+		}
+		if ids, err := demoPageIDs(t.Context(), client, "/api/v1/namespaces", 20); err != nil || len(ids) != 0 {
+			t.Fatalf("unexpected Namespaces %v: %v", ids, err)
+		}
+	}
+	// Change the sample's own synthetic Agent card along with its Catalog label.
+	card, err := samples.Files.ReadFile("cards/order-agent.json")
+	if err != nil {
+		t.Fatal(err)
+	}
+	content := strings.Replace(string(card), `"version":"1.0.0"`, `"version":"`+version+`"`, 1)
+	manifest.Resources[order].Representation.File = ""
+	manifest.Resources[order].Representation.Inline = &content
+	manifest.Resources[order].Version = version
+	save()
+	plan, err := demodata.Load(file, "minimal", origin)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, err := demodata.EncodePreview(plan, state); err != nil {
+		t.Fatal(err)
+	}
+	if err := runArgs(args); err != nil {
+		t.Fatal(err)
+	}
+	receipt, exists, err := readDemoReceipt(state, server.URL)
+	if err != nil || !exists {
+		t.Fatal("missing completed receipt", err)
+	}
+	publisher, err := demoGet[catalog.Publisher](t.Context(), client, "/api/v1/publishers/"+receipt.PublisherID)
+	if err != nil || publisher.ID != receipt.PublisherID || publisher.DisplayName != name {
+		t.Fatalf("stored Publisher %q: %v", publisher.DisplayName, err)
+	}
+	feed, err := demoExchange[publication.ARDManifest](t.Context(), client, http.MethodGet, "/.well-known/ard.json", "", "", "", nil, http.StatusOK)
+	if err != nil || !slices.ContainsFunc(feed.Entries, func(e publication.Entry) bool {
+		return e.Identifier == manifest.Resources[order].Identifier && e.Version == version
+	}) {
+		t.Fatal("public ARD did not retain the selected order-agent version", err)
+	}
+}
