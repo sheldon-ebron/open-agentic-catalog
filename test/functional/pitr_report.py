@@ -49,13 +49,15 @@ def valid_evidence(value, physical):
                 and datetime.fromisoformat(value["receiverServerStartedAt"]).tzinfo is not None
                 and all(DIGEST.fullmatch(value[k]) for k in ("programDigest", "backupManifestDigest", "checkpointDigest"))
                 and before == after and set(before) == {"snapshots", "losses"}
-                and all(type(n) is int and n > 0 for n in before.values())
+                and all(type(n) is int and n > 0 for counts in (before, after) for n in counts.values())
                 and len(accepted) == 4 and all(DIGEST.fullmatch(digest) for digest in accepted)
                 and accepted[0] == accepted[2] and len(set(accepted)) == 3
                 and original == duplicate and original["status"] == delivered["status"] == 204 and refusal["status"] == 410
                 and original["endpointId"] == delivered["endpointId"] != refusal["endpointId"]
+                and all(str(UUID(d["endpointId"])) == d["endpointId"] for d in (original, refusal))
                 and [d["eventId"] for d in (original, refusal, delivered)] == [r["event"]["id"] for r in receipts]
                 and value["startupReads"] == {"snapshots": 1, "losses": 1}
+                and all(type(n) is int for n in value["startupReads"].values())
                 and len(receipts) == 3 and len({r["event"]["id"] for r in receipts}) == 3
                 and all(r["event"]["source"] == SOURCE and r["event"]["action"] == "publication.activated"
                         and str(UUID(r["event"]["id"])) == r["event"]["id"]

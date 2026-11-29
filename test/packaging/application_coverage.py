@@ -3,6 +3,7 @@
 import argparse
 from collections import defaultdict
 from pathlib import Path
+import re
 import subprocess
 import sys
 
@@ -107,13 +108,28 @@ def reconcile(unit, local, postgres, processes, minimum):
     return combined, "\n".join(lines) + "\n"
 
 
+def coverage_file_keys(directory, prefix, suffix_pattern):
+    pattern = re.compile(r"([0-9a-f]{32})" + suffix_pattern)
+    keys = set()
+    for path in directory.rglob(prefix + ".*"):
+        match = pattern.fullmatch(path.name[len(prefix) + 1:])
+        if not match or not path.is_file():
+            raise ValueError(f"invalid process coverage file: {path}")
+        keys.add((path.parent, match[1]))
+    return keys
+
+
 def collect(directory, output, go):
-    directories = sorted({path.parent for path in directory.rglob("covmeta.*")})
-    if not directories:
+    metadata = coverage_file_keys(directory, "covmeta", "")
+    counters = coverage_file_keys(directory, "covcounters", r"\.[0-9]+\.[0-9]+")
+    # Go can convert the other groups successfully while omitting an unmatched group.
+    for unmatched, missing in ((counters - metadata, "metadata"), (metadata - counters, "counters")):
+        if unmatched:
+            parent, digest = min(unmatched)
+            raise ValueError(f"missing process coverage {missing} for {digest} in {parent}")
+    if not metadata:
         raise ValueError("no process coverage metadata")
-    # Missing counters must not silently turn a failed process into zero coverage.
-    if any(not list(path.glob("covcounters.*")) for path in directories):
-        raise ValueError("process coverage metadata has no counters")
+    directories = sorted({parent for parent, _ in metadata})
     subprocess.run([go, "tool", "covdata", "textfmt", "-i=" + ",".join(str(path) for path in directories),
                     "-o=" + str(output)], check=True, timeout=60)
     if not parse_profile(output.read_text()):

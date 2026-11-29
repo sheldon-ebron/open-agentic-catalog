@@ -40,6 +40,16 @@ def receiver_evidence():
 
 
 class ReceiverRecoveryTests(unittest.TestCase):
+    def test_deliveries_require_valid_uuids_for_both_endpoints(self):
+        for deliveries, endpoint in ((("original", "redelivered", "fresh"), ""),
+                                     (("refused",), None), (("refused",), "not-a-uuid"),
+                                     (("refused",), UUID(int=21).hex)):
+            with self.subTest(deliveries=deliveries, endpoint=endpoint):
+                evidence = receiver_evidence()
+                for stage in deliveries:
+                    evidence["deliveries"][stage]["endpointId"] = endpoint
+                self.assertFalse(valid_evidence(evidence, receiver_physical()))
+
     def test_rejects_wrong_timeline_checkpoint_receipt_and_extra_reads(self):
         physical = receiver_physical()
         good = receiver_evidence()
@@ -51,8 +61,9 @@ class ReceiverRecoveryTests(unittest.TestCase):
                             (("deliveries", "redelivered", "eventId"), good["receipts"][2]["event"]["id"]),
                             (("acceptedBodyDigests", 2), "sha256:" + "d" * 64),
                             (("deliveries", "redelivered", "status"), 401), (("startupReads", "losses"), 0),
+                            (("startupReads", "losses"), True), (("readsAfterDuplicate", "snapshots"), 7.0),
                             (("readsAfterDuplicate", "snapshots"), 8), (("readsAfterDuplicate", "losses"), 4)]:
-            with self.subTest(path=path):
+            with self.subTest(path=path, wrong=wrong):
                 changed = copy.deepcopy(good)
                 parent = changed
                 for part in path[:-1]:
@@ -74,6 +85,10 @@ class ReceiverRecoveryTests(unittest.TestCase):
         mixed = dict(report, receiverRecovery=other["receiverRecovery"])
         self.assertFalse(runner.finalize(mixed, steps, "", True))
         self.assertEqual(mixed["failureCode"], "missing-receiver-recovery-evidence")
+        invalid = copy.deepcopy(report)
+        invalid["receiverRecovery"]["deliveries"]["refused"]["endpointId"] = None
+        self.assertFalse(runner.finalize(invalid, steps, "", True))
+        self.assertEqual(invalid["failureCode"], "missing-receiver-recovery-evidence")
         for missing in ("pitrRecovery", "receiverRecovery"):
             candidate = report.copy()
             del candidate[missing]
