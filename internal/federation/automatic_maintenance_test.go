@@ -1438,6 +1438,46 @@ func TestRegistryListPartialRunPreservesLastCompleteView(t *testing.T) {
 	}
 }
 
+func TestRegistrySyncDiscardsResponseDeliveredAfterCancellation(t *testing.T) {
+	const emptyPage = `{"items":[],"total":0}`
+	for _, tc := range []struct{ name, body string }{
+		{"valid page", emptyPage},
+		{"empty response", ""},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			outbound := &automaticFetcher{}
+			store, manager, ctx, source, _ := automaticRegistryManager(t, outbound)
+			retryCtx, cancel := context.WithCancel(ctx)
+			defer cancel()
+			outbound.fetch = func(_ fetcher.Request, call int) (fetcher.Result, error) {
+				body := emptyPage
+				if call == 2 {
+					cancel()
+					body = tc.body
+				}
+				return fetcher.Result{Status: http.StatusOK, MediaType: "application/json", Body: []byte(body)}, nil
+			}
+			complete, err := manager.Sync(ctx, source.ID)
+			if err != nil || complete.State != SnapshotComplete {
+				t.Fatalf("initial sync = %s, %v", complete.State, err)
+			}
+			attempt, err := manager.Sync(retryCtx, source.ID)
+			class, _ := ClassifySyncError(err)
+			if class != SyncFailureCancelled || !errors.Is(err, context.Canceled) || attempt.State != SnapshotFailed {
+				t.Fatalf("cancelled sync = %s, class %s, %v", attempt.State, class, err)
+			}
+			saved, err := store.GetSnapshot(ctx, source.TenantID, attempt.ID)
+			if err != nil || saved.State != SnapshotFailed || saved.ReconcileCurrentView {
+				t.Fatalf("stored cancelled attempt = %+v, %v", saved, err)
+			}
+			retained, err := store.GetSource(ctx, source.TenantID, source.ID)
+			if err != nil || retained.LastCompleteSnapshotID != complete.ID || retained.Status != SourceActive {
+				t.Fatalf("source after cancellation = %+v, %v", retained, err)
+			}
+		})
+	}
+}
+
 func TestRegistryListRedirectRequiresReinspection(t *testing.T) {
 	pageURL := "https://registry.example/ard/v1/agents?pageSize=100"
 	redirectedURL := "https://registry.example/ard/v2/agents?pageSize=100"

@@ -482,6 +482,10 @@ func TestPostgresProcesses(t *testing.T) {
 			qualified.t = t
 			qualifyPoolerTLSRenewal(t, qualified, cfg, settingsPeer, namespace.ID)
 		})
+	} else {
+		t.Run("publication host changes from authenticated to anonymous", func(t *testing.T) {
+			qualifyPublicationAudienceChange(ctx, t, fixture, owner, cfg, roleDSN("api"))
+		})
 	}
 }
 
@@ -698,6 +702,42 @@ func (f processFixture) request(ctx context.Context, address, method, path, toke
 		f.t.Fatalf("owned HTTP response: status=%d expected=%d, bytes read=%d limit=%d, err=%v", response.StatusCode, status, len(raw), limit, err)
 	}
 	return raw
+}
+
+// processExchange preserves response headers, an explicit discovery Host and optional credentials.
+func processExchange(ctx context.Context, t *testing.T, address, method, path, token, body, key, host string, status int, extraHeaders ...map[string]string) settingsExchange {
+	t.Helper()
+	request, err := http.NewRequestWithContext(ctx, method, "http://"+address+path, bytes.NewBufferString(body))
+	if err != nil {
+		t.Fatal(err)
+	}
+	if token != "" {
+		request.Header.Set("Authorization", "Bearer "+token)
+	}
+	if body != "" {
+		request.Header.Set("Content-Type", "application/json")
+		request.Header.Set("Idempotency-Key", key)
+	}
+	if host != "" {
+		request.Host = host
+	}
+	for _, headers := range extraHeaders {
+		for name, value := range headers {
+			request.Header.Set(name, value)
+		}
+	}
+	client := &http.Client{Transport: &http.Transport{}, Timeout: 5 * time.Second, CheckRedirect: func(*http.Request, []*http.Request) error { return http.ErrUseLastResponse }}
+	defer client.CloseIdleConnections()
+	response, err := client.Do(request) // #nosec G704 -- fixed owned loopback fixture address; redirects refused.
+	if err != nil {
+		t.Fatal("owned process HTTP exchange failed")
+	}
+	defer func() { _ = response.Body.Close() }()
+	raw, err := io.ReadAll(io.LimitReader(response.Body, 1<<20+1))
+	if err != nil || len(raw) > 1<<20 || response.StatusCode != status {
+		t.Fatalf("owned process %s %s: status=%d want=%d read=%v", method, path, response.StatusCode, status, err)
+	}
+	return settingsExchange{status: response.StatusCode, headers: response.Header, body: raw}
 }
 
 func decodeProcessJSON(t *testing.T, raw []byte, output any) {

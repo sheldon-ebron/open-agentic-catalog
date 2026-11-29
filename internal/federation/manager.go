@@ -3348,6 +3348,11 @@ func (m *Manager) fetchWithAccess(ctx context.Context, access sourceAccess, endp
 		}
 		return fetcher.Result{}, err
 	}
+	// The transport can deliver a response concurrently with cancellation.
+	// Stop before its contents influence discovery or retained sync state.
+	if err := ctx.Err(); err != nil {
+		return fetcher.Result{}, err
+	}
 	credentialed := outbound.CredentialBinding != ""
 	if err := m.validateFetchEvidence(result, credentialed); err != nil {
 		access.recordOperationError(err)
