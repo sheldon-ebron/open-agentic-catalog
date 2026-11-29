@@ -43,17 +43,30 @@ const trivy = () => ({
     },
   ],
 });
-const audit = (high = 0, critical = 0) => ({
+const audit = (severity = "low") => ({
   auditReportVersion: 2,
-  vulnerabilities: {},
+  vulnerabilities: severity
+    ? {
+        sample: {
+          name: "sample",
+          severity,
+          via: ["dep-a", "dep-b"],
+          nodes: [
+            "node_modules/sample",
+            "node_modules/other/node_modules/sample",
+          ],
+        },
+      }
+    : {},
   metadata: {
     vulnerabilities: {
       info: 0,
-      low: 1,
+      low: 0,
       moderate: 0,
-      high,
-      critical,
-      total: 1 + high + critical,
+      high: 0,
+      critical: 0,
+      ...(severity ? { [severity]: 1 } : {}),
+      total: severity ? 1 : 0,
     },
     dependencies: { prod: 1, dev: 2, total: 3 },
   },
@@ -283,9 +296,22 @@ test("npm includes every dependency class and retains native lower-severity find
   );
 });
 
+const understated = audit("low");
+understated.vulnerabilities.sample.severity = "high";
+const wrongTotal = audit();
+wrongTotal.metadata.vulnerabilities.total = 2;
+const twoModerate = audit("moderate");
+twoModerate.vulnerabilities.other = { name: "other", severity: "moderate" };
+twoModerate.metadata.vulnerabilities.moderate = 2;
+twoModerate.metadata.vulnerabilities.total = 2;
+
 for (const [label, overrides, status] of [
-  ["high", { npmReport: audit(1), npmStatus: 1 }, 1],
-  ["critical", { npmReport: audit(0, 1), npmStatus: 1 }, 1],
+  ["clean", { npmReport: audit(null) }, 0],
+  ["two moderate packages", { npmReport: twoModerate }, 0],
+  ["high", { npmReport: audit("high"), npmStatus: 1 }, 1],
+  ["critical", { npmReport: audit("critical"), npmStatus: 1 }, 1],
+  ["understated severity", { npmReport: understated }, 2],
+  ["incorrect total", { npmReport: wrongTotal }, 2],
   [
     "registry error",
     {
@@ -295,7 +321,7 @@ for (const [label, overrides, status] of [
     2,
   ],
   ["malformed JSON", { npmReport: "not-json", npmStatus: 0 }, 2],
-  ["unexpected success", { npmReport: audit(1), npmStatus: 0 }, 2],
+  ["unexpected success", { npmReport: audit("high"), npmStatus: 0 }, 2],
   ["unexpected failure", { npmStatus: 1 }, 2],
 ])
   test(`npm ${label} keeps errors distinct from findings`, async (t) => {
@@ -305,6 +331,18 @@ for (const [label, overrides, status] of [
       run: scanner(overrides).run,
     });
     assert.equal(result.status, status);
+    const metadata = JSON.parse(
+      await readFile(join(result.directory, "run.json"), "utf8"),
+    );
+    assert.equal(metadata.outcome, ["passed", "findings", "error"][status]);
+    const reportPath = join(result.directory, "npm-audit.json");
+    if (status === 2)
+      await assert.rejects(stat(reportPath), { code: "ENOENT" });
+    else
+      assert.deepEqual(
+        JSON.parse(await readFile(reportPath, "utf8")),
+        overrides.npmReport,
+      );
     for (const name of await readdir(result.directory))
       assert.ok(
         !(await readFile(join(result.directory, name), "utf8")).includes(
@@ -326,6 +364,9 @@ test("npm rejects absent dev inventory and invalid vulnerability counts", () => 
     },
     (r) => {
       r.vulnerabilities = [];
+    },
+    (r) => {
+      r.vulnerabilities.sample.severity = "total";
     },
   ]) {
     const report = audit();

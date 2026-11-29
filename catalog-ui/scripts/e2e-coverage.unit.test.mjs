@@ -101,6 +101,55 @@ test("reconciliation rejects lost maps, counters, mixed builds and duplicate doc
   );
 });
 
+test("only browser documents can award hits, including for files absent from every document", () => {
+  const unused = "src/unused.ts",
+    empty = "src/empty.ts";
+  const fixture = structuredClone(manifest);
+  const parser = createInstrumenter();
+  for (const [path, source] of [
+    [unused, manifest.sources["src/probe.ts"]],
+    [empty, ""],
+  ]) {
+    parser.instrumentSync(source, path);
+    fixture.inventory[path] = parser.lastFileCoverage();
+  }
+  const map = reconcileCoverage(fixture, [document]);
+  assert.deepEqual(
+    map.fileCoverageFor("src/probe.ts").s,
+    document.coverage["src/probe.ts"].s,
+  );
+  const unvisited = map.fileCoverageFor(unused).toSummary();
+  for (const metric of ["statements", "functions", "branches"]) {
+    assert.ok(unvisited[metric].total > 0);
+    assert.equal(unvisited[metric].covered, 0);
+    assert.equal(map.fileCoverageFor(empty).toSummary()[metric].total, 0);
+  }
+  for (const kind of ["s", "f", "b"]) {
+    const seeded = structuredClone(fixture);
+    const counts = seeded.inventory[unused][kind];
+    if (kind === "b") counts["0"][0] = 1;
+    else counts["0"] = 1;
+    assert.throws(
+      () => reconcileCoverage(seeded, [document]),
+      /Nonzero coverage inventory/,
+      kind,
+    );
+    const truncated = structuredClone(fixture);
+    delete truncated.inventory[unused][kind]["0"];
+    assert.throws(
+      () => reconcileCoverage(truncated, [document]),
+      /Incomplete coverage inventory/,
+      kind,
+    );
+  }
+  const missingArm = structuredClone(fixture);
+  missingArm.inventory[unused].b["0"].pop();
+  assert.throws(
+    () => reconcileCoverage(missingArm, [document]),
+    /Incomplete coverage inventory/,
+  );
+});
+
 test("reports refuse omitted contexts, skipped execution, failed cleanup and changed inputs", async () => {
   const directory = await mkdtemp(join(tmpdir(), "catalog-coverage-report-"));
   try {

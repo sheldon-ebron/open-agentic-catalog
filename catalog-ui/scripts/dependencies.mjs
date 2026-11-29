@@ -68,10 +68,20 @@ export function validateAudit(report, status) {
     dependencies.total <= 0
   )
     throw new Error("Invalid npm audit report");
-  for (const name of ["info", "low", "moderate", "high", "critical", "total"])
-    if (!Number.isInteger(counts[name]) || counts[name] < 0)
-      throw new Error("Invalid npm audit counts");
-  const expected = counts.high + counts.critical > 0 ? 1 : 0;
+  const observed = { info: 0, low: 0, moderate: 0, high: 0, critical: 0 };
+  const packages = Object.values(report.vulnerabilities);
+  for (const finding of packages) {
+    const severity = finding?.severity;
+    if (typeof severity !== "string" || !Object.hasOwn(observed, severity))
+      throw new Error("Invalid npm package severity");
+    observed[severity]++;
+  }
+  if (
+    counts.total !== packages.length ||
+    Object.entries(observed).some(([name, count]) => counts[name] !== count)
+  )
+    throw new Error("Invalid npm audit counts");
+  const expected = observed.high + observed.critical > 0 ? 1 : 0;
   if (status !== expected) throw new Error("npm audit command failed");
   return expected;
 }
