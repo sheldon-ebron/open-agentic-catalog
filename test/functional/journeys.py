@@ -12,6 +12,27 @@ def header(headers, name):
     return next((value for key, value in headers.items() if key.lower() == name.lower()), None)
 
 
+def directory_items(client, path, *, limit=20, **filters):
+    """Read a small owned directory completely, rejecting repeated records or cursors."""
+    items, seen_ids, cursors = [], set(), set()
+    params = dict(filters, limit=limit)
+    for _ in range(32):
+        page, _ = client.request("GET", path + "?" + urllib.parse.urlencode(params))
+        batch = page["items"]
+        assert len(batch) <= limit, "directory exceeded requested page size"
+        for item in batch:
+            assert item["id"] not in seen_ids, "directory repeated a record"
+            seen_ids.add(item["id"])
+        items.extend(batch)
+        cursor = page.get("nextCursor")
+        if not cursor:
+            return items
+        assert batch and cursor not in cursors, "directory cursor did not advance"
+        cursors.add(cursor)
+        params["cursor"] = cursor
+    raise AssertionError("directory exceeded fixture bound")
+
+
 def namespace_state(value):
     # PostgreSQL stores timestamps at microsecond precision. Compare governed
     # state on readback; exact replay is independently byte/value bound below.

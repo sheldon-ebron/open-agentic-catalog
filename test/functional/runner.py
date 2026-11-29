@@ -44,7 +44,7 @@ STEPS = {
     "restore-repair": ["migration-and-restore"],
     "role-restart": ["process-topology", "public-discovery"],
     "operator-workflows": ["idempotency-repair", "source-administration", "operator-diagnostics", "remote-cli", "source-comparison-cli", "personal-library-backup"],
-    "extended-core": ["current-access", "authoring-history-reads", "administration-gaps", "private-feedback", "governance-smoke", "governance-transitions", "catalog-search-smoke", "catalog-read-gaps", "released-listing-metadata", "release-relationships", "validation-maintenance", "publication-smoke", "publication-history", "public-discovery", "source-administration"],
+    "extended-core": ["shared-catalog-collections", "current-access", "authoring-history-reads", "administration-gaps", "private-feedback", "governance-smoke", "governance-transitions", "catalog-search-smoke", "catalog-read-gaps", "released-listing-metadata", "release-relationships", "validation-maintenance", "publication-smoke", "publication-history", "public-discovery", "source-administration"],
     "credential-transport": ["source-sync-smoke"],
     "oidc-private-trust": ["process-topology"],
 }
@@ -84,7 +84,7 @@ BACKUP_PROFILES = ("backup-restore", *PITR_PROFILES)
 BACKUP_STEPS = {
     "startup-contract": STEPS["startup-contract"],
     "packaged-smoke": STEPS["packaged-smoke"],
-    "backup-recovery": ["migration-and-restore", "audit-export", "optional-webhooks", "process-topology", "restored-rating-directories"],
+    "backup-recovery": ["migration-and-restore", "audit-export", "optional-webhooks", "process-topology", "restored-rating-directories", "restored-job-overview"],
 }
 PEER_STEPS = {
     "startup-contract": STEPS["startup-contract"],

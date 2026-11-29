@@ -21,7 +21,7 @@ import webhook_crash
 import publication_report
 
 from federation import Client, key
-from journeys import header
+from journeys import directory_items, header
 from http_client import fixture_tls_context, ClientFailure, request
 from postgres_archive import dump_archive, temporary_archive
 from operations import COMPONENTS, check_process_identity, diagnostics
@@ -31,6 +31,29 @@ from runner import (Failure, WEBHOOK_CASES, WEBHOOK_STATES, command, record_scen
 
 TENANT = "00000000-0000-7000-8000-000000000001"
 ORIGIN = "https://federation-fixture:8443"
+TEST_EVENT = "com.open.agentic.catalog.webhook.test.v1"
+
+
+def summary_states(client, name, states, records):
+    summary, headers = client.request("GET", "/api/v1/overview/" + name)
+    assert header(headers, "Cache-Control") == "no-store" and summary["scope"] == "current_access"
+    assert summary["total"] == {"value": len(records), "limited": False}, "incorrect webhook overview total"
+    assert {r["state"]: r["count"] for r in summary["states"]} == {s: records.count(s) for s in states}
+    return summary
+
+
+def check_endpoint_summary(client, expected):
+    endpoints = directory_items(client, "/api/v1/webhooks")
+    assert {r["id"]: r["status"] for r in endpoints} == expected
+    summary_states(client, "webhook-endpoints", ("active", "disabled"), list(expected.values()))
+
+
+def delivery_summary(client, endpoint_ids):
+    rows = [row for endpoint_id in endpoint_ids for row in
+            directory_items(client, "/api/v1/webhooks/" + endpoint_id + "/deliveries")]
+    states = [row["state"] for row in rows if row["eventType"] != TEST_EVENT]
+    summary = summary_states(client, "webhook-deliveries", WEBHOOK_STATES, states)
+    return {row["id"]: row for row in rows}, {k: summary[k] for k in ("total", "states", "failedEndpoints")}
 
 
 def worker_restart_phase(value, ready):
@@ -340,6 +363,7 @@ class Journey:
             raise Failure("fresh-webhook-recovery-failed")
         check_process_identity(before, self.process_identities())
         self.record("database-outage-and-dispatcher-recovery")
+        return delivered
 
     def send_reference(self, endpoint, event_id, at):
         raw = json.dumps({"specversion": "1.0", "id": event_id, "source": "https://github.com/open-agentic-catalog/open-agentic-catalog/tenants/" + TENANT, "type": "com.open.agentic.catalog.namespace.created.v1", "time": at, "data": {"action": "namespace.created", "targetType": "namespace", "targetId": str(uuid.uuid4())}}, separators=(",", ":")).encode()
@@ -436,6 +460,9 @@ class Journey:
 
     def run(self):
         self.api.request("GET", "/api/v1/webhooks/reconciliation", expected=(404,))
+        for name in ("webhook-endpoints", "webhook-deliveries"):
+            problem, _ = self.api.request("GET", "/api/v1/overview/" + name, expected=(404,))
+            assert problem["code"] == "NOT_FOUND", "disabled webhook overview returned the wrong refusal"
         self.compose("stop", "--timeout", "20", "api", "worker", enabled=False)
         self.compose("up", "--detach", "--no-deps", "--force-recreate", "api", "worker")
         self.ready(restarting=True)
@@ -502,7 +529,18 @@ class Journey:
         self.configure(endpoint)
         self.record("retry-throttle-loss-and-readiness")
 
-        self.database_recovery(endpoint)
+        endpoint_id = endpoint["endpoint"]["id"]
+        check_endpoint_summary(self.other, {})
+        _, empty = delivery_summary(self.other, [])
+        assert not empty["failedEndpoints"]
+        check_endpoint_summary(self.api, {endpoint_id: "active"})
+        _, failed = delivery_summary(self.api, [endpoint_id])
+        assert [(r["endpointId"], r["deliveryId"], r["state"]) for r in failed["failedEndpoints"]] == [
+            (endpoint_id, exhausted["id"], "dead_letter")], "lost latest production failure"
+        delivered = self.database_recovery(endpoint)
+        retained, recovered = delivery_summary(self.api, [endpoint_id])
+        assert retained[exhausted["id"]]["state"] == "dead_letter" and retained[delivered["id"]]["state"] == "succeeded"
+        assert not recovered["failedEndpoints"], "endpoint still shows an earlier failure after production success"
 
         rotated = self.rotate(endpoint)
         if self.test(rotated)["state"] != "succeeded":
@@ -510,8 +548,13 @@ class Journey:
         endpoint = rotated
         self.configure(endpoint)
         revoked = self.rotate(endpoint, emergency=True)
-        if self.test(revoked)["state"] != "dead_letter":
+        _, before_test = delivery_summary(self.api, [endpoint_id])
+        synthetic = self.test(revoked)
+        if synthetic["state"] != "dead_letter":
             raise Failure("emergency-key-was-not-revoked")
+        retained, after_test = delivery_summary(self.api, [endpoint_id])
+        assert retained[synthetic["id"]]["eventType"] == TEST_EVENT and retained[synthetic["id"]]["state"] == "dead_letter"
+        assert after_test == before_test, "synthetic failure changed production delivery evidence"
         endpoint = revoked
         self.configure(endpoint)
         if self.test(endpoint)["state"] != "succeeded":
@@ -574,8 +617,12 @@ class Journey:
 
         self.configure(endpoint, status=503)
         _, waiting = self.mutation(endpoint, "waiting")
+        expected_status = {row["id"]: row["status"] for row in directory_items(self.api, "/api/v1/webhooks")}
+        assert expected_status[endpoint_id] == "active"
+        check_endpoint_summary(self.api, expected_status)
         self.api.request("DELETE", "/api/v1/webhooks/" + endpoint["endpoint"]["id"], expected=(204,), headers={"Idempotency-Key": key("disable"), "If-Match": '"rev-' + str(endpoint["endpoint"]["revision"]) + '"'})
         self.wait("disabled-endpoint-drain", lambda: self.reconciliation()["pendingEvents"] == 0)
+        check_endpoint_summary(self.api, {**expected_status, endpoint_id: "disabled"})
         if "open_agentic_catalog_webhook_waiting_retries 0" not in self.worker_body("/metrics").decode():
             raise Failure("abandoned-waiting-row-remained-dispatchable")
         self.delivery(endpoint, waiting["eventId"], "waiting")

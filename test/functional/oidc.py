@@ -9,9 +9,10 @@ import secrets
 import shlex
 import time
 
+from core import mutate
 from federation import Client, key
 from http_client import ClientFailure, decode
-from journeys import header, namespace_state
+from journeys import directory_items, header, namespace_state
 from runner import Failure, command, port, write_document, OIDC_CASES
 
 
@@ -86,6 +87,13 @@ def verify_assignment_views(admin, reader, role, grant, original_id):
         raise Failure("oidc-namespace-effective-role")
 
 
+def verify_role_directory(admin, role):
+    for state in ("active", "archived"):
+        items = directory_items(admin, "/api/v1/access/roles", name=role["name"], state=state)
+        expected = [role] if role["state"] == state else []
+        assert items == expected, "filtered role directory differs from the retained role"
+
+
 def verify_custom_namespace_role(admin, reader, visible, sibling, original):
     base = "/api/v1/access"
     initial = {"name": "OIDC sibling access", "permissions": ["resource.read"], "reason": "Read resource metadata"}
@@ -109,6 +117,7 @@ def verify_custom_namespace_role(admin, reader, visible, sibling, original):
     current_etag = header(headers, "ETag")
     if updated["revision"] != role["revision"] + 1 or set(updated["permissions"]) != set(expanded["permissions"]):
         raise Failure("oidc-namespace-role-update")
+    verify_role_directory(admin, updated)
     verify_assignment_views(admin, reader, updated, grant, original["id"])
     verify_sibling_access(reader, visible, sibling, granted=True, readable=True)
     stale, _ = admin.request("PATCH", path, initial, (412,), {"Idempotency-Key": key("stale-role"), "If-Match": first_etag})
@@ -119,8 +128,9 @@ def verify_custom_namespace_role(admin, reader, visible, sibling, original):
             retained["state"] != "active" or retained["revision"] != updated["revision"] or
             set(retained["permissions"]) != set(expanded["permissions"]) or header(headers, "ETag") != current_etag):
         raise Failure("oidc-namespace-role-rejected-change")
+    verify_role_directory(admin, retained)
     verify_sibling_access(reader, visible, sibling, granted=True, readable=True)
-    for restricted in (path + "/assignments", "/api/v1/overview/administration"):
+    for restricted in (base + "/roles", path + "/assignments", "/api/v1/overview/administration"):
         problem, headers = reader.request("GET", restricted, expected=(403,))
         if problem["code"] != "FORBIDDEN" or header(headers, "WWW-Authenticate"):
             raise Failure("oidc-namespace-role-admin-denial")
@@ -137,17 +147,112 @@ def verify_custom_namespace_role(admin, reader, visible, sibling, original):
             archived["state"] != final["state"] or archived["revision"] != final["revision"] or
             header(final_headers, "ETag") != header(headers, "ETag")):
         raise Failure("oidc-namespace-archived-role")
+    verify_role_directory(admin, final)
+
+
+def scoped_inventory(reader, tenant):
+    namespaces = {row["id"] for row in directory_items(reader, "/api/v1/namespaces", limit=1)}
+    resources = {row["id"]: (row["namespaceId"], row["kind"])
+                 for row in directory_items(reader, "/api/v1/resources", limit=2)}
+    directory, _ = reader.request("GET", "/api/v1/overview/namespaces")
+    overview, _ = reader.request("GET", "/api/v1/overview/resources")
+    assert directory["tenantId"] == overview["tenantId"] == tenant
+    assert directory["scope"] == overview["scope"] == "current_access"
+    assert directory["count"] == {"value": len(namespaces), "limited": False}
+    assert overview["total"] == {"value": len(resources), "limited": False}
+    counts = {kind: sum(row_kind == kind for _, row_kind in resources.values())
+              for kind in ("agent", "mcp_server", "skill", "plugin")}
+    assert {row["kind"]: row["count"] for row in overview["kinds"]} == counts
+    return namespaces, resources
+
+
+def group_namespace_access(reader, control, target, allowed):
+    for namespace, accessible in ((control, True), (target, allowed)):
+        result, headers = reader.request("GET", "/api/v1/namespaces/" + namespace, expected=(200 if accessible else 403,))
+        if accessible:
+            assert result["id"] == namespace, "wrong namespace returned"
+        else:
+            assert result["code"] == "FORBIDDEN" and not header(headers, "WWW-Authenticate"), "unexpected denial"
+
+
+def verify_group_scope(admin, readers, members, control, retained_resource, hidden_resource):
+    seed, _ = admin.request("GET", "/api/v1/catalog/resources?limit=1")
+    resource = seed["items"][0]["resource"]
+    target = resource["namespaceId"]
+    assert len({control["id"], target, hidden_resource["namespaceId"]}) == 3
+    tenant_resources = {row["id"]: (row["namespaceId"], row["kind"])
+                        for row in directory_items(admin, "/api/v1/resources")}
+    assert tenant_resources[retained_resource["id"]] == (control["id"], "skill")
+    assert tenant_resources[hidden_resource["id"]] == (hidden_resource["namespaceId"], "skill")
+    assert tenant_resources[resource["id"]] == (target, resource["kind"])
+    both = {i: row for i, row in tenant_resources.items() if row[0] in (control["id"], target)}
+    retained_resources = {i: row for i, row in both.items() if row[0] == control["id"]}
+    for reader in readers:
+        group_namespace_access(reader, control["id"], target, False)
+    root = "/api/v1/access"
+    role, _ = mutate(admin, "POST", root + "/roles", {"name": "Group namespace reader",
+                     "permissions": ["namespace.read", "resource.read"], "reason": "Read one namespace"}, 201)
+    group, created = mutate(admin, "POST", root + "/groups", {"name": "Scoped readers", "reason": "Share scoped access"}, 201)
+    path = root + "/groups/" + group["id"]
+    relations = []
+    for member in members:
+        relation, headers = mutate(admin, "POST", path + "/members", {"membershipId": member, "reason": "Add reader"}, 201)
+        assert relation["membershipId"] == member and relation["groupId"] == group["id"]
+        relations.append((path + "/members/" + relation["id"] + ":revoke", header(headers, "ETag")))
+    assignment, granted = mutate(admin, "POST", root + "/assignments", {"roleDefinitionId": role["id"],
+        "groupId": group["id"], "namespaceId": target, "reason": "Share target namespace"}, 201)
+    renamed, edited = mutate(admin, "PATCH", path, {"name": "Shared namespace readers", "reason": "Clarify group purpose"},
+                             etag=header(created, "ETag"))
+    listed = [row for row in directory_items(admin, root + "/groups") if row["id"] == group["id"]]
+    assert len(listed) == 1 and listed[0]["name"] == renamed["name"] == "Shared namespace readers"
+    for reader in readers:
+        group_namespace_access(reader, control["id"], target, True)
+    suspended, paused = mutate(admin, "POST", path + ":suspend", {"reason": "Suspend both readers"}, etag=header(edited, "ETag"))
+    assert suspended["state"] == "suspended"
+    for reader in readers:
+        group_namespace_access(reader, control["id"], target, False)
+    active, resumed = mutate(admin, "POST", path + ":reactivate", {"reason": "Restore both readers"}, etag=header(paused, "ETag"))
+    group_etag = header(resumed, "ETag")
+    for reader in readers:
+        group_namespace_access(reader, control["id"], target, True)
+        assert scoped_inventory(reader, control["tenantId"]) == ({control["id"], target}, both), "incorrect group resource scope"
+
+    first, second = relations
+    removed, _ = mutate(admin, "POST", first[0], {"reason": "Revoke just the first reader"}, etag=first[1])
+    assert removed["membershipId"] == members[0] and removed["state"] == "revoked"
+    group_namespace_access(readers[0], control["id"], target, False)
+    group_namespace_access(readers[1], control["id"], target, True)
+    assert scoped_inventory(readers[0], control["tenantId"]) == ({control["id"]}, retained_resources), "incorrect remaining direct access"
+    assert scoped_inventory(readers[1], control["tenantId"]) == ({control["id"], target}, both), "other member lost access"
+    detail = "/api/v1/resources/" + resource["id"]
+    denied, headers = readers[0].request("GET", detail, expected=(403,))
+    assert denied["code"] == "FORBIDDEN" and not header(headers, "WWW-Authenticate")
+    readable, _ = readers[1].request("GET", detail)
+    assert readable["id"] == resource["id"] and readable["namespaceId"] == target
+    reason = {"reason": "Archive the group"}
+    refused, _ = admin.request("POST", path + ":archive", reason, (409,), {"Idempotency-Key": key("in-use"), "If-Match": group_etag})
+    retained, headers = admin.request("GET", path)
+    assert refused["code"] == "CONFLICT" and retained["state"] == active["state"] == "active"
+    assert header(headers, "ETag") == group_etag and retained["revision"] == active["revision"]
+    mutate(admin, "POST", second[0], {"reason": "Release second member"}, etag=second[1])
+    mutate(admin, "POST", root + "/assignments/" + assignment["id"] + ":revoke", {"reason": "Release group scope"},
+           etag=header(granted, "ETag"))
+    archived, final = mutate(admin, "POST", path + ":archive", reason, etag=group_etag)
+    retained, headers = admin.request("GET", path)
+    assert retained["id"] == group["id"] and retained["state"] == archived["state"] == "archived"
+    assert header(headers, "ETag") == header(final, "ETag")
 
 
 def realm_template(secret):
     realm = decode(Path("test/functional/oidc-realm.json").read_bytes())
-    catalog_scopes = ["catalog.read", "catalog.write", "catalog.review", "tenant.admin"]
+    catalog_scopes = ["catalog.read", "catalog.write", "catalog.review", "tenant.admin", "publishers.read"]
     realm["clientScopes"] = [{"name": scope, "protocol": "openid-connect", "attributes": {"include.in.token.scope": "true"}}
                              for scope in catalog_scopes]
     # Separate ordinary clients exercise issuer-issued claims, without an
     # Admin API, password flow, custom provider or token-signing shortcut.
     for name, audience, organization in (("catalog", "open-agentic-catalog", "owned"),
                                           ("namespace-reader", "open-agentic-catalog", "owned"),
+                                          ("namespace-reader-control", "open-agentic-catalog", "owned"),
                                           ("unknown", "open-agentic-catalog", "owned"),
                                           ("wrong-audience", "not-catalog", "owned"),
                                           ("wrong-organization", "open-agentic-catalog", "unknown")):
@@ -155,7 +260,8 @@ def realm_template(secret):
             "clientId": name, "secret": secret, "enabled": True, "protocol": "openid-connect",
             "publicClient": False, "serviceAccountsEnabled": True, "standardFlowEnabled": False,
             "directAccessGrantsEnabled": False, "implicitFlowEnabled": False,
-            "defaultClientScopes": [], "optionalClientScopes": catalog_scopes if name in ("catalog", "namespace-reader") else [],
+            "defaultClientScopes": [], "optionalClientScopes": {"catalog": catalog_scopes, "namespace-reader": catalog_scopes,
+                "namespace-reader-control": ["catalog.read"]}.get(name, []),
             "protocolMappers": [
                 {"name": "catalog-audience", "protocol": "openid-connect", "protocolMapper": "oidc-audience-mapper",
                  "config": {"included.custom.audience": audience, "access.token.claim": "true", "id.token.claim": "false"}},
@@ -313,7 +419,53 @@ class OIDCJourney:
         if [namespace_state(item) for item in page["items"]] != [namespace_state(visible)] or page.get("nextCursor"):
             raise Failure("oidc-reader-namespace-page")
         verify_custom_namespace_role(admin, reader, visible, sibling, assignment)
+        tokens = [self.token(name, scope="catalog.read") for name in ("namespace-reader", "namespace-reader-control")]
+        readers = [Client(self.base, value) for value in tokens]
+        second, _ = mutate(admin, "POST", "/api/v1/role-assignments", {
+            "actorType": "service", "subject": issued_subject(tokens[1]), "role": "reader", "namespaceId": visible["id"],
+            "reason": "Independent control reader"}, 201)
+        members = [assignment["membershipId"], second["membershipId"]]
+        assert members[0] != members[1] and issued_subject(tokens[0]) != issued_subject(tokens[1])
+        for client, member in zip(readers, members, strict=True):
+            me, _ = client.request("GET", "/api/v1/me")
+            assert me["tenantId"] == visible["tenantId"] and me["membershipId"] == member and me["scopeEnforcement"]
+            assert set(me["scopes"]) == {"catalog.read"}
+        author = Client(self.base, self.token(scope="catalog.write"))
+        retained_resource, hidden_resource = [
+            mutate(author, "POST", "/api/v1/resources", {
+                "namespaceId": namespace["id"], "kind": "skill",
+                "canonicalIdentifier": "oidc-group-scope-" + namespace["id"]}, 201)[0]
+            for namespace in (visible, sibling)
+        ]
+        verify_group_scope(admin, readers, members, visible, retained_resource, hidden_resource)
         return assignment["membershipId"]
+
+    def verify_publisher_overview(self, admin_id, reader_id, expected_publisher_ids):
+        path = "/api/v1/overview/publishers"
+        def scoped_client(name, membership_id, scope):
+            client = Client(self.base, self.token(name, scope=scope))
+            me, _ = client.request("GET", "/api/v1/me")
+            assert me["membershipId"] == membership_id and me["tenantId"] == TENANT
+            assert me["scopeEnforcement"] and me["scopes"] == [scope], "unexpected Publisher test token scope"
+            return client
+
+        limited = scoped_client("catalog", admin_id, "catalog.read")
+        seed, _ = limited.request("GET", "/api/v1/catalog/resources?limit=1")
+        publisher = seed["items"][0]["listingRevision"]["publisherId"]
+        problem, headers = limited.request("GET", path, expected=(403,))
+        assert problem["code"] == "FORBIDDEN" and header(headers, "WWW-Authenticate") == 'Bearer error="insufficient_scope", scope="publishers.read"'
+
+        admin = scoped_client("catalog", admin_id, "publishers.read")
+        publishers = directory_items(admin, "/api/v1/publishers", limit=1)
+        assert publisher in expected_publisher_ids, "seed Listing references an unexpected Publisher"
+        assert {row["id"] for row in publishers} == expected_publisher_ids, "scoped Publisher directory differs from the fixture"
+        overview, headers = admin.request("GET", path)
+        assert overview["tenantId"] == TENANT and overview["scope"] == "current_access" and header(headers, "Cache-Control") == "no-store"
+        assert overview["count"] == {"value": len(publishers), "limited": False}, "Publisher count differs from the directory"
+
+        reader = scoped_client("namespace-reader", reader_id, "publishers.read")
+        problem, headers = reader.request("GET", path, expected=(403,))
+        assert problem["code"] == "FORBIDDEN" and not header(headers, "WWW-Authenticate"), "expected a Catalog permission refusal"
 
     def verify_review_submitter(self, membership_id):
         admin = Client(self.base, self.token(scope="catalog.read catalog.write catalog.review tenant.admin"))
@@ -325,6 +477,19 @@ class OIDCJourney:
         queue = "/api/v1/review-submissions"
         role_body = {"name": "Submit for review", "reason": "Submit one listing for independent review"}
         companions = ["resource.read_history", "resource.read_content"]
+        def check_descriptor():
+            descriptors, _ = reader.request("GET", "/api/v1/access/permissions")
+            descriptor, = [item for item in descriptors if item["key"] == "review.submit"]
+            assert descriptor["namespaceScoped"] and descriptor["delegable"] and sorted(descriptor["requires"]) == sorted(companions)
+
+        def check_authority(submit, content, history):
+            checks = [{"permission": p, "namespaceId": listing["namespaceId"]}
+                      for p in ("review.submit", "resource.read_content", "resource.read_history")]
+            decision, _ = reader.request("POST", "/api/v1/access/capabilities", {"checks": checks})
+            assert decision["catalogAllowed"] == [submit, content, history], "review capabilities differ from the scoped grant"
+
+        check_descriptor()
+        check_authority(False, False, False)
         for companion in companions:
             problem, _ = admin.request("POST", "/api/v1/access/roles",
                                        {**role_body, "permissions": ["review.submit", companion]},
@@ -337,6 +502,7 @@ class OIDCJourney:
             "roleDefinitionId": role["id"], "membershipId": membership_id, "namespaceId": listing["namespaceId"],
             "reason": "Grant review submission in the published listing namespace"}, (201,), {"Idempotency-Key": key("submit-grant")})
         command = {"Idempotency-Key": key("submit")}
+        check_authority(True, True, True)
         submitted, headers = writer.request("POST", path, {}, (201,), command)
         target = queue + "/" + submitted["id"]
         if (submitted["listingId"] != listing["id"] or submitted["state"] != "submitted" or
@@ -396,6 +562,7 @@ class OIDCJourney:
         admin.request("PATCH", "/api/v1/access/roles/" + role["id"],
                       {**role_body, "permissions": ["resource.read_history"], "reason": "Keep only review history access"},
                       headers={"Idempotency-Key": key("history-only"), "If-Match": header(role_headers, "ETag")})
+        check_authority(False, False, True)
         history, _ = reader.request("GET", target)
         pending, _ = reader.request("GET", pending_path + "&listingId=" + listing["id"])
         if (history["id"] != submitted["id"] or history["decisions"] != retained["decisions"] or
@@ -410,6 +577,8 @@ class OIDCJourney:
 
         admin.request("POST", "/api/v1/access/assignments/" + grant["id"] + ":revoke", {"reason": "End scoped review access"},
                       headers={"Idempotency-Key": key("revoke-submit-grant"), "If-Match": header(grant_headers, "ETag")})
+        check_authority(False, False, False)
+        check_descriptor()
         for read_path in (target, target + "/evidence", queue + "?listingId=" + listing["id"]):
             problem, denied = reader.request("GET", read_path, expected=(403,))
             if problem["code"] != "FORBIDDEN" or header(denied, "WWW-Authenticate"):
@@ -641,6 +810,14 @@ class OIDCJourney:
             raise Failure("oidc-unknown-key-recovery-classification")
         self.record("provider-outage")
         self.phase = "scope-ceiling"
+        # Set up a second directory page before enabling OAuth scope ceilings.
+        # The scoped reader can then check the count without a Publisher write scope.
+        publisher_ids = {row["id"] for row in directory_items(api, "/api/v1/publishers")}
+        overview, _ = api.request("GET", "/api/v1/overview/publishers")
+        assert publisher_ids and overview["count"] == {"value": len(publisher_ids), "limited": False}
+        created, _ = mutate(api, "POST", "/api/v1/publishers", {
+            "displayName": "OIDC directory publisher", "domains": ["publisher.example.test"]}, 201)
+        assert created["id"] not in publisher_ids, "Publisher creation returned an existing ID"
         self.configure_catalog("shared", scopes=True)
         self.compose("up", "--detach", "--no-deps", "--no-build", "--force-recreate", "api")
         self.ready()
@@ -649,6 +826,7 @@ class OIDCJourney:
         self.record("scope-ceiling")
         self.phase = "namespace-grants"
         reader_membership = self.verify_namespace_reader(admin, visible)
+        self.verify_publisher_overview(shared["membershipId"], reader_membership, publisher_ids | {created["id"]})
         self.record("namespace-grants")
         self.phase = "review-submit-recovery"
         self.verify_review_submitter(reader_membership)

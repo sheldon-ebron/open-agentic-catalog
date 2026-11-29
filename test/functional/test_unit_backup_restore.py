@@ -11,6 +11,31 @@ from backup_restore_test_helpers import chain, evidence, page
 
 
 class BackupTests(unittest.TestCase):
+    def test_restored_job_overview_rejects_stale_or_duplicate_buckets_and_due_state(self):
+        at = "2026-01-02T12:00:00Z"
+        rows = [{"id": "previous", "tenantId": backup.TENANT, "kind": "source.sync", "state": "succeeded", "notBefore": at},
+                {"id": "restored", "tenantId": backup.TENANT, "kind": "source.sync", "state": "queued", "notBefore": at}]
+        all_states = ("queued", "running", "waiting", "succeeded", "failed", "cancelled", "dead_letter")
+        families = [{"kind": kind, "states": [{"state": state, "count": int(kind == "source.sync" and state in ("queued", "succeeded"))}
+                                              for state in all_states]}
+                    for kind in ("source.sync", "source.trust_verify", "publication.generate", "semantic.reindex")]
+        overview = {"tenantId": backup.TENANT, "scope": "current_access", "observedAt": at, "kinds": families,
+                    "total": {"value": 2, "limited": False}, "due": {"value": 1, "limited": False}, "oldestDueAt": at}
+        def check(value):
+            api = mock.Mock()
+            api.request.side_effect = [({"items": rows}, {}), (value, {"Cache-Control": "no-store"})]
+            backup.verify_job_overview(api, "previous", "restored", "queued")
+
+        check(overview)
+        wrong = copy.deepcopy(overview)
+        wrong["kinds"][0]["states"][0]["count"] = 0
+        duplicate = copy.deepcopy(overview)
+        duplicate["kinds"][0]["states"].append(duplicate["kinds"][0]["states"][0])
+        for value in (wrong, duplicate, dict(overview, oldestDueAt="2026-01-01T12:00:00Z"),
+                      dict(overview, due={"value": 0, "limited": False})):
+            with self.subTest(value=value), self.assertRaises(AssertionError):
+                check(value)
+
     def test_recovered_service_requires_its_own_database_login(self):
         journey = object.__new__(backup.BackupRestore)
         journey.writer = "restored"
@@ -538,16 +563,19 @@ class BackupTests(unittest.TestCase):
                 current = dict(saved, deploymentDefaults={"newJobMaxAttempts": 5})
             current_headers = {"ETag": '"wrong"' if fault == "settings-etag" else validator}
             instance.job = "retained-job"
+            instance.initial_job_id = "completed-job"
             queued = {"id": instance.job, "tenantId": backup.TENANT, "state": "queued", "attempt": 0}
             instance.api.request.side_effect = [(None, {}), (current, current_headers), (replay, headers), (queued, {})]
             with self.subTest(fault=fault), mock.patch.object(backup, "records", return_value=[]), \
                     mock.patch.object(backup.audit, "request", return_value=public), \
+                    mock.patch.object(backup, "verify_job_overview") as job_overview, \
                     mock.patch.object(backup.authorization_recovery, "verify") as policy_verify, \
                     mock.patch.object(backup.backup_ratings, "verify_api", side_effect=AssertionError("ratings-mismatch") if fault == "ratings" else None):
                 if fault is None:
                     with self.assertRaisesRegex(runner.Failure, "worker-start"):
                         instance.runtime()
                     self.assertEqual(instance.inventory.call_count, 2)
+                    job_overview.assert_called_once_with(instance.api, "completed-job", "retained-job", "queued")
                     instance.api.request.assert_any_call("POST", "/api/v1/namespaces", instance.replay_body,
                                                          (201,), instance.replay_headers, decode_body=False)
                     self.assertEqual(instance.compose.call_args.args[-1], "worker")

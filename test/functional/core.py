@@ -19,7 +19,7 @@ import zipfile
 from federation import Client, current_group_contributions, key, observations, snapshot_items
 import feedback
 from http_client import decode, fixture_tls_context
-from journeys import audit_once, header
+from journeys import audit_once, directory_items, header
 from runner import read_document, record_scenario_failure, write_document
 
 
@@ -280,6 +280,66 @@ def check_archive_exports(api, other, resource, version, handoff, selections, bl
         assert problem["code"] == code and not header(headers, "Content-Disposition") and not header(headers, "Content-Digest"), "refused draft export returned attachment headers or the wrong problem"
 
 
+def archive_collection(api, reader, namespace, records):
+    root = "/api/v1/collections"
+    receipt, created = mutate(api, "POST", root, {"namespaceId": namespace, "name": "Archive selections"}, 201)
+    path = root + "/" + receipt["id"]
+    name = "Reviewed archive selections"
+    _, edited = mutate(api, "PATCH", path, {"name": name}, etag=header(created, "ETag"))
+    problem, _ = api.request("PATCH", path, {"name": "Stale selection"}, (412,), {
+        "Idempotency-Key": key("collection-stale"), "If-Match": header(created, "ETag")})
+    assert problem["code"] == "PRECONDITION_FAILED", "stale rename failed for the wrong reason"
+    etag = header(edited, "ETag")
+    for revision, record in enumerate(records, start=3):
+        added, headers = mutate(api, "POST", path + "/members", {"listingId": record["listing"]["id"]}, 201, etag)
+        assert added == {"id": receipt["id"], "revision": revision}, "member addition lost parent revision"
+        etag = header(headers, "ETag")
+    current, headers = reader.request("GET", path)
+    assert current["name"] == name and current["revision"] == 2 + len(records) and header(headers, "ETag") == etag
+    assert current in directory_items(reader, root, namespaceId=namespace), "renamed collection absent from directory"
+    return path, etag
+
+
+def collection_members(reader, path, expected):
+    def binding(row):
+        return tuple(row[field]["id"] for field in ("listing", "release", "listingRevision", "versionRevision"))
+
+    actual, first_cursor, cursor = [], None, None
+    for _ in expected:
+        page, headers = reader.request("GET", path + "/members?" + urllib.parse.urlencode(
+            {"limit": 1, **({"cursor": cursor} if cursor else {})}))
+        assert header(headers, "Cache-Control") == "no-store" and not header(headers, "ETag"), "member cache contract changed"
+        assert len(page["items"]) == 1, "expected one visible member on each page"
+        actual.append(binding(page["items"][0]))
+        cursor = page.get("nextCursor")
+        if len(actual) == 1:
+            first_cursor = cursor
+        assert bool(cursor) == (len(actual) < len(expected)), "unexpected member continuation"
+    assert actual == sorted(binding(row) for row in expected), "collection resolved the wrong release or revision"
+    return first_cursor
+
+
+def remove_retired_member(api, reader, path, etag, retired_listing, control):
+    collection_members(reader, path, [control])
+    identifier = path.rsplit("/", 1)[1]
+    target = path + "/members/" + retired_listing
+    receipt, headers = mutate(api, "DELETE", target, None, etag=etag)
+    assert receipt == {"id": identifier, "revision": 5}, "removal returned the wrong collection or revision"
+    current_etag = header(headers, "ETag")
+    problem, _ = api.request("DELETE", target, expected=(404,), headers={
+        "Idempotency-Key": key("removed-member"), "If-Match": current_etag})
+    assert problem["code"] == "NOT_FOUND", "retired membership was hidden but still stored"
+    current, headers = api.request("GET", path)
+    assert current["revision"] == receipt["revision"] and header(headers, "ETag") == current_etag
+    collection_members(reader, path, [control])
+    mutate(api, "DELETE", path, None, etag=current_etag)
+    problem, _ = api.request("GET", path, expected=(404,))
+    assert problem["code"] == "NOT_FOUND"
+    assert identifier not in {row["id"] for row in directory_items(reader, "/api/v1/collections", namespaceId=current["namespaceId"])}
+    retained, _ = reader.request("GET", "/api/v1/catalog/resources/" + control["release"]["id"])
+    assert retained["listing"]["id"] == control["listing"]["id"], "collection deletion removed the source Listing"
+
+
 def archive_publication(api, resource, version, blocked_revision_id, renewed_evidence_id, target, handoff):
     def blocked_evidence_ids():
         page, _ = api.request("GET", "/api/v1/validation-maintenance?state=blocked&limit=100")
@@ -383,11 +443,20 @@ def archive_publication(api, resource, version, blocked_revision_id, renewed_evi
     listing_etag = header(headers, "ETag")
     second_submission, headers = mutate(api, "POST", listing_path + "/submissions", {}, 201)
     mutate(reviewer, "POST", "/api/v1/review-submissions/" + second_submission["id"] + ":approve", {"reason": "Independent revised review"}, etag=header(headers, "ETag"))
+    collection, collection_etag = archive_collection(api, reader, resource["namespaceId"], [record, target])
+    cursor = collection_members(reader, collection, [record, target])
     replacement, _ = mutate(api, "POST", listing_path + ":publish", {"submissionId": second_submission["id"], "priorDisposition": "superseded", "priorReason": "Reviewed listing replacement"}, 201, listing_etag)
     assert overview_counts(api, "releases", "published", "deprecated") == (released + 1, deprecated), "replacement double-counted a Listing"
     check_archive_exports(api, other, resource, version, handoff,
                           [(listing_revision["revision"]["id"], first_metadata), (second_revision["revision"]["id"], second_metadata)], blocked_listing["revision"]["id"])
     updated_record, _ = reader.request("GET", "/api/v1/catalog/resources/" + replacement["release"]["id"])
+    problem, _ = reader.request("GET", collection + "/members?" + urllib.parse.urlencode({"limit": 1, "cursor": cursor}), expected=(400,))
+    assert problem["code"] == "INVALID_ARGUMENT", "replacement accepted or misclassified the old member cursor"
+    _, current_headers = reader.request("GET", collection)
+    assert header(current_headers, "ETag") == collection_etag, "release replacement mutated collection metadata"
+    assert updated_record["listingRevision"]["id"] == second_revision["revision"]["id"]
+    assert updated_record["versionRevision"]["id"] == record["versionRevision"]["id"]
+    collection_members(reader, collection, [updated_record, target])
     assert updated_record["listingRevision"]["license"] == long_license, "replacement lost the full license declaration"
     assert updated_record["display"].get("licenseOmitted") is True and "license" not in updated_record["display"], "long declaration was not omitted from compact display"
     assert not omissions(reader, "license"), "omitting the compact license incorrectly made the released declaration missing"
@@ -427,6 +496,7 @@ def archive_publication(api, resource, version, blocked_revision_id, renewed_evi
     assert "currentReleaseId" not in current, "retired Listing retained a current release pointer"
     assert overview_counts(api, "releases", "published", "deprecated") == (released, deprecated), "retired release remained in the overview"
     api.request("GET", "/api/v1/catalog/resources/" + retired["id"], expected=(404,))
+    remove_retired_member(api, reader, collection, collection_etag, listing["id"], target)
 
 
 def observed_reads(api, public, values):
@@ -438,10 +508,6 @@ def observed_reads(api, public, values):
     for value in values:
         revision, _ = api.request("GET", "/api/v1/listing-revisions/" + value["listingRevision"]["id"])
         assert revision == value["listingRevision"], "listing revision differs from published record"
-    skill = next(v for v in values if v["resource"]["kind"] == "skill")
-    artifact = skill["versionRevision"]["representations"][0]["artifactId"]
-    raw, headers = api.request("GET", "/api/v1/artifacts/" + artifact + "/content", decode_body=False)
-    assert hashlib.sha256(raw).hexdigest() == artifact and int(header(headers, "Content-Length")) == len(raw), "private document bytes changed"
     manifest, _ = public.request("GET", "/.well-known/ai-catalog.json")
     assert len(manifest["entries"]) >= 3, "AI Catalog omitted published seed"
     listing, _ = public.request("GET", "/ard/v1/agents?pageSize=100")
@@ -486,7 +552,7 @@ def check_publication_overview(api, active=None):
         assert all(host["active"][field] == active[field] for field in ("id", "generation", "etag")), "publication overview selected a different snapshot"
 
 
-def publication_history(api, public):
+def publication_history(api, public, artifact_id):
     first = snapshot(api)
     second = snapshot(api)
     hosts, _ = api.request("GET", "/api/v1/publication/hosts")
@@ -501,16 +567,40 @@ def publication_history(api, public):
     audit_once(api, "publication.rolled_back", "publication_snapshot", first["id"])
     _, headers = public.request("GET", "/.well-known/ard.json")
     assert header(headers, "ETag") == restored["etag"], "rollback public validator mismatch"
+    private_path = "/api/v1/artifacts/" + artifact_id + "/content"
+    artifact_path = "/public/v1/artifacts/" + artifact_id
+    content, headers = api.request("GET", private_path, decode_body=False)
+    digest = hashlib.sha256(content)
+    assert digest.hexdigest() == artifact_id and int(header(headers, "Content-Length")) == len(content), "private document bytes changed"
+    artifact_etag = '"' + artifact_id + '"'
+    content_digest = "sha-256=:" + base64.b64encode(digest.digest()).decode("ascii") + ":"
+
+    def read_published_artifact():
+        raw, headers = public.request("GET", artifact_path, decode_body=False)
+        assert raw == content and header(headers, "ETag") == artifact_etag, "public artifact bytes or validator changed"
+        assert header(headers, "Content-Digest") == content_digest, "public artifact digest does not match the bytes"
+
+    read_published_artifact()
     mutate(api, "POST", "/api/v1/publication:unpublish", {"host": "127.0.0.1", "reason": "Owned unpublish qualification"})
     check_publication_overview(api)
     audit_once(api, "publication.unpublished", "publication_snapshot", first["id"])
     public.request("GET", "/.well-known/ard.json", expected=(404,))
     public.request("GET", "/.well-known/ard.json", expected=(404,), headers={"If-None-Match": restored["etag"]})
+    conditional = {"If-None-Match": artifact_etag}
+    for request_headers in ({}, conditional):
+        problem, headers = public.request("GET", artifact_path, expected=(404,), headers=request_headers)
+        assert problem["errorCode"] == "NOT_FOUND" and header(headers, "Cache-Control") == "no-store"
+        assert not header(headers, "ETag") and not header(headers, "Content-Digest"), "unpublished artifact returned a validator"
+    retained_content, _ = api.request("GET", private_path, decode_body=False)
+    assert retained_content == content, "unpublication removed the retained private bytes"
     active = snapshot(api)
     check_publication_overview(api, active)
     _, headers = public.request("GET", "/.well-known/ard.json")
     assert header(headers, "ETag") == active["etag"], "public manifest did not select the last activated snapshot"
     public.request("GET", "/.well-known/ard.json", expected=(304,), headers={"If-None-Match": active["etag"]})
+    read_published_artifact()
+    empty, headers = public.request("GET", artifact_path, expected=(304,), headers=conditional, decode_body=False)
+    assert empty == b"" and header(headers, "ETag") == artifact_etag, "republished conditional artifact mismatch"
     return active["id"]
 
 
@@ -823,7 +913,8 @@ def run(base, run_id, with_source=False):
         live_search(api)
     archive_journey(api, other, values[0], run_id)
     plugin_admission(api, other, values[0], run_id)
-    snapshot_id = publication_history(api, public)
+    skill, = [v for v in values if v["resource"]["kind"] == "skill"]
+    snapshot_id = publication_history(api, public, skill["versionRevision"]["representations"][0]["artifactId"])
     administration(api, other, public, base, values[0], run_id, snapshot_id)
     review_journey(api, reviewer, values[0])
     release_journey(api, public, values)

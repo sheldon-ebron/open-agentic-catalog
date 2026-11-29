@@ -6,7 +6,7 @@ import json
 
 import audit
 from core import history, mutate
-from federation import Client
+from federation import Client, key
 from journeys import header
 from runner import Failure, read_document, write_document
 from webhooks import TENANT
@@ -155,7 +155,7 @@ def read_tables(journey, history_count=7):
         if table == "item_rating_revisions":
             count = history_count
         rows = json.loads(journey.sql("SELECT coalesce(jsonb_agg(to_jsonb(v) ORDER BY " + order + "),'[]') "
-            "FROM (SELECT * FROM " + table + " WHERE tenant_id='" + TENANT + "' ORDER BY " + order + " LIMIT 11) v"))
+            "FROM (SELECT * FROM " + table + " WHERE tenant_id='" + TENANT + "' ORDER BY " + order + " LIMIT " + str(count + 1) + ") v"))
         require(isinstance(rows, list) and len(rows) == count and all(row["tenant_id"] == TENANT for row in rows))
         tables[table] = rows
     return tables
@@ -190,6 +190,39 @@ def verify_owner(journey, seed, expected, expected_digest):
     return True
 
 
+def permit_and_resubmit(journey, seed):
+    """Prove the same owner and release accept a fresh score before recovery."""
+    original = seed["opinions"]["moderated"]
+    path = "/api/v1/ratings/" + original["id"]
+    owner = Client(journey.base, OWNERS["moderated"])
+    before = read_tables(journey, history_count=10)
+    require(all(before["rating_targets"][0][field] == value for field, value in {
+        "vote_count": 1, "score_sum": 2, "shared_count": 1, "shared_sum": 2}.items()))
+    permit, headers = mutate(journey.api, "POST", path + ":permit", {"reason": "Allow a fresh opinion"}, etag=original["etag"])
+    require(permit == {"id": original["id"], "revision": 3})
+    opinion, reply = owner.request("GET", path)
+    require(opinion["id"] == permit["id"] and opinion["revision"] == permit["revision"]
+            and (opinion["state"], opinion["score"], opinion["consent"]) == ("withdrawn", 0, False)
+            and header(reply, "ETag") == header(headers, "ETag") == '"rev-3"')
+    allowed = read_tables(journey, history_count=11)
+    require(all(before["rating_targets"][0][field] == allowed["rating_targets"][0][field] for field in TOTALS))
+
+    accepted, headers = mutate(owner, "POST", "/api/v1/ratings", {**seed["admission"], "score": 4}, etag=header(reply, "ETag"))
+    require(accepted == {"id": original["id"], "revision": 4})
+    opinion, reply = owner.request("GET", path)
+    require(opinion["id"] == accepted["id"] and opinion["revision"] == accepted["revision"]
+            and (opinion["state"], opinion["score"], opinion["consent"]) == ("active", 4, False)
+            and header(reply, "ETag") == header(headers, "ETag") == '"rev-4"')
+    stored = read_tables(journey, history_count=12)
+    history = [(row["revision"], row["score"], row["consent"], row["state"]) for row in stored["item_rating_revisions"]
+               if row["rating_id"] == original["id"]]
+    require(history == [(1, 3, True, "active"), (2, 0, False, "removed"),
+                        (3, 0, False, "withdrawn"), (4, 4, False, "active")])
+    require(all(stored["rating_targets"][0][name] == value for name, value in {
+        "vote_count": 2, "score_sum": 6, "shared_count": 1, "shared_sum": 2}.items()))
+    return opinion
+
+
 def later_changes(journey, seed):
     """Change the source after capture; preserve the protected recovery point."""
     journey.stopped("api", "worker", "peer-archives")
@@ -215,13 +248,11 @@ def later_changes(journey, seed):
                 and (current["score"], current["consent"], current["state"]) == wanted
                 and header(reply, "ETag") == header(headers, "ETag"))
         later[label] = current
+    later["moderated"] = permit_and_resubmit(journey, seed)
     sharing, _ = mutate(journey.api, "POST", "/api/v1/ratings/sharing", {
         "host": "127.0.0.1", "audience": "anonymous", "enabled": False,
         "reason": "Owned post-backup sharing change"}, etag=seed["sharing"]["etag"])
     require(sharing["id"] == seed["sharing"]["id"] and sharing["revision"] == 2 and sharing["enabled"] is False)
-    stored = read_tables(journey, history_count=10)
-    require(all(stored["rating_targets"][0][key] == value for key, value in {
-        "vote_count": 1, "score_sum": 2, "shared_count": 1, "shared_sum": 2}.items()))
     public = audit.request(journey.base, "GET", "/.well-known/ard.json", "local-admin")
     require(public[0] == 200 and public[2] == journey.public[2]
             and header(public[1], "ETag") == header(journey.public[1], "ETag"))
@@ -233,9 +264,16 @@ def later_changes(journey, seed):
 def verify_api(journey, seed, expected, expected_digest, later):
     """Require the older recovery point through current authorized API reads."""
     verify_owner(journey, seed, expected, expected_digest)
+    owner = Client(journey.base, OWNERS["moderated"])
+    saved = expected["opinions"]["moderated"]
+    removed, headers = owner.request("GET", "/api/v1/ratings/" + saved["record"]["id"])
+    require(removed == saved["record"] and removed["state"] == "removed" and header(headers, "ETag") == saved["etag"])
+    refused, _ = owner.request("POST", "/api/v1/ratings", {**seed["admission"], "score": 4}, (409,), {
+        "Idempotency-Key": key("restored-removed-rating"), "If-Match": saved["etag"]})
+    require(refused["code"] == "CONFLICT")
     current = read_snapshot(journey, seed)
     require(digest(current) == expected_digest)
-    require(set(later["opinions"]) == {"consented", "private", "withdrawn"})
+    require(set(later["opinions"]) == set(OWNERS))
     stranger = Client(journey.base, "local-template-reader")
     for label in OWNERS:
         opinion = expected["opinions"][label]["record"]
@@ -244,10 +282,10 @@ def verify_api(journey, seed, expected, expected_digest, later):
         require(digest(moderator) == digest(opinion) and header(headers, "ETag") == expected["opinions"][label]["etag"])
         stranger.request("GET", path, expected=(404,))
         journey.other.request("GET", path, expected=(404,))
-        if label in later["opinions"]:
-            changed = later["opinions"][label]
-            require(changed["id"] == opinion["id"] and changed["revision"] == opinion["revision"] + 1
-                    and digest(changed) != digest(opinion))
+        changed = later["opinions"][label]
+        increments = 2 if label == "moderated" else 1
+        require(changed["id"] == opinion["id"] and changed["revision"] == opinion["revision"] + increments
+                and digest(changed) != digest(opinion))
     require(later["sharing"]["id"] == expected["sharing"]["record"]["id"]
             and later["sharing"]["revision"] == 2 and later["sharing"]["enabled"] is False)
 

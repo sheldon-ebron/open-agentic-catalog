@@ -139,7 +139,6 @@
         "http:getRating",
         "http:withdrawRating",
         "http:removeRating",
-        "http:permitRating",
         "http:getRatingSharing",
         "http:setRatingSharing"
       ],
@@ -166,7 +165,8 @@
       "surfaces": [
         "http:listOwnRatings",
         "http:listRatingInbox",
-        "http:getRatingOverview"
+        "http:getRatingOverview",
+        "http:permitRating"
       ],
       "evidence": [
         {
@@ -179,10 +179,10 @@
           "path": "test/functional/pitr_recovery.py"
         }
       ],
-      "reason": "Logical restore and point-in-time recovery preserve private ratings across three later edits.",
+      "reason": "Both recovery profiles compare the same four opinions before and after three owner edits, a resubmission permit and a new submission.",
       "success": "Compare each owner list, paged moderator inbox and aggregate with the four source records and their stored revisions.",
       "rejection": "Ordinary readers cannot use moderator views. A moderator in the second tenant sees its own empty results.",
-      "recovery": "Restoring the selected backup or recovery point recovers earlier states and consent on the same rating IDs.",
+      "recovery": "Each restore recovers the removed opinion and rejects a new submission with its current ETag. Stored revisions, consent and aggregates match the captured state.",
       "gaps": []
     },
     {
@@ -221,7 +221,8 @@
         "http:addressFeedback",
         "http:reopenFeedback",
         "http:withdrawFeedback",
-        "http:removeFeedback"
+        "http:removeFeedback",
+        "http:getFeedbackOverview"
       ],
       "evidence": [
         {
@@ -237,10 +238,14 @@
         },
         {
           "path": "catalog-ui/tests/browser/feedback.spec.ts"
+        },
+        {
+          "path": "internal/platform/database/feedback_http_integration_test.go",
+          "symbol": "TestPostgresFeedbackTwoAPIReplayConcurrencyAndOffboarding"
         }
       ],
       "reason": "Private feedback uses ordinary API/UI workflows and separate feedback revisions. Packaged calls validate exact release context and text-free durable replay; unit/HTTP and PostgreSQL suites cover authorization, bounds and competing services.",
-      "success": "Create, read and edit contextual private feedback; administrator inbox/address/reopen and submitter withdrawal or administrator removal persist the expected current state.",
+      "success": "Create, read and edit contextual private feedback; administrator inbox/address/reopen and submitter withdrawal or administrator removal persist the expected current state. Reconcile the open count, categories and oldest submission with the moderator inbox through those transitions.",
       "rejection": "Reject other-tenant reads, non-admin inbox access, stale ETags, forged context and invalid bodies; feedback remains outside publication and discovery.",
       "recovery": "Replay exact command acknowledgements without restoring removed text; conflicting edits require a fresh read.",
       "gaps": []
@@ -844,6 +849,10 @@
         {
           "path": "internal/platform/database/postgres_integration_test.go",
           "symbol": "TestPostgresDurabilityRLSLeasesAndStores"
+        },
+        {
+          "path": "internal/platform/database/review_overview_integration_test.go",
+          "symbol": "TestPostgresReviewOverviewAndUnreleasedQueueFollowRealLifecycle"
         }
       ],
       "reason": "Packaged review changes/rejection, release deprecation/supersession/retirement/revocation and publisher-domain withdrawal assert persisted state, exact replay and classified audit. Post-recreation checkpoint verifies release state and public absence; lower-level tests own the complete transition matrix.",
@@ -1037,6 +1046,10 @@
         {
           "path": "internal/platform/database/postgres_integration_test.go",
           "symbol": "TestPostgresDurabilityRLSLeasesAndStores"
+        },
+        {
+          "path": "internal/platform/database/review_overview_integration_test.go",
+          "symbol": "TestPostgresPublicationOverviewUsesConfiguredHostSet"
         }
       ],
       "reason": "Packaged bounded history, exact snapshot, rollback and unpublish assert audit and public validators; subsequent lifecycle withdrawal and post-recreation public absence prove durable removal. Full stale/host/eligibility combinations remain in the owning tests.",
@@ -1085,7 +1098,7 @@
       "reason": "Anonymous conformance plus authenticated none/referrals/auto traversal, local continuation, live failure headers and independent-token host/cache isolation. Exact-local collision, hop, fanout and loop matrices remain in named controlled tests because they add no separate process or transport boundary.",
       "success": "Serve active profile-specific snapshots, exact public document bytes, Search/Explore/List and validators.",
       "rejection": "No drafts, private evidence, token-widened anonymous scope or ambiguous host selection.",
-      "recovery": "Snapshots and validators persist; failed/partial source work cannot withdraw the last complete view.",
+      "recovery": "Snapshots and validators persist; failed/partial source work cannot withdraw the last complete view. Revalidate the same public artifact across unpublication and reactivation while its private bytes remain readable.",
       "gaps": []
     },
     {
@@ -1147,6 +1160,14 @@
         },
         {
           "path": "test/functional/peers.py"
+        },
+        {
+          "path": "internal/platform/database/overview_integration_test.go",
+          "symbol": "TestPostgresIndexedOverviewBoundsContributionsBeforeDeduplication"
+        },
+        {
+          "path": "internal/platform/database/operations_overview_integration_test.go",
+          "symbol": "TestPostgresSourceOverviewRetainsHistoryAcrossFailureAndRevision"
         }
       ],
       "reason": "The default-off worker and two-Catalog profiles independently check the source-problem and indexed-inventory summaries.",
@@ -1249,7 +1270,9 @@
         "http:rotateWebhookSecret",
         "http:testWebhook",
         "http:listWebhookDeliveries",
-        "http:getWebhookReconciliation"
+        "http:getWebhookReconciliation",
+        "http:getWebhookEndpointOverview",
+        "http:getWebhookDeliveryOverview"
       ],
       "evidence": [
         {
@@ -1314,7 +1337,7 @@
         }
       ],
       "reason": "The thirteen-case enabled-webhook profile validates API exchanges by method, route, status and media type. It covers delivery, keys, capacity, retention and the real publication-report receiver.",
-      "success": "Prove signed HTTPS delivery, lifecycle, retry classification and bounded evidence.",
+      "success": "Prove signed HTTPS delivery, lifecycle, retry classification and bounded evidence. Compare endpoint counts and production delivery states with retained records. Recovery clears the failed endpoint while retaining its dead letter. Failed test sends leave production counts unchanged.",
       "rejection": "Deny tenant leaks, unsafe destinations, bad keys and invalid transitions; disabled routes stay absent.",
       "recovery": "Qualify duplicate delivery, key replacement, rollout, lease recovery and retention.",
       "gaps": []
@@ -1914,19 +1937,11 @@
       "disposition": "lower-level-only",
       "status": "covered",
       "surfaces": [
-        "http:listPermissionDescriptors",
-        "http:listRoleDefinitions",
         "http:createRoleDefinition",
-        "http:listAccessGroups",
         "http:createAccessGroup",
         "http:getAccessGroup",
-        "http:updateAccessGroup",
-        "http:suspendAccessGroup",
-        "http:reactivateAccessGroup",
-        "http:archiveAccessGroup",
         "http:listAccessGroupMembers",
         "http:addAccessGroupMember",
-        "http:revokeAccessGroupMember",
         "http:listAccessAssignments",
         "http:grantAccessAssignment",
         "http:revokeAccessAssignment"
@@ -1954,7 +1969,7 @@
         }
       ],
       "reason": "Synchronous current-administrator APIs and bounded own permission views use current action/scope admission. HTTP/PostgreSQL and real-process fixtures own the complete administration matrix; packaged recovery additionally verifies retained custom roles, group paths and revoked assignments.",
-      "success": "Read permission and role directories, create a role, manage groups and membership, and grant or revoke assignments. Check command receipts and replay.",
+      "success": "Create custom roles, manage groups and membership, and grant or revoke assignments. Check command receipts and replay.",
       "rejection": "Unknown/reserved fields, malformed JSON, incomplete permissions, missing/stale If-Match, cross-tenant/realm targets and unsafe SQL transitions.",
       "recovery": "Audit failure rollback, reversible suspension, terminal offboarding, revoke-before-archive, serialized group removal, group-only restore integrity and durable replay across API restart with current-authority denial after revocation.",
       "gaps": []
@@ -1970,17 +1985,48 @@
         "http:listRoleImpact",
         "http:archiveRoleDefinition",
         "http:getRoleDefinition",
-        "http:getAdministrationOverview"
+        "http:getAdministrationOverview",
+        "http:listAccessGroups",
+        "http:updateAccessGroup",
+        "http:suspendAccessGroup",
+        "http:reactivateAccessGroup",
+        "http:revokeAccessGroupMember",
+        "http:archiveAccessGroup",
+        "http:getNamespaceOverview",
+        "http:getResourceOverview",
+        "http:listPermissionDescriptors",
+        "http:listRoleDefinitions",
+        "http:getPublisherOverview"
       ],
       "evidence": [
         {
           "path": "test/functional/oidc.py"
+        },
+        {
+          "path": "internal/platform/httpserver/overview_functional_test.go",
+          "symbol": "TestOverviewHTTPEnforcesTokenScopesAndCurrentPermissions"
+        },
+        {
+          "path": "internal/platform/httpserver/overview_functional_test.go",
+          "symbol": "TestOverviewHTTPContractAndPrivateAdmission"
+        },
+        {
+          "path": "internal/platform/httpserver/collection_authorization_functional_test.go",
+          "symbol": "TestScopedDirectoryHTTPPagesAndRevocation"
+        },
+        {
+          "path": "internal/platform/database/overview_integration_test.go",
+          "symbol": "TestPostgresOverviewLocalCeilingAndIndependentReleasePopulation"
+        },
+        {
+          "path": "internal/platform/database/collection_authorization_integration_test.go",
+          "symbol": "TestPostgresScopedCollectionsAndPolicyContinuation"
         }
       ],
       "reason": "The scope-enabled OIDC client keeps its original token while an assignment and its custom role change. The dedicated membership fixture counts service identities and active grants.",
-      "success": "Compare actual Namespace reads with effective assignments and permission decisions. Read back the updated role and its impact.",
-      "rejection": "A stale role edit, archive of an assigned role and administrator reads by a namespace reader are refused.",
-      "recovery": "Revoking the grant removes sibling access while preserving the original Namespace grant. Reconcile suspension, reactivation and offboarding with the membership summary.",
+      "success": "Compare actual Namespace reads with effective assignments and permission decisions. Read back the updated role and its impact. Two group members reconcile their scoped Namespace and Resource summaries with their paged directories. Compare the role directory to its retained revision and the review.submit descriptor to current scoped decisions. Reconcile the Publisher overview with the directory using only publishers.read.",
+      "rejection": "A stale role edit, archive of an assigned role and administrator reads by a namespace reader are refused. Verify the challenge for a missing Publisher OAuth scope and the Catalog refusal for a missing tenant permission.",
+      "recovery": "Revoking the grant removes sibling access while preserving the original Namespace grant. Reconcile suspension, reactivation and offboarding with the membership summary. Removing one group member takes effect on its current token while the other keeps access.",
       "gaps": []
     },
     {
@@ -2211,19 +2257,19 @@
       "gaps": []
     },
     {
-      "id": "catalog-content-overview",
-      "disposition": "lower-level-only",
+      "id": "restored-job-overview",
+      "disposition": "compose",
       "status": "covered",
       "surfaces": [
-        "http:getResourceOverview",
-        "http:getNamespaceOverview",
-        "http:getPublisherOverview",
-        "http:getJobOverview",
-        "http:getWebhookEndpointOverview",
-        "http:getWebhookDeliveryOverview",
-        "http:getFeedbackOverview"
+        "http:getJobOverview"
       ],
       "evidence": [
+        {
+          "path": "test/functional/backup_restore.py"
+        },
+        {
+          "path": "test/functional/pitr_recovery.py"
+        },
         {
           "path": "internal/platform/httpserver/overview_functional_test.go",
           "symbol": "TestOverviewHTTPContractAndPrivateAdmission"
@@ -2233,43 +2279,11 @@
           "symbol": "TestOverviewHTTPEnforcesTokenScopesAndCurrentPermissions"
         },
         {
-          "path": "catalog-ui/scripts/packaged-test.mjs"
-        },
-        {
-          "path": "internal/platform/httpserver/collection_authorization_functional_test.go",
-          "symbol": "TestScopedDirectoryHTTPPagesAndRevocation"
-        },
-        {
-          "path": "internal/platform/database/feedback_http_integration_test.go",
-          "symbol": "TestPostgresFeedbackTwoAPIReplayConcurrencyAndOffboarding"
-        },
-        {
-          "path": "internal/platform/database/overview_integration_test.go",
-          "symbol": "TestPostgresOverviewLocalCeilingAndIndependentReleasePopulation"
-        },
-        {
-          "path": "internal/platform/database/overview_integration_test.go",
-          "symbol": "TestPostgresIndexedOverviewBoundsContributionsBeforeDeduplication"
-        },
-        {
-          "path": "internal/platform/database/collection_authorization_integration_test.go",
-          "symbol": "TestPostgresScopedCollectionsAndPolicyContinuation"
-        },
-        {
-          "path": "internal/platform/database/review_overview_integration_test.go",
-          "symbol": "TestPostgresReviewOverviewAndUnreleasedQueueFollowRealLifecycle"
-        },
-        {
-          "path": "internal/platform/database/review_overview_integration_test.go",
-          "symbol": "TestPostgresPublicationOverviewUsesConfiguredHostSet"
-        },
-        {
-          "path": "internal/platform/database/operations_overview_integration_test.go",
-          "symbol": "TestPostgresSourceOverviewRetainsHistoryAcrossFailureAndRevision"
-        },
-        {
           "path": "internal/platform/database/operations_overview_integration_test.go",
           "symbol": "TestPostgresJobOverviewMatchesFamilyTargetsAndDueWork"
+        },
+        {
+          "path": "catalog-ui/scripts/packaged-test.mjs"
         },
         {
           "path": "catalog-ui/tests/browser/overview.spec.ts"
@@ -2279,15 +2293,15 @@
           "symbol": "TestComposedMemoryOverviewKeepsJobStoreReadMethods"
         }
       ],
-      "reason": "Focused HTTP and PostgreSQL fixtures qualify the resource, namespace, publisher, Job, webhook and feedback summaries.",
-      "success": "Read bounded counts and distributions for the current scope. Optional webhook panels reflect the configured capability.",
-      "rejection": "Refuse missing authentication, denied tenant permissions, missing OAuth scopes and unknown query parameters. Preserve failed reads and projection repair refusals.",
-      "recovery": "Refresh after grant revocation; keep independent panels usable after one read fails. Show limited counts without an incomplete distribution or an invented identity lower bound.",
+      "reason": "Logical restore and physical PITR retain a queued sync and its completed predecessor. The stopped worker and the settled queue provide two independent directory comparisons.",
+      "success": "Compare complete scoped counts, kind and state buckets, due work and its oldest timestamp with retained Jobs.",
+      "rejection": "HTTP and database tests cover missing permissions, unreadable targets and lease expiry.",
+      "recovery": "Start the worker on the restored database. Verify the previously queued Job succeeds and its completed snapshot is selected by the Source.",
       "gaps": []
     },
     {
       "id": "shared-catalog-collections",
-      "disposition": "lower-level-only",
+      "disposition": "compose",
       "status": "covered",
       "surfaces": [
         "http:listCollections",
@@ -2301,6 +2315,9 @@
       ],
       "evidence": [
         {
+          "path": "test/functional/core.py"
+        },
+        {
           "path": "internal/platform/httpserver/curated_functional_test.go",
           "symbol": "TestHTTPSharedCollectionContractsAndReplay"
         },
@@ -2310,9 +2327,9 @@
         }
       ],
       "reason": "Namespace-owned curation composes owner and target scopes without changing source governance.",
-      "success": "Create, list, read, edit and delete collections; add, page, text/kind-filter and remove current local members. Filters select readable released metadata before pagination.",
-      "rejection": "Reader mutation, tenant crossing, strict bodies, invalid query serialization, stale revisions and substituted member filter/cursor bindings refuse.",
-      "recovery": "Exact create/delete/member-removal retries replay retained receipts without repeating mutations.",
+      "success": "Create, list, read, edit and delete collections; add, page, text/kind-filter and remove current local members. Filters select readable released metadata before pagination. The packaged journey checks both members against independent Catalog reads before and after replacing one release.",
+      "rejection": "Reader mutation, tenant crossing, strict bodies, invalid query serialization, stale revisions and substituted member filter/cursor bindings refuse. Publishing a replacement invalidates the previous member cursor even when the collection revision stays the same.",
+      "recovery": "Exact create/delete/member-removal retries replay retained receipts without repeating mutations. A retired member can still be removed by reference. Removing it twice with fresh keys leaves the surviving member intact.",
       "gaps": []
     },
     {

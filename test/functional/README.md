@@ -89,6 +89,12 @@ The Minikube topology launcher reuses the federation client and builds the same 
 
 ## API operation reports
 
+The default-off publication journey reads the same Skill artifact before unpublication, while its public URL returns 404, and after reactivation. It checks the private bytes throughout and reuses the artifact's ETag on the anonymous URL.
+
+The OIDC journey compares the role directory with a role as it is edited and archived. It checks review permissions as the grant is added, narrowed to history and revoked. It records the Publisher count, creates another Publisher and checks that a token scoped to `publishers.read` can see the new total and every expected ID across directory pages. It distinguishes a missing OAuth scope from a missing Catalog permission by checking the response challenge.
+
+Both logical restore and point-in-time recovery compare the Job overview with the restored Jobs directory while the worker is stopped and after it finishes the queued synchronization. The completed predecessor stays visible, and the recovered Job leaves the due count and points to the new Source snapshot.
+
 Each functional profile retains `operationCoverage` in its existing `output/functional/run-<id>/report.json`. The Go contract driver derives the complete operation ID denominator from embedded OpenAPI and identifies actual method/template pairs; Python does not maintain a second route matcher. The existing inventory still owns coverage dispositions. Worker routes, fixture/provider/receiver traffic and CLI commands are not API operations.
 
 Only the supervisor-selected API origin is automatically counted. Other Catalog origins, such as a second peer or restored instance, retain their existing assertions and contract validation but do not add counters unless explicitly selected by the test client. Direct HTTP probes outside the observed clients are also unmeasured. This is operation coverage for the selected listeners and clients, not a capture of every network exchange.
@@ -114,11 +120,12 @@ Read the summary in this order:
 Choose the profiles that exercise the behavior you need to verify:
 
 - Default-off compares the author's queues and the review and release totals through approval, publication, replacement and retirement. It downloads two historical drafts and checks their Listing metadata and attachment digests. It also compares the public manifest with the publication overview. Two owners save different searches under the same label. The CLI export, restore and resume must preserve the selected owner's entries and search criteria.
-- OIDC checks that a new custom role contains exactly the requested permission, then tests how editing that role changes access for an already-issued token. It verifies the effects of suspension, reactivation and offboarding against the administration overview and the subject's actual access.
+- Default-off also follows two collection members through a release replacement and retirement. It reconciles the moderator feedback summary with the open inbox as a submission changes category and state.
+- OIDC checks that a new custom role contains exactly the requested permission, then tests how editing that role changes access for an already-issued token. It verifies the effects of suspension, reactivation and offboarding against the administration overview and the subject's actual access. Two group members compare their Namespace and Resource summaries with their paged directories. The administrator's inventory supplies the expected Resource IDs. After one member loses group access, both readers retain the private Resource in their directly granted namespace, only the remaining group member can open the target Resource, and neither sees the Resource in a third namespace.
 - Default-off exercises a partial synchronization and recovery. The two-Catalog profile checks which entries remain indexed when a peer is unavailable or serves a live-only result.
-- Logical restore and point-in-time recovery each read the restored ratings through the owner's list, the moderation inbox and the overview. Both profiles exercise the same three directory operations. Include a recovery report to count them.
+- Logical restore and point-in-time recovery each read the restored ratings through the owner's list, the moderation inbox and the overview. Before each recovery, a moderator permits an owner to resubmit a removed opinion. After recovery, the same owner receives a conflict with the restored revision. The stored history and aggregates must still match the backup.
 
-The webhook profile checks delivery and its administrative operations. The remaining optional reindex operation requires `make test-semantic`; its real-model report is separate from the operation summary. See [embedding tests](../embeddings/README.md).
+The webhook profile compares the endpoint and production delivery summaries with retained records. A successful delivery clears the failed endpoint from the overview while the dead letter remains in history. Diagnostic sends leave production counts unchanged. The remaining optional reindex operation requires `make test-semantic`; its real-model report is separate from the operation summary. See [embedding tests](../embeddings/README.md).
 
 History checks page through small owned fixtures, compare known IDs and digests, and verify cross-tenant denial and cursor binding. The archive journey also checks that a submission retains its original validation evidence after revalidation. Indexed bookmarks require tenant-level `federation.discover` and, when OAuth scopes are enforced, `catalog.read`.
 
