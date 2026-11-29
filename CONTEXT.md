@@ -868,7 +868,7 @@ Optional rich coverage reporters use a separate locked Go tool module and instal
 
 Optional Vault/VSO delivery uses standard Kubernetes Secrets. Native Kubernetes Secrets remain the default; no Vault runtime SDK or chart dependency is added. The [Vault tutorial](documentation/src/content/docs/operations/vault.md) covers setup, activation, rotation, provider recovery and scoped removal. Provider image findings require separate review.
 
-`make test-postgres-pitr` tests an owned PostgreSQL 18 historical restore, exact named-point replay and missing-required-WAL rejection. It checks tenant isolation, audit, grants, command replay and resumed work. The preparation-only target remains available. Production backup infrastructure and recovery objectives remain operator-owned.
+`make test-postgres-pitr` tests an owned PostgreSQL 18 historical restore, exact named-point replay and missing-required-WAL rejection. It checks tenant isolation, audit, grants, command replay and resumed work. The separate `make test-webhook-report-pitr` drill qualifies startup reconciliation, signed redelivery and a new activation against a surviving publication-report database. The preparation-only target remains available. Production backup infrastructure and recovery objectives remain operator-owned.
 
 Nonempty Directory transfer testing requires an unmodified compatible ARD peer interface. The selected Directory v1.8.0 exposes an empty manifest, incompatible List/Search messages, invalid payloads and native import failures. These peer limitations are not unfinished Catalog fixes. Nonempty transfer remains unrun until that prerequisite exists. The retained lab and accepted ARD profile remain separate inputs.
 

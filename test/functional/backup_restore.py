@@ -85,7 +85,7 @@ class BackupRestore(Journey):
     """Reuse the owned webhook/API clients, with a fixed fresh-database overlay."""
 
     def __init__(self, environment):
-        if environment.get("CATALOG_FUNCTIONAL_PROFILE") not in ("backup-restore", "pitr-recovery"):
+        if environment.get("CATALOG_FUNCTIONAL_PROFILE") not in ("backup-restore", "pitr-recovery", "pitr-report"):
             raise Failure("invalid-backup-profile")
         super().__init__(environment)
         self.env.update(CATALOG_FUNCTIONAL_BACKUP_DATABASE="postgres", CATALOG_FUNCTIONAL_BACKUP_DBNAME="catalog",
@@ -110,8 +110,10 @@ class BackupRestore(Journey):
         argv = shlex.split(self.env.get("CATALOG_FUNCTIONAL_COMPOSE_COMMAND", "docker compose"))
         argv += ["--env-file", "/dev/null", "-f", "compose.yaml", "-f", "test/functional/compose.yaml",
                  "-f", "test/functional/webhooks.compose.yaml", "-f", "test/functional/backup_restore.compose.yaml"]
-        if self.env["CATALOG_FUNCTIONAL_PROFILE"] == "pitr-recovery":
+        if self.env["CATALOG_FUNCTIONAL_PROFILE"] in ("pitr-recovery", "pitr-report"):
             argv += ["-f", "test/functional/pitr_recovery.compose.yaml"]
+        if self.env["CATALOG_FUNCTIONAL_PROFILE"] == "pitr-report":
+            argv += ["-f", "test/functional/pitr_report.compose.yaml"]
         return command(argv + ["-p", self.project, *arguments], self.env,
                        min(90, self.end - time.monotonic()), capture=capture, limit=limit)
 
@@ -705,7 +707,7 @@ class BackupRestore(Journey):
 
 if __name__ == "__main__":
     try:
-        if sys.argv[1:] == ["prepare"] and os.environ.get("CATALOG_FUNCTIONAL_PROFILE") in ("backup-restore", "pitr-recovery"):
+        if sys.argv[1:] == ["prepare"] and os.environ.get("CATALOG_FUNCTIONAL_PROFILE") in ("backup-restore", "pitr-recovery", "pitr-report"):
             prepare_plugin_archives(os.environ, (("restore-plugin", "1.0.0"),), include_mcp=True)
         elif not sys.argv[1:]:
             BackupRestore(os.environ).run()

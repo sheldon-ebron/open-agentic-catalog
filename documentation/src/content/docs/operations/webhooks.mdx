@@ -356,6 +356,16 @@ The fixed `webhook_delivery` component in worker status/metrics degrades on reta
 
 After a missed or exhausted notification, repair receiver connectivity or key configuration and rebuild or refresh the receiver's state from the Catalog API using its current authorization. Deduplicate later deliveries by `(source, id)` and do not apply an older notification as proof of current state. A test-send success proves request acceptance, not completed downstream business processing. Disabled operation does not backfill history on re-enablement, and no generic retry-all or historical replay facility is promised. Integrations need periodic or operator-triggered reconciliation.
 
+### Reconcile a receiver after Catalog point-in-time recovery
+
+A Catalog restore can move its active publication back while a subscriber still has the later report. Keep the subscriber's receipt ledger. Stop the old Catalog writers and complete the [database restore checks](backup-restore.mdx) before starting the recovered API. Keep the worker stopped while you check the restored endpoint, signing key, deployment encryption key and the subscriber's current read grants. A worker running with webhooks disabled can drain pending events.
+
+For the [Go publication-report example](../../../../../examples/publication-report/README.md#recover-interrupted-work), keep the same Catalog origin, tenant and publication host. Stop the receiver's `serve` process before running `reconcile`, or restart `serve` and wait for its startup refresh. Compare the report's active snapshot ID and ETag with the authorized API result. Check both loss counters and the timestamp of their last successful read. A lower generation or loss count can be the correct result after recovery.
+
+If you used one-shot reconciliation, restart `serve` and wait for its startup refresh before resuming dispatch. A signed event accepted before the restore can arrive again. Within receipt retention the example acknowledges the duplicate with HTTP 204 and leaves the reconciled report intact. A fresh activation triggers a new publication read. Other subscribers may have external effects that need their own recovery procedure.
+
+Run `make test-webhook-report-pitr` to exercise this sequence locally with two independent PostgreSQL servers. See the [receiver recovery drill](../../../../../test/functional/README.md#webhook-receiver-recovery).
+
 <a id="remaining-work-and-qualification-scope"></a>
 
 ## Qualification scope

@@ -29,10 +29,12 @@ def missing_wal_failure(log, segment):
     return any(re.fullmatch(fatal, line) for line in lines)
 
 
-def valid_evidence(value):
+def valid_evidence(value, *, missing_wal=True):
     fields = {"targetName", "sourceTimeline", "recoveredTimeline", "backupWALEnd", "targetLSN", "replayLSN",
               "requiredSegment", "requiredWALDigest", "systemIdentifier", "postBackupChangeRetained", "laterChangeAbsent",
-              "missingWALRejected", "targetPaused", "sourceStopped", "historicalRecoveryTested"}
+              "targetPaused", "sourceStopped", "historicalRecoveryTested"}
+    if missing_wal:
+        fields.add("missingWALRejected")
     if not isinstance(value, dict) or set(value) != fields:
         return False
     try:
@@ -44,7 +46,8 @@ def valid_evidence(value):
                 and int(value["requiredSegment"][:8], 16) == value["sourceTimeline"]
                 and isinstance(value["requiredWALDigest"], str) and re.fullmatch(r"sha256:[0-9a-f]{64}", value["requiredWALDigest"]) is not None
                 and isinstance(value["systemIdentifier"], str) and re.fullmatch(r"[0-9]{1,20}", value["systemIdentifier"]) is not None
-                and all(value[key] is True for key in ("postBackupChangeRetained", "laterChangeAbsent", "missingWALRejected",
+                and (not missing_wal or value["missingWALRejected"] is True)
+                and all(value[key] is True for key in ("postBackupChangeRetained", "laterChangeAbsent",
                                                        "targetPaused", "sourceStopped", "historicalRecoveryTested")))
     except (Failure, ValueError):
         return False
@@ -52,7 +55,7 @@ def valid_evidence(value):
 
 class PITRRecovery(BackupRestore):
     def __init__(self, environment):
-        require(environment.get("CATALOG_FUNCTIONAL_PROFILE") == "pitr-recovery", "invalid-pitr-recovery-profile")
+        require(environment.get("CATALOG_FUNCTIONAL_PROFILE") in ("pitr-recovery", "pitr-report"), "invalid-pitr-recovery-profile")
         super().__init__(environment)
         self.point = "catalog-pitr-" + self.env["CATALOG_FUNCTIONAL_SUFFIX"]
         self.end = time.monotonic() + 900
@@ -65,7 +68,7 @@ class PITRRecovery(BackupRestore):
     def tools(self, script, capture=False):
         return self.compose("exec", "-T", "wal-tools", "bash", "-ec", script, capture=capture)
 
-    def baseline(self):
+    def base_backup(self):
         self.phase("baseline")
         self.stage("base-backup")
         self.compose("up", "--no-deps", "--detach", "wal-tools")
@@ -81,18 +84,24 @@ class PITRRecovery(BackupRestore):
         self.evidence.update(backupManifestDigest="sha256:" + hashlib.sha256(manifest_raw).hexdigest(), backupBytes=size)
         self.pitr.update(targetName=self.point, sourceTimeline=timeline, backupWALEnd=end,
                          systemIdentifier=self.sql("SELECT system_identifier FROM pg_control_system()"))
+
+    def baseline(self):
+        self.base_backup()
         self.stage("baseline")
         super().baseline()
         self.marker_a = decode(self.replay_value)["id"]
 
-    def capture(self):
-        super().capture()
+    def capture_target(self):
         self.stage("target-capture")
         lsn = self.sql("SELECT pg_create_restore_point('" + self.point + "')")
         require(lsn_number(lsn) > lsn_number(self.pitr["backupWALEnd"]), "pitr-target-not-after-backup")
         segment = self.sql("SELECT pg_walfile_name('" + lsn + "'::pg_lsn)")
         require(WAL.fullmatch(segment) is not None, "invalid-pitr-required-wal")
         self.pitr.update(targetLSN=lsn, requiredSegment=segment)
+
+    def capture(self):
+        super().capture()
+        self.capture_target()
         self.evidence["inventoryDigest"] = fingerprint(self.before_inventory)
         self.evidence["bindingDigest"] = fingerprint({"backup": self.evidence["backupManifestDigest"], "target": self.pitr,
             "inventory": self.before_inventory, "audit": self.manifests, "plan": self.plan, "profiles": self.profiles,
@@ -108,6 +117,9 @@ class PITRRecovery(BackupRestore):
                                   {"Idempotency-Key": self.point + "-later"})
         self.marker_b = later["id"]
         self.compose("stop", "--timeout", "20", "api")
+        self.archive_and_stop()
+
+    def archive_and_stop(self, *, missing_wal=True):
         self.stopped("api", "worker", "peer-archives")
         segment = self.pitr["requiredSegment"]
         self.sql("SELECT pg_switch_wal()")
@@ -123,15 +135,17 @@ class PITRRecovery(BackupRestore):
         self.pitr["sourceStopped"] = True
         (self.inputs / "pitr.conf").write_text(recovery_settings(self.point, self.pitr["sourceTimeline"]), encoding="ascii")
         (self.inputs / "pitr.conf").chmod(0o444)
+        destinations = "/restored/data /negative/data" if missing_wal else "/restored/data"
         self.tools("test ! -e /backup/base/standby.signal; "
                    "test ! -e /backup/base/pg_wal/" + segment + "; "
-                   "for destination in /restored/data /negative/data; do "
+                   f"for destination in {destinations}; do "
                    "test ! -e \"$destination/PG_VERSION\"; "
                    "gosu postgres cp -a /backup/base/. \"$destination/\"; "
                    "cat /inputs/pitr.conf >> \"$destination/postgresql.auto.conf\"; "
                    "touch \"$destination/recovery.signal\"; chown postgres:postgres \"$destination/recovery.signal\"; "
-                   "gosu postgres pg_verifybackup \"$destination\"; done; "
-                   "cp -a /archive/. /missing-archive/; rm -- /missing-archive/" + segment)
+                   "gosu postgres pg_verifybackup \"$destination\"; done")
+        if missing_wal:
+            self.tools("cp -a /archive/. /missing-archive/; rm -- /missing-archive/" + segment)
 
     def restore(self):
         self.phase("restore")
@@ -157,6 +171,11 @@ class PITRRecovery(BackupRestore):
         require(self.receiver.request("GET", "/state")[0] == self.fixture_state and self.stats() == self.receiver_state,
                 "pitr-negative-side-effects")
 
+        self.restore_target()
+
+    def restore_target(self):
+        self.phase("restore")
+        self.stopped("api", "worker", "postgres", "restored")
         self.stage("restore-target")
         self.compose("up", "--no-deps", "--detach", "--wait", "--wait-timeout", "60", "restored")
         self.writer = "restored"

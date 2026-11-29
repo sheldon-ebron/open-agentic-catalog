@@ -78,6 +78,8 @@ The drill verifies the source timeline and cluster identity before completing re
 
 The command prints its report path under `output/functional/run-<id>/`. Passing requires all recovery assertions and independently checked cleanup. Private backup files, archive copies, keys and containers are removed after the run. See the [historical-recovery harness](../../../../../test/functional/README.md#postgresql-historical-recovery) for limits and failure diagnostics.
 
+For a subscriber whose database survives the restore, see [reconciling a webhook receiver](webhooks.mdx#reconcile-a-receiver-after-catalog-point-in-time-recovery). The separate `make test-webhook-report-pitr` drill keeps the receiver ledger on its own PostgreSQL server.
+
 This tests the local PostgreSQL procedure. Operators still select and test their production backup storage, scheduling, retention, key recovery and recovery objectives.
 
 ## Backup contract

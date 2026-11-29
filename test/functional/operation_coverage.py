@@ -261,7 +261,7 @@ def summarize(paths):
                      "configurationDigest": report.get("configurationDigest")})
     operations = [{"operationId": key, "observed": key in observed, "expectedPositive": key in positive,
                    "expectedNegative": key in negative, "disposition": dispositions[key],
-                   "disabledProfiles": [r["profile"] for r in runs if key in webhook_ids and r["profile"] not in ("webhooks", "backup-restore", "pitr-recovery")]}
+                   "disabledProfiles": [r["profile"] for r in runs if key in webhook_ids and r["profile"] not in ("webhooks", "backup-restore", "pitr-recovery", "pitr-report")]}
                   for key in denominator]
     gaps = [item["operationId"] for item in operations if not item["expectedPositive"]
             and item["disposition"] != "lower-level-only"

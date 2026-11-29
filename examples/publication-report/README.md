@@ -217,6 +217,8 @@ Run only one processor. A session advisory lock refuses an accidental second pro
 
 ## Recover interrupted work
 
+If Catalog was restored while the receiver database survived, follow the [webhook recovery procedure](../../documentation/src/content/docs/operations/webhooks.mdx#reconcile-a-receiver-after-catalog-point-in-time-recovery) before resuming dispatch. To try this with disposable Catalog and receiver databases, run `make test-webhook-report-pitr` from the repository root.
+
 Restart the receiver with the same database and binding after an interrupted process. Pending work remains available. Startup and periodic reconciliation read current publication even when loss counters remain unchanged. Keep reconciliation active after missed delivery, database restore or notification disablement and reenablement.
 
 For a one-shot reconciliation, stop `serve` and run the bounded command below. An operator schedule can repeat this command. It does not start a listener or drain pending receipts. Use `serve` for notification processing. Do not run two processors concurrently:

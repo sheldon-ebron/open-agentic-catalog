@@ -12,7 +12,8 @@ class PITRMakeTests(unittest.TestCase):
         with tempfile.TemporaryDirectory() as directory:
             poison = Path(directory) / "private.env"
             poison.write_text("$(error PITR loaded a private environment file)\n", encoding="ascii")
-            for target, command in (("test-postgres-pitr-prepare", b"run-pitr-prepare"), ("test-postgres-pitr", b"run-pitr-recovery")):
+            for target, command in (("test-postgres-pitr-prepare", b"run-pitr-prepare"), ("test-postgres-pitr", b"run-pitr-recovery"),
+                                    ("test-webhook-report-pitr", b"run-pitr-report")):
                 with self.subTest(target=target):
                     result = subprocess.run(["make", "--no-print-directory", "-n", target, "CATALOG_ENV_FILE=" + str(poison)],
                         cwd=Path(__file__).resolve().parents[2], env=dict(os.environ), capture_output=True, timeout=10, check=False)

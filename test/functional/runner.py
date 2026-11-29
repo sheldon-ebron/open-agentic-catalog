@@ -79,7 +79,8 @@ FAILOVER_STEPS = {
     "writer-recovery": ["process-topology", "idempotency-repair", "public-discovery"],
 }
 FAILOVER_PROFILES = ("failover-planned", "failover-abrupt")
-BACKUP_PROFILES = ("backup-restore", "pitr-recovery")
+PITR_PROFILES = ("pitr-recovery", "pitr-report")
+BACKUP_PROFILES = ("backup-restore", *PITR_PROFILES)
 BACKUP_STEPS = {
     "startup-contract": STEPS["startup-contract"],
     "packaged-smoke": STEPS["packaged-smoke"],
@@ -176,6 +177,8 @@ def selected_steps(profile):
         return {"startup-contract": ["process-topology"], "packaged-smoke": STEPS["packaged-smoke"], "generated-api": ["catalog-search-smoke"]}
     if profile == "peers":
         return PEER_STEPS
+    if profile == "pitr-report":
+        return {**BACKUP_STEPS, "backup-recovery": ["migration-and-restore", "optional-webhooks", "publication-smoke"]}
     if profile in BACKUP_PROFILES:
         return BACKUP_STEPS
     if profile in FAILOVER_PROFILES:
@@ -305,7 +308,7 @@ def readiness_failure_chunk(tail, block):
 
 def scenario_failure_location(scenario, error):
     """Retain only bounded source locations, never exception text or locals."""
-    if scenario not in ("federation", "core", "credentials", "operators", "operations", "webhooks", "backup_restore", "pitr_recovery", "peers"):
+    if scenario not in ("federation", "core", "credentials", "operators", "operations", "webhooks", "backup_restore", "pitr_recovery", "pitr_report", "peers"):
         return None
     filename = str(Path(__file__).with_name(scenario + ".py").resolve())
     helper_name = {"backup_restore": "authorization_recovery", "peers": "peer_pagination"}.get(scenario)
@@ -355,7 +358,7 @@ def read_scenario_failure(directory, profile):
     if not path.exists():
         return None
     value = read_document(path)
-    expected = {"default-off": ("federation", "core", "credentials", "operators", "operations"), "webhooks": ("webhooks",), "backup-restore": ("backup_restore", "authorization_recovery"), "pitr-recovery": ("pitr_recovery", "backup_restore", "authorization_recovery"), "peers": ("peers", "peer_pagination")}.get(profile, ())
+    expected = {"default-off": ("federation", "core", "credentials", "operators", "operations"), "webhooks": ("webhooks",), "backup-restore": ("backup_restore", "authorization_recovery"), "pitr-report": ("pitr_report",), "pitr-recovery": ("pitr_recovery", "backup_restore", "authorization_recovery"), "peers": ("peers", "peer_pagination")}.get(profile, ())
     if (not isinstance(value, dict) or not {"scenario", "lines"} <= set(value)
             or set(value) - {"scenario", "lines", "phase", "workerStatus"}
             or value["scenario"] not in expected
@@ -716,7 +719,7 @@ def compose_environment(base, suffix, fixture):
     if base.get("CATALOG_FUNCTIONAL_PROFILE") in BACKUP_PROFILES:
         selected.update(COMPOSE_PROFILES="", CATALOG_FUNCTIONAL_BACKUP_DATABASE="postgres", CATALOG_FUNCTIONAL_BACKUP_DBNAME="catalog",
                         CATALOG_FUNCTIONAL_WEBHOOK_ENABLED="true")
-    if base.get("CATALOG_FUNCTIONAL_PROFILE") == "webhooks":
+    if base.get("CATALOG_FUNCTIONAL_PROFILE") in ("webhooks", "pitr-report"):
         selected.update(CATALOG_FUNCTIONAL_REPORT_UID=str(os.getuid()), CATALOG_FUNCTIONAL_REPORT_GID=str(os.getgid()))
     while selected["CATALOG_COMPOSE_HTTP_PORT"] == selected["CATALOG_COMPOSE_FIXTURE_PORT"]:
         selected["CATALOG_COMPOSE_FIXTURE_PORT"] = str(port())
@@ -793,17 +796,24 @@ def finalize(report, completed, failure, cleanup_ok):
         report.update(status="failed" if failure else "passed", failureCode=failure)
         if failure:
             return False
-    if report.get("profile") in BACKUP_PROFILES:
+    if report.get("profile") in ("backup-restore", "pitr-recovery"):
         from backup_restore import valid_evidence
         report["qualification"] = "logical-backup-recovery" if report["profile"] == "backup-restore" else "postgres-point-in-time-recovery"
         if not valid_evidence(report.get("backupRestore"), physical=report["profile"] == "pitr-recovery"):
             report.update(status="failed", failureCode=failure or "missing-backup-evidence")
             return False
-    if report.get("profile") == "pitr-recovery":
+    if report.get("profile") in PITR_PROFILES:
+        if report["profile"] == "pitr-report":
+            report["qualification"] = "webhook-receiver-point-in-time-recovery"
         from pitr_recovery import valid_evidence as valid_pitr
         recovery = report.get("pitrRecovery")
-        if not valid_pitr(recovery) or report.get("runId") != "functional-" + recovery["targetName"].removeprefix("catalog-pitr-"):
+        if not valid_pitr(recovery, missing_wal=report["profile"] == "pitr-recovery") or report.get("runId") != "functional-" + recovery["targetName"].removeprefix("catalog-pitr-"):
             report.update(status="failed", failureCode=failure or "missing-pitr-evidence")
+            return False
+    if report.get("profile") == "pitr-report":
+        from pitr_report import valid_evidence as valid_receiver
+        if not valid_receiver(report.get("receiverRecovery"), report["pitrRecovery"]):
+            report.update(status="failed", failureCode=failure or "missing-receiver-recovery-evidence")
             return False
     if report.get("profile") in FAILOVER_PROFILES:
         from failover import valid_evidence
@@ -889,7 +899,7 @@ class Runner:
             self.report["failoverConfigurationDigest"] = digest_files(["test/functional/failover.compose.yaml", "test/functional/failover.py"])
         if self.report["profile"] in BACKUP_PROFILES:
             self.report["backupConfigurationDigest"] = digest_files(["test/functional/backup_restore.compose.yaml", "test/functional/backup_restore.py", "test/functional/backup_ratings.py", "test/functional/peers.py", "test/demo/main.go", "samples/packages/repository-essentials/plugin.json"])
-        if self.report["profile"] == "pitr-recovery":
+        if self.report["profile"] in PITR_PROFILES:
             self.report["pitrConfigurationDigest"] = digest_files(["test/functional/pitr_recovery.compose.yaml", "test/functional/pitr_recovery.py", "test/functional/pitr.py", "test/functional/pitr_archive.sh", "test/functional/pitr_pg_hba.conf"])
         if self.report["profile"] == "peers":
             self.report["peerConfigurationDigest"] = digest_files(["test/functional/peers.compose.yaml", "test/functional/peers.py", "test/functional/peer_pagination.py", "test/functional/peer_drafts.py", "catalog-ui/scripts/peer-journeys.mjs", "catalog-ui/scripts/draft-transfer-journeys.mjs", "test/functional/fixture/peers.go", "test/demo/main.go", "samples/packages/repository-essentials/plugin.json"])
@@ -902,12 +912,15 @@ class Runner:
             self.compose += ["-f", "test/functional/webhooks.compose.yaml", "--profile", "publication-report"]
         if self.report["profile"] in BACKUP_PROFILES:
             self.compose += ["-f", "test/functional/webhooks.compose.yaml", "-f", "test/functional/backup_restore.compose.yaml", "--profile", "backup-restore"]
-        if self.report["profile"] == "pitr-recovery":
+        if self.report["profile"] in PITR_PROFILES:
             self.compose += ["-f", "test/functional/pitr_recovery.compose.yaml", "--profile", "pitr-tools"]
         if self.report["profile"] == "peers":
             self.compose += ["-f", "test/functional/peers.compose.yaml"]
         if self.report["profile"] in ("security-passive", "security-active"):
             self.compose += ["-f", "test/security/compose.yaml"]
+        if self.report["profile"] == "pitr-report":
+            self.compose += ["-f", "test/functional/pitr_report.compose.yaml", "--profile", "publication-report"]
+            self.report["receiverConfigurationDigest"] = digest_files(["test/functional/pitr_report.compose.yaml", "test/functional/pitr_report.py", "test/functional/fixture/report_reads.go"])
         self.environment = compose_environment(self.base, self.suffix, self.fixture)
         if self.base.get("CATALOG_CANDIDATE_BACKEND"):
             if self.report["profile"] != "default-off" or self.engine != ["docker"]:
@@ -929,7 +942,7 @@ class Runner:
         probe_image = re.search(r"(?m)^\s+image: (pgvector/pgvector:\S+)$", (self.root / "compose.yaml").read_text())
         if probe_image is not None:
             verify_fixture_mount(self.engine, probe_image[1], self.fixture, self.environment, min(180, deadline - time.monotonic()), self.project)
-        command(self.make + ["--no-print-directory", "test-functional-workflow"] + (["CATALOG_ENV_FILE=/dev/null"] if self.report["profile"] == "pitr-recovery" else []), self.environment, deadline - time.monotonic())
+        command(self.make + ["--no-print-directory", "test-functional-workflow"] + (["CATALOG_ENV_FILE=/dev/null"] if self.report["profile"] in PITR_PROFILES else []), self.environment, deadline - time.monotonic())
         self.report["servedVersion"] = read_document(self.state / "version.json")
         if self.report["profile"] == "peers":
             from peers import valid_inventories, valid_contacts
@@ -976,12 +989,18 @@ class Runner:
         if self.report["profile"] == "peers":
             services += ["api-a", "worker-a", "postgres-a", "peer-archives"]
         if self.report["profile"] in BACKUP_PROFILES:
-            self.report["backupRestore"] = read_document(self.state / "backup-restore.json")
+            if self.report["profile"] != "pitr-report":
+                self.report["backupRestore"] = read_document(self.state / "backup-restore.json")
             services += ["restored", "peer-archives"]
-        if self.report["profile"] == "pitr-recovery":
+        if self.report["profile"] in PITR_PROFILES:
             self.report["pitrRecovery"] = read_document(self.state / "pitr-recovery.json")
-            services += ["wal-tools", "negative"]
-        if self.report["profile"] == "webhooks":
+            services.append("wal-tools")
+            if self.report["profile"] == "pitr-recovery":
+                services.append("negative")
+        if self.report["profile"] == "pitr-report":
+            self.report["receiverRecovery"] = read_document(self.state / "receiver-recovery.json")
+            services.append("report-db")
+        if self.report["profile"] in ("webhooks", "pitr-report"):
             services.append("publication-report")
         if self.report["profile"] in FAILOVER_PROFILES:
             self.report["failover"] = read_document(self.state / "failover.json")
@@ -1003,9 +1022,13 @@ class Runner:
             raise Failure("replication-image-mismatch")
         if self.report["profile"] in BACKUP_PROFILES and (images["postgres"] != images["restored"] or images["peer-archives"]["configurationDigest"] != built):
             raise Failure("restore-image-mismatch")
-        if self.report["profile"] == "pitr-recovery" and any(images[name] != images["postgres"] for name in ("wal-tools", "negative")):
+        if self.report["profile"] in PITR_PROFILES and images["wal-tools"] != images["postgres"]:
             raise Failure("pitr-image-mismatch")
-        if self.report["profile"] == "webhooks" and images["publication-report"]["configurationDigest"] != built:
+        if self.report["profile"] == "pitr-recovery" and images["negative"] != images["postgres"]:
+            raise Failure("pitr-image-mismatch")
+        if self.report["profile"] == "pitr-report" and images["report-db"] != images["postgres"]:
+            raise Failure("receiver-postgres-image-mismatch")
+        if self.report["profile"] in ("webhooks", "pitr-report") and images["publication-report"]["configurationDigest"] != built:
             raise Failure("publication-report-image-mismatch")
         self.report["images"] = images
         if self.report["profile"] in ("peers", *BACKUP_PROFILES):
@@ -1188,7 +1211,7 @@ def run(profile="default-off"):
                         if not isinstance(phase, dict) or set(phase) != {"phase"} or phase["phase"] not in PHASES:
                             raise Failure("invalid-backup-phase")
                         runner.report["failurePhase"] = phase["phase"]
-                if runner.report["profile"] == "pitr-recovery" and hasattr(runner, "state"):
+                if runner.report["profile"] in PITR_PROFILES and hasattr(runner, "state"):
                     from pitr_recovery import STAGES
                     path = runner.state / "pitr-stage.json"
                     if path.exists():
@@ -1236,11 +1259,11 @@ def main():
             if run(profile):
                 return 1
         return 0
-    if sys.argv[1:] in (["run"], ["run-webhooks"], ["run-oidc"], ["run-tracing"], ["run-backup-restore"], ["run-pitr-recovery"], ["run-peers"], ["run-generated-api"], ["run-security-passive"], ["run-security-active"]):
+    if sys.argv[1:] in (["run"], ["run-webhooks"], ["run-oidc"], ["run-tracing"], ["run-backup-restore"], ["run-pitr-recovery"], ["run-pitr-report"], ["run-peers"], ["run-generated-api"], ["run-security-passive"], ["run-security-active"]):
         def interrupt(_number, _frame):
             raise KeyboardInterrupt
         signal.signal(signal.SIGTERM, interrupt)
-        return run({"run": "default-off", "run-webhooks": "webhooks", "run-oidc": "oidc", "run-tracing": "tracing", "run-backup-restore": "backup-restore", "run-pitr-recovery": "pitr-recovery", "run-peers": "peers", "run-generated-api": "generated-api", "run-security-passive": "security-passive", "run-security-active": "security-active"}[sys.argv[1]])
+        return run({"run": "default-off", "run-webhooks": "webhooks", "run-oidc": "oidc", "run-tracing": "tracing", "run-backup-restore": "backup-restore", "run-pitr-recovery": "pitr-recovery", "run-pitr-report": "pitr-report", "run-peers": "peers", "run-generated-api": "generated-api", "run-security-passive": "security-passive", "run-security-active": "security-active"}[sys.argv[1]])
     directory = Path(os.environ["CATALOG_FUNCTIONAL_STATE_DIRECTORY"])
     if len(sys.argv) == 3 and sys.argv[1] == "mark":
         mark(directory, sys.argv[2], selected_steps(os.environ.get("CATALOG_FUNCTIONAL_PROFILE", "default-off")))

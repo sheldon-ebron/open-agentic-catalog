@@ -251,7 +251,7 @@ func createServerCertificate(ca *x509.Certificate, caKey ed25519.PrivateKey) ([]
 	template := &x509.Certificate{
 		SerialNumber: serial,
 		Subject:      pkix.Name{CommonName: fixtureHostname},
-		DNSNames:     []string{fixtureHostname, "peer-a.test", "private-a.test", "peer-b.test", "api"},
+		DNSNames:     []string{fixtureHostname, "peer-a.test", "private-a.test", "peer-b.test", "api", "publication-report", "report-callback"},
 		IPAddresses:  []net.IP{net.ParseIP("127.0.0.1")},
 		NotBefore:    now.Add(-time.Hour),
 		NotAfter:     now.Add(24 * time.Hour),
@@ -308,6 +308,7 @@ func serve(arguments []string) error {
 	publication := flags.String("publication", "", "serve only one unchanged local publication and its controls")
 	credentials := flags.Bool("credentials", false, "enable the owned mounted-credential fixture")
 	publisherDNS := flags.Bool("publisher-dns", false, "serve owned Publisher TXT answers on port 53")
+	reportRecovery := flags.Bool("report-recovery", false, "observe the native recovery receiver's callbacks and Catalog reads")
 	peer := flags.Bool("peer", false, "serve only the fixed Catalog A discovery frontend")
 	peerNamespace := flags.String("peer-kubernetes-namespace", "", "owned primary namespace for Kubernetes Catalog peers")
 	peerOtherNamespace := flags.String("peer-kubernetes-other-namespace", "", "owned secondary namespace for Kubernetes Catalog peers")
@@ -327,6 +328,9 @@ func serve(arguments []string) error {
 	defer stop()
 	state := &fixtureState{mode: "initial", modeRequests: make(map[string]int)}
 	mux := http.NewServeMux()
+	if *reportRecovery {
+		registerReportRecovery(mux)
+	}
 	registerTracingFixture(mux)
 	registerPressureFixture(mux)
 	mux.HandleFunc("GET /healthz", func(writer http.ResponseWriter, _ *http.Request) { writer.WriteHeader(http.StatusOK) })

@@ -462,6 +462,18 @@ The report retains separate `backupRestore` and `pitrRecovery` sections under `o
 
 `make test-backup-restore` and `make test-postgres-failover` keep their existing scopes. This opt-in local drill does not test a managed backup provider, backup scheduling, regional recovery or external key storage.
 
+## Webhook receiver recovery
+
+Run `make test-webhook-report-pitr` from the repository root with the [historical recovery prerequisites](#postgresql-historical-recovery). The target builds the native Go publication-report example and runs it with an independent PostgreSQL server and volume. Its restricted database login and HTTPS callback stay with the receiver. Its Go SDK reads the authorized Catalog through the same private HTTPS origin before and after recovery. Both servers and all credentials are disposable.
+
+The named WAL target contains a pending activation. On the original timeline the worker delivers it, then delivers a later activation. A second callback refuses the later event with HTTP 410. One-shot reconciliation saves the later snapshot and the incremented delivery-loss count. The receiver stops while its database stays online. Catalog restores and promotes the verified backup using the archived WAL.
+
+Before the recovered API starts, the drill removes its local report file and runs `publication-report render` from the surviving receiver database. The rebuilt report must match the later snapshot and loss counters, including the original observation times, without issuing a Catalog read.
+
+Once the recovered API is ready, the receiver's startup refresh must render the earlier snapshot and record exactly one fewer delivery loss, with the capacity-loss count unchanged. Only then does the worker start. The private callback forwards the signed body unchanged to the native HTTPS receiver. For every HTTP 204 it records the body digest. The original delivery and redelivery must have the same digest even when their signing headers differ. The drill also compares the entire completed receipt, the stored and rendered checkpoint, and the number of snapshot and loss-counter requests across another processing pass. A new activation must produce a distinct receipt and a report naming the new snapshot and triggering event.
+
+The functional report records the named target, replay LSN and timelines in `pitrRecovery`, and snapshot identities, counters, receipts and receiver executable identity in `receiverRecovery`. A passing result includes independent cleanup checks for the owned containers, networks and volumes.
+
 ## Catalog Control MCP stdio checks
 
 The ordinary local functional selection runs `TestMCPStdioAgainstCatalog`, `TestMCPStdioFrameRefusal` and `TestMCPStdioCancellationAndTermination` in `cmd/catalogctl`. They compile the real command and connect the official Go MCP SDK to its stdio transport. An owned memory-backed Catalog verifies four resource kinds, opaque continuation, exact release references and current namespace grants/revocation. Loopback controls verify input bounds, request cancellation, session reuse, SIGTERM drain, safe nonzero exit and EOF cleanup. A separate private-TLS fixture checks startup credential snapshots, serialized result limits and cancellation at the HTTP boundary.

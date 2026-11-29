@@ -302,11 +302,24 @@ func TestReportReadsAndFailurePreservation(t *testing.T) {
 	// A late activation trigger refreshes the current empty state. A rollback
 	// can report a lower generation; neither event order nor generation ranks authority.
 	c.body = activePage(2)
-	if a.reconcile(context.Background()) != nil || s.saved.LastSuccessful.Active.Generation != 2 || c.lossCalls != 1 {
-		t.Fatal("rollback reconciliation failed")
+	if err := a.reconcile(t.Context()); err != nil {
+		t.Fatal(err)
 	}
-	if a.reconcile(context.Background()) != nil || c.lossCalls != 2 {
-		t.Fatal("unchanged counters suppressed reconciliation")
+	restored := s.saved.LastSuccessful.Active
+	if restored == nil || restored.Generation != 2 || restored.ID != testTarget || c.lossCalls != 1 {
+		t.Fatalf("unexpected restored snapshot: %+v", restored)
+	}
+	// Another timeline can reach generation 2 with different publication bytes.
+	const newSnapshot = "00000000-0000-4000-8000-000000000004"
+	newDigest := strings.Repeat("c", 64)
+	c.body = strings.NewReplacer(testTarget, newSnapshot, strings.Repeat("b", 64), newDigest).Replace(activePage(2))
+	if err := a.reconcile(t.Context()); err != nil {
+		t.Fatal(err)
+	}
+	saved := s.saved.LastSuccessful
+	if saved == nil || saved.Active == nil || saved.Active.ID != newSnapshot || saved.Active.ETag != strconv.Quote(newDigest) ||
+		saved.Active.Generation != 2 || saved.Trigger != nil || c.lossCalls != 2 || s.saved.CapacityLoss != 2 || s.saved.DeliveryLoss != 3 {
+		t.Fatalf("unchanged generation and counters retained the wrong publication: %+v", s.saved)
 	}
 	e.Action = "webhook.test"
 	s.pending = &e
