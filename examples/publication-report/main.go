@@ -166,7 +166,11 @@ func run(ctx context.Context, args []string) error {
 	if err != nil {
 		return err
 	}
-	cfg, err := pgxpool.ParseConfig(strings.TrimSpace(string(dsn)))
+	connectionString := strings.TrimSpace(string(dsn))
+	if connectionString == "" {
+		return errors.New("invalid_database_input")
+	}
+	cfg, err := pgxpool.ParseConfig(connectionString)
 	if err != nil {
 		return errors.New("invalid_database_input")
 	}

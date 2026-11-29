@@ -73,13 +73,13 @@ Supply these files through your deployment or local operator setup:
 
 Set credential files to mode `0600`. The example refuses symlinks, nonregular files, oversized inputs and group-readable or world-readable credentials. Keep the directory private. Do not put secret values in command arguments, source files or logs.
 
-The signer file has this shape. Replace the placeholder with the exact returned secret and set its returned version:
+Use the lowercase field names `secret` and `version` exactly once each. Replace the placeholder with the returned secret and set its returned version:
 
 ```json
 {"secret":"REPLACE_WITH_RETURNED_SECRET","version":1}
 ```
 
-Use verified database TLS outside an owned loopback fixture. Include explicit connection settings in `receiver.dsn`. The program uses pgx's normal PostgreSQL connection parsing. Database credentials load at startup; restart the receiver after replacing them.
+Use verified database TLS outside an owned loopback fixture. Put the connection string in `receiver.dsn` with explicit settings for the receiver database. A trailing newline is fine. The receiver rejects a blank file before opening the database. It uses pgx's normal parsing for a supplied connection string. Database credentials load at startup; restart the receiver after replacing them.
 
 For a local receiver certificate, use OpenSSL in a shell with `REPORT_INPUTS` set:
 
