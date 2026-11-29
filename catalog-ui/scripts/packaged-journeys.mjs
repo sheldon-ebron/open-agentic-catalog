@@ -4181,13 +4181,14 @@ async function declaredMCPToolsJourney({
     resourceId: resource.data.id,
   });
   expect(listing.status).toBe(201);
+  const displayName = "Owned tool qualification - Caf\u00e9 \u65e5\u672c";
   const revision = await request(
     "POST",
     `/api/v1/catalog-listings/${listing.data.id}/revisions`,
     {
       versionRevisionId: version.data.revision.id,
       publisherId: publisher.id,
-      displayName: "Owned tool qualification",
+      displayName,
       description: "Processes documents",
       visibility: "tenant",
     },
@@ -4232,6 +4233,7 @@ async function declaredMCPToolsJourney({
     liveCount: 0,
   });
   expect(cli.items).toHaveLength(1);
+  expect(cli.items[0].displayName).toBe(displayName);
   expect(cli.items[0].local.release.id).toBe(published.data.release.id);
   expect(cli.items[0].local.versionRevision.id).toBe(version.data.revision.id);
   expect(cli.items[0].toolMatch.tools[0].name).toBe(
@@ -4258,6 +4260,11 @@ async function declaredMCPToolsJourney({
     .fill("2025-11-25");
   await button("Apply filters").click();
   await expect(page.locator("article.resource-card")).toHaveCount(1);
+  await expect(
+    page
+      .locator("article.resource-card")
+      .getByRole("button", { name: displayName, exact: true }),
+  ).toBeVisible();
   await expect(page.locator("article.resource-card")).toContainText(
     "extract_packaged_pdf_tables",
   );
@@ -4271,6 +4278,7 @@ async function declaredMCPToolsJourney({
   });
   expect(selected.status).toBe(200);
   expect(selected.data.durableTotal).toBe(1);
+  expect(selected.data.items[0].displayName).toBe(displayName);
   expect(selected.data.items[0].local.release.id).toBe(
     published.data.release.id,
   );

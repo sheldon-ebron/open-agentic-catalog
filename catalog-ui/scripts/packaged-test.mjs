@@ -27,6 +27,11 @@ import { localPorts, runtimeEnvironment } from "./browser-fixture.mjs";
 import { networkObserver } from "./network-observer.mjs";
 import { browserErrors, browserFailureLocation } from "./browser-errors.mjs";
 import { calibrateBrowserErrors } from "./browser-error-calibration.mjs";
+import {
+  requireComposeJourneys,
+  composeCompletionLine,
+} from "./packaged-completion.mjs";
+import { captureCommandOutput } from "./packaged-command-output.mjs";
 import { waitForPackagedReadiness } from "./packaged-readiness.mjs";
 import { collectReadinessEvidence } from "./packaged-readiness-evidence.mjs";
 import { waitForStableNetwork } from "./network-readiness.mjs";
@@ -112,6 +117,9 @@ if (coverage) await mkdir(coverageRoot, { recursive: true });
 const coverageOutput = coverage
   ? await mkdtemp(join(coverageRoot, "run-"))
   : undefined;
+const plainCompose = mode === "compose" && process.argv.length === 3;
+const completedMounts = [];
+let publisherCompleted = false;
 let coverageContexts = 0;
 let coverageBrowser;
 const privateDirectory = await mkdtemp(join(tmpdir(), "catalog-ui-packaged-"));
@@ -185,29 +193,12 @@ async function command(args, seconds = 120, cleanup = false, onDiagnostic) {
       stdio: ["ignore", "pipe", "pipe"],
     });
     active = child;
-    let output = "",
-      diagnostic = "",
-      bytes = 0,
-      exceeded = false,
-      spawnFailed = false;
-    const capture = (chunk) => {
-      bytes += chunk.length;
-      if (bytes <= 8 << 20) output += chunk;
-      else {
-        exceeded = true;
-        signalCommand("SIGKILL");
-      }
-    };
-    child.stdout.on("data", capture);
-    child.stderr.on("data", (chunk) => {
-      bytes += chunk.length;
-      if (bytes <= 8 << 20) diagnostic += chunk;
-      if (bytes <= 8 << 20) onDiagnostic?.(diagnostic);
-      if (bytes > 8 << 20) {
-        exceeded = true;
-        signalCommand("SIGKILL");
-      }
-    });
+    const output = captureCommandOutput(
+      child,
+      () => signalCommand("SIGKILL"),
+      onDiagnostic,
+    );
+    let spawnFailed = false;
     const timer = setTimeout(() => signalCommand("SIGKILL"), seconds * 1000);
     child.once("error", () => {
       spawnFailed = true;
@@ -221,7 +212,7 @@ async function command(args, seconds = 120, cleanup = false, onDiagnostic) {
       signalCommand("SIGKILL");
       active = undefined;
       if (spawnFailed) fail(new Error("Packaged command could not start"));
-      else if (code !== 0 || exceeded) {
+      else if (code !== 0 || output.exceeded) {
         // Only fixed categories, not arbitrary engine/CLI output.
         const categories = [
           "unhealthy",
@@ -258,10 +249,10 @@ async function command(args, seconds = 120, cleanup = false, onDiagnostic) {
           "issuer is unavailable",
         ];
         console.error(
-          `Command exit ${code}; categories: ${categories.filter((value) => (output + diagnostic).toLowerCase().includes(value)).join(",") || "unclassified"}`,
+          `Command exit ${code}; categories: ${categories.filter((value) => (output.stdout + output.stderr).toLowerCase().includes(value)).join(",") || "unclassified"}`,
         );
         fail(new Error("Packaged command failed or exceeded its bound"));
-      } else done(output);
+      } else done(output.stdout);
     });
   });
 }
@@ -421,7 +412,7 @@ async function ready(url, ca) {
 }
 let phase = "setup";
 let mcpChecks = [];
-let mcpCleanup = false;
+let fixtureCleaned = false;
 let engineComplete = false;
 let engineImages;
 let observedEngine;
@@ -4057,6 +4048,7 @@ try {
     await browser.close();
     expect(outcomes.results()).toEqual([]);
     expect(jsErrors.results()).toEqual([]);
+    if (plainCompose) completedMounts.push(basePath);
   }
   if (mode === "compose" && !coverage) {
     const publisherLedger = networkObserver(origin, "/browser");
@@ -4156,6 +4148,7 @@ try {
         return page;
       },
     });
+    publisherCompleted = true;
   }
   console.log(
     mcp
@@ -4270,7 +4263,7 @@ try {
   if (cleaned) {
     try {
       await rm(privateDirectory, { recursive: true, force: true });
-      mcpCleanup = true;
+      fixtureCleaned = true;
       console.log("Owned infrastructure and private fixture cleanup passed");
     } catch {
       process.exitCode = 1;
@@ -4282,6 +4275,13 @@ try {
     );
   process.off("SIGINT", stop);
   process.off("SIGTERM", stop);
+}
+
+if (plainCompose && !process.exitCode) {
+  requireComposeJourneys(completedMounts, publisherCompleted);
+  if (!fixtureCleaned)
+    throw new Error("Packaged Compose cleanup is incomplete");
+  console.log(composeCompletionLine);
 }
 
 if (coverage) {
@@ -4321,7 +4321,7 @@ if (coverage) {
 
 if (engine) {
   const status =
-    engineComplete && mcpCleanup && !process.exitCode ? "passed" : "failed";
+    engineComplete && fixtureCleaned && !process.exitCode ? "passed" : "failed";
   if (status !== "passed") process.exitCode = 1;
   await writeFile(
     join(process.env.CATALOG_UI_ENGINE_OUTPUT, "oidc.json"),
@@ -4331,7 +4331,7 @@ if (engine) {
       engine: observedEngine,
       browser: coverageBrowser,
       images: engineImages,
-      cleanup: mcpCleanup ? "passed" : "failed",
+      cleanup: fixtureCleaned ? "passed" : "failed",
     }),
   );
 }
@@ -4343,9 +4343,9 @@ if (mcp) {
     join(reportDirectory, "report.json"),
     JSON.stringify(
       {
-        status: !process.exitCode && mcpCleanup ? "passed" : "failed",
+        status: !process.exitCode && fixtureCleaned ? "passed" : "failed",
         phase,
-        cleanup: mcpCleanup ? "passed" : "failed",
+        cleanup: fixtureCleaned ? "passed" : "failed",
         build: mcpBuild,
         protocols: ["2026-07-28", "2025-11-25"],
         checks: mcpChecks,
