@@ -3,6 +3,7 @@ package audit
 import (
 	"bytes"
 	"context"
+	"crypto/sha256"
 	"encoding/json"
 	"errors"
 	"fmt"
@@ -752,6 +753,36 @@ func TestExportRejectsBoundsOrderingTamperingAndAmbiguity(t *testing.T) {
 	atExclusiveEnd.At = before
 	if _, _, err := BuildExport(testTenant, query, before, before, []Record{atExclusiveEnd}); err == nil {
 		t.Fatal("record at the exclusive range end was accepted")
+	}
+}
+
+func TestVerifyExportChecksReviewActionEvenWithMatchingDigest(t *testing.T) {
+	from := time.Date(2026, 9, 3, 10, 0, 0, 0, time.UTC)
+	before := from.Add(time.Hour)
+	record := currentTestRecord("00000000-0000-7000-8000-000000000010", from.Add(time.Minute), nil)
+	record.Action, record.TargetType, record.Reason = "review_submission.reject", "review_submission", "Correct the listing"
+	export, _, err := BuildExport(testTenant, Query{OccurredFrom: &from, OccurredBefore: &before}, before, before, []Record{record})
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, action := range []string{"review_submission.request_changes", "review_submission.unregistered"} {
+		t.Run(action, func(t *testing.T) {
+			changed := export
+			changed.RawEvents = bytes.Replace(export.RawEvents, []byte(record.Action), []byte(action), 1)
+			changed.Manifest.EventsDigest = fmt.Sprintf("sha256:%x", sha256.Sum256(changed.RawEvents))
+			raw, err := json.Marshal(changed)
+			if err != nil {
+				t.Fatal(err)
+			}
+			verified, report, err := VerifyExport(raw)
+			if action == "review_submission.request_changes" {
+				if err != nil || !report.Valid || !bytes.Equal(verified.RawEvents, changed.RawEvents) {
+					t.Fatalf("known review action did not verify: %+v, %v", report, err)
+				}
+			} else if err == nil || report.Valid || len(verified.RawEvents) != 0 {
+				t.Fatalf("verified export with an unregistered action: %+v, %v", report, err)
+			}
+		})
 	}
 }
 

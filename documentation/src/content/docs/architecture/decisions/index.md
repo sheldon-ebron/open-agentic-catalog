@@ -37,6 +37,7 @@ An `Accepted` decision defines an architecture choice; it does not establish tha
 | [0023](0023-human-resource-ratings.md) | How do human ratings retain version identity, privacy and separate peer summaries? | Accepted |
 | [0024](0024-optional-ans-registration-verification.md) | What can optional ANS registration verification establish, and which authority must operators supply? | Accepted |
 | [0025](0025-tenant-operational-settings.md) | Which tenant operations can administrators change without replacing processes? | Accepted |
+| [0026](0026-pending-review-withdrawal.md) | Can an author withdraw a pending submission under the supported review and audit contracts? | Accepted |
 
 ## Maintain the current decisions
 

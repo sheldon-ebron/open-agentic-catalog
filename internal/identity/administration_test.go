@@ -140,6 +140,34 @@ func TestCustomPermissionSetValidation(t *testing.T) {
 		t.Fatal("Unicode display bounds")
 	}
 }
+func TestCustomReviewSubmitRoleRequiresBothReadPermissions(t *testing.T) {
+	for _, trial := range []struct {
+		name        string
+		permissions []Permission
+		want        []Permission
+	}{
+		{"missing both", []Permission{"review.submit"}, nil},
+		{"missing history", []Permission{"review.submit", "resource.read_content"}, nil},
+		{"missing content", []Permission{"review.submit", "resource.read_history"}, nil},
+		{"submitter", []Permission{"review.submit", "resource.read_history", "resource.read_content"},
+			[]Permission{"resource.read_content", "resource.read_history", "review.submit"}},
+		{"history alone", []Permission{"resource.read_history"}, []Permission{"resource.read_history"}},
+	} {
+		t.Run(trial.name, func(t *testing.T) {
+			got, err := ValidateCustomPermissions(trial.permissions)
+			if trial.want == nil {
+				if ErrorCodeOf(err) != CodeInvalidArgument || got != nil {
+					t.Fatalf("invalid submit role returned permissions %v, error %v", got, err)
+				}
+				return
+			}
+			if err != nil || !slices.Equal(got, trial.want) {
+				t.Fatalf("validated permissions = %v, error %v; want %v", got, err, trial.want)
+			}
+		})
+	}
+}
+
 func TestAuthorizationAdministrationComposesAndRevokesCurrentPaths(t *testing.T) {
 	_, s, admin, alice, sink := administrationFixture(t)
 	ctx := WithActor(t.Context(), admin)

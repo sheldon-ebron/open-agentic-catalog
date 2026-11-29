@@ -62,6 +62,8 @@ With OAuth scope enforcement enabled, a namespace creation request without `tena
 
 A separate service account receives the same OAuth scopes and a Reader grant for just the created namespace. It can open that namespace. Its attempt to create a sibling returns HTTP 403. The administrator confirms the sibling is absent, then creates it with the same request and key. The reader still receives HTTP 403 on that key and on a direct read of the sibling. Listing one namespace per page returns just the granted namespace with no continuation.
 
+The review recovery case grants that service account submission authority in the seeded Listing's namespace. Its write-scoped token can submit. A read-scoped token is required to open the queue, detail and exact evidence. The test renews the evidence, observes a refused approval and a blocked second submit, then recovers through an independent request for changes. A fresh submission binds the renewed evidence. Reducing the role to history access preserves the decision and pending queue entry, hides the submitted display name, and denies evidence and receipt replay. Revoking the remaining grant removes the queue entry. See the [released-reader checks](../compatibility/review-withdrawal/README.md) for review and audit format compatibility.
+
 The OIDC outage control distinguishes unavailable verification from invalid credentials. An unknown signing-key ID requires a JWKS refresh. With the issuer stopped, this returns `503 DEPENDENCY_UNAVAILABLE`; the same token returns `401 UNAUTHENTICATED` after issuer recovery. A valid cached token remains usable inside the existing cache window. These checks do not extend that window or accept unverified tokens.
 
 ## Where behavior belongs
