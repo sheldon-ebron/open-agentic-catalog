@@ -690,7 +690,6 @@ class RunnerTests(unittest.TestCase):
                 self.assertEqual(family["steps"], ["extended-core"])
             for identifier, count in (
                 ("publisher-domain-verification", 5),
-                ("service-activity", 1),
                 ("ard-publication-mcp", 7),
             ):
                 family = next(item for item in families if item["id"] == identifier)
@@ -722,10 +721,6 @@ class RunnerTests(unittest.TestCase):
             self.assertEqual(ratings["surfaceCount"], 7)
             self.assertEqual(ratings["disposition"], "lower-level-only")
             self.assertEqual(ratings["steps"], [])
-            artwork = next(family for family in families if family["id"] == "listing-artwork")
-            self.assertEqual(artwork["surfaceCount"], 4)
-            self.assertEqual(artwork["disposition"], "lower-level-only")
-            self.assertEqual(artwork["steps"], [])
             authorization = next(family for family in families if family["id"] == "authorization-administration")
             self.assertEqual(authorization["disposition"], "lower-level-only")
             remote = next(family for family in families if family["id"] == "remote-cli")
@@ -740,6 +735,9 @@ class RunnerTests(unittest.TestCase):
             self.assertEqual(comparison["surfaceCount"], 1)
             self.assertEqual(comparison["steps"], ["operator-workflows"])
             for steps, identifier, count, step in (
+                (runner.STEPS, "service-activity", 1, "extended-core"),
+                (runner.OIDC_STEPS, "service-activity", 1, "independent-oidc"),
+                (runner.BACKUP_STEPS, "listing-artwork", 4, "backup-recovery"),
                 (runner.OIDC_STEPS, "oidc-access-lifecycle", 18, "independent-oidc"),
                 (runner.STEPS, "shared-catalog-collections", 8, "extended-core"),
                 (runner.STEPS, "federation-inventory-overviews", 2, "automatic-federation"),
@@ -749,6 +747,7 @@ class RunnerTests(unittest.TestCase):
             ):
                 owner = next(item for item in runner.inventory(steps) if item["id"] == identifier)
                 self.assertEqual((owner["surfaceCount"], owner["disposition"], owner["steps"]), (count, "compose", [step]))
+            self.assertNotIn("listing-artwork", runner.selected_steps("pitr-report")["backup-recovery"])
             self.assertNotIn("restored-job-overview", runner.selected_steps("pitr-report")["backup-recovery"])
             peer_families = runner.inventory(runner.PEER_STEPS)
             comparison = next(family for family in peer_families if family["id"] == "source-comparison-cli")

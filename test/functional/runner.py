@@ -44,7 +44,7 @@ STEPS = {
     "restore-repair": ["migration-and-restore"],
     "role-restart": ["process-topology", "public-discovery"],
     "operator-workflows": ["idempotency-repair", "source-administration", "operator-diagnostics", "remote-cli", "source-comparison-cli", "personal-library-backup"],
-    "extended-core": ["shared-catalog-collections", "current-access", "authoring-history-reads", "administration-gaps", "private-feedback", "governance-smoke", "governance-transitions", "catalog-search-smoke", "catalog-read-gaps", "released-listing-metadata", "release-relationships", "validation-maintenance", "publication-smoke", "publication-history", "public-discovery", "source-administration"],
+    "extended-core": ["service-activity", "shared-catalog-collections", "current-access", "authoring-history-reads", "administration-gaps", "private-feedback", "governance-smoke", "governance-transitions", "catalog-search-smoke", "catalog-read-gaps", "released-listing-metadata", "release-relationships", "validation-maintenance", "publication-smoke", "publication-history", "public-discovery", "source-administration"],
     "credential-transport": ["source-sync-smoke"],
     "oidc-private-trust": ["process-topology"],
 }
@@ -66,7 +66,7 @@ WEBHOOK_CASES = [
 OIDC_STEPS = {
     "startup-contract": STEPS["startup-contract"],
     "packaged-smoke": STEPS["packaged-smoke"],
-    "independent-oidc": ["membership-smoke", "identity-provisioning", "identity-realm-operations", "public-discovery", "administration-smoke", "oidc-access-lifecycle"],
+    "independent-oidc": ["service-activity", "membership-smoke", "identity-provisioning", "identity-realm-operations", "public-discovery", "administration-smoke", "oidc-access-lifecycle"],
 }
 TRACING_STEPS = {
     "startup-contract": STEPS["startup-contract"],
@@ -84,7 +84,7 @@ BACKUP_PROFILES = ("backup-restore", *PITR_PROFILES)
 BACKUP_STEPS = {
     "startup-contract": STEPS["startup-contract"],
     "packaged-smoke": STEPS["packaged-smoke"],
-    "backup-recovery": ["migration-and-restore", "audit-export", "optional-webhooks", "process-topology", "restored-rating-directories", "restored-job-overview"],
+    "backup-recovery": ["listing-artwork", "migration-and-restore", "audit-export", "optional-webhooks", "process-topology", "restored-rating-directories", "restored-job-overview"],
 }
 PEER_STEPS = {
     "startup-contract": STEPS["startup-contract"],
@@ -898,7 +898,7 @@ class Runner:
         if self.report["profile"] in FAILOVER_PROFILES:
             self.report["failoverConfigurationDigest"] = digest_files(["test/functional/failover.compose.yaml", "test/functional/failover.py"])
         if self.report["profile"] in BACKUP_PROFILES:
-            self.report["backupConfigurationDigest"] = digest_files(["test/functional/backup_restore.compose.yaml", "test/functional/backup_restore.py", "test/functional/backup_ratings.py", "test/functional/peers.py", "test/demo/main.go", "samples/packages/repository-essentials/plugin.json"])
+            self.report["backupConfigurationDigest"] = digest_files(["test/functional/backup_restore.compose.yaml", "test/functional/backup_restore.py", "test/functional/backup_ratings.py", "test/functional/backup_artwork.py", "test/functional/fixture/artwork_sources.go", "test/functional/fixture/testdata/recovery-icon.png", "test/functional/peers.py", "test/demo/main.go", "samples/packages/repository-essentials/plugin.json"])
         if self.report["profile"] in PITR_PROFILES:
             self.report["pitrConfigurationDigest"] = digest_files(["test/functional/pitr_recovery.compose.yaml", "test/functional/pitr_recovery.py", "test/functional/pitr.py", "test/functional/pitr_archive.sh", "test/functional/pitr_pg_hba.conf"])
         if self.report["profile"] == "peers":

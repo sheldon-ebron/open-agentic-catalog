@@ -30,6 +30,7 @@ exports.section = async (anchor) => {
 exports.verify = async () => {
   progress("start Help verification");
   for (const [topic, anchor] of sections) {
+    progress("opening Help topic " + topic);
     await vscode.commands.executeCommand("openAgenticCatalog.help", topic);
     await exports.section(anchor);
   }

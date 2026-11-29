@@ -10,13 +10,48 @@ import shlex
 import time
 
 from core import mutate
-from federation import Client, key
+from federation import Client, key, wait_until
 from http_client import ClientFailure, decode
 from journeys import directory_items, header, namespace_state
 from runner import Failure, command, port, write_document, OIDC_CASES
 
 
 TENANT = "00000000-0000-7000-8000-000000000001"
+
+
+def check_search_activity(admin, *, restarted_from=None):
+    process, _ = admin.request("GET", "/api/v1/service-information")
+
+    def sample():
+        activity, headers = admin.request("GET", "/api/v1/service-activity")
+        assert header(headers, "Cache-Control") == "no-store"
+        assert activity["scope"] == "responding_api_process" and activity["source"] == "process_memory"
+        assert activity["role"] == process["role"] == "api"
+        assert activity["instanceId"] == process["instanceId"] and activity["startedAt"] == process["startedAt"]
+        succeeded, = [row for row in activity["controlSearch"]["outcomes"] if row["outcome"] == "succeeded"]
+        return int(succeeded["completed"])
+
+    before = sample()
+    if restarted_from is not None:
+        assert process["instanceId"] != restarted_from and before == 0, "search activity survived API recreation"
+    page, _ = admin.request("POST", "/api/v1/catalog/search", {"origins": ["local"], "limit": 1})
+    item, = page["items"]
+    assert page["partial"] is False and item["type"] == "local", "expected a local Catalog result"
+
+    def completed():
+        count = sample()
+        assert before <= count <= before + 1, "one search was counted incorrectly"
+        return count == before + 1
+
+    # The API records completion as its handler returns. Poll only the activity read.
+    wait_until("one completed local search", completed, timeout=5)
+    return process["instanceId"]
+
+
+def check_activity_refusal(client, *, challenge):
+    problem, headers = client.request("GET", "/api/v1/service-activity", expected=(403,))
+    assert problem["code"] == "FORBIDDEN" and header(headers, "WWW-Authenticate") == challenge
+    assert header(headers, "Cache-Control") == "no-store" and not {"instanceId", "http", "controlSearch", "mcp"} & problem.keys()
 
 
 def issued_subject(token):
@@ -307,7 +342,8 @@ class OIDCJourney:
                 "enforceScopes": scopes, "trustBundleFile": "/fixture/trust/functional-ca.pem"}
         auth["dedicatedTenantId" if mode == "dedicated" else "organizationClaim"] = TENANT if mode == "dedicated" else "organization_id"
         path = self.fixture / "oidc-catalog.json"
-        write_document(path, {"environment": "production", "profile": "functional-oidc", "auth": auth})
+        write_document(path, {"environment": "production", "profile": "functional-oidc", "auth": auth,
+                              "http": {"serviceActivityEnabled": mode == "shared"}})
         path.chmod(0o444)
 
     def compose(self, *args, capture=False):
@@ -383,6 +419,7 @@ class OIDCJourney:
         if (access["membershipId"] != assignment["membershipId"] or access["tenantId"] != visible["tenantId"] or
                 not access["scopeEnforcement"] or not {"catalog.read", "tenant.admin"} <= set(access["scopes"])):
             raise Failure("oidc-reader-identity-or-scopes")
+        check_activity_refusal(reader, challenge=None)
 
         path = "/api/v1/namespaces"
         read, _ = reader.request("GET", path + "/" + visible["id"])
@@ -818,10 +855,13 @@ class OIDCJourney:
         created, _ = mutate(api, "POST", "/api/v1/publishers", {
             "displayName": "OIDC directory publisher", "domains": ["publisher.example.test"]}, 201)
         assert created["id"] not in publisher_ids, "Publisher creation returned an existing ID"
+        previous_instance = check_search_activity(api)
         self.configure_catalog("shared", scopes=True)
         self.compose("up", "--detach", "--no-deps", "--no-build", "--force-recreate", "api")
         self.ready()
         admin = Client(self.base, self.token(scope="catalog.read tenant.admin"))
+        check_search_activity(admin, restarted_from=previous_instance)
+        check_activity_refusal(api, challenge='Bearer error="insufficient_scope", scope="tenant.admin"')
         visible = self.verify_namespace_scope_retry(api, admin, shared["membershipId"])
         self.record("scope-ceiling")
         self.phase = "namespace-grants"

@@ -41,33 +41,6 @@ exports.run = async (api) => {
     await ui.until(`!!(${button})`);
     await ui.click(button);
   };
-  const start = async (id) => {
-    // Native output can take focus while the preceding start finishes.
-    // Reopen only the read-only server picker, never a start or consent action.
-    for (let attempt = 0; attempt < 3; attempt++) {
-      await vscode.commands.executeCommand(
-        "workbench.action.quickOpen",
-        ">MCP: List Servers",
-      );
-      await pick("List Servers");
-      try {
-        await pick(id.slice(0, 8));
-        break;
-      } catch (error) {
-        if (
-          error.message !== "Native runner picker lost focus" ||
-          attempt === 2
-        )
-          throw error;
-      }
-    }
-    const actions = await ui.until(
-      `[...document.querySelectorAll(${JSON.stringify(visible + " .quick-input-list .monaco-list-row")})].map(r=>r.textContent).find(t=>t.includes('Start Server')||t.includes('Restart Server'))`,
-    );
-    await pick(
-      actions.includes("Restart Server") ? "Restart Server" : "Start Server",
-    );
-  };
   const originalPath = process.env.PATH;
   process.env.PATH = options.missing ? options.missingBin : options.runnerPath;
   const originalHome = process.env.HOME;
@@ -106,11 +79,26 @@ exports.run = async (api) => {
         if (error.code !== "ENOENT") throw error;
       }
       await vscode.commands.executeCommand("notifications.clearAll");
-      await start(selection.id);
+      const label = `Catalog ${selection.name} [${selection.id.slice(0, 8)}]`;
+      const nativeID = "open-agentic-catalog.open-agentic-catalog/" + label;
+      const listing = vscode.commands.executeCommand(
+        "workbench.mcp.listServer",
+      );
+      await ui.until(
+        `[...document.querySelectorAll(${JSON.stringify(visible + " .quick-input-list .monaco-list-row")})].some(row=>row.textContent.includes(${JSON.stringify(label)}))`,
+      );
+      await vscode.commands.executeCommand("workbench.action.closeQuickOpen");
+      await listing;
+      // Wait for the cancelled start before opening another native action.
+      const cancelled = vscode.commands.executeCommand(
+        "workbench.mcp.startServer",
+        nativeID,
+      );
       await ui.until(
         "document.querySelector('.monaco-dialog-box')?.textContent.includes('Use io.example/owned-runners')",
       );
       await consent("Cancel");
+      await cancelled;
       await ui.until("document.body.innerText.includes('mcp_start_cancelled')");
       note(alternative + " provider cancellation observed");
       await vscode.commands.executeCommand("notifications.clearAll");
@@ -129,7 +117,18 @@ exports.run = async (api) => {
         !vscode.lm.tools.some((t) => t.name.includes(suffix)),
         "Canceled native preparation exposes no tools",
       );
-      await start(selection.id);
+      // Address the listed definition even if cancellation moved focus. The
+      // menu can stay pending on spawn failure; observe its tool or diagnostic below.
+      void vscode.commands.executeCommand(
+        "workbench.mcp.serverOptions",
+        nativeID,
+      );
+      const action = await ui.until(
+        `[...document.querySelectorAll(${JSON.stringify(visible + " .quick-input-list .monaco-list-row")})].map(row=>row.textContent).find(text=>text.includes("Start Server")||text.includes("Restart Server"))`,
+      );
+      await pick(
+        action.includes("Restart Server") ? "Restart Server" : "Start Server",
+      );
       await consent("Use server");
       note(alternative + " native start consent");
       if (options.missing) {

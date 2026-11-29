@@ -116,6 +116,7 @@ class PITRRecovery(BackupRestore):
                                    "displayName": "Committed after the recovery point"}, (201,),
                                   {"Idempotency-Key": self.point + "-later"})
         self.marker_b = later["id"]
+        self.artwork.suppress_after_target()
         self.compose("stop", "--timeout", "20", "api")
         self.archive_and_stop()
 
