@@ -141,7 +141,7 @@ def verify_custom_namespace_role(admin, reader, visible, sibling, original):
 
 def realm_template(secret):
     realm = decode(Path("test/functional/oidc-realm.json").read_bytes())
-    catalog_scopes = ["catalog.read", "tenant.admin"]
+    catalog_scopes = ["catalog.read", "catalog.write", "catalog.review", "tenant.admin"]
     realm["clientScopes"] = [{"name": scope, "protocol": "openid-connect", "attributes": {"include.in.token.scope": "true"}}
                              for scope in catalog_scopes]
     # Separate ordinary clients exercise issuer-issued claims, without an
@@ -313,6 +313,113 @@ class OIDCJourney:
         if [namespace_state(item) for item in page["items"]] != [namespace_state(visible)] or page.get("nextCursor"):
             raise Failure("oidc-reader-namespace-page")
         verify_custom_namespace_role(admin, reader, visible, sibling, assignment)
+        return assignment["membershipId"]
+
+    def verify_review_submitter(self, membership_id):
+        admin = Client(self.base, self.token(scope="catalog.read catalog.write catalog.review tenant.admin"))
+        reader = Client(self.base, self.token("namespace-reader", scope="catalog.read"))
+        writer = Client(self.base, self.token("namespace-reader", scope="catalog.write"))
+        page, _ = admin.request("GET", "/api/v1/catalog/resources?limit=1")
+        listing = page["items"][0]["listing"]
+        path = "/api/v1/catalog-listings/" + listing["id"] + "/submissions"
+        queue = "/api/v1/review-submissions"
+        role_body = {"name": "Submit for review", "reason": "Submit one listing for independent review"}
+        companions = ["resource.read_history", "resource.read_content"]
+        for companion in companions:
+            problem, _ = admin.request("POST", "/api/v1/access/roles",
+                                       {**role_body, "permissions": ["review.submit", companion]},
+                                       (400,), {"Idempotency-Key": key("role-missing-companion")})
+            if problem["code"] != "INVALID_ARGUMENT":
+                raise Failure("oidc-review-companion-refusal")
+        role, role_headers = admin.request("POST", "/api/v1/access/roles", {**role_body, "permissions": ["review.submit", *companions]},
+                                           (201,), {"Idempotency-Key": key("submit-role")})
+        grant, grant_headers = admin.request("POST", "/api/v1/access/assignments", {
+            "roleDefinitionId": role["id"], "membershipId": membership_id, "namespaceId": listing["namespaceId"],
+            "reason": "Grant review submission in the published listing namespace"}, (201,), {"Idempotency-Key": key("submit-grant")})
+        command = {"Idempotency-Key": key("submit")}
+        submitted, headers = writer.request("POST", path, {}, (201,), command)
+        target = queue + "/" + submitted["id"]
+        if (submitted["listingId"] != listing["id"] or submitted["state"] != "submitted" or
+                submitted["submittedBy"] != issued_subject(writer.token) or submitted["revision"] != 1 or
+                header(headers, "ETag") != '"rev-1"'):
+            raise Failure("oidc-review-submit-binding")
+        for read_path in (target, target + "/evidence", queue, queue + "?listingId=" + listing["id"]):
+            problem, denied = writer.request("GET", read_path, expected=(403,))
+            if problem["code"] != "FORBIDDEN" or header(denied, "WWW-Authenticate") != 'Bearer error="insufficient_scope", scope="catalog.read"':
+                raise Failure("oidc-review-read-scope")
+        retained, _ = reader.request("GET", target)
+        evidence, _ = reader.request("GET", target + "/evidence")
+        pending_path = queue + "?state=submitted"
+        pending, _ = reader.request("GET", pending_path)
+        if (retained["id"] != submitted["id"] or retained["state"] != "submitted" or
+                evidence["id"] != submitted["evidenceSetId"] or evidence["digest"] != submitted["evidenceDigest"] or
+                [row["id"] for row in pending["items"]] != [submitted["id"]] or pending.get("nextCursor")):
+            raise Failure("oidc-review-authorized-history")
+        renewed, _ = admin.request("POST", "/api/v1/version-revisions/" + submitted["versionRevisionId"] + ":validate", {}, (201,),
+                                   {"Idempotency-Key": key("renew-evidence")})
+        bound, _ = reader.request("GET", target + "/evidence")
+        if renewed["evidence"]["id"] == submitted["evidenceSetId"] or bound != evidence:
+            raise Failure("oidc-review-evidence-renewal")
+        stale, _ = admin.request("POST", target + ":approve", {"reason": "Check original evidence"}, (412,),
+                                 {"Idempotency-Key": key("stale-approval"), "If-Match": header(headers, "ETag")})
+        occupied, _ = writer.request("POST", path, {}, (409,), {"Idempotency-Key": key("occupied-slot")})
+        if stale["code"] != "PRECONDITION_FAILED" or occupied["code"] != "CONFLICT":
+            raise Failure("oidc-review-pending-slot")
+        reason = "Request an independent correction"
+        admin.request("POST", target + ":request-changes", {"reason": reason},
+                      headers={"Idempotency-Key": key("changes"), "If-Match": header(headers, "ETag")})
+        retained, _ = reader.request("GET", target)
+        decisions = [(d["action"], d["actor"], d["reason"]) for d in retained["decisions"]]
+        if (retained["submittedBy"] != submitted["submittedBy"] or
+                decisions != [("request_changes", issued_subject(admin.token), reason)]):
+            raise Failure("oidc-review-decision-attribution")
+        receipt, replay = writer.request("POST", path, {}, (201,), command)
+        denied_receipt, denied = reader.request("POST", path, {}, (403,), command)
+        if (denied_receipt["code"] != "FORBIDDEN" or header(denied, "Idempotency-Replayed") or
+                header(denied, "WWW-Authenticate") != 'Bearer error="insufficient_scope", scope="catalog.write"'):
+            raise Failure("oidc-review-replay-write-scope")
+        if (retained["state"] != "changes_required" or retained["evidenceSetId"] != submitted["evidenceSetId"] or
+                receipt != submitted or header(replay, "Idempotency-Replayed") != "true"
+                or header(replay, "ETag") != header(headers, "ETag")):
+            raise Failure("oidc-review-submit-replay")
+        fresh, _ = writer.request("POST", path, {}, (201,), {"Idempotency-Key": key("resubmit")})
+        visible, _ = reader.request("GET", pending_path)
+        revision, _ = admin.request("GET", "/api/v1/listing-revisions/" + submitted["listingRevisionId"])
+        if (fresh["id"] == submitted["id"] or fresh["state"] != "submitted" or fresh["listingId"] != listing["id"] or
+                fresh["evidenceSetId"] != renewed["evidence"]["id"] or fresh["evidenceDigest"] != renewed["evidence"]["digest"] or
+                fresh["listingRevisionId"] != submitted["listingRevisionId"] or fresh["versionRevisionId"] != submitted["versionRevisionId"] or
+                [row["id"] for row in visible["items"]] != [fresh["id"]] or visible.get("nextCursor") or
+                visible["items"][0].get("submittedDisplayName") != revision["displayName"] or "canonicalIdentifier" in visible["items"][0]):
+            raise Failure("oidc-review-resubmit")
+
+        # The author can still read history after losing the right to submit or read native content.
+        admin.request("PATCH", "/api/v1/access/roles/" + role["id"],
+                      {**role_body, "permissions": ["resource.read_history"], "reason": "Keep only review history access"},
+                      headers={"Idempotency-Key": key("history-only"), "If-Match": header(role_headers, "ETag")})
+        history, _ = reader.request("GET", target)
+        pending, _ = reader.request("GET", pending_path + "&listingId=" + listing["id"])
+        if (history["id"] != submitted["id"] or history["decisions"] != retained["decisions"] or
+                [row["id"] for row in pending["items"]] != [fresh["id"]] or
+                "submittedDisplayName" in pending["items"][0] or "canonicalIdentifier" in pending["items"][0] or pending.get("nextCursor")):
+            raise Failure("oidc-review-history-only-read")
+        denied_evidence, _ = reader.request("GET", target + "/evidence", expected=(403,))
+        denied_receipt, denied = writer.request("POST", path, {}, (403,), command)
+        if (denied_evidence["code"] != "FORBIDDEN" or denied_receipt["code"] != "FORBIDDEN" or
+                header(denied, "Idempotency-Replayed") or header(denied, "WWW-Authenticate")):
+            raise Failure("oidc-review-history-only-disclosure")
+
+        admin.request("POST", "/api/v1/access/assignments/" + grant["id"] + ":revoke", {"reason": "End scoped review access"},
+                      headers={"Idempotency-Key": key("revoke-submit-grant"), "If-Match": header(grant_headers, "ETag")})
+        for read_path in (target, target + "/evidence", queue + "?listingId=" + listing["id"]):
+            problem, denied = reader.request("GET", read_path, expected=(403,))
+            if problem["code"] != "FORBIDDEN" or header(denied, "WWW-Authenticate"):
+                raise Failure("oidc-review-grant-refusal")
+        hidden, _ = reader.request("GET", pending_path)
+        if hidden != {"items": []}:
+            raise Failure("oidc-review-queue-disclosure")
+        problem, denied = writer.request("POST", path, {}, (403,), command)
+        if problem["code"] != "FORBIDDEN" or header(denied, "Idempotency-Replayed"):
+            raise Failure("oidc-review-revoked-replay")
 
     def provision(self, token, mode, organization=""):
         args = ["run", "--rm", "--no-deps", "--entrypoint", "/usr/local/bin/catalogctl", "migrate",
@@ -541,8 +648,11 @@ class OIDCJourney:
         visible = self.verify_namespace_scope_retry(api, admin, shared["membershipId"])
         self.record("scope-ceiling")
         self.phase = "namespace-grants"
-        self.verify_namespace_reader(admin, visible)
+        reader_membership = self.verify_namespace_reader(admin, visible)
         self.record("namespace-grants")
+        self.phase = "review-submit-recovery"
+        self.verify_review_submitter(reader_membership)
+        self.record("review-submit-recovery")
         self.phase = "identity-report"
         print("Independent HTTPS provider, tenancy, membership/realm, outage, discovery and scope cases passed.")
         identifier = self.compose("ps", "-q", "oidc", capture=True).decode().strip()

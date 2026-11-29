@@ -732,7 +732,7 @@ For unwanted external metadata, use [source containment and forward correction](
 
 Use [Listing relationships](resource-authoring.mdx#describe-listing-relationships) to describe dependencies or related Versions. A `supersedes` relationship does not change release disposition.
 
-Choose the correction path before creating a new revision. Revalidation appends evidence; it does not change retained content. If evidence becomes stale, resolve the pending submission before submitting again.
+Choose the correction path before creating a new revision. Revalidation appends evidence and preserves the submitted content. If evidence becomes stale while review is pending, ask an independent Reviewer to request changes or reject the submission. Authors cannot withdraw a pending review. See [the review compatibility decision](../architecture/decisions/0026-pending-review-withdrawal.md).
 
 Keep immutable revisions and review evidence. Use a new idempotency key for each correction, and read the current aggregate ETag before changing it.
 
@@ -742,9 +742,9 @@ Keep immutable revisions and review evidence. Use a new idempotency key for each
 | Unsealed native content | No | Read `GET /api/v1/resource-versions/{versionId}`. Post `{ "representations": [...] }` to `/api/v1/resource-versions/{versionId}/revisions` with its ETag. Save the returned revision and evidence, then create a listing revision bound to that VersionRevision before submission. The body has no `version` field. |
 | Sealed native content | Yes | Create a label through `/api/v1/resources/{resourceId}/versions`, such as `1.0.1`, with corrected content. Keep the Card's native version consistent. Create a listing revision bound to the new VersionRevision, then submit, review and publish again. |
 
-Approval seals the version label. If a Reviewer requests changes or rejects a submission, inspect the reason and choose the correction above. Create a corrected listing revision and a fresh submission. The `changes_required` and `rejected` decisions are terminal; those submissions cannot later be approved.
+Approval seals the version label. If a Reviewer requests changes or rejects a submission, inspect the reason. If content needs changing, choose the correction above and submit the corrected Listing revision. The `changes_required` and `rejected` decisions are terminal.
 
-Use the complete listing body from the example for a listing correction; `/revisions` creates a new revision rather than a partial patch. Review binds exact evidence. Revalidation before approval can make a pending submission's evidence stale. An independent Reviewer must request changes or reject that pending submission using its current ETag before a fresh submission can be created. The Catalog permits only one pending submission per listing. After release publication, refresh discovery separately.
+Use the complete listing body from the example for a listing correction. The Catalog permits only one pending submission per Listing. The reviewer uses the pending submission's current ETag. If only the evidence changed, submit the same eligible candidate again with a fresh key after the reviewer closes the old submission. After release publication, refresh discovery separately.
 
 When replacing a listing's current release, the publish body can state the prior disposition explicitly:
 

@@ -161,7 +161,7 @@ The ordinary workflow is:
 3. Create a Listing revision containing visibility and discovery metadata.
 4. Validate the exact content against format, safety, size and pinned-profile rules; retain retrieval digests/provenance where applicable.
 5. Submit the frozen content/listing/validation bundle. Later edits or validation cannot change it.
-6. A different actor approves, requests changes or rejects it. Self-review is denied even for broad roles. Corrections require new revisions/submission; decisions remain retained.
+6. A different actor approves, requests changes or rejects it. Self-review is denied even for broad roles. If revalidation makes pending evidence stale, that reviewer can close the submission so the author can submit the candidate with fresh evidence. The supported v1 review and audit contracts preserve independent decisions and original receipts. See [ADR-0026](documentation/src/content/docs/architecture/decisions/0026-pending-review-withdrawal.md).
 7. A Publisher creates the approved ListingRelease for authenticated Catalog reads. Public releases require two to five representative queries.
 8. Generate, inspect and activate a host-bound snapshot before external discovery changes.
 

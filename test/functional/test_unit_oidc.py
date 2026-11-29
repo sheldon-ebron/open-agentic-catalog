@@ -50,7 +50,7 @@ class OIDCTests(unittest.TestCase):
         self.assertCountEqual([client["clientId"] for client in value["clients"]],
                               ["catalog", "namespace-reader", "unknown", "wrong-audience", "wrong-organization"])
         scopes = {scope["name"] for scope in value["clientScopes"]}
-        self.assertEqual(scopes, {"catalog.read", "tenant.admin"})
+        self.assertEqual(scopes, {"catalog.read", "catalog.write", "catalog.review", "tenant.admin"})
         for client in value["clients"]:
             self.assertTrue(client["serviceAccountsEnabled"])
             self.assertFalse(client["standardFlowEnabled"])

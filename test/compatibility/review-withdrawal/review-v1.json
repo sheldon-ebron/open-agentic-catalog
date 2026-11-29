@@ -1,0 +1,56 @@
+{
+  "detail": {
+    "listingConcurrencyRevision": 2,
+    "namespaceId": "01a224b0-90b2-786b-a91c-6cfbf0414989",
+    "id": "01a224b0-90ca-76e8-9e49-0105d0d2cd5c",
+    "tenantId": "00000000-0000-7000-8000-000000000001",
+    "listingId": "01a224b0-90c8-7fbf-a0ad-e641ee2e768f",
+    "versionRevisionId": "01a224b0-90c8-7ac9-b995-dd6922ffe14a",
+    "listingRevisionId": "01a224b0-90c9-7e1c-85d6-deb405a63fec",
+    "evidenceSetId": "01a224b0-90c8-7fe9-9514-6dc8e26ce3ca",
+    "evidenceDigest": "sha256:c12eb592b53f0d1e0d589c7eced2127f1bda01b2968edb9bdd5c0f7bdb76734c",
+    "policyVersion": "default-v1",
+    "state": "rejected",
+    "submittedBy": "local-contributor",
+    "decisions": [
+      {
+        "actor": "local-reviewer",
+        "action": "reject",
+        "reason": "Correct the listing description",
+        "at": "2026-11-29T00:24:40.935957Z"
+      }
+    ],
+    "revision": 2,
+    "submittedAt": "2026-11-29T00:24:40.906006883Z",
+    "decidedAt": "2026-11-29T00:24:40.935957Z"
+  },
+  "queue": {
+    "items": [
+      {
+        "canonicalIdentifier": "urn:air:demo.catalog.example.com:demo:pending-mcp",
+        "submittedDisplayName": "MCP Server awaiting review",
+        "id": "01a224b0-90ca-76e8-9e49-0105d0d2cd5c",
+        "tenantId": "00000000-0000-7000-8000-000000000001",
+        "listingId": "01a224b0-90c8-7fbf-a0ad-e641ee2e768f",
+        "versionRevisionId": "01a224b0-90c8-7ac9-b995-dd6922ffe14a",
+        "listingRevisionId": "01a224b0-90c9-7e1c-85d6-deb405a63fec",
+        "evidenceSetId": "01a224b0-90c8-7fe9-9514-6dc8e26ce3ca",
+        "evidenceDigest": "sha256:c12eb592b53f0d1e0d589c7eced2127f1bda01b2968edb9bdd5c0f7bdb76734c",
+        "policyVersion": "default-v1",
+        "state": "rejected",
+        "submittedBy": "local-contributor",
+        "decisions": [
+          {
+            "actor": "local-reviewer",
+            "action": "reject",
+            "reason": "Correct the listing description",
+            "at": "2026-11-29T00:24:40.935957Z"
+          }
+        ],
+        "revision": 2,
+        "submittedAt": "2026-11-29T00:24:40.906006883Z",
+        "decidedAt": "2026-11-29T00:24:40.935957Z"
+      }
+    ]
+  }
+}
