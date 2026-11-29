@@ -3,7 +3,9 @@ import fs from 'node:fs';
 import path from 'node:path';
 import {createHash, randomUUID} from 'node:crypto';
 import {pathToFileURL} from 'node:url';
+import {parse} from 'parse5';
 import {readBuild, exportManual} from './pdf-export.mjs';
+import {elements, text} from './pdf.mjs';
 import {edition} from './edition.mjs';
 import {project, root, base} from './site.mjs';
 
@@ -29,11 +31,21 @@ export function deliveryInventory(directory) {
   return files.sort((a,b) => a.path.localeCompare(b.path, 'en'));
 }
 
+function matchesEdition(homepage, {site, version, commit}, base) {
+  const attribute = (node, name) => node.attrs.find(attr => attr.name === name)?.value;
+  const panels = elements(parse(homepage), node => node.tagName === 'aside' && attribute(node, 'aria-label') === 'Manual edition');
+  if (panels.length !== 1) return false;
+  const panel = panels[0];
+  const downloads = elements(panel, node => node.tagName === 'a' && attribute(node, 'download') !== undefined);
+  return downloads.length === 1 && attribute(downloads[0], 'href') === site + base + 'catalog-manual.pdf'
+    && text(panel).replace(/\s+/g, ' ').includes(`Version ${version}. Source revision ${commit}.`);
+}
+
 export function stageDelivery({input, pdf, output, value, lockBytes, exportResult, expectedBase}) {
   if (!value) throw new Error('Public edition is required');
   const build = readBuild(input, lockBytes);
   const homepage = fs.readFileSync(path.join(input, 'index.html'), 'utf8');
-  if (build.manifest.base !== expectedBase || !homepage.includes(value.site + expectedBase + 'catalog-manual.pdf') || !homepage.includes(value.commit) || !homepage.includes('Version ' + value.version + '.')) throw new Error('Build does not match the public edition');
+  if (build.manifest.base !== expectedBase || !matchesEdition(homepage, value, expectedBase)) throw new Error('Build does not match the public edition');
   if (exportResult?.status !== 'complete' || exportResult.cleanup !== 'passed' || exportResult.manifestSha256 !== build.manifestSha256 || exportResult.base !== expectedBase || exportResult.applicationVersion !== value.version) throw new Error('PDF export does not match the completed manual');
   const stat = fs.lstatSync(pdf);
   if (!stat.isFile() || stat.size < 100 || stat.size > 128 * 1024 * 1024 || stat.size !== exportResult.pdfBytes) throw new Error('Missing, invalid or changed complete PDF');

@@ -25,8 +25,9 @@ export function deliveryFixture(t) {
   const site = 'https://example.test', base = '/catalog/', commit = 'a'.repeat(40);
   const version = fs.readFileSync(path.join(checkout, 'VERSION'), 'utf8').trim();
   const html = `<nav class="sidebar"><a href="${base}">Home</a></nav><main><h1>Catalog delivery guide</h1>
-    <div class="sl-markdown-content"><p>Version ${version}. Source ${commit}</p><p>Verify the PDF checksum.</p>
-    <a href="${site}${base}catalog-manual.pdf" download>Download the manual</a></div></main>`;
+    <div class="sl-markdown-content"><aside aria-label="Manual edition">
+    <p><a href="${site}${base}catalog-manual.pdf" download>Download the complete manual (PDF)</a></p>
+    <p>Version ${version}. Source revision <code>${commit}</code>.</p></aside><p>Verify the PDF checksum.</p></div></main>`;
   fs.mkdirSync(path.join(input, 'generated'), { recursive: true });
   fs.copyFileSync(path.join(root, 'LICENSE'), path.join(input, 'generated/LICENSE'));
   fs.writeFileSync(path.join(input, 'generated/third-party-notices.txt'), 'Fixture notice\n');

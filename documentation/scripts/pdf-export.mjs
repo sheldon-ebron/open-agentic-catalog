@@ -91,6 +91,19 @@ async function cleanup(browser, browserServer, assetServer) {
   if (failed) throw new Error('Owned print resource cleanup failed');
 }
 
+function checkPDFDestination(output) {
+  const existing = fs.lstatSync(output, {throwIfNoEntry:false});
+  if (!existing) return;
+  if (existing.isFile()) {
+    const fd = fs.openSync(output, 'r');
+    try {
+      const header = Buffer.alloc(5);
+      if (fs.readSync(fd, header, 0, header.length, 0) === header.length && header.equals(Buffer.from('%PDF-'))) return;
+    } finally { fs.closeSync(fd); }
+  }
+  throw new Error('Refusing to replace a non-PDF output');
+}
+
 export async function exportManual({input = path.join(project, 'dist'), output = path.join(root, 'output/documentation-pdf/catalog-manual.pdf'), contract = currentContract(), browserPath = browserDirectory, timeoutMs = defaults.timeoutMs, renderTimeoutMs = defaults.renderTimeoutMs, signal, onStage = () => {}} = {}) {
   if (!Number.isSafeInteger(timeoutMs) || timeoutMs <= 0 || timeoutMs > defaults.timeoutMs || !Number.isSafeInteger(renderTimeoutMs) || renderTimeoutMs <= 0 || renderTimeoutMs > defaults.renderTimeoutMs) throw new Error('Invalid PDF deadline');
   const controller = new AbortController();
@@ -122,9 +135,7 @@ export async function exportManual({input = path.join(project, 'dist'), output =
     fs.mkdirSync(path.dirname(output), {recursive:true, mode:0o700});
     const realParent = fs.realpathSync(path.dirname(output));
     if (realParent !== prospectiveParent) throw new Error('PDF output parent changed during preparation');
-    if (fs.existsSync(output)) {
-      if (!fs.lstatSync(output).isFile() || !fs.readFileSync(output).subarray(0,5).equals(Buffer.from('%PDF-'))) throw new Error('Refusing to replace a non-PDF output');
-    }
+    checkPDFDestination(output);
     phase('prepare');
     const options = {...contract, base:build.manifest.base, files:build.files};
     const inventory = pageInventory(fs.readFileSync(path.join(build.input, 'index.html'), 'utf8'), options);
@@ -235,6 +246,8 @@ export async function exportManual({input = path.join(project, 'dist'), output =
     candidate = path.join(realParent, '.' + stem + '-' + runId + '.pdf');
     reportPath = path.join(realParent, stem + '-' + runId + '.json');
     fs.writeFileSync(candidate, pdf, {flag:'wx',mode:0o600});
+    // Rendering can take minutes. Check the destination again before publishing.
+    checkPDFDestination(output);
     // This per-invocation report proves rendering, not a mutable latest-file pointer.
     fs.writeFileSync(reportPath, JSON.stringify({...evidence,status:'rendered-and-verified'}, null, 2) + '\n', {flag:'wx',mode:0o600});
     interrupted();

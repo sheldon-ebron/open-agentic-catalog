@@ -247,14 +247,19 @@ export function remarkRepositoryLinks() {
     const definitions = new Map();
     // collect resolves reference-style links before their definition nodes are visited.
     function collect(node) {
-      if (node.type === 'definition') definitions.set(node.identifier, node.url);
+      if (node.type === 'definition' && !definitions.has(node.identifier)) definitions.set(node.identifier, node);
       node.children?.forEach(collect);
     }
     collect(tree);
     // visit changes link nodes in place without discarding formatting in their labels.
     function visit(node) {
-      if (node.type === 'linkReference') {
-        node.type = 'link'; node.url = definitions.get(node.identifier);
+      if (node.type === 'linkReference' || node.type === 'imageReference') {
+        const definition = definitions.get(node.identifier);
+        if (definition) {
+          node.type = node.type === 'linkReference' ? 'link' : 'image';
+          node.url = definition.url;
+          node.title = definition.title;
+        }
       }
       if (node.type === 'link' || node.type === 'image') {
         const resolved = resolveLink(entry.source, node.url);
