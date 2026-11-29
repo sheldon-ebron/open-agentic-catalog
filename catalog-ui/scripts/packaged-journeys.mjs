@@ -2883,6 +2883,7 @@ export async function packagedJourneys({
   await publicationJourney({
     page,
     origin,
+    network,
     visit,
     login,
     button,
@@ -3309,6 +3310,7 @@ async function alternateSourceArtworkJourney({
 async function publicationJourney({
   page,
   origin,
+  network,
   visit,
   login,
   button,
@@ -3331,9 +3333,9 @@ async function publicationJourney({
     /^Catalog demo \/ .+ \/ [0-9a-f-]{36}$/i,
   );
   const namespaceId = await field("Namespace").inputValue();
-  await field("Canonical resource identifier").fill(
-    "urn:air:demo.catalog.example.com:demo:browser-published",
-  );
+  const identifier = "urn:air:demo.catalog.example.com:demo:browser-published";
+  const version = "1.0.0";
+  await field("Canonical resource identifier").fill(identifier);
   await button("Next: Content").click();
   await page.getByText("Advanced Agent Card JSON", { exact: true }).click();
   const nativeHelp = page.getByRole("region", {
@@ -3345,7 +3347,7 @@ async function publicationJourney({
     "href",
     "/docs/guides/resource-authoring/#create-an-agent-from-fields",
   );
-  await field("Version label").fill("1.0.0");
+  await field("Version label").fill(version);
   await page
     .getByText("Import an existing Agent document", { exact: true })
     .click();
@@ -3493,6 +3495,7 @@ async function publicationJourney({
   await command("Publish approved listing");
   await link("Open published release").click();
   const releaseURL = page.url();
+  const retiredReleaseId = new URL(releaseURL).pathname.split("/").pop();
   // Use the genuinely published Listing to qualify browser filters through
   // the packaged UI/API and real PostgreSQL, without response mocking.
   await login("local-reader");
@@ -3612,11 +3615,47 @@ async function publicationJourney({
     expect(reply.status).toBe(200);
     return reply.data;
   };
-  const activeFeeds = [];
-  for (const host of ["127.0.0.1", "private.catalog.test"])
-    activeFeeds.push(
-      await activateFeed(host, "Owned withdrawal-preview baseline"),
+  const readSnapshot = async ({ host, snapshotId }) => {
+    const snapshot = await readPublication(
+      `/api/v1/publication/snapshots/${snapshotId}?host=${encodeURIComponent(host)}`,
     );
+    expect(snapshot).toMatchObject({ id: snapshotId, host });
+    return snapshot;
+  };
+  const publicFeed = await activateFeed(
+    configuredHost,
+    "Owned withdrawal-preview baseline",
+  );
+  const privateFeed = await activateFeed(
+    "private.catalog.test",
+    "Owned withdrawal-preview baseline",
+  );
+  const activeFeeds = [publicFeed, privateFeed];
+  const projections = [
+    {
+      label: "ARD resource entries",
+      key: "ard",
+      releaseId: (entry) => entry.metadata?.catalogReleaseId,
+    },
+    {
+      label: "AI Catalog resource entries",
+      key: "aiCatalog",
+      releaseId: (entry) =>
+        entry.extensions?.["https://ai-catalog.org/extensions/metadata"]
+          ?.catalogReleaseId,
+    },
+  ];
+  // Capture the expected metadata while the release is still discoverable.
+  const original = await readSnapshot(publicFeed);
+  expect(original).toMatchObject({ state: "active", audience: "anonymous" });
+  const publishedEntries = projections.map(({ label, key, releaseId }) => {
+    const matches = original[key].entries.filter(
+      (entry) => releaseId(entry) === retiredReleaseId,
+    );
+    expect(matches).toHaveLength(1);
+    expect(matches[0]).toMatchObject({ identifier, version });
+    return { label, entry: matches[0] };
+  });
   await page.goto(releaseURL);
   await expect(
     page.getByText(/this screen does not establish that a snapshot is active/),
@@ -3700,32 +3739,49 @@ async function publicationJourney({
   }
   // Restore discovery of other eligible releases with new publications. Never
   // roll back to the withdrawn bundles containing the retired release.
-  const retiredReleaseId = new URL(releaseURL).pathname.split("/").pop();
-  for (const feed of activeFeeds) {
+  const replaceFeed = async (feed) => {
     const replacement = await activateFeed(
       feed.host,
       "Restore other eligible discovery after owned release retirement",
     );
     expect(replacement.snapshotId).not.toBe(feed.snapshotId);
-    const snapshot = await readPublication(
-      `/api/v1/publication/snapshots/${replacement.snapshotId}?host=${encodeURIComponent(feed.host)}`,
-    );
+    const snapshot = await readSnapshot(replacement);
     expect(snapshot.state).toBe("active");
     expect(snapshot.ard.entries.length).toBeGreaterThan(1);
     expect(snapshot.aiCatalog.entries.length).toBeGreaterThan(0);
-    expect(
-      snapshot.ard.entries.some(
-        (entry) => entry.metadata?.catalogReleaseId === retiredReleaseId,
-      ),
-    ).toBe(false);
-    expect(
-      snapshot.aiCatalog.entries.some(
-        (entry) =>
-          entry.extensions?.["https://ai-catalog.org/extensions/metadata"]
-            ?.catalogReleaseId === retiredReleaseId,
-      ),
-    ).toBe(false);
-  }
+    for (const { key, releaseId } of projections)
+      expect(
+        snapshot[key].entries.filter(
+          (entry) =>
+            releaseId(entry) === retiredReleaseId ||
+            (entry.identifier === identifier && entry.version === version),
+        ),
+      ).toEqual([]);
+    return snapshot;
+  };
+  const replacement = await replaceFeed(publicFeed);
+  await replaceFeed(privateFeed);
+  expect(await readSnapshot(privateFeed)).toMatchObject({
+    state: "retired",
+    audience: "authenticated",
+  });
+  const baseline = preview.snapshots.find(
+    (feed) => feed.snapshotId === publicFeed.snapshotId,
+  );
+  expect(baseline).toMatchObject({
+    host: configuredHost,
+    audience: "anonymous",
+    etag: original.etag,
+  });
+  await compareWithdrawnRelease({
+    page,
+    origin,
+    network,
+    baseline,
+    replacement,
+    privateSnapshotId: privateFeed.snapshotId,
+    publishedEntries,
+  });
   // Leave the completed publication form before the next identity handoff.
   await page.goto(releaseURL);
   await expect(
@@ -3733,6 +3789,146 @@ async function publicationJourney({
   ).toBeVisible();
   console.log(
     "Packaged withdrawal preview, both-audience retirement and explicit replacement publication passed",
+  );
+}
+
+// Compare the two publications as the publisher, through the same mounted UI.
+async function compareWithdrawnRelease({
+  page,
+  origin,
+  network,
+  baseline,
+  replacement,
+  privateSnapshotId,
+  publishedEntries,
+}) {
+  const query = "?host=" + encodeURIComponent(baseline.host);
+  const detailPath = "/_catalog/api/v1/publication/snapshots/";
+  const detailURL = (id) => origin + detailPath + id + query;
+  await page.goto(origin + "/publication/" + replacement.id + query);
+  const comparison = page.getByRole("region", {
+    name: "Snapshot comparison",
+    exact: true,
+  });
+  await comparison
+    .getByRole("button", { name: "Choose snapshot baseline" })
+    .click();
+  const field = comparison.getByRole("textbox", {
+    name: "Baseline Snapshot ID",
+  });
+  const submit = comparison.getByRole("button", {
+    name: "Compare selected snapshots",
+  });
+  const captured = comparison.getByRole("region", {
+    name: "Captured snapshot comparison",
+  });
+  const alert = captured.getByRole("alert");
+  const heading = (id) =>
+    captured.getByRole("heading", {
+      name: `Baseline ${id} / selected ${replacement.id}`,
+      exact: true,
+    });
+  const removals = publishedEntries.map(({ label, entry }) => {
+    const region = captured.getByRole("region", { name: label, exact: true });
+    const summary = region
+      .locator("summary")
+      .filter({ hasText: "Removed:" })
+      .filter({ hasText: JSON.stringify(entry.identifier) })
+      .filter({ hasText: JSON.stringify(entry.version) });
+    return { region, summary, entry };
+  });
+  const expectExpandedEntries = async () => {
+    for (const { summary, entry } of removals) {
+      const occurrence = summary.locator("..");
+      await expect(
+        occurrence.getByRole("heading", { name: "Baseline", exact: true }),
+      ).toBeVisible();
+      const json = occurrence.locator("pre");
+      await expect(json).toBeVisible();
+      expect(JSON.parse(await json.innerText())).toEqual(entry);
+    }
+  };
+
+  const reads = [];
+  const writes = [];
+  const observe = (request) => {
+    const url = new URL(request.url());
+    if (!url.pathname.includes("/_catalog/api/v1/publication")) return;
+    if (["POST", "PUT", "PATCH", "DELETE"].includes(request.method()))
+      writes.push(request.method());
+    if (
+      request.method() === "GET" &&
+      /\/publication\/snapshots\/[^/]+$/.test(url.pathname)
+    )
+      reads.push(request);
+  };
+  const comparePublicPair = async () => {
+    await field.fill(baseline.snapshotId);
+    // Observe requests issued by this submission, including on recovery when
+    // the previous pair may still have a response in flight for the same ID.
+    const start = reads.length;
+    await submit.click();
+    await expect(heading(baseline.snapshotId)).toBeVisible();
+    await expect(captured).toContainText(
+      `${baseline.host} / anonymous. Observed baseline state: retired; selected state: active.`,
+    );
+    await expect(alert).toHaveCount(0);
+    for (const [label, etag] of [
+      ["Baseline content ETag", baseline.etag],
+      ["Selected content ETag", replacement.etag],
+    ])
+      await expect(
+        captured.getByText(label, { exact: true }).locator("+ dd"),
+      ).toHaveText(etag);
+    for (const { summary } of removals) await summary.click();
+    await expectExpandedEntries();
+    const pair = reads.slice(start);
+    expect(pair.map((request) => request.url()).sort()).toEqual(
+      [detailURL(baseline.snapshotId), detailURL(replacement.id)].sort(),
+    );
+    for (const request of pair)
+      expect((await request.response())?.status()).toBe(200);
+  };
+
+  page.on("request", observe);
+  try {
+    await comparePublicPair();
+    const failedStart = reads.length;
+    await field.fill(privateSnapshotId);
+    await expect(heading(baseline.snapshotId)).toBeVisible();
+    await expectExpandedEntries();
+    expect(reads).toHaveLength(failedStart);
+    network.expectFailure("GET", detailPath + privateSnapshotId, 404);
+    const [refusal] = await Promise.all([
+      page.waitForResponse(
+        (response) =>
+          response.request().method() === "GET" &&
+          response.url() === detailURL(privateSnapshotId),
+      ),
+      submit.click(),
+    ]);
+    expect(refusal.status()).toBe(404);
+    expect((await refusal.json()).code).toBe("NOT_FOUND");
+    await expect(heading(privateSnapshotId)).toBeVisible();
+    await expect(alert).toContainText(
+      "This record is unavailable with your current access.",
+    );
+    for (const { region } of removals) await expect(region).toHaveCount(0);
+    const failedURLs = reads.slice(failedStart).map((request) => request.url());
+    const deniedURL = detailURL(privateSnapshotId);
+    // The selected read can run alongside the refused baseline. Each selected
+    // snapshot may be fetched at most once per comparison.
+    expect([
+      [deniedURL],
+      [deniedURL, detailURL(replacement.id)].sort(),
+    ]).toContainEqual(failedURLs.sort());
+    await comparePublicPair();
+    expect(writes).toEqual([]);
+  } finally {
+    page.off("request", observe);
+  }
+  console.log(
+    "Packaged snapshot comparison verified both removed entries, wrong-host refusal and recovery",
   );
 }
 
