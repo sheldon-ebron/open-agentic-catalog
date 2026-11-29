@@ -1,0 +1,33 @@
+# The receiver ledger stays on the same server and volume across both Catalog timelines.
+services:
+  federation-fixture:
+    command: [serve, --directory, /fixture, --report-recovery]
+    environment:
+      SSL_CERT_FILE: /fixture/trust/functional-ca.pem
+    networks:
+      default:
+        aliases: [report-callback]
+  publication-report:
+    network_mode: !reset null
+    networks: [default]
+    command: [serve, --origin, "https://federation-fixture:8443", --ca-file, /report-inputs/ca.pem,
+              --tenant, "00000000-0000-7000-8000-000000000001", --host, "127.0.0.1",
+              --database-file, /report-inputs/receiver.dsn, --token-file, /report-inputs/catalog-token,
+              --signer-file, /report-inputs/signer.json, --tls-cert, /report-inputs/server.pem,
+              --tls-key, /report-inputs/server-key.pem, --listen, "0.0.0.0:9443",
+              --output, /report-output/report.json, --poll-interval, 1s, --reconcile-interval, 24h]
+  report-db:
+    image: pgvector/pgvector:pg18@sha256:38681dc6eaf55308e2a4c6de392d131652dcfac70e1263e35cd9b5ea3fe39782
+    pull_policy: never
+    environment:
+      POSTGRES_USER: catalog
+      POSTGRES_PASSWORD: receiver-fixture-owner
+    healthcheck:
+      test: [CMD, pg_isready, -U, catalog]
+      interval: 2s
+      timeout: 2s
+      retries: 20
+    volumes:
+      - receiver-ledger:/var/lib/postgresql
+volumes:
+  receiver-ledger: {}

@@ -3,6 +3,7 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import fs from 'node:fs';
 import path from 'node:path';
+import { createMarkdownProcessor } from '@astrojs/markdown-remark';
 import { basePath, validateEntries, entries, resolveLink, omittedSections, omittedAnchors, assertLocalRefs, assertHandbookNavigation, remarkRepositoryLinks, projectManualLinks, projectDiagrams, project, pagePath, root } from './site.mjs';
 import { repairHeaderAnchors } from './openapi-anchors.mjs';
 import { parseFragment } from 'parse5';
@@ -241,6 +242,47 @@ test('repository references retain labels without fabricated links or build noti
   assert.equal(reference.url,undefined);
   assert.equal(reference.data.hName,'span');
   assert.deepEqual(reference.children,label);
+});
+
+// A registered source selects the same remark projection as the manual build.
+async function guideRenderer() {
+  const processor = await createMarkdownProcessor({syntaxHighlight:false, remarkPlugins:[remarkRepositoryLinks]});
+  const fileURL = new URL('../src/content/docs/guides/performance-and-monitoring.md', import.meta.url);
+  return async source => (await processor.render(source, {fileURL})).code;
+}
+
+test('Markdown references use the first matching definition and preserve the reader label and title', async () => {
+  const render = await guideRenderer();
+  const html = await render('[**Authoring**][GUIDE]\n\n[guide]: ./resource-authoring.mdx "Read the guide"\n[Guide]: ../reference/commands.md');
+  const link = parseFragment(html).childNodes[0].childNodes[0];
+  assert.equal(link.tagName, 'a');
+  assert.deepEqual(Object.fromEntries(link.attrs.map(a => [a.name, a.value])), {
+    href:(process.env.DOCS_BASE ?? '/') + 'guides/resource-authoring/', title:'Read the guide',
+  });
+  assert.equal(link.childNodes[0].tagName, 'strong');
+  assert.equal(link.childNodes[0].childNodes[0].value, 'Authoring');
+
+  const privateLink = await render('[**Command source**][source]\n\n[source]: ../../../../../cmd/catalogd/main.go "Repository only"');
+  assert.equal(privateLink, '<p><span><strong>Command source</strong></span></p>');
+});
+
+test('Markdown image references use the reviewed download and preserve alt text and title', async () => {
+  const render = await guideRenderer();
+  const html = await render('![Catalog metrics][screen]\n\n[screen]: ../../../../assets/monitoring/catalog-overview.png "Overview"');
+  const image = parseFragment(html).childNodes[0].childNodes[0];
+  assert.equal(image.tagName, 'img');
+  assert.deepEqual(Object.fromEntries(image.attrs.map(a => [a.name, a.value])), {
+    src:(process.env.DOCS_BASE ?? '/') + 'generated/documentation/assets/monitoring/catalog-overview.png',
+    alt:'Catalog metrics', title:'Overview',
+  });
+});
+
+test('both Markdown image forms refuse an unlisted local screenshot', async t => {
+  const render = await guideRenderer();
+  t.mock.method(console, 'error', () => {}); // The processor also logs the error it throws.
+  for (const source of ['![Dashboard](./unlisted.png)', '![Dashboard][screen]\n\n[screen]: ./unlisted.png']) {
+    await assert.rejects(render(source), /Unlisted image in [^\n]+: \.\/unlisted\.png/);
+  }
 });
 
 test('section exclusions require exact unique headings instead of silently publishing renamed content',()=>{

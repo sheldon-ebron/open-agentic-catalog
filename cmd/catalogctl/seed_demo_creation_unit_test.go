@@ -3,12 +3,15 @@
 package main
 
 import (
+	"encoding/json"
 	"fmt"
 	"net/http"
 	"reflect"
 	"slices"
 	"strings"
 	"testing"
+
+	"github.com/open-agentic-catalog/open-agentic-catalog/internal/publication"
 )
 
 // demoCreationResponses binds parent creation, each fixture and final publication
@@ -33,8 +36,9 @@ func demoCreationResponses(t *testing.T, r demoReceipt) ([]smokeClientStep, []ma
 		}
 		fields = append(fields, itemFields...)
 	}
+	ard, ai, _ := demoDiscoveryDocuments(r)
 	steps = append(steps,
-		smokeClientStep{"snapshot", "POST", "/api/v1/publication/snapshots", "local-publisher", demoID + "-snapshot", "", 201, http.Header{"Etag": {`"snapshot-candidate"`}}, demoUnitJSON(t, map[string]any{"id": r.SnapshotID})},
+		smokeClientStep{"snapshot", "POST", "/api/v1/publication/snapshots", "local-publisher", demoID + "-snapshot", "", 201, http.Header{"Etag": {`"snapshot-candidate"`}}, demoUnitJSON(t, publication.Snapshot{ID: r.SnapshotID, TenantID: demoTenant, Host: "catalog.invalid", State: publication.SnapshotCandidate, Audience: publication.AudienceAnonymous, ARD: ard, AICatalog: ai})},
 		smokeClientStep{"activation", "POST", "/api/v1/publication/snapshots/" + r.SnapshotID + ":activate", "local-publisher", demoID + "-activate", `"snapshot-candidate"`, 200, nil, demoUnitJSON(t, map[string]any{"id": r.SnapshotID})},
 	)
 	fields = append(fields,
@@ -122,5 +126,39 @@ func TestCreateDemoRetainsOnlyCompletedWork(t *testing.T) {
 				}
 			})
 		}
+	}
+}
+
+func TestMinimalDemoRefusesCandidateBeforeActivation(t *testing.T) {
+	r := demoVerificationReceipt()
+	for _, fault := range []string{"missing registry", "resource presented as registry", "extra AI release", "wrong audience"} {
+		t.Run(fault, func(t *testing.T) {
+			steps, _ := demoCreationResponses(t, r)
+			last := slices.IndexFunc(steps, func(s smokeClientStep) bool { return s.name == "snapshot" })
+			var candidate publication.Snapshot
+			if err := json.Unmarshal([]byte(steps[last].body), &candidate); err != nil {
+				t.Fatal(err)
+			}
+			var want string
+			switch fault {
+			case "missing registry", "resource presented as registry":
+				if fault == "resource presented as registry" {
+					candidate.ARD.Entries[1].Type = candidate.ARD.Entries[0].Type
+				}
+				candidate.ARD.Entries[0].Type = "application/json"
+				want = "three Resources and the Registry"
+			case "extra AI release":
+				candidate.AICatalog.Entries = append(candidate.AICatalog.Entries, publication.AICatalogEntry{Identifier: "urn:air:demo.catalog.example.com:demo:unrelated", Version: "1.0.0"})
+				want = "three published Resources"
+			case "wrong audience":
+				candidate.Audience = publication.AudienceAuthenticated
+				want = "candidate snapshot differs"
+			}
+			steps[last].body = demoUnitJSON(t, candidate)
+			got, err := createDemo(t.Context(), demoUnitClient(t, steps[:last+1], false, nil), "catalog.invalid")
+			if err == nil || !strings.Contains(err.Error(), want) || got.SnapshotID != "" {
+				t.Fatalf("rejected snapshot ID=%q, err=%v, want %q", got.SnapshotID, err, want)
+			}
+		})
 	}
 }

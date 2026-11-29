@@ -73,13 +73,13 @@ Supply these files through your deployment or local operator setup:
 
 Set credential files to mode `0600`. The example refuses symlinks, nonregular files, oversized inputs and group-readable or world-readable credentials. Keep the directory private. Do not put secret values in command arguments, source files or logs.
 
-The signer file has this shape. Replace the placeholder with the exact returned secret and set its returned version:
+Use the lowercase field names `secret` and `version` exactly once each. Replace the placeholder with the returned secret and set its returned version:
 
 ```json
 {"secret":"REPLACE_WITH_RETURNED_SECRET","version":1}
 ```
 
-Use verified database TLS outside an owned loopback fixture. Include explicit connection settings in `receiver.dsn`. The program uses pgx's normal PostgreSQL connection parsing. Database credentials load at startup; restart the receiver after replacing them.
+Use verified database TLS outside an owned loopback fixture. Put the connection string in `receiver.dsn` with explicit settings for the receiver database. A trailing newline is fine. The receiver rejects a blank file before opening the database. It uses pgx's normal parsing for a supplied connection string. Database credentials load at startup; restart the receiver after replacing them.
 
 For a local receiver certificate, use OpenSSL in a shell with `REPORT_INPUTS` set:
 
@@ -216,6 +216,8 @@ Each loop performs any due reconciliation, then processes at most one pending re
 Run only one processor. A session advisory lock refuses an accidental second processor. It is not a lease or a multi-instance failover mechanism. Stop the old instance before starting a replacement, including after a database outage.
 
 ## Recover interrupted work
+
+If Catalog was restored while the receiver database survived, follow the [webhook recovery procedure](../../documentation/src/content/docs/operations/webhooks.mdx#reconcile-a-receiver-after-catalog-point-in-time-recovery) before resuming dispatch. To try this with disposable Catalog and receiver databases, run `make test-webhook-report-pitr` from the repository root.
 
 Restart the receiver with the same database and binding after an interrupted process. Pending work remains available. Startup and periodic reconciliation read current publication even when loss counters remain unchanged. Keep reconciliation active after missed delivery, database restore or notification disablement and reenablement.
 

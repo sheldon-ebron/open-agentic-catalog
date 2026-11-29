@@ -6,7 +6,7 @@ import path from 'node:path';
 import { parse } from 'parse5';
 import { bundle, manifestName } from './bundle.mjs';
 import { pageInventory, localTarget, chapter, printChapter, assemble, styleInputs, elements, text } from './pdf.mjs';
-import { readBuild } from './pdf-export.mjs';
+import { exportManual, readBuild } from './pdf-export.mjs';
 
 const files = new Set(['index.html', 'guide/index.html', 'api/index.html', 'api/operations/lastoperation/index.html', '404.html', 'diagram.svg', 'generated/example.json', 'style.css']);
 const options = {base:'/book/', files, manualRoutes:['', 'guide'], operationIds:['LastOperation']};
@@ -128,6 +128,58 @@ test('build verification refuses changed files, missing files and a different pa
   assert.throws(()=>readBuild(directory,lock),/Incomplete or changed/);
   fs.unlinkSync(path.join(directory,'index.html'));
   assert.throws(()=>readBuild(directory,lock),/Incomplete/);
+});
+
+test('PDF export accepts new or existing PDFs and preserves unrelated files and the sealed input', async t => {
+  const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'manual-output-unit-'));
+  t.after(() => fs.rmSync(dir, {recursive:true, force:true}));
+  const input = path.join(dir, 'site');
+  fs.mkdirSync(input);
+  fs.writeFileSync(path.join(input, 'index.html'), '<main>Unit fixture</main>');
+  const lock = fs.readFileSync(new URL('../package-lock.json', import.meta.url));
+  const manifest = JSON.stringify(bundle(input, '/', lock)) + '\n';
+  fs.writeFileSync(path.join(input, manifestName), manifest);
+
+  async function check(output, refusal) {
+    const stages = [];
+    const stop = new Error('Stop before preparing the document');
+    const onStage = stage => {
+      stages.push(stage);
+      if (stage !== 'inputs') throw stop;
+    };
+    await assert.rejects(exportManual({input, output, contract:{}, onStage}), error => {
+      if (refusal) assert.match(error.cause.message, refusal);
+      else assert.equal(error.cause, stop);
+      return true;
+    });
+    assert.deepEqual(stages, refusal ? ['inputs'] : ['inputs', 'prepare']);
+  }
+
+  const output = path.join(dir, 'manual.pdf');
+  await check(output);
+  assert.equal(fs.existsSync(output), false);
+  fs.writeFileSync(output, '%PDF-previous');
+  await check(output);
+  assert.equal(fs.readFileSync(output, 'utf8'), '%PDF-previous');
+  fs.writeFileSync(output, 'unrelated bytes');
+  await check(output, /Refusing to replace a non-PDF output/);
+  assert.equal(fs.readFileSync(output, 'utf8'), 'unrelated bytes');
+
+  const alias = path.join(dir, 'site-alias');
+  fs.symlinkSync(input, alias, 'dir');
+  for (const inside of [path.join(input, 'manual.pdf'), path.join(input, 'new', 'nested', 'manual.pdf'),
+    path.join(alias, 'alias-output', 'manual.pdf')]) {
+    await check(inside, /PDF output must be outside the built manual/);
+  }
+  assert.deepEqual(fs.readdirSync(input).sort(), [manifestName, 'index.html']);
+  assert.equal(fs.readFileSync(path.join(input, manifestName), 'utf8'), manifest);
+  assert.equal(readBuild(input, lock).manifest.base, '/');
+
+  const dangling = path.join(dir, 'dangling.pdf');
+  fs.symlinkSync('absent.pdf', dangling);
+  await check(dangling, /Refusing to replace a non-PDF output/);
+  assert.equal(fs.readlinkSync(dangling), 'absent.pdf');
+  assert.equal(fs.existsSync(path.join(dir, 'absent.pdf')), false);
 });
 
 

@@ -330,15 +330,48 @@ else:
             arguments = ["collect", str(root), str(output), "--go", str(go)]
             with redirect_stderr(StringIO()):
                 self.assertEqual(coverage.main(arguments), 1)
-                (child / "covmeta.fixture").touch()
+                (child / ("covmeta." + "a" * 32)).touch()
                 self.assertEqual(coverage.main(arguments), 1)
             self.assertFalse(output.exists())
-            (child / "covcounters.fixture").touch()
+            (child / ("covcounters." + "a" * 32 + ".12.100")).touch()
             self.assertEqual(coverage.main(arguments), 0)
             self.assertIn("app/main.go", output.read_text())
             go.write_text("#!" + sys.executable + "\nraise SystemExit(9)\n")
             with redirect_stderr(StringIO()):
                 self.assertEqual(coverage.main(arguments), 1)
+
+    def test_native_counter_union_fails_when_one_invocation_loses_its_metadata(self):
+        with tempfile.TemporaryDirectory() as directory:
+            root = Path(directory)
+            (root / "go.mod").write_text("module example.invalid/coverage\n\ngo 1.20\n")
+            (root / "main.go").write_text(
+                'package main\nimport "os"\nfunc main() {\n'
+                '  if len(os.Args) > 1 {\n    return\n  }\n  println("default")\n}\n')
+            env = dict(os.environ, GOWORK="off", GOFLAGS="", GOPROXY="off", GOTOOLCHAIN="local")
+            binary = root / "fixture"
+            subprocess.run(["go", "build", "-cover", "-covermode=atomic", "-o", binary, "."],
+                           cwd=root, env=env, check=True, timeout=120)
+            inputs = root / "runs"
+            for name, args in (("default", []), ("early", ["early"])):
+                where = inputs / name
+                where.mkdir(parents=True)
+                subprocess.run([binary, *args], env=dict(env, GOCOVERDIR=str(where)), cwd=root,
+                               capture_output=True, check=True, timeout=10)
+
+            output = root / "profile"
+            command = [sys.executable, "-B", coverage.__file__, "collect", str(inputs), str(output)]
+            subprocess.run(command, cwd=root, env=env, check=True, timeout=90)
+            counts, _, _ = coverage.totals(coverage.parse_profile(output.read_text()))
+            self.assertEqual(dict(counts), {"example.invalid/coverage/main.go": [3, 3]})
+
+            metadata, = (inputs / "early").glob("covmeta.*")
+            metadata.unlink()
+            refused = root / "incomplete"
+            result = subprocess.run([*command[:-1], str(refused)], cwd=root, env=env,
+                                    capture_output=True, text=True, timeout=90)
+            self.assertEqual(result.returncode, 1, result.stderr)
+            self.assertIn("metadata", result.stderr)
+            self.assertFalse(refused.exists())
 
     def test_owned_compose_cleanup_runs_after_success_and_test_failure_and_propagates_failure(self):
         with tempfile.TemporaryDirectory() as directory:

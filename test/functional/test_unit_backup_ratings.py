@@ -103,8 +103,8 @@ class BackupRatingUnits(unittest.TestCase):
             journey = Mock(base="http://inert.invalid", state=Path(directory), evidence={})
             def sql(statement):
                 self.assertTrue(statement.startswith("SELECT "))
-                self.assertIn("LIMIT 11", statement)
                 table = next(name for name in tables if "FROM " + name + " WHERE" in statement)
+                self.assertIn("LIMIT " + str(len(tables[table]) + 1) + ")", statement)
                 return json.dumps(tables[table])
             journey.sql.side_effect = sql
             journey.api.request.return_value = (sharing, {"ETag": '"rev-1"'})
@@ -245,13 +245,13 @@ class RestoredRatingUnits(unittest.TestCase):
                 journey.compose.assert_not_called()
                 journey.api.request.assert_not_called()
 
-    def test_restored_api_checks_moderator_and_both_privacy_boundaries_without_writes(self):
+    def test_restored_api_checks_refusal_readback_and_both_privacy_boundaries(self):
         seed, expected = self.snapshot()
         later = {"opinions": {}, "sharing": {"id": "sharing", "revision": 2, "enabled": False}}
-        for label in ("consented", "private", "withdrawn"):
+        for label in ratings.OWNERS:
             old = expected["opinions"][label]["record"]
-            later["opinions"][label] = dict(old, revision=old["revision"] + 1)
-        for fault in (None, "snapshot", "moderator", "etag", "later", "sharing"):
+            later["opinions"][label] = dict(old, revision=old["revision"] + (2 if label == "moderated" else 1))
+        for fault in (None, "snapshot", "moderator", "etag", "later", "sharing", "refusal"):
             journey = Mock(base="http://inert.invalid")
             current = copy.deepcopy(expected)
             proof = copy.deepcopy(later)
@@ -267,14 +267,22 @@ class RestoredRatingUnits(unittest.TestCase):
                 answers.append((record, {"ETag": '"wrong"' if fault == "etag" else value["etag"]}))
             journey.api.request.side_effect = answers
             stranger = Mock()
+            owner = Mock()
+            saved = expected["opinions"]["moderated"]
+            owner.request.side_effect = [(saved["record"], {"ETag": saved["etag"]}),
+                                         ({"code": "PRECONDITION_FAILED" if fault == "refusal" else "CONFLICT"}, {})]
             with (self.subTest(fault=fault), patch.object(ratings, "verify_owner", return_value=True),
                   patch.object(ratings, "read_snapshot", return_value=current),
-                  patch.object(ratings, "Client", return_value=stranger), patch.object(ratings, "mutate") as writes):
+                  patch.object(ratings, "Client", side_effect=[owner, stranger]), patch.object(ratings, "mutate") as writes):
                 if fault:
                     with self.assertRaises(Failure):
                         ratings.verify_api(journey, seed, expected, ratings.digest(expected), proof)
                 else:
                     ratings.verify_api(journey, seed, expected, ratings.digest(expected), proof)
+                    post = owner.request.call_args.args
+                    self.assertEqual(post[:4], ("POST", "/api/v1/ratings", {**seed["admission"], "score": 4}, (409,)))
+                    self.assertEqual(post[4]["If-Match"], saved["etag"])
+                    self.assertTrue(post[4]["Idempotency-Key"])
                     self.assertEqual(journey.other.request.call_count, 4)
                     self.assertEqual(stranger.request.call_count, 4)
                     for call in stranger.request.call_args_list + journey.other.request.call_args_list:
@@ -318,22 +326,55 @@ class RestoredRatingUnits(unittest.TestCase):
                 self.assertIs(actor, journey.api if label == "withdrawn" else clients[ratings.OWNERS[label]])
                 return {"id": updated[label]["id"], "revision": updated[label]["revision"]}, {
                     "ETag": '"rev-' + str(updated[label]["revision"]) + '"'}
-            tables = {"rating_targets": [{"vote_count": 1, "score_sum": 2, "shared_count": 1, "shared_sum": 2}]}
+            resubmitted = dict(expected["opinions"]["moderated"]["record"], revision=4, score=4, state="active")
             with (self.subTest(changed_public=changed_public), patch.object(ratings, "Client", side_effect=lambda _base, token: clients[token]),
                   patch.object(ratings, "mutate", side_effect=mutate) as commands,
-                  patch.object(ratings, "read_tables", return_value=tables) as reads,
+                  patch.object(ratings, "permit_and_resubmit", return_value=resubmitted) as permit,
                   patch.object(ratings.audit, "request", return_value=(200, {"ETag": '"snapshot"'}, b"changed" if changed_public else b"sealed"))):
                 if changed_public:
                     with self.assertRaises(Failure):
                         ratings.later_changes(journey, seed)
                 else:
                     proof = ratings.later_changes(journey, seed)
-                    self.assertEqual(proof["opinions"], updated)
+                    self.assertEqual(proof["opinions"], {**updated, "moderated": resubmitted})
                     self.assertEqual(journey.compose.call_args.args, ("stop", "--timeout", "20", "api"))
                     journey.stopped.assert_called_with("api", "worker", "peer-archives")
                 self.assertEqual(commands.call_count, 4)
-                reads.assert_called_once_with(journey, history_count=10)
+                permit.assert_called_once_with(journey, seed)
                 self.assertTrue(all(call.args[-1] == "api" for call in journey.compose.call_args_list))
+
+    def test_permit_leaves_totals_unchanged_until_owner_resubmits(self):
+        seed, _, _, _, _ = fixture()
+        identifier = seed["opinions"]["moderated"]["id"]
+        for fault in (None, "permit-counted", "duplicate-history", "inherited-consent"):
+            journey, owner = Mock(), Mock()
+            permitted = {"id": identifier, "revision": 3, "score": 0, "consent": False, "state": "withdrawn"}
+            submitted = dict(permitted, revision=4, score=4, consent=fault == "inherited-consent", state="active")
+            owner.request.side_effect = [(permitted, {"ETag": '"rev-3"'}), (submitted, {"ETag": '"rev-4"'})]
+            initial = {"vote_count": 1, "score_sum": 2, "shared_count": 1, "shared_sum": 2}
+            rows = [{"rating_id": identifier, "revision": i, "score": score, "consent": consent, "state": state}
+                    for i, (score, consent, state) in enumerate([*ratings.HISTORY["moderated"],
+                            (0, False, "withdrawn"), (4, False, "active")], 1)]
+            if fault == "duplicate-history":
+                rows[-1] = rows[-2]
+            tables = [{"rating_targets": [initial]}, {"rating_targets": [dict(initial, vote_count=2 if fault == "permit-counted" else 1)]},
+                      {"rating_targets": [dict(initial, vote_count=2, score_sum=6)], "item_rating_revisions": rows}]
+            receipts = [({"id": identifier, "revision": i}, {"ETag": f'"rev-{i}"'}) for i in (3, 4)]
+            with (self.subTest(fault=fault), patch.object(ratings, "Client", return_value=owner),
+                  patch.object(ratings, "read_tables", side_effect=tables) as reads,
+                  patch.object(ratings, "mutate", side_effect=receipts) as writes):
+                if fault:
+                    with self.assertRaises(Failure):
+                        ratings.permit_and_resubmit(journey, seed)
+                else:
+                    self.assertEqual(ratings.permit_and_resubmit(journey, seed), submitted)
+                    permit, submit = writes.call_args_list
+                    self.assertIs(permit.args[0], journey.api)
+                    self.assertEqual(permit.args[2], "/api/v1/ratings/" + identifier + ":permit")
+                    self.assertEqual(permit.kwargs["etag"], '"rev-2"')
+                    self.assertEqual(submit.args, (owner, "POST", "/api/v1/ratings", {**seed["admission"], "score": 4}))
+                    self.assertEqual(submit.kwargs["etag"], '"rev-3"')
+                    self.assertEqual([c.kwargs["history_count"] for c in reads.call_args_list], [10, 11, 12])
 
     def test_rating_integrity_finding_rejects_exit_zero_report(self):
         import backup_restore_test_helpers as helpers

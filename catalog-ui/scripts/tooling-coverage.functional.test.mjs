@@ -120,7 +120,7 @@ test("synthetic packaged argv, imported helper and inherited child coverage surv
   );
   await writeFile(
     join(scripts, "packaged-test.mjs"),
-    'import assert from "node:assert/strict"; import {execFileSync} from "node:child_process"; import {writeFileSync} from "node:fs"; import {manualLayout} from "./manual-layout.mjs"; try { assert.deepEqual(process.argv.slice(2),["compose"]); assert.equal(await manualLayout(),42); execFileSync(process.execPath,[new URL("./child.mjs",import.meta.url).pathname],{env:process.env}); } finally { writeFileSync("cleanup.json","completed"); }\n',
+    'import assert from "node:assert/strict"; import {execFileSync} from "node:child_process"; import {writeFileSync} from "node:fs"; import {manualLayout} from "./manual-layout.mjs"; try { assert.deepEqual(process.argv.slice(2),["compose"]); assert.equal(await manualLayout(),42); execFileSync(process.execPath,[new URL("./child.mjs",import.meta.url).pathname],{env:process.env}); } finally { writeFileSync("cleanup.json","completed"); } console.log("Packaged Compose journeys and cleanup completed");\n',
   );
   await produce(root, "compose");
   const { report, lcov } = await receipt(root);
@@ -142,11 +142,24 @@ test("synthetic packaged argv, imported helper and inherited child coverage surv
   );
 });
 
+test("an early successful packaged exit cannot publish coverage", async (t) => {
+  const root = await fixture(t);
+  await writeFile(
+    join(root, "catalog-ui/scripts/packaged-test.mjs"),
+    'if(process.argv[2] !== "compose") throw new Error("wrong selection"); console.log("Checking compose-root");\n',
+  );
+  await assert.rejects(produce(root, "compose"), /completion/i);
+  assert.deepEqual(
+    await readdir(join(root, "output/coverage/tooling-node")),
+    [],
+  );
+});
+
 test("a packaged cleanup exit failure cannot publish a successful coverage receipt", async (t) => {
   const root = await fixture(t);
   await writeFile(
     join(root, "catalog-ui/scripts/packaged-test.mjs"),
-    'import {writeFileSync} from "node:fs"; try { if(process.argv[2] !== "compose") throw new Error("wrong selection"); } finally { writeFileSync("cleanup.json","failed"); process.exitCode=1; }\n',
+    'import {writeFileSync} from "node:fs"; try { if(process.argv[2] !== "compose") throw new Error("wrong selection"); } finally { writeFileSync("cleanup.json","failed"); console.log("Packaged Compose journeys and cleanup completed"); process.exitCode=1; }\n',
   );
   await assert.rejects(produce(root, "compose"));
   assert.equal(

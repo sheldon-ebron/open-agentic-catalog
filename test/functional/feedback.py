@@ -1,12 +1,30 @@
 """Private feedback qualification through the real packaged API and its replay store."""
 
 from federation import Client, key
-from journeys import header
+from journeys import directory_items, header
+
+
+def check_open_feedback(api, item=None, category=None):
+    rows = directory_items(api, "/api/v1/feedback/inbox", state="open", limit=1)
+    expected = [(item["id"], category)] if item else []
+    assert [(row["id"], row["category"]) for row in rows] == expected, "moderator inbox lost the open item"
+    summary, headers = api.request("GET", "/api/v1/overview/feedback")
+    assert header(headers, "Cache-Control") == "no-store"
+    assert summary["open"] == {"value": len(expected), "limited": False}, "open feedback count differs from inbox"
+    counts = {row["category"]: row["count"] for row in summary["categories"]}
+    assert counts == {name: int(category == name) for name in ("problem", "documentation", "suggestion", "positive", "other")}
+    if item:
+        assert summary["oldestOpenAt"] == item["createdAt"], "reopened feedback lost its original submission time"
+    else:
+        assert "oldestOpenAt" not in summary, "empty inbox retained an oldest submission"
 
 
 def run(api, other, base, seed):
     """Exercise exact release context, ownership, lifecycle, replay and unchanged publication."""
     reader = Client(base, "local-reader")
+    check_open_feedback(api)
+    refusal, _ = reader.request("GET", "/api/v1/overview/feedback", expected=(403,))
+    assert refusal["code"] == "FORBIDDEN"
     resource_id = seed["resource"]["id"]
     _, resource_headers = reader.request("GET", "/api/v1/resources/" + resource_id)
     payload = {"resourceId": resource_id, "releaseId": seed["release"]["id"], "category": "documentation", "comment": "Synthetic private feedback"}
@@ -15,6 +33,7 @@ def run(api, other, base, seed):
     assert set(receipt) == {"id", "revision"}, "feedback receipt retained private data"
     path = "/api/v1/feedback/" + receipt["id"]
     current, headers = reader.request("GET", path)
+    check_open_feedback(api, current, "documentation")
     assert current["comment"] == payload["comment"] and current["versionRevisionId"] == seed["versionRevision"]["id"], "feedback context or comment mismatch"
     other.request("GET", path, expected=(404,))
     reader.request("GET", "/api/v1/feedback/inbox", expected=(403,))
@@ -33,10 +52,14 @@ def run(api, other, base, seed):
         return header(response_headers, "ETag")
 
     etag = change(api, "POST", ":address", {"response": "Synthetic private response"}, header(headers, "ETag"))
+    check_open_feedback(api)
     reader.request("PATCH", path, {"category": "other", "comment": "Stale edit"}, (412,), {"Idempotency-Key": key("feedback-stale"), "If-Match": header(headers, "ETag")})
     etag = change(api, "POST", ":reopen", {}, etag)
+    check_open_feedback(api, current, "documentation")
     etag = change(reader, "PATCH", "", {"category": "suggestion", "comment": "Revised feedback"}, etag)
+    check_open_feedback(api, current, "suggestion")
     change(reader, "POST", ":withdraw", {}, etag)
+    check_open_feedback(api)
     current, _ = reader.request("GET", path)
     assert current["state"] == "withdrawn" and "comment" not in current and "response" not in current, "withdrawn text remains readable"
     replay, _ = reader.request("POST", "/api/v1/feedback", payload, (201,), command_headers)

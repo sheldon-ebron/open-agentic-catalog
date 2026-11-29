@@ -126,7 +126,10 @@ for(const base of ['/','/nested/manual/']) {
 }
 
 test('real refusal, timeout and cancellation preserve a successful PDF and close owned resources',{timeout:180000},async t=>{
-  const f=fixture(t), control=await exportManual(f.options), original=fs.readFileSync(f.output);
+  const f=fixture(t);
+  fs.mkdirSync(path.dirname(f.output));
+  fs.writeFileSync(f.output, '%PDF-previous edition');
+  const control=await exportManual(f.options), original=fs.readFileSync(f.output);
   await resourcesClosed(control);
   async function refused(options, expectedStage) {
     let failure;
@@ -160,6 +163,22 @@ test('real refusal, timeout and cancellation preserve a successful PDF and close
   await refused({onStage:stage=>{if(stage==='verify')f.write('style.css','changed after rendering');}},'verify');
 });
 
+test('export preserves an unrelated file created at its destination during rendering', async t => {
+  const f = fixture(t);
+  const other = 'Written by another process during export';
+  const onStage = stage => {
+    if (stage === 'render') fs.writeFileSync(f.output, other, {flag:'wx'});
+  };
+  await assert.rejects(exportManual({...f.options, onStage}), error => {
+    assert.equal(error.evidence.stage, 'commit');
+    assert.match(error.cause.message, /Refusing to replace a non-PDF output/);
+    assert.equal(error.evidence.cleanup, 'passed');
+    return true;
+  });
+  assert.deepEqual(fs.readdirSync(path.dirname(f.output)), ['manual.pdf']);
+  assert.equal(fs.readFileSync(f.output, 'utf8'), other);
+});
+
 test('external print assets make no contact with an owned trap',{timeout:60000},async t=>{
   const f=fixture(t);let calls=0;
   const trap=http.createServer((_request,response)=>{calls++;response.writeHead(200).end('unexpected');});
@@ -183,21 +202,6 @@ test('missing browser installation is a real installed-only refusal',{timeout:60
 });
 
 function pathToModule() {return new URL('./pdf-export.mjs',import.meta.url).href;}
-
-test('unsafe output and changed seals do not overwrite unrelated files',{timeout:30000},async t=>{
-  const f=fixture(t);fs.mkdirSync(path.dirname(f.output));fs.writeFileSync(f.output,'preserve unrelated file');
-  await assert.rejects(exportManual(f.options),error=>error.evidence.stage==='inputs');
-  assert.equal(fs.readFileSync(f.output,'utf8'),'preserve unrelated file');
-  await assert.rejects(exportManual({...f.options,output:path.join(f.input,'manual.pdf')}),error=>error.evidence.stage==='inputs');
-  assert(!fs.existsSync(path.join(f.input,'manual.pdf')));
-  await assert.rejects(exportManual({...f.options,output:path.join(f.input,'new','nested','manual.pdf')}),error=>error.evidence.stage==='inputs');
-  assert(!fs.existsSync(path.join(f.input,'new')),'Output refusal changed the completed build');
-  const alias=path.join(f.directory,'build-alias');fs.symlinkSync(f.input,alias,'dir');
-  await assert.rejects(exportManual({...f.options,output:path.join(alias,'alias-output','manual.pdf')}),error=>error.evidence.stage==='inputs');
-  assert(!fs.existsSync(path.join(f.input,'alias-output')),'Output refusal followed an alias into the build');
-});
-
-
 
 test('public PDF recipes explain missing packages before running or downloading tools', t => {
   const f=fixture(t);

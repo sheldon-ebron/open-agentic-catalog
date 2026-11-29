@@ -29,6 +29,10 @@ const testSecret = "whsec_aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa"
 var testTime = time.Date(2026, 10, 25, 12, 0, 0, 0, time.UTC)
 
 func eventBytes(action string) []byte {
+	return eventBytesWithDigest(action, "sha256:"+strings.Repeat("a", 64))
+}
+
+func eventBytesWithDigest(action, digest string) []byte {
 	data := map[string]any{"action": action, "targetId": testTarget}
 	switch action {
 	case "webhook.test":
@@ -38,7 +42,9 @@ func eventBytes(action string) []byte {
 	default:
 		data["targetType"] = "publication_snapshot"
 		data["host"] = testHost
-		data["digest"] = "sha256:" + strings.Repeat("a", 64)
+		if digest != "" {
+			data["digest"] = digest
+		}
 	}
 	raw, err := json.Marshal(map[string]any{"specversion": "1.0", "id": testID, "source": eventSource + testTenant, "type": "com.open.agentic.catalog." + action + ".v1", "subject": testTarget, "time": testTime.Format(time.RFC3339), "datacontenttype": "application/json", "dataschema": eventSchema, "data": data})
 	if err != nil {
@@ -202,6 +208,12 @@ func TestHandlerSignedEventSubscription(t *testing.T) {
 	if status := post(setup); status != http.StatusNoContent || len(store.accepted) != 1 || store.accepted[0] != want {
 		t.Fatalf("valid setup event: got status %d and receipts %+v", status, store.accepted)
 	}
+	const activationID = "00000000-0000-4000-8000-000000000004"
+	activation := bytes.Replace(eventBytesWithDigest("publication.activated", ""), []byte(testID), []byte(activationID), 1)
+	want = Event{ID: activationID, Source: eventSource + testTenant, Action: "publication.activated", TargetID: testTarget}
+	if status := post(activation); status != http.StatusNoContent || len(store.accepted) != 2 || store.accepted[1] != want {
+		t.Fatalf("activation without a digest: got status %d and receipts %+v", status, store.accepted)
+	}
 }
 
 func TestHandlerAcceptanceAndRotation(t *testing.T) {
@@ -246,10 +258,12 @@ func TestHandlerAcceptanceAndRotation(t *testing.T) {
 	}
 	<-a.slots
 	second := "whsec_" + strings.Repeat("b", 43)
-	if os.WriteFile(key, []byte(`{"secret":"`+second+`","version":2}`), 0600) != nil {
-		t.Fatal("rotate fixture")
+	replacePrivateTest(t, key, []byte(`{"secret":"`+second+`","version":1,"Version":2}`))
+	if status := post(raw, signature(raw, 2, second)); status != http.StatusServiceUnavailable || len(s.accepted) != 2 {
+		t.Fatalf("ambiguous signer: HTTP %d, %d admissions", status, len(s.accepted))
 	}
-	if post(raw, signature(raw, 1, testSecret)) != 401 || post(raw, signature(raw, 2, second)) != 204 {
+	replacePrivateTest(t, key, []byte(`{"secret":"`+second+`","version":2}`))
+	if post(raw, signature(raw, 1, testSecret)) != 401 || post(raw, signature(raw, 2, second)) != 204 || len(s.accepted) != 3 {
 		t.Fatal("atomic signer replacement ignored")
 	}
 	overlap := signature(raw, 2, second)
@@ -302,11 +316,24 @@ func TestReportReadsAndFailurePreservation(t *testing.T) {
 	// A late activation trigger refreshes the current empty state. A rollback
 	// can report a lower generation; neither event order nor generation ranks authority.
 	c.body = activePage(2)
-	if a.reconcile(context.Background()) != nil || s.saved.LastSuccessful.Active.Generation != 2 || c.lossCalls != 1 {
-		t.Fatal("rollback reconciliation failed")
+	if err := a.reconcile(t.Context()); err != nil {
+		t.Fatal(err)
 	}
-	if a.reconcile(context.Background()) != nil || c.lossCalls != 2 {
-		t.Fatal("unchanged counters suppressed reconciliation")
+	restored := s.saved.LastSuccessful.Active
+	if restored == nil || restored.Generation != 2 || restored.ID != testTarget || c.lossCalls != 1 {
+		t.Fatalf("unexpected restored snapshot: %+v", restored)
+	}
+	// Another timeline can reach generation 2 with different publication bytes.
+	const newSnapshot = "00000000-0000-4000-8000-000000000004"
+	newDigest := strings.Repeat("c", 64)
+	c.body = strings.NewReplacer(testTarget, newSnapshot, strings.Repeat("b", 64), newDigest).Replace(activePage(2))
+	if err := a.reconcile(t.Context()); err != nil {
+		t.Fatal(err)
+	}
+	saved := s.saved.LastSuccessful
+	if saved == nil || saved.Active == nil || saved.Active.ID != newSnapshot || saved.Active.ETag != strconv.Quote(newDigest) ||
+		saved.Active.Generation != 2 || saved.Trigger != nil || c.lossCalls != 2 || s.saved.CapacityLoss != 2 || s.saved.DeliveryLoss != 3 {
+		t.Fatalf("unchanged generation and counters retained the wrong publication: %+v", s.saved)
 	}
 	e.Action = "webhook.test"
 	s.pending = &e

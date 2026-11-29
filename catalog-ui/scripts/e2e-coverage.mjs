@@ -133,6 +133,29 @@ export async function collectBrowserCoverage(context, directory) {
 
 /** Validate the original-source maps and merge disjoint documents with a complete denominator. */
 export function reconcileCoverage(manifest, documents) {
+  for (const file of Object.values(manifest.inventory)) {
+    for (const [counters, locations] of [
+      [file.s, file.statementMap],
+      [file.f, file.fnMap],
+      [file.b, file.branchMap],
+    ]) {
+      if (!isDeepStrictEqual(Object.keys(counters), Object.keys(locations)))
+        throw new Error("Incomplete coverage inventory");
+    }
+    for (const [id, arms] of Object.entries(file.b)) {
+      if (
+        !Array.isArray(arms) ||
+        arms.length !== file.branchMap[id].locations.length
+      )
+        throw new Error("Incomplete coverage inventory");
+    }
+    if (
+      Object.values(file.s).some((hits) => hits !== 0) ||
+      Object.values(file.f).some((hits) => hits !== 0) ||
+      Object.values(file.b).some((arms) => arms.some((hits) => hits !== 0))
+    )
+      throw new Error("Nonzero coverage inventory");
+  }
   const map = createCoverageMap(structuredClone(manifest.inventory));
   let contributions = 0;
   const seen = new Set();

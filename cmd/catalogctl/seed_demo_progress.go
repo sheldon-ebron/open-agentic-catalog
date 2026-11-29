@@ -147,6 +147,21 @@ func (p *demoProgress) save() error {
 	return nil
 }
 
+func (p *demoProgress) acknowledge(step *demoStep, response smokeHTTPResponse) error {
+	confirmed := *step
+	confirmed.Response, confirmed.ResponseETag = response.Body, response.Header.Get("ETag")
+	if err := validateDemoStepResponse(confirmed); err != nil {
+		return err
+	}
+	*step = confirmed
+	if step.Path == "/api/v1/publication/snapshots" {
+		// Persist the candidate with the activation intent, after the loader
+		// verifies both documents. A refusal leaves creation pending on disk.
+		return nil
+	}
+	return p.save()
+}
+
 func (p *demoProgress) command(ctx context.Context, c *smokeHTTPClient, path, actor, key, etag string, body any, status int) (smokeHTTPResponse, error) {
 	raw, err := json.Marshal(body)
 	if err != nil {
@@ -167,8 +182,7 @@ func (p *demoProgress) command(ctx context.Context, c *smokeHTTPClient, path, ac
 				return smokeHTTPResponse{}, e
 			}
 			if found {
-				old.Response, old.ResponseETag = recovered.Body, recovered.Header.Get("ETag")
-				if e = p.save(); e != nil {
+				if e = p.acknowledge(old, recovered); e != nil {
 					return smokeHTTPResponse{}, e
 				}
 			}
@@ -203,13 +217,7 @@ func (p *demoProgress) command(ctx context.Context, c *smokeHTTPClient, path, ac
 	if jsondoc.Validate(response.Body) != nil {
 		return smokeHTTPResponse{}, safeerr.New("seed-demo: invalid API command response; reconcile retained progress on rerun")
 	}
-	current := &p.Steps[p.index]
-	current.Response, current.ResponseETag = response.Body, response.Header.Get("ETag")
-	if err = validateDemoStepResponse(*current); err != nil {
-		current.Response = nil
-		return smokeHTTPResponse{}, err
-	}
-	if err = p.save(); err != nil {
+	if err = p.acknowledge(&p.Steps[p.index], response); err != nil {
 		return smokeHTTPResponse{}, err
 	}
 	p.index++

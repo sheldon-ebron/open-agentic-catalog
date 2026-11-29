@@ -70,6 +70,34 @@ async function inputHashes(directory) {
   return result;
 }
 
+async function readPreparedDeployment(directory) {
+  const envFile = join(directory, "compose.env");
+  const composeFile = join(directory, "compose.single.json");
+  const values = await readFile(envFile, "utf8");
+  const project = values.match(
+    /^COMPOSE_PROJECT_NAME="(catalog-docs-[a-f0-9]{8})"$/m,
+  )?.[1];
+  if (!project) throw new Error("Generated project is invalid");
+  const configuration = JSON.parse(await readFile(composeFile, "utf8"));
+  const frontendImage = "open-agentic-catalog-tutorial-tls:" + project;
+  if (configuration?.services?.frontend?.image !== frontendImage)
+    throw new Error("Generated frontend image does not belong to this project");
+  return {
+    project,
+    frontendImage,
+    compose: [
+      "docker",
+      "compose",
+      "--project-name",
+      project,
+      "--env-file",
+      envFile,
+      "--file",
+      composeFile,
+    ],
+  };
+}
+
 export async function localPasswordJourney({
   command,
   root,
@@ -98,9 +126,7 @@ export async function localPasswordJourney({
   ];
   let phase = "build",
     browser,
-    compose,
-    project,
-    frontendImage;
+    deployment;
   let passed = false,
     cleaned = false,
     engineChecked = false;
@@ -243,25 +269,7 @@ export async function localPasswordJourney({
     );
     stage("launcher-startup");
     await command(startup, 300);
-    const values = await readFile(join(directory, "compose.env"), "utf8");
-    project = values.match(
-      /^COMPOSE_PROJECT_NAME="(catalog-docs-[a-f0-9]{8})"$/m,
-    )?.[1];
-    if (!project) throw new Error("Generated project is invalid");
-    compose = [
-      "docker",
-      "compose",
-      "--project-name",
-      project,
-      "--env-file",
-      join(directory, "compose.env"),
-      "--file",
-      join(directory, "compose.single.json"),
-    ];
-    const configuration = JSON.parse(
-      await readFile(join(directory, "compose.single.json"), "utf8"),
-    );
-    frontendImage = configuration.services.frontend.image;
+    deployment = await readPreparedDeployment(directory);
     const hashes = await inputHashes(directory);
     const accounts = JSON.parse(
       await readFile(join(directory, "accounts.json"), "utf8"),
@@ -632,7 +640,7 @@ export async function localPasswordJourney({
     expect((await product(additional, "me")).value.subject).toBe(extraSubject);
     checked("logout-clears-catalog-cookie-preserves-provider-sso");
     stage("issuer-outage");
-    await command([...compose, "stop", "identity"]);
+    await command([...deployment.compose, "stop", "identity"]);
     expect((await product(additional, "me")).status).toBe(200);
     const outage = await newPage();
     await outage.goto(ui + "/");
@@ -709,7 +717,7 @@ export async function localPasswordJourney({
       username: "catalog-admin",
       password: adminPassword,
       subject: accounts["catalog-admin"],
-      project,
+      project: deployment.project,
       loginOnly: true,
       onPhase: stage,
     });
@@ -744,38 +752,27 @@ export async function localPasswordJourney({
       }
       // Startup can fail after preparing inputs. Recover only this invocation's
       // validated generated project for cleanup, never an ambient Compose name.
-      if (!compose) {
-        try {
-          const values = await readFile(join(directory, "compose.env"), "utf8");
-          project = values.match(
-            /^COMPOSE_PROJECT_NAME="(catalog-docs-[a-f0-9]{8})"$/m,
-          )?.[1];
-          if (!project) throw new Error("Invalid owned project");
-          compose = [
-            "docker",
-            "compose",
-            "--project-name",
-            project,
-            "--env-file",
-            join(directory, "compose.env"),
-            "--file",
-            join(directory, "compose.single.json"),
-          ];
-          frontendImage = JSON.parse(
-            await readFile(join(directory, "compose.single.json"), "utf8"),
-          ).services.frontend.image;
-        } catch (error) {
-          if (error.code !== "ENOENT") throw error;
-        }
+      let owned;
+      try {
+        owned = await readPreparedDeployment(directory);
+      } catch (error) {
+        // A build can fail before the launcher prepares any Compose inputs.
+        if (
+          deployment ||
+          error.code !== "ENOENT" ||
+          error.path !== join(directory, "compose.env")
+        )
+          throw error;
       }
-      if (compose)
+      if (owned) {
+        if (deployment && owned.project !== deployment.project)
+          throw new Error("Generated project changed before cleanup");
         await command(
-          [...compose, "down", "--volumes", "--remove-orphans"],
+          [...owned.compose, "down", "--volumes", "--remove-orphans"],
           120,
           true,
         );
-      if (project) {
-        const filter = "label=com.docker.compose.project=" + project;
+        const filter = "label=com.docker.compose.project=" + owned.project;
         expect(
           (
             await command(["docker", "ps", "-aq", "--filter", filter], 30, true)
@@ -792,7 +789,9 @@ export async function localPasswordJourney({
             ).trim(),
           ).toBe("");
       }
-      for (const tag of [image, uiImage, frontendImage].filter(Boolean)) {
+      for (const tag of [image, uiImage, owned?.frontendImage].filter(
+        Boolean,
+      )) {
         if (
           (
             await command(["docker", "image", "ls", "--quiet", tag], 20, true)

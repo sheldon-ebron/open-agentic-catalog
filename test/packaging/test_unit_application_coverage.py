@@ -5,6 +5,7 @@ from io import StringIO
 from pathlib import Path
 import tempfile
 import unittest
+from unittest.mock import patch
 
 import application_coverage as coverage
 
@@ -26,6 +27,39 @@ def profile(files=FILES, hit=False):
 
 
 class ApplicationCoverageTests(unittest.TestCase):
+    def test_collect_converts_every_complete_directory_once(self):
+        with tempfile.TemporaryDirectory() as directory:
+            root = Path(directory)
+            child = root / "child"
+            child.mkdir()
+            first, second = "a" * 32, "b" * 32
+            for parent, digest in ((root, first), (child, first), (child, second)):
+                (parent / f"covmeta.{digest}").touch()
+                (parent / f"covcounters.{digest}.13.100").touch()
+            (child / f"covcounters.{first}.24.200").touch()
+            output = root / "profile"
+            with patch.object(coverage.subprocess, "run", side_effect=lambda *a, **kw: output.write_text(
+                    "mode: atomic\napp/main.go:1.1,2.1 1 1\n")) as run:
+                coverage.collect(root, output, "go")
+            run.assert_called_once_with(["go", "tool", "covdata", "textfmt", f"-i={root},{child}", f"-o={output}"],
+                                        check=True, timeout=60)
+
+    def test_collect_rejects_unmatched_evidence_before_conversion(self):
+        first, second = "a" * 32, "b" * 32
+        for relative in (f"child/covcounters.{first}.13.100", f"covcounters.{second}.24.200",
+                         f"covmeta.{second}", f"covcounters.{first}.invalid"):
+            with self.subTest(relative=relative), tempfile.TemporaryDirectory() as directory:
+                root = Path(directory)
+                (root / "child").mkdir()
+                (root / f"covmeta.{first}").touch()
+                (root / f"covcounters.{first}.12.99").touch()
+                (root / relative).touch()
+                output = root / "profile"
+                with patch.object(coverage.subprocess, "run") as run, self.assertRaises(ValueError):
+                    coverage.collect(root, output, "go")
+                run.assert_not_called()
+                self.assertFalse(output.exists())
+
     def test_scoped_checks_share_exact_arithmetic_and_require_critical_inventory(self):
         blocks = parse_profile("mode: atomic\napp/a/main.go:1.1,2.1 30350 1\napp/a/main.go:3.1,4.1 2041 0\n")
         for scope in ("local", "core", "postgres"):

@@ -135,7 +135,7 @@ func TestReceiverPostgresAndProcess(t *testing.T) {
 	if os.WriteFile(cert, certPEM, 0600) != nil || os.WriteFile(key, pem.EncodeToMemory(&pem.Block{Type: "PRIVATE KEY", Bytes: private}), 0600) != nil {
 		t.Fatal("write owned TLS")
 	}
-	dbfile := writePrivate(t, "receiver.dsn", []byte(receiverDSN))
+	dbfile := writePrivate(t, "receiver.dsn", []byte(receiverDSN+"\n"))
 	token := writePrivate(t, "api-token", []byte("receiver-reader"))
 	signerFile := writePrivate(t, "signer.json", []byte(`{"secret":"`+testSecret+`","version":1}`))
 	output := filepath.Join(dir, "report.json")
@@ -554,7 +554,8 @@ func TestReceiverPostgresAndProcess(t *testing.T) {
 	credentialPID := process.Process.Pid
 	credentialEvent := publicationEvent()
 	credentialEvent.ID = "00000000-0000-4000-8000-000000000009"
-	credentialBytes := bytes.ReplaceAll(eventBytes("publication.activated"), []byte(testID), []byte(credentialEvent.ID))
+	credentialEvent.Digest = ""
+	credentialBytes := bytes.ReplaceAll(eventBytesWithDigest("publication.activated", ""), []byte(testID), []byte(credentialEvent.ID))
 	if code, err := post(origin, credentialBytes, 2, second); err != nil || code != 204 {
 		t.Fatal("credential fixture not accepted")
 	}
@@ -585,14 +586,18 @@ func TestReceiverPostgresAndProcess(t *testing.T) {
 	expectedBearer = "Bearer " + replacementToken
 	allowPrevious = true
 	mu.Unlock()
-	setAPI(200, activePage(6))
+	// While the receiver could not refresh, a different publication became active.
+	const currentSnapshotID = "00000000-0000-4000-8000-000000000010"
+	setAPI(200, strings.Replace(activePage(6), testTarget, currentSnapshotID, 1))
 	replacePrivateTest(t, token, []byte(replacementToken))
 	wait("same process completed receipt with replacement token", func() bool {
 		v := readSaved()
 		mu.Lock()
 		seen := replacementReads
 		mu.Unlock()
-		return seen > 0 && pendingCount() == 0 && v.LastSuccessful != nil && v.LastSuccessful.Active != nil && v.LastSuccessful.Active.Generation == 6 && v.LastSuccessful.Trigger != nil && *v.LastSuccessful.Trigger == credentialEvent
+		return seen > 0 && pendingCount() == 0 && v.LastSuccessful != nil && v.LastSuccessful.Active != nil &&
+			v.LastSuccessful.Active.Generation == 6 && v.LastSuccessful.Active.ID == currentSnapshotID &&
+			v.LastSuccessful.Trigger != nil && *v.LastSuccessful.Trigger == credentialEvent
 	})
 	if process.Process.Pid != credentialPID {
 		t.Fatal("token reload was qualified by a different process")

@@ -144,6 +144,10 @@ func TestSignerDocumentRefusalsAndByteLimit(t *testing.T) {
 	for name, body := range map[string]string{
 		"malformed": `{`, "duplicate": strings.TrimSuffix(valid, "}") + `,"version":8}`,
 		"unknown field":                strings.TrimSuffix(valid, "}") + `,"extra":true}`,
+		"wrong secret casing":          strings.Replace(valid, `"secret"`, `"Secret"`, 1),
+		"wrong version casing":         strings.Replace(valid, `"version"`, `"Version"`, 1),
+		"secret alias before exact":    strings.Replace(valid, `"secret":`, `"Secret":"unused","secret":`, 1),
+		"version alias after exact":    strings.TrimSuffix(valid, "}") + `,"Version":8}`,
 		"wrong prefix":                 strings.Replace(valid, "whsec_", "other_", 1),
 		"invalid configured character": strings.Replace(valid, "whsec_a", "whsec_!", 1),
 		"zero version":                 strings.Replace(valid, `"version":7`, `"version":0`, 1),

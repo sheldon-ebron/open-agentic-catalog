@@ -74,7 +74,7 @@ $(error Tooling coverage targets must run alone)
 endif
 override CATALOG_ENV_FILE := /dev/null
 endif
-ifneq ($(filter test-postgres-pitr-prepare test-postgres-pitr,$(MAKECMDGOALS)),)
+ifneq ($(filter test-postgres-pitr-prepare test-postgres-pitr test-webhook-report-pitr,$(MAKECMDGOALS)),)
 ifneq ($(words $(MAKECMDGOALS)),1)
 $(error PostgreSQL PITR targets must run alone)
 endif
@@ -2069,7 +2069,7 @@ local-auth-down: ## Remove only the password setup containers/network; retain ac
 
 .PHONY: test-functional test-functional-oidc test-functional-default-off test-functional-webhooks
 .PHONY: trace-viewer-up trace-viewer-down test-tracing test-federation-peers test-backup-restore
-.PHONY: test-postgres-failover test-postgres-pitr-prepare test-postgres-pitr test-functional-workflow
+.PHONY: test-postgres-failover test-postgres-pitr-prepare test-postgres-pitr test-webhook-report-pitr test-functional-workflow
 
 test-functional: test-functional-default-off test-functional-webhooks test-functional-oidc ## Exercise default-off, webhook and independent OIDC profiles in owned Compose stacks
 
@@ -2118,6 +2118,9 @@ test-postgres-pitr-prepare: ## Verify an isolated PostgreSQL base backup and WAL
 test-postgres-pitr: ## Restore a Catalog physical backup to a named point and reject missing required WAL
 	@PYTHONDONTWRITEBYTECODE=1 PYTHONOPTIMIZE=0 CATALOG_FUNCTIONAL_COMPOSE_COMMAND="$(COMPOSE)" CATALOG_FUNCTIONAL_ENGINE_COMMAND="$(CONTAINER_ENGINE)" CATALOG_FUNCTIONAL_MAKE_COMMAND="$(PITR_MAKE_COMMAND)" $(PYTHON) test/functional/runner.py run-pitr-recovery
 
+test-webhook-report-pitr: ## Reconcile an independently retained native webhook receiver across physical Catalog recovery
+	@PYTHONDONTWRITEBYTECODE=1 PYTHONOPTIMIZE=0 CATALOG_FUNCTIONAL_COMPOSE_COMMAND="$(COMPOSE)" CATALOG_FUNCTIONAL_ENGINE_COMMAND="$(CONTAINER_ENGINE)" CATALOG_FUNCTIONAL_MAKE_COMMAND="$(PITR_MAKE_COMMAND)" $(PYTHON) test/functional/runner.py run-pitr-report
+
 # Internal fixed workflow: the supervisor alone owns selection and cleanup.
 test-functional-workflow: conformance-prerequisite
 	@set -eu; \
@@ -2141,8 +2144,9 @@ test-functional-workflow: conformance-prerequisite
 		if [ "$${CATALOG_FUNCTIONAL_PROFILE:-default-off}" = generated-api ]; then generated_overlay='-f test/functional/generated-api.compose.yaml'; fi; \
 		case "$${CATALOG_FUNCTIONAL_PROFILE:-}" in security-*) security_overlay='-f test/security/compose.yaml'; $(PYTHON) -B test/functional/security_scan.py setup;; esac; \
 		if [ "$${CATALOG_FUNCTIONAL_PROFILE:-default-off}" = peers ]; then peer_overlay='-f test/functional/peers.compose.yaml'; fi; \
-		case "$${CATALOG_FUNCTIONAL_PROFILE:-default-off}" in backup-restore|pitr-recovery) backup_overlay='-f test/functional/webhooks.compose.yaml -f test/functional/backup_restore.compose.yaml';; esac; \
-		if [ "$${CATALOG_FUNCTIONAL_PROFILE:-}" = pitr-recovery ]; then backup_overlay="$$backup_overlay -f test/functional/pitr_recovery.compose.yaml"; fi; \
+		case "$${CATALOG_FUNCTIONAL_PROFILE:-default-off}" in backup-restore|pitr-recovery|pitr-report) backup_overlay='-f test/functional/webhooks.compose.yaml -f test/functional/backup_restore.compose.yaml';; esac; \
+		case "$${CATALOG_FUNCTIONAL_PROFILE:-}" in pitr-recovery|pitr-report) backup_overlay="$$backup_overlay -f test/functional/pitr_recovery.compose.yaml";; esac; \
+		if [ "$${CATALOG_FUNCTIONAL_PROFILE:-}" = pitr-report ]; then backup_overlay="$$backup_overlay -f test/functional/pitr_report.compose.yaml"; fi; \
 		$(GO) build -o "$$fixture_directory/response-contract" ./test/functional/contracts; \
 		export CATALOG_FUNCTIONAL_CONTRACT_DRIVER="$$fixture_directory/response-contract"; \
 		export CATALOG_FUNCTIONAL_OPERATION_COVERAGE=on; \
@@ -2220,12 +2224,12 @@ test-functional-workflow: conformance-prerequisite
 			$(PYTHON) -c 'import json, sys; print(json.dumps(json.load(sys.stdin), sort_keys=True, separators=(",", ":")))'; \
 		}; \
 		set --; \
-		case "$${CATALOG_FUNCTIONAL_PROFILE:-default-off}" in webhooks|backup-restore|pitr-recovery) set -- --webhooks;; esac; \
+		case "$${CATALOG_FUNCTIONAL_PROFILE:-default-off}" in webhooks|backup-restore|pitr-recovery|pitr-report) set -- --webhooks;; esac; \
 		$(GO) run ./test/functional/fixture generate --directory "$$fixture_directory" --subnet "$$subnet" "$$@"; \
 		if [ -n "$$peer_overlay$$backup_overlay" ]; then CGO_ENABLED=0 GOOS=linux GOARCH=$(HOST_GOARCH) $(GO) build -o "$$fixture_directory/demo-archives" ./test/demo; fi; \
 		if [ -n "$$peer_overlay" ]; then $(PYTHON) test/functional/peers.py prepare; fi; \
 		if [ -n "$$backup_overlay" ]; then $(PYTHON) test/functional/backup_restore.py prepare; fi; \
-		if [ "$${CATALOG_FUNCTIONAL_PROFILE:-}" = webhooks ]; then \
+		if [ "$${CATALOG_FUNCTIONAL_PROFILE:-}" = webhooks ] || [ "$${CATALOG_FUNCTIONAL_PROFILE:-}" = pitr-report ]; then \
 			$(PYTHON) test/functional/publication_report.py prepare; \
 			GOWORK=off CGO_ENABLED=0 GOOS=linux GOARCH=$(HOST_GOARCH) $(GO) -C examples/publication-report build -mod=readonly -trimpath -o "$$fixture_directory/publication-report/receiver" .; \
 		fi; \
@@ -2281,6 +2285,7 @@ test-functional-workflow: conformance-prerequisite
 			$(PYTHON) test/functional/runner.py mark packaged-smoke; \
 			backup_driver=test/functional/backup_restore.py; \
 			if [ "$${CATALOG_FUNCTIONAL_PROFILE:-}" = pitr-recovery ]; then backup_driver=test/functional/pitr_recovery.py; fi; \
+			if [ "$${CATALOG_FUNCTIONAL_PROFILE:-}" = pitr-report ]; then backup_driver=test/functional/pitr_report.py; fi; \
 			CATALOG_FUNCTIONAL_BASE_URL="$$base_url" CATALOG_FUNCTIONAL_FIXTURE_URL="$$fixture_url" CATALOG_FUNCTIONAL_FIXTURE_PORT="$$fixture_port" $(PYTHON) "$$backup_driver"; \
 			$(PYTHON) test/functional/runner.py mark backup-recovery; \
 			exit 0; \

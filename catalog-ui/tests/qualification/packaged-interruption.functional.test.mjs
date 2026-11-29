@@ -4,7 +4,16 @@ import { test } from "node:test";
 import { spawn, execFileSync } from "node:child_process";
 import { once } from "node:events";
 import { readdirSync } from "node:fs";
-import { mkdtemp, mkdir, readdir, rm, writeFile } from "node:fs/promises";
+import { createInterface } from "node:readline";
+import {
+  mkdtemp,
+  mkdir,
+  readFile,
+  readdir,
+  rm,
+  stat,
+  writeFile,
+} from "node:fs/promises";
 import { join, resolve } from "node:path";
 import { fileURLToPath, pathToFileURL } from "node:url";
 import { runtimeEnvironment } from "../../scripts/browser-fixture.mjs";
@@ -18,19 +27,98 @@ const docker = (...args) =>
     stdio: ["ignore", "pipe", "pipe"],
   }).trim();
 const rows = (value) => (value ? value.split("\n") : []);
-const baseline = () =>
-  docker("ps", "-aq", "--no-trunc")
-    .split("\n")
-    .filter(Boolean)
-    .map((id) =>
-      docker(
-        "inspect",
-        "--format",
-        "{{.Id}} {{.Image}} {{.State.Status}} {{.State.StartedAt}}",
-        id,
-      ),
-    )
-    .sort();
+const projectName = /^catalog-ui-packaged-[a-z0-9]{6}$/i;
+function projectResources(name) {
+  assert.match(name, projectName);
+  const project = name.toLowerCase();
+  const filter = "label=com.docker.compose.project=" + project;
+  const tags = [
+    "open-agentic-catalog",
+    "open-agentic-catalog-ui",
+    "open-agentic-catalog-fixture",
+  ]
+    .map((repo) => repo + ":" + project)
+    .filter((tag) => docker("image", "ls", "--quiet", tag));
+  return {
+    containers: rows(docker("ps", "-aq", "--no-trunc", "--filter", filter)),
+    networks: rows(docker("network", "ls", "-q", "--filter", filter)),
+    volumes: rows(docker("volume", "ls", "-q", "--filter", filter)),
+    tags,
+  };
+}
+const emptyProject = { containers: [], networks: [], volumes: [], tags: [] };
+
+async function createFixture(t, cause) {
+  const parent = join(root, "output/playwright/ui-interruption");
+  await mkdir(parent, { recursive: true });
+  const output = await mkdtemp(join(parent, "run-"));
+  const scratch = join(output, "scratch");
+  await mkdir(scratch, { mode: 0o700 });
+  const projects = new Set();
+  const report = { cause, status: "failed", fallbackCleanup: "not_needed" };
+  const fixture = { scratch, projects, report, sentinel: undefined };
+  t.after(async () => {
+    try {
+      try {
+        for (const name of await readdir(scratch))
+          if (projectName.test(name)) projects.add(name);
+        for (const name of projects) {
+          const resources = projectResources(name);
+          if (
+            Object.values(resources).some((list) => list.length) ||
+            (await readdir(scratch)).includes(name)
+          ) {
+            report.fallbackCleanup = "started";
+            for (const id of resources.containers) docker("rm", "-f", "-v", id);
+            for (const id of resources.networks) docker("network", "rm", id);
+            for (const id of resources.volumes) docker("volume", "rm", id);
+            for (const tag of resources.tags) docker("image", "rm", tag);
+            await rm(join(scratch, name), { recursive: true, force: true });
+            assert.deepEqual(projectResources(name), emptyProject);
+            report.fallbackCleanup = "completed";
+          }
+        }
+        await rm(scratch, { recursive: true, force: true });
+      } catch (error) {
+        report.fallbackCleanup = "failed";
+        throw error;
+      } finally {
+        if (fixture.sentinel) {
+          try {
+            assert.equal(
+              docker(
+                "inspect",
+                "--format",
+                "{{.Id}} {{.State.Status}}",
+                fixture.sentinel,
+              ),
+              fixture.sentinel + " created",
+            );
+            report.unrelatedContainer = "preserved";
+          } finally {
+            docker("rm", "-v", fixture.sentinel);
+          }
+        }
+      }
+      if (report.status === "passed")
+        assert.equal(
+          report.fallbackCleanup,
+          cause === "DOWN_FAILURE" ? "completed" : "not_needed",
+          "Only the deliberate Compose down refusal should require fallback cleanup",
+        );
+    } catch (error) {
+      report.status = "failed";
+      throw error;
+    } finally {
+      await writeFile(
+        join(output, "report.json"),
+        JSON.stringify(report, null, 2) + "\n",
+      );
+      console.log("Owned interruption evidence: " + output);
+    }
+  });
+  return fixture;
+}
 
 for (const cause of [
   "SIGTERM",
@@ -42,14 +130,9 @@ for (const cause of [
   test(
     `packaged ${cause} drains pending browser failures and removes its owned fixture`,
     { timeout: 300000 },
-    async () => {
-      const retained = baseline();
-      const outputRoot = join(root, "output/playwright/ui-interruption");
-      await mkdir(outputRoot, { recursive: true });
-      const output = await mkdtemp(join(outputRoot, "run-"));
-      const scratch = join(output, "scratch");
-      await mkdir(scratch);
-      const preload = join(output, "preload.mjs");
+    async (t) => {
+      const { scratch, projects, report } = await createFixture(t, cause);
+      const preload = join(scratch, "preload.mjs");
       // Use a real Playwright waiter that cannot finish before browser closure.
       // This isolates the unhandled deferred-rejection path without faking API success.
       await writeFile(
@@ -113,7 +196,6 @@ chromium.launch = async (...args) => {
       let browserCleanupFailure = false;
       let privateSentinel = false;
       let diagnosticFragment = "";
-      const projects = new Set();
       child.stdout.on("data", (data) => {
         observed = (observed + data).slice(-8192);
         if (
@@ -122,8 +204,7 @@ chromium.launch = async (...args) => {
         ) {
           signaled = true;
           for (const name of readdirSync(scratch))
-            if (/^catalog-ui-packaged-[a-z0-9]{6}$/i.test(name))
-              projects.add(name);
+            if (projectName.test(name)) projects.add(name);
           if (cause.startsWith("SIG")) child.kill(cause);
         }
       });
@@ -138,11 +219,6 @@ chromium.launch = async (...args) => {
       });
       const graceful = setTimeout(() => child.kill("SIGTERM"), 210000);
       const force = setTimeout(() => child.kill("SIGKILL"), 240000);
-      const report = {
-        cause,
-        status: "failed",
-        fallbackCleanup: "not_needed",
-      };
       try {
         const [code, exitSignal] = await closed;
         report.exitCode = code;
@@ -175,36 +251,13 @@ chromium.launch = async (...args) => {
           [],
           "The packaged supervisor left private fixture inputs",
         );
-        assert.deepEqual(
-          baseline(),
-          retained,
-          "Owned containers must be removed; retained containers must remain unchanged",
-        );
         assert.equal(
           projects.size,
           1,
           "The control must own one exact Compose project",
         );
-        for (const name of projects) {
-          const project = name.toLowerCase();
-          const filter = "label=com.docker.compose.project=" + project;
-          for (const kind of ["volume", "network"])
-            assert.equal(
-              docker(kind, "ls", "-q", "--filter", filter),
-              "",
-              "Owned fixture infrastructure remains",
-            );
-          for (const repository of [
-            "open-agentic-catalog",
-            "open-agentic-catalog-ui",
-            "open-agentic-catalog-fixture",
-          ])
-            assert.equal(
-              docker("image", "ls", "--quiet", repository + ":" + project),
-              "",
-              "Owned fixture image tag remains",
-            );
-        }
+        for (const name of projects)
+          assert.deepEqual(projectResources(name), emptyProject);
         report.status = "passed";
       } finally {
         clearTimeout(graceful);
@@ -213,53 +266,132 @@ chromium.launch = async (...args) => {
           child.kill("SIGKILL");
           await closed;
         }
-        // On a failing control, clean only projects created below this test's private scratch root.
-        for (const name of await readdir(scratch))
-          if (/^catalog-ui-packaged-[a-z0-9]{6}$/i.test(name))
-            projects.add(name);
-        for (const name of projects) {
-          if (!/^catalog-ui-packaged-[a-z0-9]{6}$/i.test(name)) continue;
-          const project = name.toLowerCase();
-          const filter = "label=com.docker.compose.project=" + project;
-          const ids = rows(
-            docker("ps", "-aq", "--no-trunc", "--filter", filter),
-          );
-          let removed =
-            ids.length > 0 || (await readdir(scratch)).includes(name);
-          for (const id of ids) {
-            assert(!retained.some((row) => row.startsWith(id + " ")));
-            docker("rm", "-f", id);
-          }
-          for (const kind of ["volume", "network"])
-            for (const id of rows(
-              docker(kind, "ls", "-q", "--filter", filter),
-            )) {
-              removed = true;
-              docker(kind, "rm", id);
-            }
-          for (const repository of [
-            "open-agentic-catalog",
-            "open-agentic-catalog-ui",
-            "open-agentic-catalog-fixture",
-          ]) {
-            const tag = repository + ":" + project;
-            if (docker("image", "ls", "--quiet", tag)) {
-              removed = true;
-              docker("image", "rm", tag);
-            }
-          }
-          await rm(join(scratch, name), { recursive: true, force: true });
-          if (removed) report.fallbackCleanup = "completed";
-        }
-        assert.deepEqual(baseline(), retained);
-        await writeFile(
-          join(output, "report.json"),
-          JSON.stringify(report, null, 2) + "\n",
-        );
-        await rm(scratch, { recursive: true, force: true });
-        await rm(preload, { force: true });
-        console.log("Owned interruption evidence: " + output);
       }
     },
   );
 }
+
+test(
+  "an owned Compose down refusal fails an otherwise successful publisher journey",
+  { timeout: 600000 },
+  async (t) => {
+    const fixture = await createFixture(t, "DOWN_FAILURE");
+    const { scratch, projects, report } = fixture;
+    const bin = join(scratch, "bin");
+    await mkdir(bin);
+    // Only this child's Docker CLI sees the shim. The test and fallback keep
+    // their original PATH and always talk to the real engine.
+    await writeFile(
+      join(bin, "docker"),
+      `#!/bin/sh
+PATH=$PACKAGED_TEST_DOCKER_PATH
+export PATH
+is_down() {
+  while [ "$#" -gt 3 ]; do shift; done
+  [ "$#" -eq 3 ] && [ "$1" = down ] && [ "$2" = --volumes ] && [ "$3" = --remove-orphans ]
+}
+if [ "$1" = compose ] && [ "$2" = --env-file ] && [ "$3" = /dev/null ] && [ "$4" = -p ] && [ -f "$TMPDIR/down-project" ] && [ "$5" = "$(cat "$TMPDIR/down-project")" ] && is_down "$@"; then
+  printf '%s' "$5" > "$TMPDIR/down-refused"
+  echo "SYNTHETIC_PRIVATE_DOWN" >&2
+  exit 71
+fi
+exec docker "$@"
+`,
+      { mode: 0o700 },
+    );
+    const child = spawn(
+      process.execPath,
+      ["scripts/packaged-test.mjs", "compose", "--publisher-dns"],
+      {
+        cwd: ui,
+        env: {
+          ...runtimeEnvironment(),
+          TMPDIR: scratch,
+          PATH: bin + ":" + process.env.PATH,
+          PACKAGED_TEST_DOCKER_PATH: process.env.PATH,
+        },
+        stdio: ["ignore", "pipe", "pipe"],
+      },
+    );
+    const closed = once(child, "close");
+    const graceful = setTimeout(() => child.kill("SIGTERM"), 520000);
+    const force = setTimeout(() => child.kill("SIGKILL"), 550000);
+    let name,
+      journeyPassed = false,
+      inspection = false,
+      retained = false,
+      privateText = false,
+      browserCleaned = false;
+    createInterface({ input: child.stderr }).on("line", (line) => {
+      inspection ||=
+        !!name &&
+        line ===
+          "Cleanup requires inspection of owned project " + name.toLowerCase();
+      retained ||=
+        !!name &&
+        line ===
+          "Private fixture inputs retained for inspection: " +
+            join(scratch, name);
+      privateText ||= line.includes("SYNTHETIC_PRIVATE_DOWN");
+    });
+    try {
+      for await (const line of createInterface({ input: child.stdout })) {
+        if (line === "Checking publisher-dns-disabled") {
+          const names = (await readdir(scratch)).filter((n) =>
+            projectName.test(n),
+          );
+          assert.equal(names.length, 1);
+          [name] = names;
+          projects.add(name);
+          await writeFile(join(scratch, "down-project"), name.toLowerCase(), {
+            flag: "wx",
+          });
+          const db = docker(
+            "ps",
+            "-q",
+            "--filter",
+            "label=com.docker.compose.project=" + name.toLowerCase(),
+            "--filter",
+            "label=com.docker.compose.service=postgres",
+          );
+          const image = docker("inspect", "--format", "{{.Image}}", db);
+          fixture.sentinel = docker(
+            "create",
+            "--pull=never",
+            "--network=none",
+            "--entrypoint",
+            "/bin/true",
+            image,
+          );
+          assert.match(fixture.sentinel, /^[a-f0-9]{64}$/);
+        }
+        privateText ||= line.includes("SYNTHETIC_PRIVATE_DOWN");
+        journeyPassed ||= line === "Packaged Publisher DNS workflow passed";
+        browserCleaned ||= line === "Owned browser cleanup passed";
+      }
+      [report.exitCode, report.exitSignal] = await closed;
+      assert.equal(journeyPassed, true);
+      assert.equal(browserCleaned, true);
+      assert.equal(report.exitCode, 1);
+      assert.equal(report.exitSignal, null);
+      assert.equal(
+        await readFile(join(scratch, "down-refused"), "utf8"),
+        name.toLowerCase(),
+      );
+      assert.equal(inspection, true);
+      assert.equal(retained, true);
+      assert.equal(privateText, false);
+      assert((await stat(join(scratch, name, "fixture", "api.json"))).isFile());
+      assert(projectResources(name).containers.length > 0);
+      report.status = "passed";
+    } finally {
+      clearTimeout(graceful);
+      clearTimeout(force);
+      if (child.exitCode === null && child.signalCode === null) {
+        child.kill("SIGKILL");
+        await closed;
+      }
+      [report.exitCode, report.exitSignal] = await closed;
+    }
+  },
+);

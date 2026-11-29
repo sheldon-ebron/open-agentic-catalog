@@ -5,6 +5,7 @@ Raw dumps, audit files and row data never enter the public report. SQL inventory
 hashing is bounded to this small synthetic fixture, not a production backup API.
 """
 
+from collections import Counter
 import datetime
 import hashlib
 import ipaddress
@@ -24,7 +25,7 @@ import restore_pages
 from core import exact_record, mutate, records
 from federation import Client, key, observations, snapshot_items, sync, wait_job, wait_until
 from http_client import decode
-from journeys import header, namespace_state
+from journeys import directory_items, header, namespace_state
 from postgres_archive import dump_archive, temporary_archive
 from peers import prepare_plugin_archives
 from runner import DIGEST, Failure, command, read_document, record_scenario_failure, write_document
@@ -43,6 +44,41 @@ FINDING_DOMAINS = restore_pages.FINDING_DOMAINS
 
 def fingerprint(value):
     return "sha256:" + hashlib.sha256(json.dumps(value, sort_keys=True, separators=(",", ":")).encode()).hexdigest()
+
+
+def verify_job_overview(api, predecessor, recovered, expected_state):
+    """Compare the restored administrator's summary with its settled Job directory."""
+    rows = directory_items(api, "/api/v1/jobs", limit=2)
+    overview, headers = api.request("GET", "/api/v1/overview/jobs")
+    assert overview["tenantId"] == TENANT and overview["scope"] == "current_access" and header(headers, "Cache-Control") == "no-store"
+    states = {row["id"]: (row["kind"], row["state"]) for row in rows}
+    assert all(row["tenantId"] == TENANT and row["state"] != "running" for row in rows), "expected settled tenant Job directory"
+    assert predecessor != recovered and states[predecessor] == ("source.sync", "succeeded")
+    assert states[recovered] == ("source.sync", expected_state), "wrong restored sync Job"
+    assert overview["total"] == {"value": len(rows), "limited": False}
+    expected_counts = Counter(states.values())
+    # The fixture administrator can read all four families, including empty ones.
+    families = ("source.sync", "source.trust_verify", "publication.generate", "semantic.reindex")
+    statuses = ("queued", "running", "waiting", "succeeded", "failed", "cancelled", "dead_letter")
+    assert sorted(item["kind"] for item in overview["kinds"]) == sorted(families), "missing or repeated Job family"
+    for item in overview["kinds"]:
+        assert sorted(row["state"] for row in item["states"]) == sorted(statuses), "missing or repeated Job state"
+        for bucket in item["states"]:
+            assert bucket["count"] == expected_counts[item["kind"], bucket["state"]], "incorrect restored Job state count"
+
+    observed = datetime.datetime.fromisoformat(overview["observedAt"])
+    due = {}
+    for row in rows:
+        if row["state"] in ("queued", "waiting"):
+            at = datetime.datetime.fromisoformat(row["notBefore"])
+            if at <= observed:
+                due[row["id"]] = at
+    assert (recovered in due) == (expected_state == "queued"), "restored Job did not cross the due-work boundary"
+    assert overview["due"] == {"value": len(due), "limited": False}
+    if due:
+        assert datetime.datetime.fromisoformat(overview["oldestDueAt"]) == min(due.values()), "wrong oldest due Job time"
+    else:
+        assert "oldestDueAt" not in overview, "completed work retained an oldest due time"
 
 
 def require_search_baseline(results):
@@ -85,7 +121,7 @@ class BackupRestore(Journey):
     """Reuse the owned webhook/API clients, with a fixed fresh-database overlay."""
 
     def __init__(self, environment):
-        if environment.get("CATALOG_FUNCTIONAL_PROFILE") not in ("backup-restore", "pitr-recovery"):
+        if environment.get("CATALOG_FUNCTIONAL_PROFILE") not in ("backup-restore", "pitr-recovery", "pitr-report"):
             raise Failure("invalid-backup-profile")
         super().__init__(environment)
         self.env.update(CATALOG_FUNCTIONAL_BACKUP_DATABASE="postgres", CATALOG_FUNCTIONAL_BACKUP_DBNAME="catalog",
@@ -110,8 +146,10 @@ class BackupRestore(Journey):
         argv = shlex.split(self.env.get("CATALOG_FUNCTIONAL_COMPOSE_COMMAND", "docker compose"))
         argv += ["--env-file", "/dev/null", "-f", "compose.yaml", "-f", "test/functional/compose.yaml",
                  "-f", "test/functional/webhooks.compose.yaml", "-f", "test/functional/backup_restore.compose.yaml"]
-        if self.env["CATALOG_FUNCTIONAL_PROFILE"] == "pitr-recovery":
+        if self.env["CATALOG_FUNCTIONAL_PROFILE"] in ("pitr-recovery", "pitr-report"):
             argv += ["-f", "test/functional/pitr_recovery.compose.yaml"]
+        if self.env["CATALOG_FUNCTIONAL_PROFILE"] == "pitr-report":
+            argv += ["-f", "test/functional/pitr_report.compose.yaml"]
         return command(argv + ["-p", self.project, *arguments], self.env,
                        min(90, self.end - time.monotonic()), capture=capture, limit=limit)
 
@@ -189,6 +227,7 @@ class BackupRestore(Journey):
             "reason": "Owned logical restore"}, 201)
         initial = sync(self.api, source["id"], source["revision"], "backup-initial")
         initial_job = wait_job(self.api, initial["job"]["id"], {"succeeded"})
+        self.initial_job_id = initial_job["id"]
         self.source_id = source["id"]
         self.initial_snapshot = initial_job["result"]["snapshotId"]
         self.sync_member, = [entry for entry in observations(self.api, self.source_id)
@@ -641,6 +680,7 @@ class BackupRestore(Journey):
         fresh_event = self.verify_recovered_api_write()
         queued, _ = self.api.request("GET", "/api/v1/jobs/" + self.job)
         assert (queued["id"], queued["tenantId"], queued["state"], queued["attempt"]) == (self.job, TENANT, "queued", 0)
+        verify_job_overview(self.api, self.initial_job_id, self.job, "queued")
         self.compose("up", "--no-deps", "--force-recreate", "--detach", "--wait", "--wait-timeout", "60", "worker")
         self.ready()
         recovered = wait_job(self.api, self.job, {"succeeded"})
@@ -654,6 +694,7 @@ class BackupRestore(Journey):
         self.verify_sync_result(recovered["result"])
         for event in (self.pending_event, fresh_event):
             self.verified_delivery(event)
+        verify_job_overview(self.api, self.initial_job_id, self.job, "succeeded")
         stats = self.stats()
         accepted = set(stats["ids"]) - set(self.receiver_state["ids"])
         assert stats["invalid"] == 0 and {self.pending_event, fresh_event} <= accepted
@@ -705,7 +746,7 @@ class BackupRestore(Journey):
 
 if __name__ == "__main__":
     try:
-        if sys.argv[1:] == ["prepare"] and os.environ.get("CATALOG_FUNCTIONAL_PROFILE") in ("backup-restore", "pitr-recovery"):
+        if sys.argv[1:] == ["prepare"] and os.environ.get("CATALOG_FUNCTIONAL_PROFILE") in ("backup-restore", "pitr-recovery", "pitr-report"):
             prepare_plugin_archives(os.environ, (("restore-plugin", "1.0.0"),), include_mcp=True)
         elif not sys.argv[1:]:
             BackupRestore(os.environ).run()

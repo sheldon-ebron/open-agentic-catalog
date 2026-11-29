@@ -1227,8 +1227,8 @@ if args[0] == "test":
             pathlib.Path(arg.split("=", 1)[1]).write_text("mode: atomic\\nexample.invalid/selection/api/code.go:1.1,2.1 1 0\\n")
     if os.getenv("CATALOG_PROCESS_COVERAGE_DIR"):
         directory = pathlib.Path(os.environ["CATALOG_PROCESS_COVERAGE_DIR"])
-        (directory / "covmeta.fixture").touch()
-        (directory / "covcounters.fixture").touch()
+        (directory / ("covmeta." + "a" * 32)).touch()
+        (directory / ("covcounters." + "a" * 32 + ".12.100")).touch()
     sys.exit(int(os.environ.get("SELECTION_TEST_EXIT", "0")))
 if args[:3] == ["tool", "covdata", "textfmt"]:
     target = next(arg[3:] for arg in args if arg.startswith("-o="))

@@ -73,7 +73,7 @@ make docs-build
 make docs-pdf
 ```
 
-The PDF is `output/documentation-pdf/catalog-manual.pdf`. Export reads the completed `documentation/dist/` build without changing it. It supports the build's root or non-root base. It needs no UI installation, Catalog process, database or identity provider. After package and browser acquisition, rendering uses only local inputs.
+The PDF is `output/documentation-pdf/catalog-manual.pdf`. The exporter checks the destination before rendering and again before replacing a previous PDF. It refuses symbolic links, including dangling links, and files without a PDF header. Export reads the completed `documentation/dist/` build without changing it. It supports the build's root or non-root base. It needs no UI installation, Catalog process, database or identity provider. After package and browser acquisition, rendering uses only local inputs.
 
 The exporter follows sidebar order and checks coverage against the content map and OpenAPI operations. It includes generated API pages, all tab alternatives and collapsed content. Code prints as wrapped monospaced text. Contents, bookmarks and cross-page links identify the combined chapters. Download references identify files in the HTML manual; the PDF does not embed downloadable contracts or archives.
 
@@ -106,7 +106,7 @@ make docs-delivery
 
 Select a new output directory for each preparation. The homepage displays the application version, full source revision and PDF download. `make docs-delivery` renders the PDF in a temporary directory. It stages the sealed build and matching PDF in the selected directory, then removes its temporary files. A separate `documentation-delivery.json` inventories the final tree. The original bundle stays unchanged. Ordinary files retain their 32 MiB limit; only the complete PDF permits up to 128 MiB. Total delivery permits 384 MiB.
 
-Preparation uses local files after tool acquisition. It does not upload or publish. It verifies the PDF against the exported build and checks the selected website address and base. Changed inputs require a new build and export. Failure prevents an incomplete edition from replacing a delivered edition. Correct the failure and prepare a new directory.
+Preparation uses local files after tool acquisition. It does not upload or publish. It verifies the PDF against the exported build and checks the homepage's Manual edition panel. The panel must link to the PDF at the selected site and base and display the matching version and full commit. Changed inputs require a new build and export. Failure prevents an incomplete edition from replacing a delivered edition. Correct the failure and prepare a new directory.
 
 The maintainer enables GitHub Pages with the Actions source and restricts the `github-pages` environment to `main`. The Pages workflow prepares editions on `main` and manual dispatch. Deployment requires `deploy=true`, or `PAGES_ENABLED=true` for a push to `main`. Pull requests cannot deploy. Only the separate deployment job receives Pages and identity-token permissions. Hosted delivery requires maintainer verification; local preparation does not prove GitHub settings.
 
@@ -222,7 +222,7 @@ Use real UI screenshots beside the workflow they illustrate, with descriptive al
 
 Capture synthetic demo data using a test identity; exclude credentials, session cookies and private customer data. Keep raw browser evidence in ignored `output/playwright/`. Copy reviewed Catalog UI images into `documentation/assets/catalog-ui/` and monitoring images into `documentation/assets/monitoring/`. Keep a repeatable capture procedure in each asset directory's README.
 
-Register those images in the `downloads` allowlist in `scripts/site.mjs`; relative Markdown image links then work at both root and non-root site bases.
+Register those images in the `downloads` allowlist in `scripts/site.mjs`. Inline and reference-style Markdown images use the same list and work at both root and non-root site bases.
 
 Refresh screenshots when the pictured controls or workflow change, and check the rendered page at desktop and mobile widths. Keep instructions in text so screenshots are not the only way to follow a procedure.
 

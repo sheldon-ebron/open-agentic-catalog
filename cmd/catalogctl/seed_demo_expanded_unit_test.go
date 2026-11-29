@@ -13,6 +13,7 @@ import (
 	"testing"
 
 	"github.com/open-agentic-catalog/open-agentic-catalog/internal/catalog"
+	"github.com/open-agentic-catalog/open-agentic-catalog/internal/platform/demodata"
 	"github.com/open-agentic-catalog/open-agentic-catalog/internal/publication"
 )
 
@@ -194,11 +195,15 @@ func TestExpandedSnapshotMembership(t *testing.T) {
 		{Key: "draft", Identifier: "urn:air:example.com:demo:draft", State: "draft"},
 		{Key: "pending", Identifier: "urn:air:example.com:demo:pending", State: "pending_review"},
 	}}
-	control := publication.Snapshot{
-		ARD:       publication.ARDManifest{Entries: []publication.Entry{{Identifier: r.Items[0].Identifier}, {Identifier: "urn:air:example.com:demo:unrelated"}}},
-		AICatalog: publication.AICatalog{Entries: []publication.AICatalogEntry{{Identifier: "urn:air:example.com:demo:unrelated"}, {Identifier: r.Items[0].Identifier}}},
+	plan := demodata.Plan{}
+	for _, item := range r.Items {
+		plan.Resources = append(plan.Resources, demodata.PreparedResource{Resource: demodata.Resource{Key: item.Key, Version: "1.2.3", Listing: demodata.Listing{Visibility: catalog.VisibilityPublic}}})
 	}
-	if err := verifyExpandedSnapshot(control, r); err != nil {
+	control := publication.Snapshot{
+		ARD:       publication.ARDManifest{Entries: []publication.Entry{{Identifier: r.Items[0].Identifier, Version: "1.2.3"}, {Identifier: "urn:air:example.com:demo:unrelated"}}},
+		AICatalog: publication.AICatalog{Entries: []publication.AICatalogEntry{{Identifier: "urn:air:example.com:demo:unrelated"}, {Identifier: r.Items[0].Identifier, Version: "1.2.3"}}},
+	}
+	if err := verifyDemoSnapshot(control, r, plan); err != nil {
 		t.Fatal(err)
 	}
 	for _, fault := range []string{"missing-ard", "missing-ai", "missing-both", "draft-ard", "draft-ai", "pending-both"} {
@@ -225,8 +230,8 @@ func TestExpandedSnapshotMembership(t *testing.T) {
 				s.ARD.Entries = append(s.ARD.Entries, publication.Entry{Identifier: r.Items[2].Identifier})
 				s.AICatalog.Entries = append(s.AICatalog.Entries, publication.AICatalogEntry{Identifier: r.Items[2].Identifier})
 			}
-			want := "seed-demo: snapshot membership differs from reviewed demo release: " + key
-			if err := verifyExpandedSnapshot(s, r); err == nil || err.Error() != want {
+			want := "seed-demo: snapshot delivery differs for sample: " + key
+			if err := verifyDemoSnapshot(s, r, plan); err == nil || err.Error() != want {
 				t.Fatalf("snapshot guard: %v; want %q", err, want)
 			}
 		})

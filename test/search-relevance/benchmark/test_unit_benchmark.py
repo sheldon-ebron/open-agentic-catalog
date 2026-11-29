@@ -13,7 +13,53 @@ from unittest.mock import patch
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
 from benchmark import protocol
-from benchmark.benchmark import input_fingerprint, load_benchmark_inputs, render, require_inputs, run_benchmark, save_report
+from benchmark.benchmark import input_fingerprint, load_benchmark_inputs, quality, render, require_inputs, run_benchmark, save_report
+
+
+class HeldOutQualityTests(unittest.TestCase):
+    @staticmethod
+    def measurement(scores, *, recall=1.0, false_positives=0):
+        queries = [{"id": query, "family": family, "stratum": "answerable", "metrics": {"ndcg": score}}
+                   for query, family, score in scores]
+        queries.append({"id": "unrelated", "family": "empty", "stratum": "no_answer", "metrics": {"ndcg": None}})
+        return {"queries": queries, "summary": {"ndcg": sum(score for _, _, score in scores) / len(scores),
+                "recall": recall, "no_answer": 1, "false_positives": false_positives}}
+
+    def test_each_held_out_requirement_affects_the_recommendation(self):
+        lexical = self.measurement([("q1", "search", .5)])
+        for score, recall, errors, expected in (
+                (.625, 1, 0, "candidate-benefit-on-this-fixture"), (.5625, 1, 0, "retain-lexical"),
+                (.625, .5, 0, "retain-lexical"), (.625, 1, 1, "retain-lexical")):
+            with self.subTest(score=score, recall=recall, errors=errors):
+                candidate = self.measurement([("q1", "search", score)], recall=recall, false_positives=errors)
+                result = quality(lexical, candidate, minimum=.125, seed=17)
+                self.assertEqual(result["recommendation"], expected)
+                self.assertEqual(result["criteria_met"], expected == "candidate-benefit-on-this-fixture")
+                self.assertEqual(result["ndcg_gain"], score - .5)
+
+    def test_paired_difference_matches_query_ids_and_weights_each_family_equally(self):
+        lexical = self.measurement([("a1", "a", .25), ("a2", "a", .5), ("b1", "b", .75)])
+        candidate = self.measurement([("b1", "b", 1), ("a2", "a", .5), ("a1", "a", .25)])
+        pair = quality(lexical, candidate, minimum=.125, seed=17)["paired_family_ndcg"]
+        self.assertEqual(pair["families"], 2)
+        self.assertEqual(pair["mean_difference"], .125)
+
+    def test_render_prints_decisions_only_for_qualified_measurements(self):
+        lexical = self.measurement([("q1", "search", .5)])
+        candidate = self.measurement([("q1", "search", .625)])
+        observed = {"api_latency": {"median_seconds": .01, "p95_nearest_rank_seconds": .02},
+                    "storage_bytes": {}, "resources": {"process_lifetime_peak_bytes": {"embeddings": None}}}
+        report = {"selection": "full", "fixed_query": {"lexical": lexical | observed, "candidate": candidate | observed},
+                  "quality": {"candidate": quality(lexical, candidate, minimum=.125, seed=17)}}
+        with tempfile.TemporaryDirectory() as directory:
+            path = Path(directory) / "report.md"
+            for qualified, status, baseline, decision in ((True, "complete", "baseline", "candidate-benefit-on-this-fixture"),
+                                                         (False, "failed", "provisional", "provisional")):
+                with self.subTest(status=status):
+                    render(dict(report, status=status, qualified_for_recommendation=qualified), path)
+                    rows = path.read_text().splitlines()
+                    self.assertIn(f"| lexical | 0.5000 | 1.0000 | 0 / 1 | {baseline} |", rows)
+                    self.assertIn(f"| candidate | 0.6250 | 1.0000 | 0 / 1 | {decision} |", rows)
 
 
 class BenchmarkTests(unittest.TestCase):

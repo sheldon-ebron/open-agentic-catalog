@@ -21,6 +21,7 @@ ORIGIN = "http://127.0.0.1:8080"
 RECEIVER = "https://api:9443/webhook"
 DATABASE = "publication_receiver"
 SOURCE = "https://github.com/open-agentic-catalog/open-agentic-catalog/tenants/" + TENANT
+RECOVERY_CALLBACK_ORIGIN = "https://report-callback:8443"
 PERMISSIONS = {"publication.read", "webhook.read", "webhook.read_evidence"}
 
 
@@ -36,7 +37,8 @@ def install_signer(inputs, endpoint):
 
 
 def prepare(environment):
-    if environment.get("CATALOG_FUNCTIONAL_PROFILE") != "webhooks":
+    profile = environment.get("CATALOG_FUNCTIONAL_PROFILE")
+    if profile not in ("webhooks", "pitr-report"):
         raise Failure("invalid-publication-report-profile")
     fixture = Path(environment["CATALOG_FUNCTIONAL_FIXTURE_DIRECTORY"])
     inputs = fixture / "publication-report"
@@ -49,7 +51,7 @@ def prepare(environment):
     private_write(inputs / "catalog-token", b"local-template-service-client")
     policy_file = fixture / "webhooks/policy.json"
     policy = read_document(policy_file)
-    policy["privateProfiles"].append({"name": "publication-report", "origins": ["https://api:9443"],
+    policy["privateProfiles"].append({"name": "publication-report", "origins": [RECOVERY_CALLBACK_ORIGIN if profile == "pitr-report" else "https://api:9443"],
         "addressRanges": [environment["CATALOG_FUNCTIONAL_SUBNET"]], "assignedTenantIds": [TENANT],
         "trustBundleFile": "/config/webhooks/ca.pem", "transportRef": "direct"})
     policy_file.chmod(0o600)
@@ -187,9 +189,7 @@ def qualify_missed_activation(journey, endpoint, reader, snapshots, output):
     completed_report(journey, output, withdrawal, None, "publication-report-unpublish")
 
 
-def qualify(journey):
-    inputs = journey.fixture / "publication-report"
-    output = journey.fixture / "publication-report-output/report.json"
+def grant_reader(journey):
     reader = Client(journey.base, "local-template-service-client")
     snapshots = "/api/v1/publication/snapshots?host=127.0.0.1&state=active&limit=2"
     me, _ = reader.request("GET", "/api/v1/me")
@@ -206,6 +206,13 @@ def qualify(journey):
     assert set(me["permissions"]) == PERMISSIONS and set(me["availablePermissions"]) == PERMISSIONS
     assert not me["namespaceGrants"]
     reader.request("GET", "/api/v1/webhooks/reconciliation")
+    return reader, snapshots, assignments, reader_grant, grant, grant_headers
+
+
+def qualify(journey):
+    inputs = journey.fixture / "publication-report"
+    output = journey.fixture / "publication-report-output/report.json"
+    reader, snapshots, assignments, reader_grant, grant, grant_headers = grant_reader(journey)
     body = {"name": "Publication report receiver", "url": RECEIVER,
             "eventTypes": ["publication.activated", "publication.unpublished"]}
     reader.request("POST", "/api/v1/webhooks", body, expected=(403,), headers={"Idempotency-Key": "report-reader-denied"})

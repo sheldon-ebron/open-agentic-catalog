@@ -1,11 +1,24 @@
 package main
 
 import (
+	"context"
 	"reflect"
 	"strings"
 	"testing"
 	"time"
 )
+
+func TestInitRejectsBlankDatabaseFile(t *testing.T) {
+	t.Setenv("PGHOST", t.TempDir())
+	t.Setenv("PGDATABASE", "unrelated_database")
+	t.Setenv("PGUSER", "unrelated_account")
+	path := writePrivate(t, "receiver.dsn", []byte(" \t\n"))
+	args := append(withoutOption(unitOptions("init"), "--database-file"), "--database-file", path)
+	// Even if input validation regresses, this unit must never connect to a database.
+	ctx, cancel := context.WithCancel(t.Context())
+	cancel()
+	requireCode(t, run(ctx, args), "invalid_database_input")
+}
 
 func unitOptions(command string) []string {
 	args := []string{command, "--origin", "https://catalog.example.test", "--tenant", testTenant, "--host", testHost, "--database-file", "fixture.dsn"}

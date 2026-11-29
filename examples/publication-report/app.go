@@ -1,7 +1,6 @@
 package main
 
 import (
-	"bytes"
 	"context"
 	"encoding/json"
 	"errors"
@@ -93,10 +92,11 @@ func loadSigner(path string) (signer, error) {
 	if uniqueJSON(raw) != nil {
 		return signer{}, errors.New("invalid_signer")
 	}
+	if _, err := fields(raw, "secret", "version"); err != nil {
+		return signer{}, errors.New("invalid_signer")
+	}
 	var key signer
-	d := json.NewDecoder(bytes.NewReader(raw))
-	d.DisallowUnknownFields()
-	if d.Decode(&key) != nil || key.Version < 1 || len(key.Secret) != 49 || key.Secret[:6] != "whsec_" {
+	if json.Unmarshal(raw, &key) != nil || key.Version < 1 || len(key.Secret) != 49 || key.Secret[:6] != "whsec_" {
 		return signer{}, errors.New("invalid_signer")
 	}
 	for _, c := range key.Secret[6:] {

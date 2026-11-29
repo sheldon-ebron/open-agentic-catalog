@@ -18,9 +18,12 @@ func TestCurrentReportProjection(t *testing.T) {
 		}
 		t.Run(name, func(t *testing.T) {
 			e := publicationEvent()
+			e.TargetID = "00000000-0000-4000-8000-000000000004"
+			e.Digest = ""
+			receipt := e
 			var calls []string
 			s := &storeCalls{
-				next: func(context.Context) (*Event, error) { calls = append(calls, "next"); return &e, nil },
+				next: func(context.Context) (*Event, error) { calls = append(calls, "next"); return &receipt, nil },
 				complete: func(_ context.Context, event *Event, r *Report, at time.Time, loss *[2]int64) error {
 					calls = append(calls, "complete")
 					var trigger *Event

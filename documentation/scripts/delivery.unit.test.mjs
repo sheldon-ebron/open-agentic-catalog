@@ -9,6 +9,28 @@ import {deliveryInventory,stageDelivery} from './delivery.mjs';
 import {edition} from './edition.mjs';
 
 const sha = bytes => createHash('sha256').update(bytes).digest('hex');
+const value = {site:'https://example.test', version:'0.1.0', commit:'a'.repeat(40)};
+const expectedBase = '/catalog/';
+const pdfURL = value.site + expectedBase + 'catalog-manual.pdf';
+const download = `<a href="${pdfURL}" download>PDF</a>`;
+const panel = `<aside aria-label="Manual edition"><p>${download}</p>
+  <p>Version ${value.version}. Source revision <code>${value.commit}</code>.</p></aside>`;
+const elsewhere = `<p><a href="${pdfURL}" download>Other download</a>
+  Version ${value.version}. Source revision ${value.commit}.</p>`;
+
+function sealedEdition(dir, html) {
+  const input = path.join(dir, 'site'), pdf = path.join(dir, 'manual.pdf'), output = path.join(dir, 'edition');
+  fs.mkdirSync(input);
+  fs.writeFileSync(path.join(input, 'index.html'), html);
+  const lockBytes = Buffer.from('lock');
+  const manifest = JSON.stringify(bundle(input, expectedBase, lockBytes)) + '\n';
+  fs.writeFileSync(path.join(input, 'documentation-bundle.json'), manifest);
+  const bytes = Buffer.from('%PDF-' + '.'.repeat(200));
+  fs.writeFileSync(pdf, bytes);
+  const exportResult = {status:'complete', cleanup:'passed', manifestSha256:sha(manifest), base:expectedBase,
+    applicationVersion:value.version, pdfBytes:bytes.length, pdfSha256:sha(bytes)};
+  return {input, pdf, output, value, lockBytes, exportResult, expectedBase};
+}
 
 test('Public editions require a safe origin and exact revision; ordinary builds stay optional', () => {
   assert.equal(edition({}),null);
@@ -23,17 +45,10 @@ test('Public editions require a safe origin and exact revision; ordinary builds 
 test('Delivery inventories the exact site, PDF and evidence without modifying the sealed build', t => {
   const dir=fs.mkdtempSync(path.join(os.tmpdir(),'manual-delivery-'));
   try {
-    const input=path.join(dir,'site'),pdf=path.join(dir,'manual.pdf'),output=path.join(dir,'edition');
-    fs.mkdirSync(input);
-    const value={site:'https://example.test',version:'0.1.0',commit:'a'.repeat(40)};
-    const html=`<html><a href="${value.site}/catalog/catalog-manual.pdf">PDF</a><p>Version ${value.version}. Source ${value.commit}</p></html>`;
-    fs.writeFileSync(path.join(input,'index.html'),html);
-    const lockBytes=Buffer.from('lock');
-    const manifest=JSON.stringify(bundle(input,'/catalog/',lockBytes))+'\n';
-    fs.writeFileSync(path.join(input,'documentation-bundle.json'),manifest);
-    fs.writeFileSync(pdf,'%PDF-'+'.'.repeat(200));
-    const exportResult={status:'complete',cleanup:'passed',manifestSha256:sha(manifest),base:'/catalog/',applicationVersion:value.version,pdfBytes:205,pdfSha256:sha(fs.readFileSync(pdf))};
-    const inputs={input,pdf,output,value,lockBytes,exportResult,expectedBase:'/catalog/'};
+    const html = panel + elsewhere;
+    const inputs = sealedEdition(dir, html);
+    const {input, pdf, output, lockBytes, exportResult} = inputs;
+    const manifest = fs.readFileSync(path.join(input, 'documentation-bundle.json'), 'utf8');
     const result=stageDelivery(inputs);
     assert.deepEqual(result.files.map(f=>f.path),['catalog-manual.pdf','documentation-bundle.json','index.html']);
     assert.equal(fs.readFileSync(path.join(input,'documentation-bundle.json'),'utf8'),manifest);
@@ -95,6 +110,27 @@ test('Delivery inventories the exact site, PDF and evidence without modifying th
     assert.throws(()=>deliveryInventory(output),/Non-regular/);
   } finally {fs.rmSync(dir,{recursive:true,force:true});}
 });
+
+for (const [problem, editionHTML] of [
+  ['wrong download', panel.replace(pdfURL, 'other.pdf')],
+  ['wrong version', panel.replace(value.version, '0.2.0')],
+  ['wrong revision', panel.replace(value.commit, 'b'.repeat(40))],
+  ['missing download', panel.replace(' download>', '>')],
+  ['ambiguous download', panel.replace(download, download + '<a href="other.pdf" download>PDF</a>')],
+  ['missing edition panel', ''],
+]) {
+  test(`Staging refuses the edition with ${problem} even when the expected values appear elsewhere`, t => {
+    const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'manual-edition-'));
+    t.after(() => fs.rmSync(dir, {recursive:true, force:true}));
+    const inputs = sealedEdition(dir, editionHTML + elsewhere);
+    const previous = path.join(dir, 'previous-edition');
+    fs.mkdirSync(previous);
+    fs.writeFileSync(path.join(previous, 'index.html'), 'Previous edition');
+    assert.throws(() => stageDelivery(inputs), /Build does not match the public edition/);
+    assert.equal(fs.existsSync(inputs.output), false);
+    assert.equal(fs.readFileSync(path.join(previous, 'index.html'), 'utf8'), 'Previous edition');
+  });
+}
 
 test('Ordinary bundle limits stay strict; only the final delivery allows a larger PDF', () => {
   const dir=fs.mkdtempSync(path.join(os.tmpdir(),'manual-bounds-'));

@@ -9,6 +9,18 @@ import runner
 
 
 class OIDCTests(unittest.TestCase):
+    def test_filtered_role_directory_rejects_stale_revision_and_wrong_state(self):
+        role = {"id": "role", "name": "Temporary reader", "revision": 3, "state": "archived", "permissions": ["namespace.read"]}
+        for active, archived in (([], [role]), ([], [dict(role, revision=2)]), ([role], [role])):
+            admin = Mock()
+            admin.request.side_effect = [({"items": active}, {}), ({"items": archived}, {})]
+            with self.subTest(active=active, archived=archived):
+                if not active and archived == [role]:
+                    oidc.verify_role_directory(admin, role)
+                else:
+                    with self.assertRaises(AssertionError):
+                        oidc.verify_role_directory(admin, role)
+
     def test_revoked_assignment_is_retained_in_impact_but_only_original_grant_is_effective(self):
         admin, reader = Mock(), Mock()
         grant = {"id": "sibling", "roleDefinitionId": "custom", "membershipId": "member",
@@ -48,9 +60,9 @@ class OIDCTests(unittest.TestCase):
         with patch.object(Path, "read_bytes", return_value=b'{"realm":"catalog","clients":[]}'):
             value = oidc.realm_template("private-secret")
         self.assertCountEqual([client["clientId"] for client in value["clients"]],
-                              ["catalog", "namespace-reader", "unknown", "wrong-audience", "wrong-organization"])
+                              ["catalog", "namespace-reader", "namespace-reader-control", "unknown", "wrong-audience", "wrong-organization"])
         scopes = {scope["name"] for scope in value["clientScopes"]}
-        self.assertEqual(scopes, {"catalog.read", "catalog.write", "catalog.review", "tenant.admin"})
+        self.assertEqual(scopes, {"catalog.read", "catalog.write", "catalog.review", "tenant.admin", "publishers.read"})
         for client in value["clients"]:
             self.assertTrue(client["serviceAccountsEnabled"])
             self.assertFalse(client["standardFlowEnabled"])
@@ -58,7 +70,8 @@ class OIDCTests(unittest.TestCase):
             self.assertFalse(client["publicClient"])
             self.assertEqual(client["secret"], "private-secret")
             self.assertEqual(client["defaultClientScopes"], [])
-            self.assertEqual(set(client["optionalClientScopes"]), scopes if client["clientId"] in ("catalog", "namespace-reader") else set())
+            expected = {"catalog": scopes, "namespace-reader": scopes, "namespace-reader-control": {"catalog.read"}}
+            self.assertEqual(set(client["optionalClientScopes"]), expected.get(client["clientId"], set()))
 
     def test_progress_and_identity_cannot_be_skipped(self):
         with tempfile.TemporaryDirectory() as directory:

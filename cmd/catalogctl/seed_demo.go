@@ -471,6 +471,12 @@ func createDemo(ctx context.Context, c *smokeHTTPClient, host string) (demoRecei
 	if err != nil {
 		return r, err
 	}
+	if !identity.ValidTenantID(snapshot.ID) || !demoSnapshotInScope(snapshot, host, publication.SnapshotCandidate) {
+		return r, safeerr.New("seed-demo: candidate snapshot differs")
+	}
+	if err := verifyMinimalSnapshot(snapshot, r, demodata.DefaultPlan("minimal", "")); err != nil {
+		return r, err
+	}
 	r.SnapshotID = snapshot.ID
 	_, err = demoExchange[publication.Snapshot](ctx, c, "POST", "/api/v1/publication/snapshots/"+url.PathEscape(snapshot.ID)+":activate", "local-publisher", demoID+"-activate", snapshotETag, map[string]any{"host": host, "reason": "Publish the three reviewed demo resources"}, 200)
 	return r, err
@@ -580,34 +586,30 @@ func verifyDemo(ctx context.Context, c *smokeHTTPClient, r demoReceipt) error {
 			return fmt.Errorf("%s: %w", f.Segment, err)
 		}
 	}
-	if err := demoExpect(ctx, c, "/api/v1/publication/snapshots/"+r.SnapshotID+"?host="+url.QueryEscape(parsed.Hostname()), map[string]any{"id": r.SnapshotID, "tenantId": demoTenant, "host": parsed.Hostname(), "state": "active", "audience": "anonymous"}); err != nil {
+	snapshot, err := demoGet[publication.Snapshot](ctx, c, "/api/v1/publication/snapshots/"+r.SnapshotID+"?host="+url.QueryEscape(parsed.Hostname()))
+	if err != nil {
+		return err
+	}
+	if snapshot.ID != r.SnapshotID || !demoSnapshotInScope(snapshot, parsed.Hostname(), publication.SnapshotActive) {
+		return safeerr.New("seed-demo: active demo snapshot differs")
+	}
+	plan := demodata.DefaultPlan("minimal", "")
+	if err := verifyMinimalSnapshot(snapshot, r, plan); err != nil {
 		return err
 	}
 	manifest, err := demoExchange[publication.ARDManifest](ctx, c, "GET", "/.well-known/ard.json", "", "", "", nil, 200)
 	if err != nil {
 		return err
 	}
-	if len(manifest.Entries) != 4 || !slices.ContainsFunc(manifest.Entries, func(entry publication.Entry) bool { return entry.Type == "application/ai-registry+json" }) {
-		return safeerr.New("seed-demo: public manifest must contain three Resources and the Registry")
+	if err := verifyMinimalManifest(manifest, r); err != nil {
+		return err
 	}
 	aiCatalog, err := demoExchange[publication.AICatalog](ctx, c, "GET", "/.well-known/ai-catalog.json", "", "", "", nil, 200)
 	if err != nil {
 		return err
 	}
-	if len(aiCatalog.Entries) != 3 {
-		return safeerr.New("seed-demo: AI Catalog must contain three published Resources")
-	}
-	for _, item := range r.Items {
-		found := false
-		for _, entry := range manifest.Entries {
-			if entry.Identifier == item.Identifier {
-				found = true
-			}
-		}
-		aiFound := slices.ContainsFunc(aiCatalog.Entries, func(entry publication.AICatalogEntry) bool { return entry.Identifier == item.Identifier })
-		if found != (item.State == "published") || aiFound != found {
-			return safeerr.New("seed-demo: public discovery does not match demo lifecycle")
-		}
+	if err := verifyMinimalCatalogEntries(publication.Snapshot{ARD: manifest, AICatalog: aiCatalog}, r, plan); err != nil {
+		return err
 	}
 	search, err := demoExchange[catalog.CatalogSearchResponse](ctx, c, "POST", "/api/v1/catalog/search", "local-reader", "", "", map[string]any{"tags": []string{demoID}, "limit": 6}, 200)
 	if err != nil {
@@ -624,6 +626,36 @@ func verifyDemo(ctx context.Context, c *smokeHTTPClient, r demoReceipt) error {
 		}
 	}
 	return nil
+}
+
+func demoSnapshotInScope(snapshot publication.Snapshot, host string, state publication.SnapshotState) bool {
+	return snapshot.TenantID == demoTenant && snapshot.Host == host && snapshot.State == state && snapshot.Audience == publication.AudienceAnonymous
+}
+
+// The original minimal loader requires three released Resources and a separate Registry entry.
+func verifyMinimalManifest(manifest publication.ARDManifest, r demoReceipt) error {
+	if len(manifest.Entries) == 4 {
+		for _, entry := range manifest.Entries {
+			if entry.Type == "application/ai-registry+json" && !slices.ContainsFunc(r.Items, func(i demoItem) bool { return i.Identifier == entry.Identifier }) {
+				return nil
+			}
+		}
+	}
+	return safeerr.New("seed-demo: public manifest must contain three Resources and the Registry")
+}
+
+func verifyMinimalSnapshot(snapshot publication.Snapshot, r demoReceipt, plan demodata.Plan) error {
+	if err := verifyMinimalManifest(snapshot.ARD, r); err != nil {
+		return err
+	}
+	return verifyMinimalCatalogEntries(snapshot, r, plan)
+}
+
+func verifyMinimalCatalogEntries(snapshot publication.Snapshot, r demoReceipt, plan demodata.Plan) error {
+	if len(snapshot.AICatalog.Entries) != 3 {
+		return safeerr.New("seed-demo: AI Catalog must contain three published Resources")
+	}
+	return verifyDemoSnapshot(snapshot, r, plan)
 }
 
 // verifyDemoItem checks exact parent links, current pointers, lifecycle state and representation digests against built-in data.
