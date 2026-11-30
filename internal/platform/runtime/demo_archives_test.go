@@ -8,6 +8,7 @@ import (
 	"encoding/pem"
 	"errors"
 	"math/big"
+	"reflect"
 	"strings"
 	"testing"
 	"time"
@@ -18,7 +19,7 @@ import (
 	"github.com/open-agentic-catalog/open-agentic-catalog/internal/platform/fetcher"
 )
 
-func TestDemoArchiveDisabledAndPreflight(t *testing.T) {
+func TestDemoArchiveActivation(t *testing.T) {
 	c := config.Defaults()
 	ordinary := &recordingExternalOutbound{digest: "sha256:ordinary"}
 	got, err := newDemoArchiveOutbound(c, ordinary)
@@ -32,35 +33,6 @@ func TestDemoArchiveDisabledAndPreflight(t *testing.T) {
 	c.Environment = "production"
 	if _, err := newDemoArchiveOutbound(c, ordinary); err == nil {
 		t.Fatal("production enabled")
-	}
-	d := demoArchiveOutbound{ordinary: ordinary, origin: "https://127.0.0.1:18443", digest: "sha256:demo"}
-	valid := fetcher.Request{URL: d.origin + "/repository-essentials.zip", Method: "GET", TenantID: demodata.TenantID, IdentityEncoding: true, Accept: []string{catalog.PluginMediaZIP}, ExpectedPolicyDigest: d.digest}
-	for name, mutate := range map[string]func(*fetcher.Request){
-		"tenant": func(r *fetcher.Request) { r.TenantID = "other" }, "header": func(r *fetcher.Request) { r.Headers = map[string]string{"Authorization": "private"} }, "cookie": func(r *fetcher.Request) { r.Headers = map[string]string{"Cookie": "private"} }, "credentials": func(r *fetcher.Request) { r.CredentialBinding = "private" }, "profile": func(r *fetcher.Request) { r.NetworkProfile = "private" }, "path": func(r *fetcher.Request) { r.URL = d.origin + "/unknown.zip" }, "query": func(r *fetcher.Request) { r.URL += "?a=1" }, "fragment": func(r *fetcher.Request) { r.URL += "#a" }, "encoding": func(r *fetcher.Request) { r.URL = d.origin + "/%72epository-essentials.zip" }, "media": func(r *fetcher.Request) { r.Accept = []string{"application/json"} }, "method": func(r *fetcher.Request) { r.Method = "POST" }, "body": func(r *fetcher.Request) { r.Body = []byte("private") }, "identity": func(r *fetcher.Request) { r.IdentityEncoding = false }, "etag": func(r *fetcher.Request) { r.ETag = "private" }, "credential revision": func(r *fetcher.Request) { r.ExpectedCredentialRevision = "private" },
-	} {
-		t.Run(name, func(t *testing.T) {
-			r := valid
-			mutate(&r)
-			if _, err := d.Fetch(t.Context(), r); !errors.Is(err, fetcher.ErrPolicyDenied) {
-				t.Fatalf("preflight: %v", err)
-			}
-			if ordinary.request.URL != "" {
-				t.Fatal("contacted ordinary route")
-			}
-		})
-	}
-	r := valid
-	r.ExpectedPolicyDigest = "old"
-	if _, err := d.Fetch(t.Context(), r); !errors.Is(err, fetcher.ErrPolicyChanged) {
-		t.Fatal("stale policy admitted")
-	}
-	r = valid
-	r.URL = "https://public.example.com/card.json"
-	if _, err := d.Fetch(t.Context(), r); err != nil {
-		t.Fatal(err)
-	}
-	if ordinary.request.ExpectedPolicyDigest != ordinary.digest || ordinary.request.NetworkProfile != "" {
-		t.Fatal("ordinary authority changed")
 	}
 }
 
@@ -111,12 +83,13 @@ func TestDemoArchiveConstructorAndBoundEvidence(t *testing.T) {
 	d.fixture = fixture
 	r := fetcher.Request{URL: d.origin + "/repository-essentials.zip", Method: "GET", TenantID: demodata.TenantID, IdentityEncoding: true, Accept: []string{catalog.PluginMediaZIP}, ExpectedPolicyDigest: d.digest}
 	result, err := d.Fetch(t.Context(), r)
-	if err != nil || result.PolicyDigest != d.digest || !bytes.Equal(result.Body, raw) {
+	if err != nil || result.PolicyDigest != d.digest || !bytes.Equal(result.Body, raw) || fixture.calls != 1 || ordinary.calls != 0 {
 		t.Fatal("exact evidence lost", err)
 	}
 	if !fixture.request.RejectRedirects || fixture.request.NetworkProfile != "demo-archives" || fixture.request.ExpectedPolicyDigest != d.digest || len(fixture.request.Headers) != 0 {
 		t.Fatal("fixture authority not confined")
 	}
+	checkDemoArchivePreflight(t, d, r, fixture, ordinary)
 	for _, fault := range []string{"status", "media", "digest", "error"} {
 		fixture.result = fetcher.Result{Status: 200, MediaType: catalog.PluginMediaZIP, Body: raw, BodyDigest: digest}
 		fixture.err = nil
@@ -133,5 +106,53 @@ func TestDemoArchiveConstructorAndBoundEvidence(t *testing.T) {
 		if _, err := d.Fetch(t.Context(), r); err == nil {
 			t.Fatal("invalid evidence accepted", fault)
 		}
+	}
+}
+
+// Start every refusal from the same request whose exact ZIP bytes just passed.
+func checkDemoArchivePreflight(t *testing.T, d demoArchiveOutbound, valid fetcher.Request, fixture, ordinary *recordingExternalOutbound) {
+	t.Helper()
+	for name, mutate := range map[string]func(*fetcher.Request){
+		"tenant":              func(r *fetcher.Request) { r.TenantID = "other" },
+		"header":              func(r *fetcher.Request) { r.Headers = map[string]string{"Authorization": "private"} },
+		"cookie":              func(r *fetcher.Request) { r.Headers = map[string]string{"Cookie": "private"} },
+		"credentials":         func(r *fetcher.Request) { r.CredentialBinding = "private" },
+		"profile":             func(r *fetcher.Request) { r.NetworkProfile = "private" },
+		"path":                func(r *fetcher.Request) { r.URL = d.origin + "/unknown.zip" },
+		"query":               func(r *fetcher.Request) { r.URL += "?a=1" },
+		"fragment":            func(r *fetcher.Request) { r.URL += "#a" },
+		"encoding":            func(r *fetcher.Request) { r.URL = d.origin + "/%72epository-essentials.zip" },
+		"media":               func(r *fetcher.Request) { r.Accept = []string{"application/json"} },
+		"method":              func(r *fetcher.Request) { r.Method = "POST" },
+		"body":                func(r *fetcher.Request) { r.Body = []byte("private") },
+		"identity":            func(r *fetcher.Request) { r.IdentityEncoding = false },
+		"etag":                func(r *fetcher.Request) { r.ETag = "private" },
+		"last modified":       func(r *fetcher.Request) { r.LastModified = "Wed, 21 Oct 2015 07:28:00 GMT" },
+		"credential revision": func(r *fetcher.Request) { r.ExpectedCredentialRevision = "private" },
+	} {
+		t.Run(name, func(t *testing.T) {
+			fixtureBefore, ordinaryBefore := fixture.calls, ordinary.calls
+			r := valid
+			mutate(&r)
+			result, err := d.Fetch(t.Context(), r)
+			if !errors.Is(err, fetcher.ErrPolicyDenied) || !reflect.DeepEqual(result, fetcher.Result{}) {
+				t.Fatalf("refused request: err=%v bytes=%d", err, len(result.Body))
+			}
+			if fixture.calls != fixtureBefore || ordinary.calls != ordinaryBefore {
+				t.Fatalf("refusal reached a transport: fixture=%d ordinary=%d", fixture.calls-fixtureBefore, ordinary.calls-ordinaryBefore)
+			}
+		})
+	}
+	r := valid
+	r.ExpectedPolicyDigest = "old"
+	if _, err := d.Fetch(t.Context(), r); !errors.Is(err, fetcher.ErrPolicyChanged) || fixture.calls != 1 || ordinary.calls != 0 {
+		t.Fatal("stale policy did not stop before either transport", err)
+	}
+	r = valid
+	r.URL = "https://public.example.com/card.json"
+	result, err := d.Fetch(t.Context(), r)
+	if err != nil || result.PolicyDigest != d.digest || fixture.calls != 1 || ordinary.calls != 1 ||
+		ordinary.request.ExpectedPolicyDigest != ordinary.digest || ordinary.request.NetworkProfile != "" {
+		t.Fatal("ordinary authority changed", err)
 	}
 }

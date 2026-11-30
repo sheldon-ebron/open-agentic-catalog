@@ -26,6 +26,35 @@ const id = "00000000-0000-7000-8000-000000000001";
 const { exactReference, bookmarkLabel, documentAction } = await import(
   process.env.CATALOG_VSCODE_LIB
 );
+test("published pages use only the Search federation timing metric for partial results", () => {
+  const marker = 'federation;desc="partial"';
+  for (const [timing, partial] of [
+    ["", false],
+    [marker, true],
+    [`${marker};dur=12`, true],
+    ["federation;dur=12;desc=partial", true],
+    [`cache;desc="warm, local", ${marker}, db;dur=2`, true],
+    ['cache;desc="partial cache hit"', false],
+    ['federation;dur=2, cache;desc="partial"', false],
+    [
+      String.raw`cache;desc="quoted \"hint\", federation;desc=partial, cached"`,
+      false,
+    ],
+    ["federation;desc=complete;desc=partial", false],
+    ["federation;desc=complete, federation;desc=partial", true],
+  ]) {
+    const result = page({ results: [] }, "/ard/v1/search", timing);
+    assert.equal(result.partial, partial, timing);
+    assert.equal(result.summary.includes("partial results"), partial, timing);
+  }
+  const listing = page(
+    { items: [], total: 0 },
+    "/ard/v1/agents?pageSize=20",
+    marker,
+  );
+  assert.equal(listing.partial, false);
+});
+
 test("consumer action guards fence an approved peer replay before HTTP", async (t) => {
   let active = true,
     expire = false;

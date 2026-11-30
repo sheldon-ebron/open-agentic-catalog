@@ -184,14 +184,8 @@ func validateAICatalogEntry(raw json.RawMessage) (string, string, error) {
 			return "", "", errors.New("version must be a non-empty string when present")
 		}
 	}
-	if value, ok := entry["updatedAt"]; ok {
-		var updatedAt string
-		if err := decodeJSON(value, &updatedAt); err != nil {
-			return "", "", errors.New("updatedAt must be an RFC 3339 string")
-		}
-		if _, err := time.Parse(time.RFC3339Nano, updatedAt); err != nil {
-			return "", "", errors.New("updatedAt must be an RFC 3339 string")
-		}
+	if value, ok := entry["updatedAt"]; ok && !validAICatalogTimestamp(value, false) {
+		return "", "", errors.New("updatedAt must be an RFC 3339 string")
 	}
 	if value, ok := entry["tags"]; ok {
 		if err := validateStringArray(value); err != nil {
@@ -264,7 +258,7 @@ func validateAICatalogTrustManifest(raw json.RawMessage, entryIdentifier, entryT
 		return errors.New("must be an object")
 	}
 	var identity string
-	if err := requiredJSONField(manifest, "identity", &identity); err != nil || !absoluteURI(identity) {
+	if err := requiredJSONField(manifest, "identity", &identity); err != nil || strings.ContainsFunc(identity, spaceOrControl) || !absoluteURI(identity) {
 		return errors.New("identity must be a globally unique absolute URI")
 	}
 	if entryIdentifier != "" && !aiCatalogTrustDomainAligned(entryIdentifier, identity) {
@@ -309,7 +303,7 @@ func validateAICatalogTrustManifest(raw json.RawMessage, entryIdentifier, entryT
 	}
 	for _, field := range []string{"issuedAt", "expiresAt"} {
 		if value, ok := manifest[field]; ok {
-			if err := validateRFC3339(value); err != nil {
+			if !validAICatalogTimestamp(value, true) {
 				return fmt.Errorf("%s must be an RFC 3339 timestamp", field)
 			}
 		}
@@ -392,8 +386,7 @@ func validateAICatalogAttestations(raw json.RawMessage) error {
 			}
 		}
 		if value, ok := attestation["size"]; ok {
-			var size *uint64
-			if err := decodeJSON(value, &size); err != nil || size == nil {
+			if _, valid := jsondoc.Uint64(value); !valid {
 				return fmt.Errorf("attestations[%d].size must be an unsigned integer", index)
 			}
 		}
@@ -533,15 +526,32 @@ func validateDigest(raw json.RawMessage) error {
 	return nil
 }
 
-// validateRFC3339 decodes a JSON timestamp string and accepts RFC 3339
-// fractional-second precision.
-func validateRFC3339(raw json.RawMessage) error {
+// The lexical check enforces offset ranges, fixed widths and the decimal point.
+// time.Parse supplies Gregorian calendar validation. Entries use CDDL tdate;
+// Trust Manifest fields also permit RFC 3339's lowercase delimiters.
+var aiCatalogTimestampPattern = regexp.MustCompile(`^[0-9]{4}-[0-9]{2}-[0-9]{2}[Tt]([01][0-9]|2[0-3]):[0-5][0-9]:([0-5][0-9]|60)([.][0-9]+)?([Zz]|[+-]([01][0-9]|2[0-3]):[0-5][0-9])$`)
+
+func validAICatalogTimestamp(raw json.RawMessage, allowLowercase bool) bool {
 	var value string
-	if err := decodeJSON(raw, &value); err != nil {
-		return err
+	if decodeJSON(raw, &value) != nil || !aiCatalogTimestampPattern.MatchString(value) {
+		return false
 	}
-	_, err := time.Parse(time.RFC3339Nano, value)
-	return err
+	if !allowLowercase && (value[10] == 't' || strings.HasSuffix(value, "z")) {
+		return false
+	}
+	value = strings.ToUpper(value)
+	leap := value[17:19] == "60"
+	if leap {
+		// Go time has no leap-second representation. Check the preceding
+		// second in UTC, since an offset can move it to another local date.
+		value = value[:17] + "59" + value[19:]
+	}
+	instant, err := time.Parse(time.RFC3339Nano, value)
+	if err != nil || !leap {
+		return err == nil
+	}
+	utc := instant.UTC()
+	return utc.Hour() == 23 && utc.Minute() == 59 && utc.AddDate(0, 0, 1).Day() == 1
 }
 
 // validateOptionalString checks a supplied JSON string and optionally rejects
@@ -584,10 +594,12 @@ func aiCatalogTrustDomainAligned(identifier, identity string) bool {
 	return domain != "" && (domain == publisher || strings.HasSuffix(domain, "."+publisher))
 }
 
+func spaceOrControl(r rune) bool { return unicode.IsSpace(r) || unicode.IsControl(r) }
+
 // validExtensionKey accepts an absolute URI or a reverse-domain extension
 // namespace with at least two valid labels, without rewriting its spelling.
 func validExtensionKey(value string) bool {
-	if strings.IndexFunc(value, func(r rune) bool { return unicode.IsSpace(r) || unicode.IsControl(r) }) >= 0 {
+	if strings.ContainsFunc(value, spaceOrControl) {
 		return false
 	}
 	if absoluteURI(value) {

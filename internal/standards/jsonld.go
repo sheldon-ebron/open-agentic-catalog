@@ -8,6 +8,7 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"net/url"
 	"strings"
 
 	"github.com/piprate/json-gold/ld"
@@ -24,10 +25,17 @@ const (
 	maxRemoteContexts = 8
 )
 
+// ContextDocument holds the original bytes and the effective URL after redirects.
+// An empty FinalURL means the requested URL served the bytes directly.
+type ContextDocument struct {
+	Body     []byte
+	FinalURL string
+}
+
 // ContextFetcher retrieves a remote JSON-LD context through the caller's
 // policy-controlled fetch path. It must enforce transport, size, redirect,
 // address, and timeout limits.
-type ContextFetcher func(string) ([]byte, error)
+type ContextFetcher func(string) (ContextDocument, error)
 
 // NormalizeARDEntry expands an ARD entry with the mandatory base context,
 // applies the entry's own context, and compacts recognized terms back to the
@@ -48,7 +56,7 @@ func NormalizeARDEntry(raw []byte, fetch ContextFetcher) ([]byte, error) {
 		return nil, errors.New("ARD entry must be a JSON object")
 	}
 	if contextValue, exists := object["@context"]; exists {
-		object["@context"] = processorContext(contextValue)
+		object["@context"] = processorContext(contextValue, nil)
 	}
 	lowerTrust, hasLowerTrust := object["trustManifest"]
 	upperTrust, hasUpperTrust := object["TrustManifest"]
@@ -166,7 +174,7 @@ func ResolveARDTerm(term string, queryContext any) (string, error) {
 func expandARDQueryTerm(leading string, queryContext any) (string, error) {
 	input := map[string]any{leading: "value"}
 	if queryContext != nil {
-		input["@context"] = processorContext(queryContext)
+		input["@context"] = processorContext(queryContext, nil)
 	}
 	baseContext, err := loadBaseContext()
 	if err != nil {
@@ -254,10 +262,21 @@ func (loader *boundedContextLoader) LoadDocument(uri string) (*ld.RemoteDocument
 	if loader.loaded > maxRemoteContexts {
 		return nil, errors.New("remote JSON-LD context budget was exhausted")
 	}
-	raw, err := loader.fetch(uri)
+	base, err := url.Parse(uri)
+	if err != nil || !base.IsAbs() {
+		return nil, errors.New("remote JSON-LD context requires an absolute URL")
+	}
+	fetched, err := loader.fetch(uri)
 	if err != nil {
 		return nil, fmt.Errorf("fetch remote JSON-LD context: %w", err)
 	}
+	if fetched.FinalURL != "" {
+		base, err = url.Parse(fetched.FinalURL)
+		if err != nil || !base.IsAbs() {
+			return nil, errors.New("remote JSON-LD context has an invalid final URL")
+		}
+	}
+	raw := fetched.Body
 	if err := jsondoc.Validate(raw); err != nil {
 		return nil, errors.New("remote JSON-LD context is not unambiguous JSON")
 	}
@@ -269,21 +288,23 @@ func (loader *boundedContextLoader) LoadDocument(uri string) (*ld.RemoteDocument
 	}
 	if object, ok := document.(map[string]any); ok {
 		if contextValue, exists := object["@context"]; exists {
-			object["@context"] = processorContext(contextValue)
+			object["@context"] = processorContext(contextValue, base)
 		}
 	}
-	return &ld.RemoteDocument{DocumentURL: uri, Document: document}, nil
+	return &ld.RemoteDocument{DocumentURL: base.String(), Document: document}, nil
 }
 
 // processorContext adapts numeric context controls to json-gold's float64
 // contract. It copies only contexts and scoped term contexts. Opaque documents,
 // JSON literal values and caller-owned query maps keep their exact numbers.
-func processorContext(value any) any {
+func processorContext(value any, base *url.URL) any {
 	switch contextValue := value.(type) {
+	case string:
+		return contextReference(contextValue, base)
 	case []any:
 		result := make([]any, len(contextValue))
 		for index, item := range contextValue {
-			result[index] = processorContext(item)
+			result[index] = processorContext(item, base)
 		}
 		return result
 	case map[string]any:
@@ -295,13 +316,17 @@ func processorContext(value any) any {
 						item = parsed
 					}
 				}
+			} else if key == "@import" {
+				if ref, ok := item.(string); ok {
+					item = contextReference(ref, base)
+				}
 			} else if definition, ok := item.(map[string]any); ok {
 				if scoped, exists := definition["@context"]; exists {
 					copyDefinition := make(map[string]any, len(definition))
 					for name, field := range definition {
 						copyDefinition[name] = field
 					}
-					copyDefinition["@context"] = processorContext(scoped)
+					copyDefinition["@context"] = processorContext(scoped, base)
 					item = copyDefinition
 				}
 			}
@@ -311,6 +336,18 @@ func processorContext(value any) any {
 	default:
 		return value
 	}
+}
+
+// json-gold does not propagate the remote document URL to nested context
+// loads. Resolve only references to context documents; term IRIs and literal
+// values continue to be interpreted by the processor.
+func contextReference(ref string, base *url.URL) string {
+	if base != nil {
+		if relative, err := url.Parse(ref); err == nil && !relative.IsAbs() {
+			return base.ResolveReference(relative).String()
+		}
+	}
+	return ref
 }
 
 // loadBaseContext decodes the immutable embedded ARD context without network

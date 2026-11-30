@@ -32,6 +32,7 @@ services:
     restart: "no"
   api:
     environment:
+      CATALOG_LISTING_MEDIA: '{"allowedOrigins":[{"origin":"https://federation-fixture:8443","networkProfile":"functional-fixture"}]}'
       CATALOG_DATABASE_DSN: postgres://catalog_api:catalog-api@${CATALOG_FUNCTIONAL_BACKUP_DATABASE:-postgres}:5432/${CATALOG_FUNCTIONAL_BACKUP_DBNAME:-catalog}?sslmode=disable
       # Keep the initial and restored API's reported fallback identical.
       CATALOG_WORKER_SOURCE_MAINTENANCE_INTERVAL: 1h

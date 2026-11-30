@@ -5,12 +5,30 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { webview } from "../../../test/vscode/webview.cjs";
 
+const debugPath = "/devtools/browser/00000000-0000-4000-8000-000000000001";
+
+test("CDP refuses malformed profile endpoints before opening a socket", async (t) => {
+  const directory = await mkdtemp(join(tmpdir(), "catalog-cdp-profile-"));
+  t.after(() => rm(directory, { recursive: true, force: true }));
+  for (const endpoint of [
+    `0\n${debugPath}`,
+    `65536\n${debugPath}`,
+    `1723@elsewhere.invalid\n${debugPath}`,
+    "1723\n/devtools/page/other",
+    `1723\n${debugPath}\nextra`,
+  ]) {
+    await writeFile(join(directory, "DevToolsActivePort"), endpoint);
+    await assert.rejects(webview(true, directory), /Invalid debugger endpoint/);
+  }
+});
+
 test("CDP deadlines retain the phase and caller without replaying unanswered commands", async (t) => {
   const directory = await mkdtemp(join(tmpdir(), "catalog-cdp-deadline-unit-"));
-  const original = globalThis.WebSocket;
-  await writeFile(join(directory, "DevToolsActivePort"), "1234\n/owned-unit\n");
+  await writeFile(
+    join(directory, "DevToolsActivePort"),
+    `1234\n${debugPath}\n`,
+  );
   t.after(async () => {
-    globalThis.WebSocket = original;
     await rm(directory, { recursive: true, force: true });
   });
   t.mock.timers.enable({ apis: ["setTimeout", "Date"] });
@@ -24,7 +42,7 @@ test("CDP deadlines retain the phase and caller without replaying unanswered com
     const waiting = Promise.withResolvers();
     const calls = [];
     let closed = false;
-    globalThis.WebSocket = class extends EventTarget {
+    const Socket = class extends EventTarget {
       constructor() {
         super();
         queueMicrotask(() => this.dispatchEvent(new Event("open")));
@@ -73,7 +91,7 @@ test("CDP deadlines retain the phase and caller without replaying unanswered com
     };
     let view;
     async function ownedDeadlineCaller() {
-      view = await webview(workbench, directory);
+      view = await webview(workbench, directory, Socket);
       return await view.evaluate("private expression sentinel");
     }
     const method =
@@ -119,16 +137,9 @@ test("CDP deadlines retain the phase and caller without replaying unanswered com
 });
 
 test("CDP read waits rediscover destroyed frames without replaying actions or hiding other errors", async (t) => {
-  const root = await mkdtemp(join(tmpdir(), "catalog-cdp-unit-")),
-    originalSocket = globalThis.WebSocket,
-    originalDirectory = process.env.CATALOG_VSCODE_DEBUG_DIR;
-  process.env.CATALOG_VSCODE_DEBUG_DIR = root;
-  await writeFile(join(root, "DevToolsActivePort"), "1234\n/owned-unit\n");
+  const root = await mkdtemp(join(tmpdir(), "catalog-cdp-unit-"));
+  await writeFile(join(root, "DevToolsActivePort"), `1234\n${debugPath}\n`);
   t.after(async () => {
-    globalThis.WebSocket = originalSocket;
-    if (originalDirectory === undefined)
-      delete process.env.CATALOG_VSCODE_DEBUG_DIR;
-    else process.env.CATALOG_VSCODE_DEBUG_DIR = originalDirectory;
     await rm(root, { recursive: true, force: true });
   });
   let probes = 0,
@@ -141,10 +152,10 @@ test("CDP read waits rediscover destroyed frames without replaying actions or hi
     probeError,
     attachError = "No target with given id found",
     vanished = 0;
-  globalThis.WebSocket = class extends EventTarget {
+  const Socket = class extends EventTarget {
     constructor(url) {
       super();
-      assert.equal(url, "ws://127.0.0.1:1234/owned-unit");
+      assert.equal(url, `ws://127.0.0.1:1234${debugPath}`);
       queueMicrotask(() => this.dispatchEvent(new Event("open")));
     }
     emit(value) {
@@ -237,7 +248,7 @@ test("CDP read waits rediscover destroyed frames without replaying actions or hi
     }
     close() {}
   };
-  const view = await webview();
+  const view = await webview(false, root, Socket);
   try {
     assert.equal(
       vanished,
@@ -271,23 +282,24 @@ test("CDP read waits rediscover destroyed frames without replaying actions or hi
   }
   attachError = "Permission denied";
   await assert.rejects(
-    webview(),
+    webview(false, root, Socket),
     /Target.attachToTarget failed: Permission denied/,
   );
   attachError = "No target with given id found";
   probeError = "Permission denied";
-  await assert.rejects(webview(), /Runtime.evaluate failed: Permission denied/);
+  await assert.rejects(
+    webview(false, root, Socket),
+    /Runtime.evaluate failed: Permission denied/,
+  );
 });
 
 test("CDP setup skips only confirmed vanished sessions and reaches the current rendered frame", async (t) => {
   const directory = await mkdtemp(join(tmpdir(), "catalog-cdp-session-unit-"));
-  const original = globalThis.WebSocket;
   await writeFile(
     join(directory, "DevToolsActivePort"),
-    "1234\n/owned-session-unit\n",
+    `1234\n${debugPath}\n`,
   );
   t.after(async () => {
-    globalThis.WebSocket = original;
     await rm(directory, { recursive: true, force: true });
   });
   t.mock.timers.enable({ apis: ["setTimeout", "Date"] });
@@ -295,7 +307,7 @@ test("CDP setup skips only confirmed vanished sessions and reaches the current r
     const calls = [];
     let closed = false,
       emit;
-    globalThis.WebSocket = class extends EventTarget {
+    const Socket = class extends EventTarget {
       constructor() {
         super();
         emit = (value) => this.emit(value);
@@ -375,7 +387,7 @@ test("CDP setup skips only confirmed vanished sessions and reaches the current r
     };
     if (mode === "permission") {
       await assert.rejects(
-        webview(false, directory),
+        webview(false, directory, Socket),
         /Runtime.enable failed: Permission denied/,
       );
       assert.equal(
@@ -383,7 +395,7 @@ test("CDP setup skips only confirmed vanished sessions and reaches the current r
         false,
       );
     } else {
-      const view = await webview(false, directory);
+      const view = await webview(false, directory, Socket);
       assert.equal(await view.until("owned ready"), true);
       assert.equal(
         calls.filter(
@@ -439,20 +451,18 @@ test("CDP setup skips only confirmed vanished sessions and reaches the current r
 
 test("owned-surface observer subscribes before resuming startup and rejects safe asynchronous error counts", async (t) => {
   const directory = await mkdtemp(join(tmpdir(), "catalog-cdp-observer-unit-"));
-  const original = globalThis.WebSocket;
   await writeFile(
     join(directory, "DevToolsActivePort"),
-    "1234\n/observer-unit\n",
+    `1234\n${debugPath}\n`,
   );
   t.after(async () => {
-    globalThis.WebSocket = original;
     await rm(directory, { recursive: true, force: true });
   });
   for (const mode of ["clean", "failed", "short", "vanished"]) {
     const failed = ["failed", "short"].includes(mode);
     const calls = [];
     let closed = false;
-    globalThis.WebSocket = class extends EventTarget {
+    const Socket = class extends EventTarget {
       constructor() {
         super();
         queueMicrotask(() => this.dispatchEvent(new Event("open")));
@@ -541,7 +551,7 @@ test("owned-surface observer subscribes before resuming startup and rejects safe
         closed = true;
       }
     };
-    const monitor = await webview("observer", directory);
+    const monitor = await webview("observer", directory, Socket);
     if (failed)
       await assert.rejects(monitor.finish(), (error) => {
         assert.match(error.message, /Unexpected owned renderer errors/u);

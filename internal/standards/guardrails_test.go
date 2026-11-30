@@ -283,10 +283,12 @@ func TestARDManifestAndJSONLDBoundaries(t *testing.T) {
 	if _, err := NormalizeARDEntry(remote, nil); err == nil {
 		t.Fatal("unconfigured remote context fetch was accepted")
 	}
-	if _, err := NormalizeARDEntry(remote, func(string) ([]byte, error) { return nil, errors.New("offline") }); err == nil {
+	if _, err := NormalizeARDEntry(remote, func(string) (ContextDocument, error) { return ContextDocument{}, errors.New("offline") }); err == nil {
 		t.Fatal("remote context fetch failure was ignored")
 	}
-	if _, err := NormalizeARDEntry(remote, func(string) ([]byte, error) { return []byte(`{"@context":{},"@context":{}}`), nil }); err == nil {
+	if _, err := NormalizeARDEntry(remote, func(string) (ContextDocument, error) {
+		return ContextDocument{Body: []byte(`{"@context":{},"@context":{}}`)}, nil
+	}); err == nil {
 		t.Fatal("ambiguous remote context was accepted")
 	}
 
@@ -294,7 +296,7 @@ func TestARDManifestAndJSONLDBoundaries(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	loader := &boundedContextLoader{baseContext: base, fetch: func(string) ([]byte, error) { return []byte(`{}`), nil }}
+	loader := &boundedContextLoader{baseContext: base, fetch: func(string) (ContextDocument, error) { return ContextDocument{Body: []byte(`{}`)}, nil }}
 	if document, err := loader.LoadDocument(ARDBaseContext); err != nil || document.DocumentURL != ARDBaseContext {
 		t.Fatalf("base context load = %#v, %v", document, err)
 	}

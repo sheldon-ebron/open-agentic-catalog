@@ -8,16 +8,23 @@ import (
 	"time"
 )
 
-func TestInitRejectsBlankDatabaseFile(t *testing.T) {
+func TestInitRejectsInvalidDatabaseInput(t *testing.T) {
 	t.Setenv("PGHOST", t.TempDir())
 	t.Setenv("PGDATABASE", "unrelated_database")
 	t.Setenv("PGUSER", "unrelated_account")
-	path := writePrivate(t, "receiver.dsn", []byte(" \t\n"))
-	args := append(withoutOption(unitOptions("init"), "--database-file"), "--database-file", path)
 	// Even if input validation regresses, this unit must never connect to a database.
 	ctx, cancel := context.WithCancel(t.Context())
 	cancel()
-	requireCode(t, run(ctx, args), "invalid_database_input")
+	for _, tc := range []struct{ name, dsn string }{
+		{"blank", " \t\n"},
+		{"invalid port", "postgresql://report@localhost:PRIVATE_INVALID_PORT/report"},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			path := writePrivate(t, "receiver.dsn", []byte(tc.dsn))
+			args := append(withoutOption(unitOptions("init"), "--database-file"), "--database-file", path)
+			requireCode(t, run(ctx, args), "invalid_database_input")
+		})
+	}
 }
 
 func unitOptions(command string) []string {

@@ -21,6 +21,7 @@ import (
 	"github.com/open-agentic-catalog/open-agentic-catalog/internal/catalog"
 	"github.com/open-agentic-catalog/open-agentic-catalog/internal/jsondoc"
 	"github.com/open-agentic-catalog/open-agentic-catalog/internal/platform/fetcher"
+	"github.com/open-agentic-catalog/open-agentic-catalog/internal/standards"
 )
 
 const (
@@ -47,9 +48,9 @@ type syncRun struct {
 }
 
 type contextResult struct {
-	body   []byte
-	digest string
-	err    error
+	document standards.ContextDocument
+	digest   string
+	err      error
 }
 
 // newSyncRun initializes one source revision's aggregate work budget, context
@@ -480,20 +481,21 @@ func validVaryNames(values []string) bool {
 
 // fetchContext fetches or reuses bounded JSON-LD context bytes and binds their
 // digest to the current sync run.
-func (m *Manager) fetchContext(ctx context.Context, access sourceAccess, uri string) ([]byte, string, error) {
+func (m *Manager) fetchContext(ctx context.Context, access sourceAccess, uri string) contextResult {
 	run := syncRunFromContext(ctx)
 	if run != nil {
 		if cached, ok := run.contexts[uri]; ok {
-			if err := run.accountBytes(len(cached.body)); err != nil {
+			if err := run.accountBytes(len(cached.document.Body)); err != nil {
 				run.partial = true
-				return nil, "", err
+				return contextResult{err: err}
 			}
-			return append([]byte(nil), cached.body...), cached.digest, cached.err
+			cached.document.Body = bytes.Clone(cached.document.Body)
+			return cached
 		}
 		if len(run.contexts) >= maxSyncContextURLs {
 			err := catalog.E(catalog.CodeDependencyUnavailable, "source synchronization exhausted its remote-context budget")
 			run.partial = true
-			return nil, "", err
+			return contextResult{err: err}
 		}
 	}
 	result, accept, err := m.fetchForParsing(ctx, access, uri, "jsonld-context-v1", fetcher.Request{Accept: []string{"application/ld+json", "application/json"}}, true, false)
@@ -512,14 +514,18 @@ func (m *Manager) fetchContext(ctx context.Context, access sourceAccess, uri str
 	if accept != nil {
 		accept(err == nil)
 	}
-	value := contextResult{body: append([]byte(nil), result.Body...), digest: result.BodyDigest, err: err}
+	value := contextResult{
+		document: standards.ContextDocument{Body: bytes.Clone(result.Body), FinalURL: result.FinalURL},
+		digest:   result.BodyDigest, err: err,
+	}
 	if run != nil {
 		run.contexts[uri] = value
+		value.document.Body = bytes.Clone(value.document.Body)
 		if err != nil {
 			run.partial = true
 		}
 	}
-	return append([]byte(nil), value.body...), value.digest, value.err
+	return value
 }
 
 // normalizationInputDigest fingerprints the ordered context-input bindings that

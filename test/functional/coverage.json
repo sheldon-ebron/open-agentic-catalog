@@ -81,9 +81,12 @@
         {
           "path": "internal/platform/httpserver/mcp_functional_test.go",
           "symbol": "TestMCPHTTPSimultaneousCallerIsolationAndShutdown"
+        },
+        {
+          "path": "test/interoperability/mcp/catalog_matrix.py"
         }
       ],
-      "reason": "Real owned loopback HTTP and composed memory Catalog qualify both protocol versions. Packaged issuer/ingress qualification and independent modern clients remain N-140 Batches 3-4.",
+      "reason": "Owned HTTP tests cover both protocol versions. The separately selected test-mcp-http and test-interoperability-mcp-catalog suites exercise packaged transport and independent clients.",
       "success": "Six tools, static inventory, modern discovery/direct calls, legacy handshake and notification, canonical public resource metadata.",
       "rejection": "Scope/authentication/origin/header/protocol/parser/byte/method refusal; dependency outages stay distinct from invalid tokens.",
       "recovery": "Request cancellation, deadline and panic remain local; concurrency slots recover and current membership revocation applies without sessions.",
@@ -507,7 +510,7 @@
     },
     {
       "id": "service-activity",
-      "disposition": "lower-level-only",
+      "disposition": "compose",
       "status": "covered",
       "surfaces": [
         "http:getServiceActivity"
@@ -542,9 +545,15 @@
         {
           "path": "internal/platform/httpserver/service_activity_authority_functional_test.go",
           "symbol": "TestServiceActivityReadCreatesNoRetainedAuditOrOutbox"
+        },
+        {
+          "path": "test/functional/core.py"
+        },
+        {
+          "path": "test/functional/oidc.py"
         }
       ],
-      "reason": "Owned HTTP tests cover default-off routing, current admission and count changes. Real native browser journeys verify exact displayed deltas at root/subpath. This is not packaged Compose activity coverage.",
+      "reason": "The default-off API refuses the activity read. The OIDC profile checks current scope and membership, compares the reported API instance with service information and verifies the successful search counter resets after process recreation.",
       "success": "Read a schema-valid bounded sample with enabled deployment disclosure, current administration permission and the enforced OAuth scope.",
       "rejection": "Refuse disabled routing, missing authentication, readers, missing scope, undeclared selectors and invalid request bodies without disclosing counters.",
       "recovery": "Each read rechecks current policy. UI failures and visibility changes pause polling; current access/client epochs fence obsolete samples. Explicit reload resumes reads.",
@@ -2031,7 +2040,7 @@
     },
     {
       "id": "listing-artwork",
-      "disposition": "lower-level-only",
+      "disposition": "compose",
       "status": "covered",
       "surfaces": [
         "http:readArtwork",
@@ -2051,9 +2060,15 @@
         {
           "path": "internal/integration/artwork_functional_test.go",
           "symbol": "TestOwnedCatalogPeerArtworkSnapshotAndAdministrativePresentation"
+        },
+        {
+          "path": "test/functional/backup_artwork.py"
+        },
+        {
+          "path": "test/functional/pitr_recovery.py"
         }
       ],
-      "reason": "Optional image origins require explicit admission; owned local HTTP/TLS and PostgreSQL tests qualify the boundary without enabling image egress in default packaged profiles.",
+      "reason": "Logical restore and physical PITR recover the exact indexed icon, override head and paged history using one admitted HTTPS fixture. Physical recovery excludes the later suppression.",
       "success": "Seal local artwork before revision persistence; deliver indexed/live overrides, exchange ARD and AI Catalog descriptors, and page immutable override history.",
       "rejection": "Refuse stale authority, wrong tenant, malformed images and changed digests; suppress slots without failing resource discovery.",
       "recovery": "Completed command replay does not refetch images; reset resumes inherited artwork and refreshed live results replace expired authority.",
@@ -2085,9 +2100,12 @@
         {
           "path": "cmd/catalogctl/remote_functional_test.go",
           "symbol": "TestRemoteTrustCommandTransport"
+        },
+        {
+          "path": "test/interoperability/ans/trust.py"
         }
       ],
-      "reason": "The optional private assessment uses bounded local fixtures and exact-role PostgreSQL tests. Native ANS deployment qualification belongs to F-02 Batch 4.",
+      "reason": "HTTP and database tests exercise private assessment admission and retention. The separate test-trust-verification target qualifies native ANS evidence in Minikube.",
       "success": "An exact selected entry queues one durable Job and retains original signed bytes with atomic audit evidence.",
       "rejection": "Tenant, permission, digest, source, policy, lease and cancellation checks prevent disclosure or completion.",
       "recovery": "Transient evidence outages retry the same Job; disabled and stale results remain historical.",

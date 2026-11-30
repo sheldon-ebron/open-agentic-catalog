@@ -1,5 +1,8 @@
 # The receiver ledger stays on the same server and volume across both Catalog timelines.
 services:
+  api:
+    environment:
+      CATALOG_LISTING_MEDIA: !reset null
   federation-fixture:
     command: [serve, --directory, /fixture, --report-recovery]
     environment:

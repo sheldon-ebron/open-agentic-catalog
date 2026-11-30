@@ -2,13 +2,34 @@ import json
 from pathlib import Path
 import tempfile
 import unittest
-from unittest.mock import Mock, patch
+from unittest.mock import Mock, call, patch
 
 import oidc
 import runner
 
 
 class OIDCTests(unittest.TestCase):
+    def test_activity_waits_for_one_completed_search_without_repeating_it(self):
+        process = {"role": "api", "instanceId": "new-api", "startedAt": "2026-01-02T12:00:00Z"}
+
+        def activity(count):
+            return ({**process, "scope": "responding_api_process", "source": "process_memory",
+                     "controlSearch": {"outcomes": [{"outcome": "succeeded", "completed": str(count)}]}},
+                    {"Cache-Control": "no-store"})
+
+        search = call("POST", "/api/v1/catalog/search", {"origins": ["local"], "limit": 1})
+        for final_count in (1, 2):
+            client = Mock()
+            client.request.side_effect = [(process, {}), activity(0), ({"items": [{"type": "local"}], "partial": False}, {}),
+                                          activity(0), activity(final_count)]
+            with self.subTest(count=final_count), patch("federation.time.sleep"):
+                if final_count == 1:
+                    self.assertEqual(oidc.check_search_activity(client, restarted_from="old-api"), "new-api")
+                else:
+                    with self.assertRaisesRegex(AssertionError, "counted"):
+                        oidc.check_search_activity(client, restarted_from="old-api")
+                self.assertEqual(client.request.call_args_list.count(search), 1)
+
     def test_filtered_role_directory_rejects_stale_revision_and_wrong_state(self):
         role = {"id": "role", "name": "Temporary reader", "revision": 3, "state": "archived", "permissions": ["namespace.read"]}
         for active, archived in (([], [role]), ([], [dict(role, revision=2)]), ([role], [role])):

@@ -220,19 +220,55 @@ func TestApplicationRenderFailureAndPrivateReplacement(t *testing.T) {
 		t.Fatal(err)
 	}
 	expected := `{"lastSuccessfulObservation":{"label":"Last observed publication state","observedAt":"2026-10-25T12:00:00Z","tenant":"` + testTenant + `","host":"catalog.example.test","active":{"id":"` + testTarget + `","tenantId":"` + testTenant + `","host":"catalog.example.test","state":"active","generation":8,"audience":"anonymous","etag":"\"` + strings.Repeat("b", 64) + `\"","createdAt":"2026-10-25T10:00:00Z"},"trigger":{"id":"` + testID + `","source":"` + eventSource + testTenant + `","action":"publication.activated","targetId":"` + testTarget + `","snapshotStateDigest":"sha256:` + strings.Repeat("a", 64) + `"}},"lastAttemptAt":"2026-10-25T12:01:00Z","refreshFailure":"catalog_read_failed","capacityLossCount":2,"deliveryLossCount":7,"lossCountsObservedAt":"2026-10-25T11:59:00Z"}`
-	var got, want any
-	if err := json.Unmarshal(raw, &got); err != nil {
-		t.Fatal(err)
-	}
-	if err := json.Unmarshal([]byte(expected), &want); err != nil {
-		t.Fatal("invalid independent JSON oracle", err)
-	}
-	if !reflect.DeepEqual(got, want) || reads != 2 || !strings.HasSuffix(string(raw), "\n") {
-		t.Fatal("rendered output differs from the complete JSON contract")
+	requireReportJSON(t, raw, expected)
+	if reads != 2 || !strings.HasSuffix(string(raw), "\n") {
+		t.Fatal("expected two reads and a newline-terminated report")
 	}
 	info, err := os.Stat(path)
 	if err != nil || info.Mode().Perm() != 0600 {
 		t.Fatal("replacement retained public permissions", err)
+	}
+}
+
+func requireReportJSON(t *testing.T, raw []byte, expected string) {
+	t.Helper()
+	var got, want map[string]any
+	if err := json.Unmarshal(raw, &got); err != nil {
+		t.Fatal(err)
+	}
+	if err := json.Unmarshal([]byte(expected), &want); err != nil {
+		t.Fatal("invalid expected report", err)
+	}
+	if !reflect.DeepEqual(got, want) {
+		t.Fatalf("got %s, want %s", raw, expected)
+	}
+}
+
+func TestRenderEmptyObservations(t *testing.T) {
+	observed := &Report{Label: "Last observed publication state", ObservedAt: testTime, Tenant: testTenant, Host: testHost}
+	for _, tc := range []struct {
+		name  string
+		saved Saved
+		want  string
+	}{
+		{"fresh", Saved{}, `{"lastSuccessfulObservation":null,"capacityLossCount":0,"deliveryLossCount":0}`},
+		{"reconciled", Saved{LastSuccessful: observed, LastAttemptAt: &testTime, LossObservedAt: &testTime}, `{
+			"lastSuccessfulObservation":{"label":"Last observed publication state","observedAt":"2026-10-25T12:00:00Z","tenant":"` + testTenant + `","host":"catalog.example.test","active":null},
+			"lastAttemptAt":"2026-10-25T12:00:00Z","capacityLossCount":0,"deliveryLossCount":0,"lossCountsObservedAt":"2026-10-25T12:00:00Z"
+		}`},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			path := filepath.Join(t.TempDir(), "report.json")
+			if err := render(path, tc.saved); err != nil {
+				t.Fatal(err)
+			}
+			// #nosec G304 -- Read the file rendered in this test's private directory.
+			raw, err := os.ReadFile(path)
+			if err != nil {
+				t.Fatal(err)
+			}
+			requireReportJSON(t, raw, tc.want)
+		})
 	}
 }
 

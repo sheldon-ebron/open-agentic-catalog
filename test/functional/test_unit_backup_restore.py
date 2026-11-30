@@ -513,7 +513,7 @@ class BackupTests(unittest.TestCase):
                                            for query in instance.searches[:min(baseline_count, 2)]])
     def test_runtime_rejects_changed_bytes_etags_and_read_or_replay_writes(self):
         for fault in (None, "settings-values", "settings-defaults", "settings-etag", "public-bytes", "public-etag-missing", "public-etag-wrong", "read-write",
-                      "replay-bytes", "replay-etag-missing", "replay-etag-wrong", "replay-marker", "replay-write", "retained-inputs", "ratings"):
+                      "replay-bytes", "replay-etag-missing", "replay-etag-wrong", "replay-marker", "replay-write", "artwork", "retained-inputs", "ratings"):
             instance = object.__new__(backup.BackupRestore)
             instance.rating_owner_verified = True
             instance.rating_seed, instance.rating_expectations = {}, {}
@@ -563,6 +563,9 @@ class BackupTests(unittest.TestCase):
                 current = dict(saved, deploymentDefaults={"newJobMaxAttempts": 5})
             current_headers = {"ETag": '"wrong"' if fault == "settings-etag" else validator}
             instance.job = "retained-job"
+            instance.artwork = mock.Mock(spec=backup.RecoveryArtwork)
+            if fault == "artwork":
+                instance.artwork.verify_recovered.side_effect = AssertionError("restored artwork mismatch")
             instance.initial_job_id = "completed-job"
             queued = {"id": instance.job, "tenantId": backup.TENANT, "state": "queued", "attempt": 0}
             instance.api.request.side_effect = [(None, {}), (current, current_headers), (replay, headers), (queued, {})]
@@ -575,6 +578,7 @@ class BackupTests(unittest.TestCase):
                     with self.assertRaisesRegex(runner.Failure, "worker-start"):
                         instance.runtime()
                     self.assertEqual(instance.inventory.call_count, 2)
+                    instance.artwork.verify_recovered.assert_called_once_with(instance.other)
                     job_overview.assert_called_once_with(instance.api, "completed-job", "retained-job", "queued")
                     instance.api.request.assert_any_call("POST", "/api/v1/namespaces", instance.replay_body,
                                                          (201,), instance.replay_headers, decode_body=False)
@@ -587,6 +591,8 @@ class BackupTests(unittest.TestCase):
                     self.assertEqual(instance.compose.call_count, 1)
                     instance.verify_recovered_api_write.assert_not_called()
                     self.assertEqual(instance.compose.call_args.args[-1], "api")
+                    if fault == "artwork":
+                        instance.artwork.verify_recovered.assert_called_once_with(instance.other)
                     if fault in ("retained-inputs", "ratings"):
                         policy_verify.assert_called_once_with(instance.api, instance.policy)
                         self.assertEqual(instance.evidence, {})

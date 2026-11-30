@@ -176,7 +176,7 @@ This example accepts one tenant and publication host. Other-host notifications r
 
 ## Read the report
 
-The report contains `lastSuccessfulObservation`, `lastAttemptAt` and any `refreshFailure`. A successful observation includes its time, tenant, host and `active` summary. `active: null` means a complete successful read found no active publication.
+Before the first successful read, `lastSuccessfulObservation` is `null`. After a successful read it contains the observation time, tenant, host and `active` summary. An observation with `active: null` means the Catalog confirmed that the host had no active publication. `lastAttemptAt` and `refreshFailure` describe the latest refresh attempt when available.
 
 The processor requests at most two active summaries for the exact host. It rejects a second active row or any continuation. It rejects duplicate keys, unknown fields and wrongly cased field names in these closed Control API responses. It validates the consumed tenant, host, state, identifiers, generation, audience, ETag and creation time. Both profile names must contain 1-128 Unicode code points. Unfamiliar names are accepted. It does not download snapshot documents or follow resource URLs.
 
@@ -203,7 +203,7 @@ Loss counters describe the tenant notification system. They are not per-endpoint
 
 The server also bounds header reads, body reads, writes and idle connections. A request has three seconds to commit acceptance. Signature checks allow five minutes of age and 30 seconds of future skew. Keep Catalog and receiver clocks synchronized.
 
-Acceptance verifies the exact signed bytes before event decoding. It rejects duplicate JSON keys and inconsistent envelopes. Signed `source` and body fields establish event identity; unsigned convenience headers do not.
+Acceptance verifies the exact signed bytes before event decoding. It rejects duplicate JSON keys and inconsistent envelopes. A malformed event `time` returns HTTP 400. A malformed snapshot `createdAt` fails the refresh and leaves the previous successful observation intact. Signed `source` and body fields establish event identity; unsigned convenience headers do not.
 
 Deduplication by `(source, id)` and queued work commit before `204`. Retained duplicates still receive `204` at capacity. New notifications receive `503` when capacity or storage prevents acceptance. Only completed receipts expire; pending work survives retention and restart.
 

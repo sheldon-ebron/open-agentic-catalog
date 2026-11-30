@@ -79,6 +79,7 @@ func readReport(ctx context.Context, c catalogReader, tenant, host string, trigg
 		}
 		var s struct {
 			Snapshot
+			RawCreatedAt     string `json:"createdAt"`
 			ARDProfile       string `json:"ardProfile"`
 			AICatalogProfile string `json:"aiCatalogProfile"`
 		}
@@ -88,7 +89,11 @@ func readReport(ctx context.Context, c catalogReader, tenant, host string, trigg
 		if s.ARDProfile == "" || utf8.RuneCountInString(s.ARDProfile) > 128 || s.AICatalogProfile == "" || utf8.RuneCountInString(s.AICatalogProfile) > 128 {
 			return Report{}, errors.New("invalid_catalog_response")
 		}
-		if !uuidPattern.MatchString(s.ID) || s.TenantID != tenant || s.Host != host || s.State != "active" || s.Generation < 1 || s.Audience != "anonymous" && s.Audience != "authenticated" || !etagPattern.MatchString(s.ETag) || s.CreatedAt.IsZero() {
+		s.CreatedAt, err = parseTimestamp(s.RawCreatedAt)
+		if err != nil || s.CreatedAt.IsZero() {
+			return Report{}, errors.New("invalid_catalog_response")
+		}
+		if !uuidPattern.MatchString(s.ID) || s.TenantID != tenant || s.Host != host || s.State != "active" || s.Generation < 1 || s.Audience != "anonymous" && s.Audience != "authenticated" || !etagPattern.MatchString(s.ETag) {
 			return Report{}, errors.New("invalid_catalog_response")
 		}
 		result.Active = &s.Snapshot

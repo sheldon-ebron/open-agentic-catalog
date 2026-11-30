@@ -36,6 +36,10 @@ func (r identityEvidenceRepository) AppendEvidence(ctx context.Context, record c
 	return r.appendEvidence(ctx, record, outbox)
 }
 
+func (r identityEvidenceRepository) AppendAuditEvent(ctx context.Context, record catalog.AuditEvent) error {
+	return r.appendEvidence(ctx, record, nil)
+}
+
 // TestMemoryIdentityEvidenceProjection preserves attribution and private causal
 // metadata in one repository call, including disabled-delivery acknowledgement.
 func TestMemoryIdentityEvidenceProjection(t *testing.T) {
@@ -80,6 +84,41 @@ func TestMemoryIdentityEvidenceProjection(t *testing.T) {
 			}}}
 			if err := sink.AppendIdentityEvidence(ctx, tenant, evidence); !errors.Is(err, tc.failure) || calls != 1 {
 				t.Fatalf("append calls=%d error=%v", calls, err)
+			}
+		})
+	}
+}
+
+func TestMemoryAuthorizationEvidenceIsAuditOnly(t *testing.T) {
+	t.Parallel()
+	const tenant = "00000000-0000-7000-8000-000000000001"
+	const roleID = "00000000-0000-7000-8000-000000000002"
+	at := time.Date(2026, 9, 20, 12, 0, 0, 0, time.UTC)
+	role := identity.RoleDefinition{ID: roleID, TenantID: tenant, Name: "Catalog reader", Permissions: []identity.Permission{"resource.read"}, State: identity.DefinitionActive, Revision: 1, CreatedAt: at, UpdatedAt: at}
+	record, err := audit.NewRecord("00000000-0000-7000-8000-000000000003", tenant,
+		audit.Principal{ID: "00000000-0000-7000-8000-000000000004", Type: audit.PrincipalCatalogMembership, ActorType: string(identity.ActorHuman), RealmID: "00000000-0000-7000-8000-000000000005"},
+		"authorization.role.created", "role_definition", roleID, "Create catalog reader", audit.Execution{RequestID: "role-request", AuthorizationDigest: "sha256:" + strings.Repeat("b", 64)},
+		map[string]any{"before": identity.RoleDefinition{}, "after": role}, at)
+	if err != nil {
+		t.Fatal(err)
+	}
+	evidence := identity.ChangeEvidence{FormatVersion: record.FormatVersion, AuditID: record.ID, Actor: record.Actor, Action: record.Action, TargetType: record.TargetType,
+		TargetID: roleID, Reason: record.Reason, RequestID: record.RequestID, Details: record.Details, At: at}
+	for _, tc := range []struct {
+		name string
+		err  error
+	}{{"persisted", nil}, {"append failed", errors.New("audit persistence failed")}} {
+		t.Run(tc.name, func(t *testing.T) {
+			calls := 0
+			sink := memoryIdentityEvidenceSink{repository: identityEvidenceRepository{appendEvidence: func(_ context.Context, got catalog.AuditEvent, outbox *catalog.OutboxEvent) error {
+				calls++
+				if outbox != nil || !reflect.DeepEqual(got, record) {
+					t.Fatalf("authorization evidence: audit=%+v, outbox=%+v", got, outbox)
+				}
+				return tc.err
+			}}}
+			if err := sink.AppendIdentityEvidence(t.Context(), tenant, evidence); !errors.Is(err, tc.err) || calls != 1 {
+				t.Fatalf("attempted %d audit writes, err=%v", calls, err)
 			}
 		})
 	}

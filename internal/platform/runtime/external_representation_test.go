@@ -13,6 +13,7 @@ import (
 )
 
 type recordingExternalOutbound struct {
+	calls   int
 	request fetcher.Request
 	result  fetcher.Result
 	err     error
@@ -22,6 +23,7 @@ type recordingExternalOutbound struct {
 func (f *recordingExternalOutbound) PolicyDigest() string { return f.digest }
 
 func (f *recordingExternalOutbound) Fetch(_ context.Context, request fetcher.Request) (fetcher.Result, error) {
+	f.calls++
 	f.request = request
 	return f.result, f.err
 }

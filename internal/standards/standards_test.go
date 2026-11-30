@@ -200,12 +200,12 @@ func TestARDJSONLDExpansionUsesBaseInlineAndRemoteContexts(t *testing.T) {
 
 	remote := []byte(`{"@context":"https://contexts.example.com/weather","identifier":"urn:air:example.com:agent:weather","label":"Weather Agent","artifactType":"application/a2a-agent-card+json","artifactUrl":"https://agents.example.com/weather"}`)
 	fetches := 0
-	normalized, err = NormalizeARDEntry(remote, func(uri string) ([]byte, error) {
+	normalized, err = NormalizeARDEntry(remote, func(uri string) (ContextDocument, error) {
 		fetches++
 		if uri != "https://contexts.example.com/weather" {
 			t.Fatalf("unexpected context URL %q", uri)
 		}
-		return []byte(`{"@context":{"label":"https://agenticresourcediscovery.org/ns#displayName","artifactType":"https://agenticresourcediscovery.org/ns#mediaType","artifactUrl":{"@id":"https://agenticresourcediscovery.org/ns#url","@type":"@id"}}}`), nil
+		return ContextDocument{Body: []byte(`{"@context":{"label":"https://agenticresourcediscovery.org/ns#displayName","artifactType":"https://agenticresourcediscovery.org/ns#mediaType","artifactUrl":{"@id":"https://agenticresourcediscovery.org/ns#url","@type":"@id"}}}`)}, nil
 	})
 	if err != nil || fetches != 1 {
 		t.Fatalf("remote context expansion = %s, fetches=%d, err=%v", normalized, fetches, err)

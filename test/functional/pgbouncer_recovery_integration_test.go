@@ -249,39 +249,9 @@ func promoteWithRetryBarrier(ctx context.Context, t *testing.T, command *exec.Cm
 	return release
 }
 
-func pooledExchange(ctx context.Context, t *testing.T, address, method, path, token, body, key, host string, status int) settingsExchange {
-	t.Helper()
-	request, err := http.NewRequestWithContext(ctx, method, "http://"+address+path, bytes.NewBufferString(body))
-	if err != nil {
-		t.Fatal(err)
-	}
-	if token != "" {
-		request.Header.Set("Authorization", "Bearer "+token)
-	}
-	if body != "" {
-		request.Header.Set("Content-Type", "application/json")
-		request.Header.Set("Idempotency-Key", key)
-	}
-	if host != "" {
-		request.Host = host
-	}
-	client := &http.Client{Transport: &http.Transport{}, Timeout: 5 * time.Second, CheckRedirect: func(*http.Request, []*http.Request) error { return http.ErrUseLastResponse }}
-	defer client.CloseIdleConnections()
-	response, err := client.Do(request) // #nosec G704 -- fixed owned loopback fixture address; redirects refused.
-	if err != nil {
-		t.Fatal("owned recovery HTTP exchange failed")
-	}
-	defer func() { _ = response.Body.Close() }()
-	raw, err := io.ReadAll(io.LimitReader(response.Body, 1<<20+1))
-	if err != nil || len(raw) > 1<<20 || response.StatusCode != status {
-		t.Fatalf("owned recovery %s %s: status=%d want=%d read=%v", method, path, response.StatusCode, status, err)
-	}
-	return settingsExchange{status: response.StatusCode, headers: response.Header, body: raw}
-}
-
 func pooledPublicRead(ctx context.Context, t *testing.T, cfg config.Config) settingsExchange {
 	t.Helper()
-	result := pooledExchange(ctx, t, cfg.HTTP.Address, http.MethodGet, "/.well-known/ard.json", "", "", "", cfg.Discovery.Hosts[0].Host, 200)
+	result := processExchange(ctx, t, cfg.HTTP.Address, http.MethodGet, "/.well-known/ard.json", "", "", "", cfg.Discovery.Hosts[0].Host, 200)
 	digest := sha256.Sum256(result.body)
 	if result.headers.Get("ETag") != `"`+hex.EncodeToString(digest[:])+`"` {
 		t.Fatal("public snapshot ETag does not bind exact bytes")
@@ -323,7 +293,7 @@ func qualifyPooledRecoveredWork(ctx context.Context, t *testing.T, f processFixt
 	}
 	const body = `{"slug":"pooled-abrupt-pending","displayName":"Interrupted pooled command"}`
 	// The original request already returned. Refuse blind replay before repair.
-	response := pooledExchange(ctx, t, cfg.HTTP.Address, http.MethodPost, "/api/v1/namespaces", "local-reader", body, "pooled-abrupt-pending", "", 503)
+	response := processExchange(ctx, t, cfg.HTTP.Address, http.MethodPost, "/api/v1/namespaces", "local-reader", body, "pooled-abrupt-pending", "", 503)
 	var problem struct {
 		Code string `json:"code"`
 	}
@@ -345,8 +315,8 @@ func qualifyPooledRecoveredWork(ctx context.Context, t *testing.T, f processFixt
 	}
 	// A stale reviewed plan cannot apply again.
 	pooledRepairApply(ctx, t, f, os.Getenv("CATALOG_TEST_PGBOUNCER_PROMOTED_OWNER_DSN"), cfg, plan, 1)
-	created := pooledExchange(ctx, t, cfg.HTTP.Address, http.MethodPost, "/api/v1/namespaces", "local-reader", body, "pooled-abrupt-pending", "", 201)
-	replay := pooledExchange(ctx, t, peer.HTTP.Address, http.MethodPost, "/api/v1/namespaces", "local-reader", body, "pooled-abrupt-pending", "", 201)
+	created := processExchange(ctx, t, cfg.HTTP.Address, http.MethodPost, "/api/v1/namespaces", "local-reader", body, "pooled-abrupt-pending", "", 201)
+	replay := processExchange(ctx, t, peer.HTTP.Address, http.MethodPost, "/api/v1/namespaces", "local-reader", body, "pooled-abrupt-pending", "", 201)
 	if !bytes.Equal(created.body, replay.body) || replay.headers.Get("Idempotency-Replayed") != "true" || created.headers.Get("ETag") != `"rev-1"` || replay.headers.Get("ETag") != created.headers.Get("ETag") {
 		t.Fatal("recovered command replay changed bytes or ETag")
 	}
@@ -367,7 +337,7 @@ func qualifyPooledRecoveredWork(ctx context.Context, t *testing.T, f processFixt
 
 	f.request(ctx, cfg.HTTP.Address, "POST", "/api/v1/access/assignments/"+bindings.grantID+":revoke", "local-admin", `{"reason":"Current authority must govern recovered replay"}`, 200, map[string]string{"If-Match": `"rev-1"`, "Idempotency-Key": "pooled-recovery-revoke"})
 	for _, address := range []string{cfg.HTTP.Address, peer.HTTP.Address} {
-		pooledExchange(ctx, t, address, http.MethodPost, "/api/v1/namespaces", "local-reader", body, "pooled-abrupt-pending", "", 403)
+		processExchange(ctx, t, address, http.MethodPost, "/api/v1/namespaces", "local-reader", body, "pooled-abrupt-pending", "", 403)
 	}
 
 	var attempt int

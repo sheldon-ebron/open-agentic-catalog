@@ -784,6 +784,41 @@ function controlQuery(q: Query, next?: string): Record<string, unknown> {
     ...(next ? { cursor: next } : {}),
   };
 }
+function hasPartialFederation(timing: string): boolean {
+  let start = 0;
+  let quoted = false;
+  let metricName = true;
+  let federation = false;
+  for (let i = 0; i <= timing.length; i++) {
+    const ch = timing[i];
+    if (quoted && ch === "\\") {
+      i++;
+      continue;
+    }
+    if (ch === '"') quoted = !quoted;
+    if (quoted || (ch !== "," && ch !== ";" && i < timing.length)) continue;
+
+    const field = timing.slice(start, i).trim();
+    if (metricName) federation = field === "federation";
+    else if (federation) {
+      const desc = /^desc(?:[ \t]*=[ \t]*(.*))?$/u.exec(field);
+      if (desc) {
+        const value = desc[1] ?? "";
+        const description =
+          value.startsWith('"') && value.endsWith('"')
+            ? value.slice(1, -1).replace(/\\(.)/gu, "$1")
+            : value;
+        if (description === "partial") return true;
+        // Server-Timing uses the first description within each metric.
+        federation = false;
+      }
+    }
+    metricName = ch === ",";
+    start = i + 1;
+  }
+  return false;
+}
+
 export function page(value: unknown, path: string, timing = ""): Page {
   const v = record(value);
   const isPublic = path.startsWith("/ard/"),
@@ -799,11 +834,8 @@ export function page(value: unknown, path: string, timing = ""): Page {
   if (new Set(items.map((i) => i.key)).size !== items.length)
     throw new ClientError("invalid_response");
   const next = isPublic ? v.pageToken : v.nextCursor;
-  const partial = isPublic
-    ? /partial/iu.test(timing)
-    : search
-      ? boolean(v.partial)
-      : false;
+  const partial =
+    search && (isPublic ? hasPartialFederation(timing) : boolean(v.partial));
   let summary: string;
   if (!isPublic && search)
     summary = `${number(v.durableTotal)} durable matches; ${number(v.liveCount, 50)} live results on this page`;

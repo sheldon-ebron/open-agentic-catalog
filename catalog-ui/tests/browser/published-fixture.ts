@@ -126,3 +126,64 @@ export async function publishFixture(
   );
   return data.release.id;
 }
+
+// Advance one existing Listing so open reader views must resolve its new release.
+export async function publishLaterAgentVersion(
+  catalog: Catalog,
+  resourceId: string,
+  listingId: string,
+  nextVersion: string,
+  displayName: string,
+) {
+  const version = await catalog.admin<{ revision: { id: string } }>(
+    "POST",
+    `/api/v1/resources/${resourceId}/versions`,
+    {
+      version: nextVersion,
+      representations: [
+        {
+          role: "primary",
+          mediaType: "application/a2a-agent-card+json",
+          data: { ...agentDocument, version: nextVersion },
+        },
+      ],
+    },
+  );
+  const listing = await catalog.admin(
+    "GET",
+    `/api/v1/catalog-listings/${listingId}`,
+  );
+  const display = await catalog.admin(
+    "POST",
+    `/api/v1/catalog-listings/${listingId}/revisions`,
+    {
+      versionRevisionId: version.data.revision.id,
+      publisherId: catalog.receipt.publisherId,
+      displayName,
+      description: "A later release of the same local Agent.",
+      visibility: "tenant",
+    },
+    listing.etag,
+  );
+  const submission = await catalog.admin<{ id: string }>(
+    "POST",
+    `/api/v1/catalog-listings/${listingId}/submissions`,
+    {},
+  );
+  await catalog.admin(
+    "POST",
+    `/api/v1/review-submissions/${submission.data.id}:approve`,
+    { reason: "Review the later Agent version" },
+    submission.etag,
+    "local-reviewer",
+  );
+  const publication = await catalog.admin<{
+    release: { id: string; listingRevisionId: string };
+  }>(
+    "POST",
+    `/api/v1/catalog-listings/${listingId}:publish`,
+    { submissionId: submission.data.id },
+    display.etag,
+  );
+  return publication.data.release;
+}

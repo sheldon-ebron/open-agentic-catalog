@@ -2,10 +2,13 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import fs from 'node:fs';
+import { tmpdir } from 'node:os';
+import { pathToFileURL } from 'node:url';
 import path from 'node:path';
 import { createMarkdownProcessor } from '@astrojs/markdown-remark';
 import { basePath, validateEntries, entries, resolveLink, omittedSections, omittedAnchors, assertLocalRefs, assertHandbookNavigation, remarkRepositoryLinks, projectManualLinks, projectDiagrams, project, pagePath, root } from './site.mjs';
-import { repairHeaderAnchors } from './openapi-anchors.mjs';
+import { elements } from './pdf.mjs';
+import { openAPIAnchors, repairHeaderAnchors } from './openapi-anchors.mjs';
 import { parseFragment } from 'parse5';
 import { assertDiagram } from './diagrams.mjs';
 
@@ -213,15 +216,49 @@ test('Markdown projections render only explicitly registered diagram components'
   assert.throws(()=>projectDiagrams({...entry,diagrams:['../private']},source),/Invalid diagram component/);
 });
 
-test('plugin response-header anchors are unique and their permalinks agree',()=>{
-  const heading = '<div><h4 id="headers">Headers</h4><a href="#headers">Link</a></div>';
-  const fixed = repairHeaderAnchors(heading.repeat(3));
-  assert.equal((fixed.match(/id="headers"/g)??[]).length,1);
-  for (const suffix of ['-2','-3']) {
-    assert(fixed.includes(`id="headers${suffix}"`));
-    assert(fixed.includes(`href="#headers${suffix}"`));
+const responseHeading = '<div class="sl-openapi-section-post-panel"><section class="sl-openapi-section"><div class="sl-heading-wrapper"><h4 id="headers" class="sl-openapi-heading">Headers</h4><a class="sl-anchor-link" href="#headers">Permalink</a><a href="#headers">First response</a></div></section></div>';
+const attribute = (node, name) => node.attrs?.find(attr => attr.name === name)?.value;
+
+test('repeated response headings keep their own permalinks without rewriting prose links', () => {
+  const fixed = repairHeaderAnchors(responseHeading.repeat(3) + '<div><h2 id="headers">Authored section</h2><a href="#headers">First response</a></div>');
+  const tree = parseFragment(fixed);
+  const headings = elements(tree, node => node.tagName === 'h4');
+  assert.deepEqual(headings.map(node => attribute(node, 'id')), ['headers', 'headers-2', 'headers-3']);
+  for (const heading of headings) {
+    const links = elements(heading.parentNode, node => node.tagName === 'a');
+    assert.deepEqual(links.map(node => attribute(node, 'href')), ['#' + attribute(heading, 'id'), '#headers']);
   }
-  assert.equal(repairHeaderAnchors(fixed),fixed);
+  // Leave an authored collision visible to the site's duplicate-ID check.
+  const [authored] = elements(tree, node => node.tagName === 'h2');
+  assert.equal(attribute(authored, 'id'), 'headers');
+  assert.equal(attribute(elements(authored.parentNode, node => node.tagName === 'a')[0], 'href'), '#headers');
+  assert.equal(repairHeaderAnchors(fixed), fixed);
+});
+
+test('response headings without generated permalinks keep authored links unchanged', () => {
+  const section = '<div class="sl-openapi-section-post-panel"><section class="sl-openapi-section"><h4 class="sl-openapi-heading" id="headers">Headers</h4><p><a href="#headers">First response</a></p></section></div>';
+  const tree = parseFragment(repairHeaderAnchors(section.repeat(2)));
+  assert.deepEqual(elements(tree, node => node.tagName === 'h4').map(node => attribute(node, 'id')), ['headers', 'headers-2']);
+  assert.deepEqual(elements(tree, node => node.tagName === 'a').map(node => attribute(node, 'href')), ['#headers', '#headers']);
+});
+
+test('the generated API hook reserves later authored IDs and leaves other pages intact', t => {
+  const dir = fs.mkdtempSync(path.join(tmpdir(), 'docs-anchors-'));
+  t.after(() => fs.rmSync(dir, {recursive:true, force:true}));
+  const api = path.join(dir, 'api', 'index.html');
+  const outside = path.join(dir, 'index.html');
+  const html = responseHeading.repeat(2) + '<h2 id="headers-2">Headers 2</h2><a href="#headers-2">Authored section</a>';
+  fs.mkdirSync(path.dirname(api));
+  for (const file of [api, outside]) fs.writeFileSync(file, html);
+  openAPIAnchors().hooks['astro:build:generated']({dir:pathToFileURL(dir + path.sep)});
+  const fixed = fs.readFileSync(api, 'utf8');
+  const tree = parseFragment(fixed);
+  assert.deepEqual(elements(tree, node => attribute(node, 'id')).map(node => attribute(node, 'id')),
+    ['headers', 'headers-3', 'headers-2']);
+  assert.deepEqual(elements(tree, node => node.tagName === 'a').map(node => attribute(node, 'href')),
+    ['#headers', '#headers', '#headers-3', '#headers', '#headers-2']);
+  assert.equal(repairHeaderAnchors(fixed), fixed);
+  assert.equal(fs.readFileSync(outside, 'utf8'), html);
 });
 
 test('omitted research sections also omit links to their nested headings',()=>{

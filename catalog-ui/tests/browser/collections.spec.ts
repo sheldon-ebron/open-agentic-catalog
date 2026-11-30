@@ -1,6 +1,6 @@
 import AxeBuilder from "@axe-core/playwright";
 import { test, expect, login, confirmCommand, signOut } from "./fixtures";
-import { agentDocument, publishFixture } from "./published-fixture";
+import { publishLaterAgentVersion, publishFixture } from "./published-fixture";
 import { doubleText } from "./text-layout";
 import type { components } from "../../src/api/schema";
 import { required } from "../required";
@@ -570,53 +570,12 @@ for (const location of ["root", "subpath"]) {
       "GET",
       `/api/v1/collections/${collectionId}`,
     );
-    const version = await catalog.admin<{ revision: { id: string } }>(
-      "POST",
-      `/api/v1/resources/${agent.resource.id}/versions`,
-      {
-        version: "1.1.0",
-        representations: [
-          {
-            role: "primary",
-            mediaType: "application/a2a-agent-card+json",
-            data: { ...agentDocument, version: "1.1.0" },
-          },
-        ],
-      },
-    );
-    const listing = await catalog.admin(
-      "GET",
-      `/api/v1/catalog-listings/${agent.listing.id}`,
-    );
-    const display = await catalog.admin(
-      "POST",
-      `/api/v1/catalog-listings/${agent.listing.id}/revisions`,
-      {
-        versionRevisionId: version.data.revision.id,
-        publisherId: catalog.receipt.publisherId,
-        displayName: "Current finance Agent",
-        description: "A later current release, not copied collection metadata.",
-        visibility: "tenant",
-      },
-      listing.etag,
-    );
-    const submission = await catalog.admin<{ id: string }>(
-      "POST",
-      `/api/v1/catalog-listings/${agent.listing.id}/submissions`,
-      {},
-    );
-    await catalog.admin(
-      "POST",
-      `/api/v1/review-submissions/${submission.data.id}:approve`,
-      { reason: "Review collection release-following fixture" },
-      submission.etag,
-      "local-reviewer",
-    );
-    const publication = await catalog.admin<{ release: { id: string } }>(
-      "POST",
-      `/api/v1/catalog-listings/${agent.listing.id}:publish`,
-      { submissionId: submission.data.id },
-      display.etag,
+    const currentRelease = await publishLaterAgentVersion(
+      catalog,
+      agent.resource.id,
+      agent.listing.id,
+      "1.1.0",
+      "Current finance Agent",
     );
     const currentCollection = await catalog.admin<{ revision: number }>(
       "GET",
@@ -630,7 +589,7 @@ for (const location of ["root", "subpath"]) {
       page.getByRole("link", { name: "Current finance Agent", exact: true }),
     ).toHaveAttribute(
       "href",
-      `${catalog.basePath}/catalog/${publication.data.release.id}`,
+      `${catalog.basePath}/catalog/${currentRelease.id}`,
     );
     // Ordinary readers can browse; the collection does not grant management.
     await signOut(page);

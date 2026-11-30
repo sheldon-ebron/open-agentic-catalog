@@ -11,12 +11,18 @@ import { a2aPeer } from "../../../test/vscode/a2a-peer.mjs";
 const { a2aPlan, a2aSettings, A2AConversation, a2aClient } = await import(
   process.env.CATALOG_VSCODE_LIB
 );
-const make = (card, settings, headers = {}, changed = () => {}) => {
+const make = (
+  card,
+  settings,
+  headers = {},
+  changed = () => {},
+  authorize = async () => {},
+) => {
   const plan = a2aPlan(Buffer.from(JSON.stringify(card)), settings);
   return new A2AConversation(
     plan,
     a2aClient(plan, plan.interfaces[0], settings, headers),
-    async () => {},
+    authorize,
     () => {},
     changed,
   );
@@ -466,28 +472,50 @@ test("Real HTTP/SSE boundaries: direct Messages, no redirects, byte/type/identit
   }
 });
 
-test("real terminal A2A streams close without peer EOF and discard queued post-terminal artifacts", async (t) => {
+test("real terminal A2A streams close without peer EOF and prevent a pending cancel from reaching the peer", async (t) => {
   const requests = [],
-    closed = Promise.withResolvers();
+    closed = Promise.withResolvers(),
+    working = Promise.withResolvers(),
+    authorizing = Promise.withResolvers(),
+    allowCancel = Promise.withResolvers();
   let responseEnded = false;
   const server = createServer(async (req, res) => {
     let body = "";
     for await (const chunk of req) body += chunk;
     const request = JSON.parse(body);
     requests.push({ method: request.method, headers: req.headers });
+    if (request.method === "CancelTask") {
+      res.writeHead(200, { "content-type": "application/json" });
+      res.end(
+        JSON.stringify({
+          jsonrpc: "2.0",
+          id: request.id,
+          error: {
+            code: -32002,
+            message: "Task cannot be canceled",
+          },
+        }),
+      );
+      return;
+    }
     res.once("finish", () => {
       responseEnded = true;
     });
     res.once("close", closed.resolve);
     res.writeHead(200, { "content-type": "text/event-stream" });
-    const results = [
-      {
+    const frame = (result) =>
+      `data: ${JSON.stringify({ jsonrpc: "2.0", id: request.id, result })}\n\n`;
+    res.write(
+      frame({
         task: {
           id: "terminal-task",
           contextId: "terminal-context",
           status: { state: "TASK_STATE_WORKING" },
         },
-      },
+      }),
+    );
+    await authorizing.promise;
+    const results = [
       {
         artifactUpdate: {
           taskId: "terminal-task",
@@ -519,14 +547,7 @@ test("real terminal A2A streams close without peer EOF and discard queued post-t
         },
       },
     ];
-    const bytes = Buffer.from(
-      results
-        .map(
-          (result) =>
-            `data: ${JSON.stringify({ jsonrpc: "2.0", id: request.id, result })}\n\n`,
-        )
-        .join(""),
-    );
+    const bytes = Buffer.from(results.map(frame).join(""));
     const boundary = bytes.indexOf(Buffer.from("é")) + 1;
     // Split real response writes; Fetch may choose another reader chunk layout.
     res.write(bytes.subarray(0, boundary));
@@ -546,12 +567,29 @@ test("real terminal A2A streams close without peer EOF and discard queued post-t
       streamTimeoutMs: 5000,
     }),
     { "X-Target-Key": "owned-lifecycle-credential" },
+    () => {
+      if (c.state.task && c.state.status === "working") working.resolve();
+    },
+    async () => {
+      if (c.state.task) {
+        authorizing.resolve();
+        await allowCancel.promise;
+      }
+    },
   );
-  t.after(() => c.disconnect(true));
-  await within(
-    c.send("complete without EOF", true),
-    "terminal stream waited for EOF",
+  t.after(() => {
+    authorizing.resolve();
+    allowCancel.resolve();
+    c.disconnect(true);
+  });
+  const send = c.send("complete without EOF", true);
+  await fixtureWait(working.promise, "working streamed task", send);
+  const cancel = c.cancel().then(
+    () => undefined,
+    (e) => e.code,
   );
+  await fixtureWait(authorizing.promise, "cancel authorization", cancel);
+  await within(send, "terminal stream waited for EOF");
   await within(
     closed.promise,
     "terminal stream did not close its HTTP response",
@@ -561,6 +599,8 @@ test("real terminal A2A streams close without peer EOF and discard queued post-t
   assert.equal(c.state.uncertain, false);
   assert.equal(c.state.busy, false);
   assert.equal(c.state.error, undefined);
+  allowCancel.resolve();
+  const outcome = await within(cancel, "pending cancellation did not settle");
   assert.deepEqual(c.state.artifacts, [
     { id: "answer", name: "Visible answer", parts: ["Café 😀"], last: true },
   ]);
@@ -569,6 +609,11 @@ test("real terminal A2A streams close without peer EOF and discard queued post-t
     requests.map(({ method }) => method),
     ["SendStreamingMessage"],
   );
+  assert.equal(outcome, "a2a_cancel_unavailable");
+  assert.equal(c.state.task, "terminal-task");
+  assert.equal(c.state.status, "completed");
+  assert.equal(c.state.busy, false);
+  assert.equal(c.state.uncertain, false);
   assert.equal(
     requests[0].headers["x-target-key"],
     "owned-lifecycle-credential",

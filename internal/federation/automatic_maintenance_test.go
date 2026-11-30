@@ -7,7 +7,6 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
-	"github.com/open-agentic-catalog/open-agentic-catalog/test/identityfixture"
 	"net/http"
 	"net/url"
 	"slices"
@@ -24,6 +23,8 @@ import (
 	"github.com/open-agentic-catalog/open-agentic-catalog/internal/platform/clock"
 	"github.com/open-agentic-catalog/open-agentic-catalog/internal/platform/fetcher"
 	"github.com/open-agentic-catalog/open-agentic-catalog/internal/platform/id"
+	"github.com/open-agentic-catalog/open-agentic-catalog/internal/standards"
+	"github.com/open-agentic-catalog/open-agentic-catalog/test/identityfixture"
 )
 
 type automaticFetcher struct {
@@ -778,10 +779,10 @@ func TestSyncRunBoundsRemoteContextReuseAndCardinality(t *testing.T) {
 	cachedURL := "https://contexts.example/cached"
 	cachedRun := newSyncRun(Source{ID: "source"})
 	cachedRun.decodedBytes = maxSyncDecodedBytes
-	cachedRun.contexts[cachedURL] = contextResult{body: []byte(`{}`), digest: "sha256:" + strings.Repeat("a", 64)}
+	cachedRun.contexts[cachedURL] = contextResult{document: standards.ContextDocument{Body: []byte(`{}`)}, digest: "sha256:" + strings.Repeat("a", 64)}
 	cachedContext := context.WithValue(context.Background(), syncRunContextKey{}, cachedRun)
-	if body, digest, fetchErr := manager.fetchContext(cachedContext, sourceAccess{}, cachedURL); len(body) != 0 || digest != "" || catalog.ErrorCodeOf(fetchErr) != catalog.CodeDependencyUnavailable || !cachedRun.partial {
-		t.Fatalf("cached context overflow = body %q, digest %q, partial %t, err %v", body, digest, cachedRun.partial, fetchErr)
+	if result := manager.fetchContext(cachedContext, sourceAccess{}, cachedURL); len(result.document.Body) != 0 || result.digest != "" || catalog.ErrorCodeOf(result.err) != catalog.CodeDependencyUnavailable || !cachedRun.partial {
+		t.Fatalf("cached context overflow = body %q, digest %q, partial %t, err %v", result.document.Body, result.digest, cachedRun.partial, result.err)
 	}
 
 	cardinalityRun := newSyncRun(Source{ID: "source"})
@@ -789,8 +790,8 @@ func TestSyncRunBoundsRemoteContextReuseAndCardinality(t *testing.T) {
 		cardinalityRun.contexts[fmt.Sprintf("https://contexts.example/%d", index)] = contextResult{}
 	}
 	cardinalityContext := context.WithValue(context.Background(), syncRunContextKey{}, cardinalityRun)
-	if body, digest, fetchErr := manager.fetchContext(cardinalityContext, sourceAccess{}, "https://contexts.example/overflow"); len(body) != 0 || digest != "" || catalog.ErrorCodeOf(fetchErr) != catalog.CodeDependencyUnavailable || !cardinalityRun.partial {
-		t.Fatalf("context cardinality overflow = body %q, digest %q, partial %t, err %v", body, digest, cardinalityRun.partial, fetchErr)
+	if result := manager.fetchContext(cardinalityContext, sourceAccess{}, "https://contexts.example/overflow"); len(result.document.Body) != 0 || result.digest != "" || catalog.ErrorCodeOf(result.err) != catalog.CodeDependencyUnavailable || !cardinalityRun.partial {
+		t.Fatalf("context cardinality overflow = body %q, digest %q, partial %t, err %v", result.document.Body, result.digest, cardinalityRun.partial, result.err)
 	}
 }
 
@@ -1433,6 +1434,46 @@ func TestRegistryListPartialRunPreservesLastCompleteView(t *testing.T) {
 			retained, err := store.GetSource(ctx, source.TenantID, source.ID)
 			if err != nil || retained.LastCompleteSnapshotID != complete.ID {
 				t.Fatalf("failed pagination changed complete snapshot pointer: %q, %v", retained.LastCompleteSnapshotID, err)
+			}
+		})
+	}
+}
+
+func TestRegistrySyncDiscardsResponseDeliveredAfterCancellation(t *testing.T) {
+	const emptyPage = `{"items":[],"total":0}`
+	for _, tc := range []struct{ name, body string }{
+		{"valid page", emptyPage},
+		{"empty response", ""},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			outbound := &automaticFetcher{}
+			store, manager, ctx, source, _ := automaticRegistryManager(t, outbound)
+			retryCtx, cancel := context.WithCancel(ctx)
+			defer cancel()
+			outbound.fetch = func(_ fetcher.Request, call int) (fetcher.Result, error) {
+				body := emptyPage
+				if call == 2 {
+					cancel()
+					body = tc.body
+				}
+				return fetcher.Result{Status: http.StatusOK, MediaType: "application/json", Body: []byte(body)}, nil
+			}
+			complete, err := manager.Sync(ctx, source.ID)
+			if err != nil || complete.State != SnapshotComplete {
+				t.Fatalf("initial sync = %s, %v", complete.State, err)
+			}
+			attempt, err := manager.Sync(retryCtx, source.ID)
+			class, _ := ClassifySyncError(err)
+			if class != SyncFailureCancelled || !errors.Is(err, context.Canceled) || attempt.State != SnapshotFailed {
+				t.Fatalf("cancelled sync = %s, class %s, %v", attempt.State, class, err)
+			}
+			saved, err := store.GetSnapshot(ctx, source.TenantID, attempt.ID)
+			if err != nil || saved.State != SnapshotFailed || saved.ReconcileCurrentView {
+				t.Fatalf("stored cancelled attempt = %+v, %v", saved, err)
+			}
+			retained, err := store.GetSource(ctx, source.TenantID, source.ID)
+			if err != nil || retained.LastCompleteSnapshotID != complete.ID || retained.Status != SourceActive {
+				t.Fatalf("source after cancellation = %+v, %v", retained, err)
 			}
 		})
 	}

@@ -162,6 +162,14 @@ func TestReceiverPostgresAndProcess(t *testing.T) {
 	if _, err := runCommand("init"); err != nil {
 		t.Fatal("receiver init failed")
 	}
+	if _, err := runCommand("render"); err != nil {
+		t.Fatal("render after init", err)
+	}
+	fresh, err := reports.ReadFile("report.json")
+	if err != nil {
+		t.Fatal(err)
+	}
+	requireReportJSON(t, fresh, `{"lastSuccessfulObservation":null,"capacityLossCount":0,"deliveryLossCount":0}`)
 	if err := s.bind(ctx, testTenant, testHost, catalog.URL); err != nil {
 		t.Fatal(err)
 	}
@@ -342,6 +350,34 @@ func TestReceiverPostgresAndProcess(t *testing.T) {
 	}
 	setAPI(503, `{"unavailable":true}`)
 	raw := eventBytes("publication.activated")
+	badTime := bytes.Replace(raw, []byte(testTime.Format(time.RFC3339)), []byte("2026-10-25T12:00:00+00:60"), 1)
+	if code, err := post(origin, badTime, 1, testSecret); err != nil || code != http.StatusBadRequest {
+		t.Fatalf("signed event with invalid time: HTTP %d, error %v", code, err)
+	}
+	expectEmptyInbox := func() {
+		t.Helper()
+		var n int
+		if err := pool.QueryRow(ctx, "SELECT count(*) FROM publication_receiver_inbox").Scan(&n); err != nil || n != 0 {
+			t.Fatalf("expected empty inbox after refused admission, rows %d, error %v", n, err)
+		}
+	}
+	expectEmptyInbox()
+	// Hold the admission lock through a valid retry. The handler's storage
+	// deadline must expire before it can acknowledge or commit the receipt.
+	if err := pgx.BeginFunc(ctx, pool, func(tx pgx.Tx) error {
+		if _, err := tx.Exec(ctx, "SELECT pg_advisory_xact_lock($1)", admissionLock); err != nil {
+			return err
+		}
+		code, err := post(origin, raw, 1, testSecret)
+		if err == nil && code != http.StatusServiceUnavailable {
+			t.Errorf("blocked admission returned HTTP %d", code)
+		}
+		return err
+	}); err != nil {
+		t.Fatal("blocked admission", err)
+	}
+	expectEmptyInbox()
+	prior := readSaved().LastSuccessful
 	// Lose only the acknowledgement after the real receiver commits.
 	proxy := httptest.NewTLSServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		data, err := io.ReadAll(io.LimitReader(r.Body, 256<<10))
@@ -389,7 +425,7 @@ func TestReceiverPostgresAndProcess(t *testing.T) {
 	}
 	wait("failed refresh retained historical report", func() bool {
 		v := readSaved()
-		return v.RefreshFailure != "" && v.LastSuccessful.Active.Generation == 9 && pendingCount() == 1
+		return v.RefreshFailure == "catalog_read_failed" && reflect.DeepEqual(v.LastSuccessful, prior) && pendingCount() == 1
 	})
 	expectedTrigger := Event{ID: testID, Source: eventSource + testTenant, Action: "publication.activated", TargetID: testTarget, Digest: "sha256:" + strings.Repeat("a", 64)}
 	assertPendingTrigger := func() {
@@ -399,6 +435,26 @@ func TestReceiverPostgresAndProcess(t *testing.T) {
 			t.Fatal("accepted pending event identity or trigger context changed", err)
 		}
 	}
+	assertPendingTrigger()
+	setAPI(200, strings.Replace(activePage(2), "10:00:00Z", "10:00:00+00:60", 1))
+	wait("invalid snapshot time recorded without replacing the last observation", func() bool {
+		v := readSaved()
+		if !reflect.DeepEqual(v.LastSuccessful, prior) {
+			t.Fatal("invalid snapshot time changed the stored observation")
+		}
+		if v.RefreshFailure != "invalid_catalog_response" {
+			return false
+		}
+		file, err := reports.ReadFile("report.json")
+		if err != nil {
+			t.Fatal(err)
+		}
+		var rendered Saved
+		if err := json.Unmarshal(file, &rendered); err != nil {
+			t.Fatal(err)
+		}
+		return rendered.RefreshFailure == v.RefreshFailure && reflect.DeepEqual(rendered.LastSuccessful, prior)
+	})
 	assertPendingTrigger()
 	// The failure above leaves a known accepted event pending. Kill only this
 	// owned process, then prove a fresh process can acquire the session lock and
@@ -435,7 +491,7 @@ func TestReceiverPostgresAndProcess(t *testing.T) {
 	if err := s.Accept(ctx, Event{Source: eventSource + testTenant, ID: "new", Action: "publication.activated"}, time.Now()); !errors.Is(err, errFull) {
 		t.Fatal("retention removed pending work")
 	}
-	setAPI(200, activePage(2))
+	setAPI(200, strings.Replace(activePage(2), "10:00:00Z", "10:00:00.125-09:30", 1))
 	// The Catalog is readable again. A receiver with broken inbound TLS must
 	// leave recovery to the next process that can actually serve webhooks.
 	savedBeforeTLS := readSaved()
@@ -467,7 +523,9 @@ func TestReceiverPostgresAndProcess(t *testing.T) {
 	startProcess()
 	wait("restart refresh from current rollback state", func() bool {
 		v := readSaved()
-		return pendingCount() == 0 && v.LastSuccessful.Active != nil && v.LastSuccessful.Active.Generation == 2 && v.LastSuccessful.Trigger != nil && *v.LastSuccessful.Trigger == expectedTrigger
+		return pendingCount() == 0 && v.RefreshFailure == "" && v.LastSuccessful != nil && v.LastSuccessful.Active != nil && v.LastSuccessful.Active.Generation == 2 &&
+			v.LastSuccessful.Active.CreatedAt.UTC().Format(time.RFC3339Nano) == "2026-10-25T19:30:00.125Z" &&
+			v.LastSuccessful.Trigger != nil && *v.LastSuccessful.Trigger == expectedTrigger
 	})
 	// The retained receipt still fills the only slot. A late duplicate gets
 	// the same acknowledgement without reopening work or refreshing the report.

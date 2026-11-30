@@ -15,6 +15,7 @@ import (
 	"github.com/open-agentic-catalog/open-agentic-catalog/internal/platform/clock"
 	"github.com/open-agentic-catalog/open-agentic-catalog/internal/platform/fetcher"
 	"github.com/open-agentic-catalog/open-agentic-catalog/internal/platform/id"
+	"github.com/open-agentic-catalog/open-agentic-catalog/internal/standards"
 )
 
 func TestFederationDocumentParsingPreservesInvalidEvidenceSafely(t *testing.T) {
@@ -79,12 +80,12 @@ func TestFederationManagerFetchesRemoteJSONLDContextsThroughItsBoundary(t *testi
 	document := []byte(`{"entries":[{"@context":"` + contextURL + `","identifier":"urn:air:remote.example:default:item","label":"Item","artifactType":"application/json","artifactUrl":"https://example.com/item","representativeQueries":["Find item resources","Show item resources"]}]}`)
 	contextBody := `{"@context":{"@version":1.1,"label":"https://agenticresourcediscovery.org/ns#displayName","artifactType":"https://agenticresourcediscovery.org/ns#mediaType","artifactUrl":{"@id":"https://agenticresourcediscovery.org/ns#url","@type":"@id"}}}`
 	contextCalls := 0
-	direct, err := parseDocumentWithContextInputs(document, "application/ard+json", func(uri string) ([]byte, string, error) {
+	direct, err := parseDocumentWithContextInputs(document, "application/ard+json", func(uri string) contextResult {
 		contextCalls++
 		if uri != contextURL {
-			return nil, "", errors.New("unexpected context URL")
+			return contextResult{err: errors.New("unexpected context URL")}
 		}
-		return []byte(contextBody), "", nil
+		return contextResult{document: standards.ContextDocument{Body: []byte(contextBody)}}
 	})
 	if err != nil || contextCalls != 1 || len(direct.entries) != 1 || direct.entries[0].DisplayName != "Item" || direct.entries[0].Type != "application/json" || direct.entries[0].URL != "https://example.com/item" {
 		t.Fatalf("direct context parsing = %#v, calls=%d, %v", direct, contextCalls, err)

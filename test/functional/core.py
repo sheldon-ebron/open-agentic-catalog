@@ -904,6 +904,10 @@ def verify_checkpoint(base):
 
 def run(base, run_id, with_source=False):
     api, other = Client(base, "local-admin"), Client(base, "other-tenant-admin")
+    capabilities, _ = api.request("GET", "/api/v1/capabilities")
+    assert capabilities["optionalCapabilities"]["serviceActivity"] == "disabled"
+    problem, _ = api.request("GET", "/api/v1/service-activity", expected=(404,))
+    assert problem["code"] == "NOT_FOUND"
     public, reviewer = Client(base), Client(base, "local-reviewer")
     values = browse(api, other, run_id)
     observed_reads(api, public, values)

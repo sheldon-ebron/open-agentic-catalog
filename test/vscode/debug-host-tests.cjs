@@ -22,7 +22,7 @@ exports.run = async () => {
   const helpResult = join(work, "source-help.json");
   await writeFile(
     join(trigger, "index.cjs"),
-    `exports.activate=()=>{void(async()=>{const fs=require('node:fs');try{while(!fs.existsSync(${JSON.stringify(ready)}))await new Promise(r=>setTimeout(r,50));const vscode=require('vscode');await vscode.commands.executeCommand('openAgenticCatalog.open');await vscode.commands.executeCommand('openAgenticCatalog.help','start');process.env.CATALOG_VSCODE_DEBUG_DIR=${JSON.stringify(join(work, "user"))};await require(${JSON.stringify(join(__dirname, "help-host-tests.cjs"))}).verify();if(!vscode.window.tabGroups.all.some(g=>g.tabs.some(t=>t.label.includes('README.md'))))throw Error('Source Help tab missing');fs.writeFileSync(${JSON.stringify(helpResult)},JSON.stringify({passed:true}));}catch(e){fs.writeFileSync(${JSON.stringify(helpResult)},JSON.stringify({passed:false,error:String(e.stack??e)}));}})();};`,
+    `exports.activate=()=>{void(async()=>{const fs=require('node:fs');try{while(!fs.existsSync(${JSON.stringify(ready)}))await new Promise(r=>setTimeout(r,50));const vscode=require('vscode');await vscode.commands.executeCommand('openAgenticCatalog.open');process.env.CATALOG_VSCODE_DEBUG_DIR=${JSON.stringify(join(work, "user"))};await require(${JSON.stringify(join(__dirname, "help-host-tests.cjs"))}).verify();if(!vscode.window.tabGroups.all.some(g=>g.tabs.some(t=>t.label.includes('README.md'))))throw Error('Source Help tab missing');fs.writeFileSync(${JSON.stringify(helpResult)},JSON.stringify({passed:true}));}catch(e){fs.writeFileSync(${JSON.stringify(helpResult)},JSON.stringify({passed:false,error:String(e.stack??e)}));}})();};`,
   );
 
   const configuration = JSON.parse(
@@ -68,15 +68,16 @@ exports.run = async () => {
     sessions.push(value);
     if (value.name === "Catalog source-map qualification") session = value;
   });
-  async function until(predicate) {
-    const deadline = performance.now() + 20000;
+  async function until(predicate, timeout = 20000, stage = "Source-map debug") {
+    const deadline = performance.now() + timeout;
     while (performance.now() < deadline) {
       const result = await predicate();
       if (result) return result;
       await new Promise((resolve) => setTimeout(resolve, 50));
     }
     throw new Error(
-      "Source-map debug deadline: " +
+      stage +
+        " deadline: " +
         JSON.stringify(
           messages
             .filter(
@@ -232,13 +233,26 @@ exports.run = async () => {
     await session.customRequest("continue", {
       threadId: stopped.body.threadId,
     });
-    const help = await until(async () => {
-      try {
-        return JSON.parse(await readFile(helpResult, "utf8"));
-      } catch {
-        return undefined;
-      }
-    });
+    // The child checks seven Help topics, anchors and four inline images.
+    // Its renderer bounds each interaction. Allow the whole journey to finish.
+    const help = await until(
+      async () => {
+        try {
+          return JSON.parse(await readFile(helpResult, "utf8"));
+        } catch (error) {
+          if (error.code !== "ENOENT" && !(error instanceof SyntaxError))
+            throw error;
+          if (child.exitCode !== null || child.signalCode !== null)
+            throw new Error(
+              "Development editor exited without a complete Help result",
+              { cause: error },
+            );
+          return undefined;
+        }
+      },
+      60000,
+      "Development editor Help",
+    );
     assert.equal(help.passed, true, help.error);
     progress("source Help, offline anchors and all four images passed");
   } finally {

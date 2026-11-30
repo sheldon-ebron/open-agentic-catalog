@@ -21,6 +21,7 @@ from uuid import UUID
 import audit
 import authorization_recovery
 import backup_ratings
+from backup_artwork import RecoveryArtwork
 import restore_pages
 from core import exact_record, mutate, records
 from federation import Client, key, observations, snapshot_items, sync, wait_job, wait_until
@@ -232,6 +233,8 @@ class BackupRestore(Journey):
         self.initial_snapshot = initial_job["result"]["snapshotId"]
         self.sync_member, = [entry for entry in observations(self.api, self.source_id)
                              if entry["identifier"] == "urn:air:functional.example:default:one"]
+        self.artwork = RecoveryArtwork(self)
+        self.artwork.seed()
         # Retain one live and one cleared feedback record across the real dump/restore.
         self.feedback_records = []
         for terminal in (False, True):
@@ -671,6 +674,7 @@ class BackupRestore(Journey):
         assert replay == self.replay_value and header(headers, "Idempotency-Replayed") == "true"
         assert header(headers, "ETag") == '"rev-1"'
         assert self.inventory() == before_replay
+        self.artwork.verify_recovered(self.other)
         authorization_recovery.verify(self.api, self.policy)
         self.stopped("postgres", "peer-archives")
         self.verify_retained_inputs()

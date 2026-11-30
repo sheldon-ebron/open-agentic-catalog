@@ -419,6 +419,8 @@ Representation storage follows the actual content contract:
 
 Unknown types can remain external observations without native governance support. Agent Plugins 1.0.0 defines a package directory, not an ARD Plugin media type; `application/agent-plugins+json` is not standardized here.
 
+Indexed ARD normalization resolves nested context references against the retrieved context's final URL, including on cached reads. An invalid root AI Catalog timestamp fails synchronization and preserves the last complete inventory. See the [standards reference](documentation/src/content/docs/reference/standards.mdx#ai-catalog-documents) for accepted timestamp, identity and attestation declarations.
+
 AI Catalog namespace validation preserves AIR-only entry trust binding. Both public levels accept two-label reverse-DNS keys and supported absolute URIs, while rejecting literal whitespace/control characters. ARD validation, pinned profiles and exact source evidence remain unchanged.
 
 ## PostgreSQL, transactions and migrations

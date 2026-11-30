@@ -25,6 +25,7 @@ export function coveragePlugin(directory, ui = process.cwd()) {
   if (!directory) return [];
   const files = coverageSourceFiles(ui);
   const inputs = {};
+  const sources = {};
   const hash = createHash("sha256");
   for (const name of [
     ...files,
@@ -33,13 +34,13 @@ export function coveragePlugin(directory, ui = process.cwd()) {
     "scripts/e2e-instrument.mjs",
   ]) {
     const bytes = readFileSync(resolve(ui, name));
+    if (name.startsWith("src/")) sources[name] = bytes.toString("utf8");
     inputs[name] = createHash("sha256").update(bytes).digest("hex");
     hash.update(name).update(bytes);
   }
   const build = hash.digest("hex");
   const code = new Map();
   const inventory = {};
-  const sources = {};
   for (const name of files) {
     const instrumenter = createInstrumenter({
       esModules: true,
@@ -49,7 +50,6 @@ export function coveragePlugin(directory, ui = process.cwd()) {
       produceSourceMap: true,
       compact: false,
     });
-    sources[name] = readFileSync(resolve(ui, name), "utf8");
     code.set(name, {
       code:
         instrumenter.instrumentSync(sources[name], name) +

@@ -5,30 +5,41 @@ import { fileURLToPath } from 'node:url';
 import { parse, serialize } from 'parse5';
 import { walk } from './site.mjs';
 
-// starlight-openapi 0.26.2 emits the same "headers" heading ID for every
+// The pinned starlight-openapi renderer emits the same "headers" ID for every
 // response. Keep the first deep link and disambiguate subsequent headings and
 // their own permalink. This narrow output fix runs before Pagefind indexing.
 export function repairHeaderAnchors(input) {
   const tree = parse(input);
-  let count = 0;
-  // visit renames repeated headings in document order, retaining the first deep link.
+  const used = new Set();
+  const headings = [];
+  const attr = (node, name) => node?.attrs?.find(item => item.name === name);
+  const hasClass = (node, name) => attr(node, 'class')?.value.split(/\s+/).includes(name);
   function visit(node) {
-    const id = node.attrs?.find(a=>a.name === 'id');
-    if (id?.value === 'headers' && /^h[1-6]$/.test(node.tagName)) {
-      count++;
-      if (count > 1) {
-        id.value = `headers-${count}`;
-        const update = child => {
-          for (const attr of child.attrs??[]) if (attr.name === 'href' && attr.value === '#headers') attr.value = '#' + id.value;
-          child.childNodes?.forEach(update);
-        };
-        update(node.parentNode);
-      }
+    const id = attr(node, 'id');
+    if (id) used.add(id.value);
+    if (id?.value === 'headers' && /^h[1-6]$/.test(node.tagName) && hasClass(node, 'sl-openapi-heading')) {
+      const parent = node.parentNode;
+      const section = hasClass(parent, 'sl-heading-wrapper') ? parent.parentNode : parent;
+      if (hasClass(section, 'sl-openapi-section') && hasClass(section.parentNode, 'sl-openapi-section-post-panel')) headings.push(node);
     }
     node.childNodes?.forEach(visit);
   }
   visit(tree);
-  return count > 1 ? serialize(tree) : input;
+  if (headings.length < 2) return input;
+  let suffix = 2;
+  for (const heading of headings.slice(1)) {
+    while (used.has('headers-' + suffix)) suffix++;
+    const id = 'headers-' + suffix++;
+    attr(heading, 'id').value = id;
+    const wrapper = heading.parentNode;
+    if (hasClass(wrapper, 'sl-heading-wrapper')) {
+      const siblings = wrapper.childNodes.filter(child => child.tagName);
+      const link = siblings[siblings.indexOf(heading) + 1];
+      const href = attr(link, 'href');
+      if (link?.tagName === 'a' && hasClass(link, 'sl-anchor-link') && href?.value === '#headers') href.value = '#' + id;
+    }
+  }
+  return serialize(tree);
 }
 
 // openAPIAnchors installs the repair at Astro's generated-output hook so search

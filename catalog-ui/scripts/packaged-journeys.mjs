@@ -32,6 +32,7 @@ async function chooseNamedOption(select, name) {
 /** Exercise persisted source, governance and webhook workflows against the invocation-owned stack. */
 export async function packagedJourneys({
   page,
+  orderAgent,
   origin,
   fixtureRequest,
   remoteSearch,
@@ -2882,6 +2883,7 @@ export async function packagedJourneys({
   phase("compose-independent-publication");
   await publicationJourney({
     page,
+    orderAgent,
     origin,
     network,
     visit,
@@ -3309,6 +3311,7 @@ async function alternateSourceArtworkJourney({
 // cookies are tested separately at both paths, not with duplicate mutations.
 async function publicationJourney({
   page,
+  orderAgent,
   origin,
   network,
   visit,
@@ -3499,6 +3502,27 @@ async function publicationJourney({
   // Use the genuinely published Listing to qualify browser filters through
   // the packaged UI/API and real PostgreSQL, without response mocking.
   await login("local-reader");
+  const request = browserControlRequest(page, origin);
+  expect(orderAgent).toMatchObject({
+    identifier: "urn:air:demo.catalog.example.com:demo:order-agent",
+    releaseId: expect.any(String),
+  });
+  const retiredFollow = await followPackagedListing(
+    request,
+    retiredReleaseId,
+    identifier,
+    "Publication under review",
+  );
+  const currentFollow = await followPackagedListing(
+    request,
+    orderAgent.releaseId,
+    orderAgent.identifier,
+    "Order Agent updates",
+  );
+  expect(currentFollow.item.data.listingId).not.toBe(
+    retiredFollow.item.data.listingId,
+  );
+  expect(currentFollow.item.data.id).not.toBe(retiredFollow.item.data.id);
   await visit("/catalog");
   await button("Filters").click();
   await field("License declaration").fill("Apache-2.0");
@@ -3787,9 +3811,133 @@ async function publicationJourney({
   await expect(
     page.getByRole("heading", { name: "Release", exact: true }),
   ).toBeVisible();
+  await login("local-reader");
+  await checkFollowedListings(
+    page,
+    origin,
+    request,
+    retiredFollow,
+    currentFollow,
+  );
   console.log(
     "Packaged withdrawal preview, both-audience retirement and explicit replacement publication passed",
   );
+}
+
+async function followPackagedListing(request, releaseId, identifier, label) {
+  const record = await request("GET", "/api/v1/catalog/resources/" + releaseId);
+  expect(record.status).toBe(200);
+  expect(record.data.resource.canonicalIdentifier).toBe(identifier);
+  expect(record.data.release).toMatchObject({
+    id: releaseId,
+    state: "published",
+  });
+  const observed = { releaseId, revision: record.data.release.revision };
+  expect(observed.revision).toBeGreaterThan(0);
+  const input = { type: "follow", label, listingId: record.data.listing.id };
+  const path = "/api/v1/personal/items";
+  const saved = await request("POST", path, { ...input, observed });
+  expect(saved.status).toBe(201);
+  expect(saved.data.id).toMatch(/^[0-9a-f-]{36}$/);
+  const itemPath = path + "/" + saved.data.id;
+  const item = await request("GET", itemPath);
+  expect(item.status).toBe(200);
+  expect(item.data).toMatchObject({ ...input, id: saved.data.id, revision: 1 });
+  expect(item.etag).toBeTruthy();
+  const resolution = await request("POST", itemPath + "/resolve", {});
+  expect(resolution.status).toBe(200);
+  const available = {
+    status: "available",
+    change: "unchanged",
+    current: observed,
+  };
+  expect(resolution.data).toEqual(available);
+  return { item, itemPath, available };
+}
+
+async function checkFollowedListings(page, origin, request, retired, current) {
+  const library = origin + "/saved-items";
+  const items = origin + "/_catalog/api/v1/personal/items";
+  const calls = [];
+  const observe = (req) => {
+    const url = new URL(req.url());
+    const path = url.origin + url.pathname;
+    if (
+      (path === items || path.startsWith(items + "/")) &&
+      !["GET", "HEAD"].includes(req.method())
+    )
+      calls.push(req);
+  };
+  page.on("request", observe);
+  try {
+    await page.goto(library);
+    await page
+      .getByRole("combobox", { name: "Saved item type", exact: true })
+      .selectOption("follow");
+    const filtered = page.waitForResponse((reply) => {
+      const url = new URL(reply.url());
+      return (
+        reply.request().method() === "GET" &&
+        url.origin + url.pathname === items &&
+        url.searchParams.get("type") === "follow"
+      );
+    });
+    await page
+      .getByRole("button", { name: "Apply saved item filters" })
+      .click();
+    const list = await filtered;
+    expect(list.status()).toBe(200);
+    const ids = [retired.item.data.id, current.item.data.id].sort();
+    expect((await list.json()).items.map((item) => item.id).sort()).toEqual(
+      ids,
+    );
+    const table = page.getByRole("region", { name: "Saved library results" });
+    for (const { item } of [retired, current]) {
+      await expect(
+        table.getByRole("link", { name: item.data.label, exact: true }),
+      ).toHaveAttribute("href", new URL(library).pathname + "/" + item.data.id);
+    }
+    const status = page.getByRole("region", {
+      name: "Followed Listings",
+      exact: true,
+    });
+    expect(calls).toHaveLength(0);
+    await status
+      .getByRole("button", { name: "Check followed Listings on this page" })
+      .click();
+    await expect(status.getByRole("listitem")).toHaveCount(2);
+    for (const [follow, outcome, message] of [
+      [retired, { status: "unavailable" }, "Unavailable"],
+      [current, current.available, "No change since acknowledgement"],
+    ]) {
+      const { id, label } = follow.item.data;
+      const href = new URL(library).pathname + "/" + id;
+      const row = status
+        .getByRole("listitem")
+        .filter({ has: page.getByRole("link", { name: label, exact: true }) });
+      await expect(row.getByRole("link")).toHaveAttribute("href", href);
+      await expect(row).toHaveText(label + " · " + message, {
+        useInnerText: true,
+      });
+      const matches = calls.filter(
+        (req) =>
+          req.method() === "POST" &&
+          req.url() === items + "/" + id + "/resolve",
+      );
+      expect(matches).toHaveLength(1);
+      expect(matches[0].postDataJSON()).toEqual({});
+      const resolved = await matches[0].response();
+      expect(resolved.status()).toBe(200);
+      expect(await resolved.json()).toEqual(outcome);
+      const stored = await request("GET", follow.itemPath);
+      expect(stored.status).toBe(200);
+      expect(stored.etag).toBe(follow.item.etag);
+      expect(stored.data).toEqual(follow.item.data);
+    }
+    expect(calls).toHaveLength(2);
+  } finally {
+    page.off("request", observe);
+  }
 }
 
 // Compare the two publications as the publisher, through the same mounted UI.
@@ -3932,24 +4080,8 @@ async function compareWithdrawnRelease({
   );
 }
 
-// One persisted private-feedback handoff complements the memory-browser and
-// packaged API transition matrices. Only role prerequisites use direct commands.
-export async function privateFeedbackJourney({ page, origin, network, api }) {
-  const button = (name) => page.getByRole("button", { name, exact: true });
-  const field = (name) => page.getByRole("textbox", { name, exact: true });
-  const visit = (path) => page.goto(origin + path);
-  const login = async (alias) => {
-    await page.getByTitle("Account", { exact: true }).click();
-    await button("Sign out").click();
-    await page.locator(`[data-login-alias="${alias}"]`).click();
-    await expect(page.getByTitle("Account", { exact: true })).toBeVisible();
-  };
-  const comment = "Owned packaged feedback <script>inert report</script>";
-  const responseText = "Owned moderator response retained after API restart";
-  const responseParagraph = page
-    .getByText(responseText, { exact: true })
-    .and(page.locator("p"));
-  const request = (method, path, body, etag) =>
+function browserControlRequest(page, origin) {
+  return (method, path, body, etag) =>
     page.evaluate(
       async ({ url, method, body, etag, key }) => {
         const response = await fetch(url, {
@@ -3982,6 +4114,26 @@ export async function privateFeedbackJourney({ page, origin, network, api }) {
         key: method === "GET" ? undefined : randomUUID(),
       },
     );
+}
+
+// One persisted private-feedback handoff complements the memory-browser and
+// packaged API transition matrices. Only role prerequisites use direct commands.
+export async function privateFeedbackJourney({ page, origin, network, api }) {
+  const button = (name) => page.getByRole("button", { name, exact: true });
+  const field = (name) => page.getByRole("textbox", { name, exact: true });
+  const visit = (path) => page.goto(origin + path);
+  const login = async (alias) => {
+    await page.getByTitle("Account", { exact: true }).click();
+    await button("Sign out").click();
+    await page.locator(`[data-login-alias="${alias}"]`).click();
+    await expect(page.getByTitle("Account", { exact: true })).toBeVisible();
+  };
+  const comment = "Owned packaged feedback <script>inert report</script>";
+  const responseText = "Owned moderator response retained after API restart";
+  const responseParagraph = page
+    .getByText(responseText, { exact: true })
+    .and(page.locator("p"));
+  const request = browserControlRequest(page, origin);
   // The existing owner seed publishes this release through governed commands.
   // Select one bounded exact target without depending on another browser journey.
   const targets = await request(

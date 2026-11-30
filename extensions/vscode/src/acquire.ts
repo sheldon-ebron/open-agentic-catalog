@@ -442,7 +442,9 @@ export async function acquireArchive(
       ![
         plan.mediaType,
         "application/octet-stream",
-        plan.mediaType.endsWith("zip") ? "application/zip" : "application/gzip",
+        plan.mediaType.endsWith("+zip")
+          ? "application/zip"
+          : "application/gzip",
       ].includes(
         (response.headers.get("content-type") ?? "")
           .split(";")[0]!

@@ -8,6 +8,7 @@ import (
 	"errors"
 	"fmt"
 	"reflect"
+	"slices"
 	"strings"
 	"testing"
 )
@@ -18,9 +19,9 @@ func TestNormalizeARDEntryPreservesIdentityAndTrust(t *testing.T) {
 	t.Parallel()
 	raw := []byte(`{"@context":"https://agenticresourcediscovery.org/context/v1","@id":"urn:air:example.com:default:item","identifier":"urn:air:example.com:default:item","displayName":"Item","type":"application/json","data":{"sequence":9007199254740993,"nested":{ "z": 2, "a": 1 }},"trustManifest":{"identity":"did:web:example.com","trustSchema":{"future":{"sequence":9007199254740993}},"future":{"@context":"https://never-fetch.example/context","sequence":9007199254740993,"empty":null}}}`)
 	before := bytes.Clone(raw)
-	normalized, err := NormalizeARDEntry(raw, func(uri string) ([]byte, error) {
+	normalized, err := NormalizeARDEntry(raw, func(uri string) (ContextDocument, error) {
 		t.Errorf("embedded base context unexpectedly fetched: %s", uri)
-		return nil, errors.New("unexpected fetch")
+		return ContextDocument{}, errors.New("unexpected fetch")
 	})
 	if err != nil || !bytes.Equal(raw, before) {
 		t.Fatalf("normalization error=%v, input changed=%t", err, !bytes.Equal(raw, before))
@@ -81,15 +82,15 @@ func TestContextLoaderCountsFailedAttempts(t *testing.T) {
 	for _, malformed := range []bool{false, true} {
 		t.Run(fmt.Sprintf("malformed=%t", malformed), func(t *testing.T) {
 			calls := 0
-			loader := &boundedContextLoader{baseContext: base, fetch: func(uri string) ([]byte, error) {
+			loader := &boundedContextLoader{baseContext: base, fetch: func(uri string) (ContextDocument, error) {
 				calls++
 				if uri != fmt.Sprintf("https://contexts.example.com/%d", calls) {
 					t.Fatalf("unexpected context request: %s", uri)
 				}
 				if malformed {
-					return []byte(`{"@context":{},"@context":{}}`), nil
+					return ContextDocument{Body: []byte(`{"@context":{},"@context":{}}`)}, nil
 				}
-				return nil, fetchErr
+				return ContextDocument{}, fetchErr
 			}}
 			if document, err := loader.LoadDocument(ARDBaseContext); err != nil || document == nil {
 				t.Fatalf("pinned context before remote attempts: document=%#v error=%v", document, err)
@@ -110,5 +111,99 @@ func TestContextLoaderCountsFailedAttempts(t *testing.T) {
 				t.Fatalf("fetches=%d, want %d", calls, maxRemoteContexts)
 			}
 		})
+	}
+}
+
+// All remote references are resolved by the same bounded loader. Strings
+// inside native data stay opaque even when they look like context references.
+func TestRetrievedARDContextReferences(t *testing.T) {
+	t.Parallel()
+	const parent = "https://example.org/vocab/root.jsonld"
+	const sibling = "https://example.org/vocab/terms.jsonld"
+	const id = "urn:air:example.com:demo:weather"
+	const entry = `{"@context":"` + parent + `","identifier":"` + id + `","label":"Weather","type":"application/json","data":{"@context":"private.jsonld","value":"terms.jsonld"}}`
+	for _, tc := range []struct{ name, context string }{
+		{"absolute", `"` + sibling + `"`}, {"sibling", `"terms.jsonld"`},
+		{"array", `["./terms.jsonld"]`}, {"import", `{"@import":"terms.jsonld"}`},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			var calls []string
+			raw := []byte(entry)
+			got, err := NormalizeARDEntry(raw, func(uri string) (ContextDocument, error) {
+				calls = append(calls, uri)
+				switch uri {
+				case parent:
+					return ContextDocument{Body: []byte(`{"@context":` + tc.context + `}`)}, nil
+				case sibling:
+					return ContextDocument{Body: []byte(`{"@context":{"label":"https://agenticresourcediscovery.org/ns#displayName"}}`)}, nil
+				default:
+					return ContextDocument{}, fmt.Errorf("unexpected context %q", uri)
+				}
+			})
+			if err != nil || !slices.Equal(calls, []string{parent, sibling}) {
+				t.Fatalf("requests=%v, err=%v", calls, err)
+			}
+			var result struct {
+				Identifier  string            `json:"identifier"`
+				DisplayName string            `json:"displayName"`
+				Data        map[string]string `json:"data"`
+			}
+			if err := json.Unmarshal(got, &result); err != nil || result.Identifier != id || result.DisplayName != "Weather" || result.Data["@context"] != "private.jsonld" || result.Data["value"] != "terms.jsonld" || string(raw) != entry {
+				t.Fatalf("normalized=%s raw=%s err=%v", got, raw, err)
+			}
+		})
+	}
+}
+
+func TestScopedContextUsesRetrievedParentURL(t *testing.T) {
+	t.Parallel()
+	const parent = "https://example.org/root"
+	const child = "https://example.org/vocab/fields"
+	const raw = `{"@context":"https://example.org/root","identifier":"urn:air:example.com:demo:weather","displayName":"Weather","type":"application/json","data":{},"details":{"label":"Storm"}}`
+	got, err := NormalizeARDEntry([]byte(raw), func(uri string) (ContextDocument, error) {
+		switch uri {
+		case parent:
+			return ContextDocument{FinalURL: "https://example.org/vocab/root", Body: []byte(`{"@context":{"details":{"@id":"https://example.org/details","@context":"fields"}}}`)}, nil
+		case child:
+			return ContextDocument{Body: []byte(`{"@context":{"label":"https://example.org/forecast"}}`)}, nil
+		default:
+			return ContextDocument{}, fmt.Errorf("unexpected context %q", uri)
+		}
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	var result map[string]json.RawMessage
+	if err := json.Unmarshal(got, &result); err != nil {
+		t.Fatal(err)
+	}
+	var details map[string]string
+	if err := json.Unmarshal(result["https://example.org/details"], &details); err != nil || details["https://example.org/forecast"] != "Storm" {
+		t.Fatalf("scoped fields=%s err=%v", result["https://example.org/details"], err)
+	}
+}
+
+// Without an absolute base, normalization must fail before dereferencing a sibling.
+func TestRelativeContextRequiresAbsoluteRetrievalURL(t *testing.T) {
+	t.Parallel()
+	for _, tc := range []struct {
+		initial, final string
+		wantCalls      int
+	}{
+		{"terms.jsonld", "", 0},
+		{"https://example.org/root", "relative/redirect", 1},
+	} {
+		calls := 0
+		raw := []byte(fmt.Sprintf(`{"@context":%q,"identifier":"urn:air:example.com:demo:weather","displayName":"Weather","type":"application/json","data":{}}`, tc.initial))
+		got, err := NormalizeARDEntry(raw, func(uri string) (ContextDocument, error) {
+			calls++
+			if uri != tc.initial {
+				t.Fatalf("unexpected context request %q", uri)
+			}
+			return ContextDocument{Body: []byte(`{"@context":"sibling.jsonld"}`), FinalURL: tc.final}, nil
+		})
+		if err == nil || got != nil || calls != tc.wantCalls {
+			t.Errorf("context %q final %q: calls=%d output=%s err=%v", tc.initial, tc.final, calls, got, err)
+		}
 	}
 }

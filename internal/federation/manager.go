@@ -16,7 +16,6 @@ import (
 	"net/url"
 	"slices"
 	"sort"
-	"strconv"
 	"strings"
 	"time"
 	"unicode"
@@ -3348,6 +3347,11 @@ func (m *Manager) fetchWithAccess(ctx context.Context, access sourceAccess, endp
 		}
 		return fetcher.Result{}, err
 	}
+	// The transport can deliver a response concurrently with cancellation.
+	// Stop before its contents influence discovery or retained sync state.
+	if err := ctx.Err(); err != nil {
+		return fetcher.Result{}, err
+	}
 	credentialed := outbound.CredentialBinding != ""
 	if err := m.validateFetchEvidence(result, credentialed); err != nil {
 		access.recordOperationError(err)
@@ -3380,47 +3384,13 @@ func validPolicyDigest(value string) bool {
 	return err == nil
 }
 
-// parseLiveScore accepts mathematical integers in [0,100], including decimal
-// and exponent spellings. Decimal normalization avoids float rounding and
-// unbounded big-number allocation for hostile exponents.
+// parseLiveScore accepts exact JSON integers in the ARD score range.
 func parseLiveScore(raw []byte) (int, bool) {
-	text := strings.TrimSpace(string(raw))
-	var number json.Number
-	if text == "" || text[0] == '"' || json.Unmarshal(raw, &number) != nil || number == "" {
+	score, ok := jsondoc.Uint64(raw)
+	if !ok || score > 100 {
 		return 0, false
 	}
-	mantissa, exponentText, hasExponent := strings.Cut(strings.ToLower(string(number)), "e")
-	negative := strings.HasPrefix(mantissa, "-")
-	mantissa = strings.TrimPrefix(mantissa, "-")
-	whole, fraction, _ := strings.Cut(mantissa, ".")
-	digits := strings.TrimLeft(whole+fraction, "0")
-	if digits == "" {
-		return 0, true
-	}
-	if negative {
-		return 0, false
-	}
-	exponent := 0
-	if hasExponent {
-		var err error
-		exponent, err = strconv.Atoi(exponentText)
-		if err != nil || exponent > len(text)+3 || exponent < -len(text) {
-			return 0, false
-		}
-	}
-	significant := strings.TrimRight(digits, "0")
-	power := exponent - len(fraction) + len(digits) - len(significant)
-	if power < 0 || len(significant)+power > 3 {
-		return 0, false
-	}
-	score, err := strconv.Atoi(significant)
-	if err != nil {
-		return 0, false
-	}
-	for range power {
-		score *= 10
-	}
-	return score, score <= 100
+	return int(score), true
 }
 
 type liveWireResponse struct {
@@ -3622,7 +3592,7 @@ type sourceEntry struct {
 // parseDocumentWithAccess carries the selected source access policy into
 // remote-context normalization.
 func (m *Manager) parseDocumentWithAccess(ctx context.Context, body []byte, mediaType string, access sourceAccess) (parsedDocument, error) {
-	contextFetcher := func(uri string) ([]byte, string, error) {
+	contextFetcher := func(uri string) contextResult {
 		return m.fetchContext(ctx, access, uri)
 	}
 	return parseDocumentWithContextInputs(body, mediaType, contextFetcher)
@@ -3630,7 +3600,7 @@ func (m *Manager) parseDocumentWithAccess(ctx context.Context, body []byte, medi
 
 // parseDocumentWithContextInputs selects the evidenced discovery profile,
 // preserves extensions and binds context-dependent normalization inputs.
-func parseDocumentWithContextInputs(body []byte, mediaType string, contextFetcher func(string) ([]byte, string, error)) (parsedDocument, error) {
+func parseDocumentWithContextInputs(body []byte, mediaType string, contextFetcher func(string) contextResult) (parsedDocument, error) {
 	if err := jsondoc.Validate(body); err != nil {
 		return parsedDocument{}, catalog.E(catalog.CodeInvalidArgument, "source is not an unambiguous ARD or AI Catalog JSON document")
 	}
@@ -3675,12 +3645,12 @@ func parseDocumentWithContextInputs(body []byte, mediaType string, contextFetche
 		if document.sourceType == SourceARDManifest {
 			var entryContextFetcher standards.ContextFetcher
 			if contextFetcher != nil {
-				entryContextFetcher = func(uri string) ([]byte, error) {
-					body, digest, err := contextFetcher(uri)
-					if err == nil && digest != "" {
-						contextInputs[uri] = digest
+				entryContextFetcher = func(uri string) (standards.ContextDocument, error) {
+					fetched := contextFetcher(uri)
+					if fetched.err == nil && fetched.digest != "" {
+						contextInputs[uri] = fetched.digest
 					}
-					return body, err
+					return fetched.document, fetched.err
 				}
 			}
 			normalized, err := standards.NormalizeARDEntry(raw, entryContextFetcher)
