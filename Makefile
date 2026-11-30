@@ -55,6 +55,10 @@ export WORKFLOW_LOCAL_PRODUCT WORKFLOW_LOCAL_SCAN WORKFLOW_LOCAL_RELEASE_CANDIDA
 endif
 
 # Workflow acquisition and validation are explicit, environment-isolated goals.
+ifneq ($(filter release-migration-check release-api-check release-chart-check,$(MAKECMDGOALS)),)
+override CATALOG_ENV_FILE := /dev/null
+endif
+
 ifneq ($(filter workflow-tools-install workflow-check,$(MAKECMDGOALS)),)
 ifneq ($(words $(MAKECMDGOALS)),1)
 $(error Workflow tool targets must run alone)
@@ -997,7 +1001,7 @@ test-unit: ## Run isolated Go units, including Minikube helpers without a cluste
 
 # Keep each owner's imports in its own interpreter. Helm has only functional
 # tests and retains its existing explicit selection.
-PYTHON_UNIT_DIRS := ci clientcompat demo embeddings formal functional hooks interoperability mcp-scanner minikube monitoring packaging performance pgbouncer sdk search-relevance vscode
+PYTHON_UNIT_DIRS := ci clientcompat compatibility demo embeddings formal functional hooks interoperability mcp-scanner minikube monitoring packaging performance pgbouncer sdk search-relevance upgrade vscode
 test-tooling-unit: ## Run isolated Python helper tests in their owning directories
 	@set -eu; test -n "$(PYTHON_UNIT_DIRS)" || { echo "No Python unit owners selected" >&2; exit 1; }; \
 		unit_coverage=$(call shell-quote,$(TOOLING_PYTHON_COVERAGE_DIR)); \
@@ -1727,6 +1731,19 @@ api-diff: ## Report API changes against an explicit absolute API_BASE file
 
 api-breaking-check: ## Fail breaking changes against an explicit absolute API_BASE file
 	node test/validation/runner.mjs breaking
+
+.PHONY: release-migration-check release-api-check release-chart-check
+release-migration-check: ## Compare released SQL and check candidate files against the actual embedded migration loaders
+	$(PYTHON) -B test/compatibility/check.py migration
+	$(PYTHON) -B test/packaging/completion.py go --required TestMigrationSourceInventory --required TestMigrationSourceInventoryRejectsUnconsumedSQL -- $(GO) test -tags=functional -run '^TestMigrationSourceInventory' -count=1 -json ./internal/platform/database
+
+release-api-check: ## Compare the candidate OpenAPI with the supported release tag using the pinned validators
+	$(PYTHON) -B test/compatibility/check.py api
+	node --test test/validation/release.functional.test.mjs
+
+release-chart-check: ## Compare released API and worker identities against ordinary and upgrade Helm renders
+	HELM=$(call shell-quote,$(HELM)) HELM_KUBE_VERSION=$(call shell-quote,$(HELM_KUBE_VERSION)) $(PYTHON) -B test/compatibility/check.py chart
+	HELM=$(call shell-quote,$(HELM)) HELM_KUBE_VERSION=$(call shell-quote,$(HELM_KUBE_VERSION)) $(PYTHON) -B test/compatibility/test_functional_chart.py ChartComparisonTests.test_compatible_and_incompatible_renders
 
 profiles: ## Verify all vendored standards files against pinned checksums
 	$(GO) run ./cmd/catalogctl profiles verify
@@ -2610,6 +2627,19 @@ endef
 define run_minikube_scenario
 	$(minikube_environment) $(GO) run -tags=minikube ./test/minikube --scenario $(1) $(2)
 endef
+
+# Prepare once to qualify exactly the same artifact pair on both deployment paths.
+.PHONY: prepare-release-upgrade test-release-upgrade test-minikube-release-upgrade
+prepare-release-upgrade test-release-upgrade test-minikube-release-upgrade: export RELEASE_UPGRADE_ASSETS := $(RELEASE_UPGRADE_ASSETS)
+prepare-release-upgrade test-release-upgrade test-minikube-release-upgrade: export RELEASE_UPGRADE_INPUTS := $(RELEASE_UPGRADE_INPUTS)
+prepare-release-upgrade: ## Build and inspect a shared candidate and verify the local v0.1.2 artifacts
+	CATALOG_HELM_BIN="$(HELM)" $(PYTHON) -B test/upgrade/run.py prepare
+
+test-release-upgrade: ## Upgrade a populated v0.1.2 Compose project and exercise both CLIs
+	CATALOG_HELM_BIN="$(HELM)" $(PYTHON) -B test/upgrade/run.py compose
+
+test-minikube-release-upgrade: ## Upgrade the shipped v0.1.2 Helm chart in an owned Minikube profile
+	$(minikube_environment) $(PYTHON) -B test/upgrade/run.py helm
 
 .PHONY: test-minikube-spire test-minikube-spire-renewal minikube-spire-lab
 test-minikube-spire test-minikube-spire-renewal minikube-spire-lab: export CATALOG_SPIRE_PYTHON := $(subst ',,$(PYTHON))

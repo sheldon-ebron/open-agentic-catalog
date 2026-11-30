@@ -30,16 +30,19 @@ jobs:
         run: |
           if [[ -z "$BASE" || "$BASE" == 0000000000000000000000000000000000000000 ]]; then
             # Manual/initial push selects every maintained conditional gate.
-            plan='{"ui":true,"docs":true,"charts":true,"languages":["go","python","typescript","rust"]}'
+            plan="$(python3 -B test/ci/admission.py select --all)"
           else
             plan="$(python3 -B test/ci/admission.py select --base "$BASE")"
           fi
           printf 'plan=%s\n' "$plan" >> "$GITHUB_OUTPUT"
   baseline:
     name: Source lint
+    needs: selection
     uses: ./.github/workflows/quality.yml
     with:
       suite: lint
+      compare_release_api: ${{ contains(fromJSON(needs.selection.outputs.plan).releaseChecks, 'api') }}
+      compare_release_migrations: ${{ contains(fromJSON(needs.selection.outputs.plan).releaseChecks, 'migration') }}
   unit:
     name: Isolated units
     uses: ./.github/workflows/quality.yml
@@ -60,6 +63,8 @@ jobs:
   charts:
     needs: selection
     if: ${{ fromJSON(needs.selection.outputs.plan).charts }}
+    outputs:
+      release_chart: ${{ steps.release_chart.outcome }}
     runs-on: ubuntu-24.04
     timeout-minutes: 30
     env:
@@ -70,10 +75,13 @@ jobs:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1  # v7.0.1
         with:
           persist-credentials: false
+          fetch-depth: 0
       - run: python3.12 -B test/ci/tools.py preflight --profile charts
       - run: python3.12 -B test/ci/tools.py install --profile charts
       - run: make dev-tools-install
       - run: make deploy-check
+      - id: release_chart
+        run: make release-chart-check
   clients:
     needs: selection
     if: ${{ fromJSON(needs.selection.outputs.plan).languages[0] != null }}
@@ -100,5 +108,6 @@ jobs:
           PLAN: ${{ needs.selection.outputs.plan }}
           RESULTS: >-
             {"selection":"${{ needs.selection.result }}","baseline":"${{ needs.baseline.result }}","unit":"${{ needs.unit.result }}",
-            "ui":"${{ needs.ui.result }}","docs":"${{ needs.docs.result }}","charts":"${{ needs.charts.result }}","clients":"${{ needs.clients.result }}"}
+            "ui":"${{ needs.ui.result }}","docs":"${{ needs.docs.result }}","charts":"${{ needs.charts.result }}","clients":"${{ needs.clients.result }}",
+            "releaseChecks":{"api":"${{ needs.baseline.outputs.release_api }}","migration":"${{ needs.baseline.outputs.release_migration }}","chart":"${{ needs.charts.outputs.release_chart }}"}}
         run: python3 -B test/ci/admission.py outcomes --plan "$PLAN" --results "$RESULTS" >> "$GITHUB_STEP_SUMMARY"

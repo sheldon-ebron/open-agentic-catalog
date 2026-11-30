@@ -107,6 +107,8 @@ Run these additional checks through their maintained Make targets. They are not 
 
 `admission.py` selects existing checks from changed paths. Shared API, backend, version, test and workflow inputs select all SDKs. SDK-only changes select their language. Documentation selection includes the content map and projected SDK/example/reference sources. UI changes select the complete existing UI job. Expensive cluster, model and load tests remain explicit.
 
+Changes to core or optional migration SQL and their loaders select `release-migration-check` in the source lint job. Changes to the Control contract and its validator select `release-api-check` in that job. The charts job runs `release-chart-check` beside `deploy-check`. The required contribution result verifies that every selected comparison step succeeded. Both executing jobs check out the release tag and compare its target with the reviewed [compatibility floor](../test/compatibility/baseline.json). The PR base selects work. The release tag supplies the comparison inputs, even when the base already contains an incompatible change. Manual and initial-push contribution runs select all three comparisons. See the [local comparison commands](../test/validation/README.md#supported-release-comparisons).
+
 The fixed `Contribution checks complete` job runs even when another job fails. It requires a successful changed-file selection, a valid plan and success from every selected job. Jobs outside the plan may be skipped. A failed or cancelled job fails the gate in either case. Require this check in branch protection. The maintainer must test fork events and branch settings on GitHub; local checks cannot enforce repository policy against changed workflow source.
 
 ## Exact package and release handoff

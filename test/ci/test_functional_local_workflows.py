@@ -16,6 +16,7 @@ from types import SimpleNamespace
 import unittest
 from unittest.mock import patch
 
+import admission
 import local_workflows as local
 
 
@@ -271,28 +272,46 @@ sys.exit(int(os.environ["CONTROL_EXIT"]))
                     self.assertIn("Status at summary: " + env["STATUS_AT_SUMMARY"] + "\n", content)
                     self.assertEqual(content, (directory / "reports/summary.txt").read_text())
 
-    def test_contribution_final_step_propagates_selector_failure(self):
+    def contribution_completion(self, plan, results):
         source = (local.ROOT / ".github/workflows/contributions.yml").read_text()
         step = next(step for step in re.split(r"(?m)^      - ", source) if step.startswith("name: Require every selected check\n"))
         command = step.split("        run: ", 1)[1].strip()
-        plan = json.dumps({"ui": False, "docs": False, "charts": False, "languages": []})
+        summary = self.base / "step-summary.md"
+        summary.write_text("")
+        env = {**local.environment(self.base), "PLAN": plan, "RESULTS": json.dumps(results), "GITHUB_STEP_SUMMARY": str(summary)}
+        completed = subprocess.run(["bash", "-e", "-c", command], cwd=local.ROOT, env=env,
+                                   capture_output=True, text=True, timeout=15)
+        return completed, summary.read_text()
+
+    def test_contribution_final_step_propagates_selector_failure(self):
+        plan = json.dumps(admission.select([]))
         results = {"baseline": "success", "unit": "success", "ui": "skipped", "docs": "skipped", "charts": "skipped", "clients": "skipped"}
         for output, status in ((plan, "success"), (plan, "failure"), ("", "cancelled"), ("", "success")):
             with self.subTest(plan=output, selection=status):
-                summary = self.base / "step-summary.md"
-                summary.write_text("")
-                env = {**local.environment(self.base), "PLAN": output, "RESULTS": json.dumps({**results, "selection": status}),
-                       "GITHUB_STEP_SUMMARY": str(summary)}
-                completed = subprocess.run(["bash", "-e", "-c", command], cwd=local.ROOT, env=env,
-                                           capture_output=True, text=True, timeout=15)
+                completed, summary = self.contribution_completion(output, {**results, "selection": status})
                 if output and status == "success":
                     self.assertEqual(completed.returncode, 0, completed.stderr)
-                    self.assertEqual(json.loads(summary.read_text())["selection"], "passed")
+                    self.assertEqual(json.loads(summary)["selection"], "passed")
                 else:
                     self.assertNotEqual(completed.returncode, 0)
                     error = "Invalid contribution selection plan" if status == "success" else f"selection ({status})"
                     self.assertIn(error, completed.stderr)
-                    self.assertNotIn('"passed"', summary.read_text())
+                    self.assertNotIn('"passed"', summary)
+
+    def test_contribution_final_step_requires_the_release_chart_comparison(self):
+        plan = json.dumps(admission.select(["test/deployment/deploy.go"]))
+        jobs = dict.fromkeys(("selection", "baseline", "unit", "ui", "docs", "charts", "clients"), "success")
+        for status in ("success", "failure", "skipped", "cancelled", None):
+            with self.subTest(chart=status):
+                evidence = {} if status is None else {"chart": status}
+                completed, summary = self.contribution_completion(plan, {**jobs, "releaseChecks": evidence})
+                if status == "success":
+                    self.assertEqual(completed.returncode, 0, completed.stderr)
+                    self.assertEqual(json.loads(summary)["release-chart"], "passed")
+                else:
+                    self.assertNotEqual(completed.returncode, 0)
+                    self.assertIn(f"release-chart ({status or 'missing'})", completed.stderr)
+                    self.assertEqual(summary, "")
 
     def test_client_dispatch_runs_one_gate_per_language_and_preserves_its_exit(self):
         source = (local.ROOT / ".github/workflows/clients.yml").read_text()

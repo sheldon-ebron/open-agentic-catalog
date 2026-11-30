@@ -24,7 +24,7 @@ func run() int {
 	spireRenewal := flag.Bool("spire-renewal", false, "qualify projected source credentials between independent Helm releases")
 	spireLab := flag.Bool("spire-lab", false, "keep the verified SPIRE profile running until interrupted")
 	lab := flag.Bool("argocd-lab", false, "retain the owned Argo CD lab until signaled by its lifecycle command")
-	scenario := flag.String("scenario", "basic", "basic, topology, monitoring, tracing, ui, replicas, semantic, pgbouncer, agntcy, gateway, ans, peers, backup-restore, autoscaling, cert-manager, vault, spire, flux or argocd")
+	scenario := flag.String("scenario", "basic", "basic, release-upgrade, topology, monitoring, tracing, ui, replicas, semantic, pgbouncer, agntcy, gateway, ans, peers, backup-restore, autoscaling, cert-manager, vault, spire, flux or argocd")
 	upgradeOnly := flag.Bool("upgrade-only", false, "qualify coordinated upgrades only in the topology scenario")
 	ansCapture := flag.Bool("ans-capture", false, "capture authentic ANS V1/V2 public verification fixtures; requires --scenario ans")
 	ansTrust := flag.Bool("ans-trust", false, "qualify explicit ANS assessment Jobs; requires --scenario ans")
@@ -112,6 +112,12 @@ func run() int {
 		runner.captureArgoProgress()
 	}
 	cleanupErr := runner.cleanup()
+	if *scenario == "release-upgrade" {
+		if runner.networkReady {
+			cleanupErr = errors.Join(cleanupErr, runner.verifyReleaseCleanup())
+		}
+		cleanupErr = errors.Join(cleanupErr, runner.writeReleaseUpgradeResult(runErr, cleanupErr))
+	}
 	if *scenario == "argocd" && !*lab {
 		cleanupErr = errors.Join(cleanupErr, runner.writeArgoReport(runErr, cleanupErr))
 	}

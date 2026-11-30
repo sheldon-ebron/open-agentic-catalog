@@ -471,6 +471,25 @@ class WorkflowSourcePolicyTests(unittest.TestCase):
         clients = (local.ROOT / ".github/workflows/clients.yml").read_text()
         self.assertIn("make sdk-go-examples-check", clients)
 
+    def test_release_checks_run_in_the_required_jobs_with_a_tagged_checkout(self):
+        contributions = (local.ROOT / ".github/workflows/contributions.yml").read_text()
+        quality = (local.ROOT / ".github/workflows/quality.yml").read_text()
+        for scope, flag in (("api", "api"), ("migration", "migrations")):
+            with self.subTest(scope=scope):
+                self.assertIn("compare_release_" + flag + ": ${{ contains(fromJSON(needs.selection.outputs.plan).releaseChecks, '" + scope + "') }}", contributions)
+                self.assertIn('"' + scope + '":"${{ needs.baseline.outputs.release_' + scope + ' }}"', contributions)
+                self.assertIn("value: ${{ jobs.source-local.outputs.release_" + scope + " }}", quality)
+                self.assertIn("release_" + scope + ": ${{ steps.release_" + scope + ".outcome }}", quality)
+                self.assertIn("if: inputs.compare_release_" + flag + "\n        run: make release-" + scope + "-check", quality)
+        self.assertIn("test/ci/admission.py select --all", contributions)
+        chart_job = contributions.split("\n  charts:\n")[1].split("\n  clients:\n")[0]
+        self.assertIn("fetch-depth: 0", chart_job)
+        self.assertIn("release_chart: ${{ steps.release_chart.outcome }}", chart_job)
+        self.assertIn("      - id: release_chart\n        run: make release-chart-check", chart_job)
+        self.assertIn('"chart":"${{ needs.charts.outputs.release_chart }}"', contributions)
+        source_job = quality.split("\n  source-local:\n")[1].split("\n  ui:")[0]
+        self.assertIn("fetch-depth: 0", source_job)
+
     def test_lint_does_not_select_broad_regression_or_api_launcher_tests(self):
         source = (local.ROOT / ".github/workflows/quality.yml").read_text()
         self.assertIn("          - lint\n", source)

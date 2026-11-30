@@ -520,9 +520,12 @@ func (h *harness) databaseJob(name, script string, environment []any) kubernetes
 // writeHelmValues writes invocation-owned application values for the selected scenario, including test-only topology, credentials references and enabled fixture integrations.
 func (h *harness) writeHelmValues(marker, apiRole string) (string, error) {
 	application := h.application
-	if h.coordinatorChart != "" {
+	switch {
+	case h.releaseUpgrade != nil:
+		application = h.releaseUpgrade.image
+	case h.coordinatorChart != "":
 		application = h.gitopsImages["target"]
-	} else if h.upgradeTarget != "" {
+	case h.upgradeTarget != "":
 		application = h.upgradeTarget
 	}
 	repository, tag, found := strings.Cut(application, ":")

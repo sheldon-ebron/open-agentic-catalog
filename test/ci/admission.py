@@ -93,6 +93,7 @@ def source_identity(root):
 def select(paths, projected=()):
     """Select existing expensive checks; the baseline is unconditional."""
     selected = set()
+    release_checks = set()
     ui = docs = charts = False
     shared = ("api/", "internal/", "cmd/", "migrations/", "schemas/", "test/", ".github/", "config/", "deployments/", "samples/", ".agents/")
     mapping = {"sdk/" + name + "/": name for name in LANGUAGES}
@@ -121,15 +122,26 @@ def select(paths, projected=()):
                 selected.add(value)
         if name.startswith("examples/") and not any(name.startswith(prefix) for prefix in examples):
             selected.update(LANGUAGES)
-        charts |= (name.startswith(("deployments/helm/", "deployments/monitoring/", "config/", "test/helm/",
+        shared_compat = name in {"Makefile", ".github/workflows/contributions.yml", ".github/workflows/quality.yml",
+                                 "test/ci/admission.py", "test/ci/pins.json", "test/ci/tools.py",
+                                 "test/compatibility/baseline.json", "test/compatibility/check.py"}
+        if (shared_compat or (name.startswith("migrations/") and (name.endswith(".sql") or name == "migrations/embed.go"))
+                or name in {"internal/platform/database/migrate.go", "internal/platform/database/semantic_schema.go",
+                            "internal/platform/database/migration_inventory_functional_test.go", "test/packaging/completion.py",
+                            "test/compatibility/test_unit_checks.py",
+                            "go.mod", "go.sum"}):
+            release_checks.add("migration")
+        if shared_compat or name == "api/openapi/control-v1.yaml" or (name.startswith("test/validation/") and not name.endswith(".md")):
+            release_checks.add("api")
+        charts |= (shared_compat or name.startswith(("deployments/helm/", "deployments/monitoring/", "config/", "test/helm/",
                                     "test/deployment/", "internal/platform/config/", "internal/standards/anstrust/testdata/native/", ".github/workflows/"))
                    or name in {"VERSION", "LICENSE", "Makefile", "go.mod", "go.sum", "pyproject.toml", "uv.lock",
-                               "test/monitoring/helm.py", "test/packaging/charts.py",
+                               "test/monitoring/helm.py", "test/packaging/charts.py", "test/compatibility/test_functional_chart.py",
                                "test/ci/pins.json", "test/ci/tools.py", "test/ci/admission.py"})
         ui |= name.startswith(("catalog-ui/", "test/functional/", "config/"))
         docs |= (name.startswith(("documentation/", "sdk/", "examples/", "extensions/vscode/"))
                  or name in projected or name in {".markdownlint.json", "README.md", "CONTRIBUTING.md", "SECURITY.md", "DESIGN.md", "CONTEXT.md", "DEVELOPING.md"})
-    return {"ui": ui, "docs": docs, "charts": charts, "languages": [name for name in LANGUAGES if name in selected]}
+    return {"ui": ui, "docs": docs, "charts": charts, "releaseChecks": sorted(release_checks), "languages": [name for name in LANGUAGES if name in selected]}
 
 
 def languages(value):
@@ -145,6 +157,7 @@ def outcomes(plan, results):
     if selection != "success":
         raise ValueError(f"Incomplete required check: selection ({selection})")
     if (not isinstance(plan, dict) or not all(isinstance(plan.get(flag), bool) for flag in ("ui", "docs", "charts"))
+            or not isinstance(plan.get("releaseChecks"), list) or any(scope not in ("api", "migration") for scope in plan["releaseChecks"])
             or not isinstance(plan.get("languages"), list) or any(lang not in LANGUAGES for lang in plan["languages"])):
         raise ValueError("Invalid contribution selection plan")
     required = {"baseline", "unit"}
@@ -162,6 +175,13 @@ def outcomes(plan, results):
             if status not in {"skipped", "success"}:
                 raise ValueError(f"Unexpected unselected check result: {name} ({status})")
             summary[name] = "unselected"
+    release_checks = [*plan["releaseChecks"], "chart"] if plan["charts"] else plan["releaseChecks"]
+    for scope in release_checks:
+        evidence = results.get("releaseChecks")
+        status = evidence.get(scope) if isinstance(evidence, dict) else None
+        if status != "success":
+            raise ValueError(f"Incomplete required check: release-{scope} ({status or 'missing'})")
+        summary["release-" + scope] = "passed"
     return summary
 
 
@@ -244,7 +264,9 @@ def main():
     parser = argparse.ArgumentParser(description=__doc__)
     sub = parser.add_subparsers(dest="command", required=True)
     selected = sub.add_parser("select")
-    selected.add_argument("--base", required=True)
+    modes = selected.add_mutually_exclusive_group(required=True)
+    modes.add_argument("--base")
+    modes.add_argument("--all", action="store_true")
     language = sub.add_parser("languages")
     language.add_argument("value")
     result = sub.add_parser("outcomes")
@@ -263,6 +285,9 @@ def main():
     inputs.add_argument("--directory", type=Path)
     args = parser.parse_args()
     if args.command == "select":
+        if args.all:
+            print(json.dumps(select([".github/workflows/contributions.yml"]), separators=(",", ":")))
+            return
         if not SHA.fullmatch(args.base):
             raise ValueError("Invalid base commit")
         # Treat a rename as a deletion and an addition. Both owning paths can

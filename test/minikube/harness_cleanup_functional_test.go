@@ -12,6 +12,87 @@ import (
 	"testing"
 )
 
+func TestReleaseCleanupDetectsOwnedNetwork(t *testing.T) {
+	root := t.TempDir()
+	tool := filepath.Join(root, "docker-fixture")
+	const script = `#!/bin/sh
+case "$1" in
+container) echo owned-profile-unrelated ;;
+network) echo owned-network-unrelated; test ! -f network-present || echo owned-network ;;
+*) exit 1 ;;
+esac
+`
+	if err := os.WriteFile(tool, []byte(script), 0600); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.Chmod(tool, 0700); err != nil { // #nosec G302 -- the private fixture is executed as the test's Docker command.
+		t.Fatal(err)
+	}
+	h := &harness{profile: "owned-profile", network: "owned-network", temporary: filepath.Join(root, "removed"), options: options{repositoryRoot: root, docker: tool}}
+	if err := h.verifyReleaseCleanup(); err != nil {
+		t.Fatalf("unrelated names should be preserved: %v", err)
+	}
+	if err := os.WriteFile(filepath.Join(root, "network-present"), nil, 0600); err != nil {
+		t.Fatal(err)
+	}
+	if err := h.verifyReleaseCleanup(); err == nil || !strings.Contains(err.Error(), `network "owned-network" remains`) {
+		t.Fatalf("missed the remaining owned network: %v", err)
+	}
+}
+
+func TestNetworkCreationWithLostReply(t *testing.T) {
+	for _, owned := range []bool{true, false} {
+		t.Run("owned-"+strconv.FormatBool(owned), func(t *testing.T) {
+			root := t.TempDir()
+			tool := filepath.Join(root, "docker-fixture")
+			const script = `#!/bin/sh
+case "$1 $2" in
+  "network inspect") exit 1 ;;
+  "network create")
+    printf '%s\n' "$7" > network-name
+    if test -f foreign; then echo other-run > network-owner; else echo "$6" > network-owner; fi
+    exit 23 ;;
+  "network ls")
+    read -r owner < network-owner
+    if test "$4" = "label=$owner"; then cat network-name; fi ;;
+  "network rm")
+    read -r name < network-name
+    test "$3" = "$name" || exit 1
+    rm network-name ;;
+  "image rm") exit 0 ;;
+  *) exit 1 ;;
+esac
+`
+			if err := os.WriteFile(tool, []byte(script), 0600); err != nil {
+				t.Fatal(err)
+			}
+			if err := os.Chmod(tool, 0700); err != nil { // #nosec G302 -- only the owning user executes this disposable command fixture.
+				t.Fatal(err)
+			}
+			if !owned {
+				if err := os.WriteFile(filepath.Join(root, "foreign"), nil, 0600); err != nil {
+					t.Fatal(err)
+				}
+			}
+			h, err := newHarness(t.Context(), options{scenario: "release-upgrade", repositoryRoot: root, docker: tool, minikube: tool})
+			if err != nil {
+				t.Fatal(err)
+			}
+			t.Cleanup(func() { _ = h.cleanup() })
+			if err := h.startCluster(); err == nil || !strings.Contains(err.Error(), "exit status 23") {
+				t.Fatalf("missed failed network create: %v", err)
+			}
+			if err := h.cleanup(); err != nil {
+				t.Fatal(err)
+			}
+			_, err = os.Stat(filepath.Join(root, "network-name"))
+			if owned && !os.IsNotExist(err) || !owned && err != nil {
+				t.Fatalf("unexpected surviving network (owned=%t): %v", owned, err)
+			}
+		})
+	}
+}
+
 // Partial startup and cancellation must still reap only invocation-owned
 // resources, even when the first cleanup command fails.
 func TestHarnessCleanupAfterPartialStartup(t *testing.T) {

@@ -1,44 +1,16 @@
 // Real pinned-tool qualification on disposable files, never on a running API.
 import assert from "node:assert/strict";
 import { test } from "node:test";
-import { mkdtemp, writeFile, rm, readFile, mkdir } from "node:fs/promises";
-import { tmpdir } from "node:os";
+import { writeFile, readFile, mkdir } from "node:fs/promises";
 import path from "node:path";
 import { compare, lint, lintSnapshot, CONTROL, ROOT, DIRECTORY, prerequisites } from "./runner.mjs";
 import { snapshot, digest } from "./input.mjs";
 import { execute } from "./process.mjs";
+import { fixture, owned } from "./test-fixture.mjs";
 
-function fixture() {
-  return {
-    openapi: "3.1.0", info: { title: "Qualification fixture", version: "1" },
-    tags: [{ name: "items", description: "Fixture operations" }],
-    paths: {
-      "/items": {
-        parameters: [{ name: "mode", in: "query", schema: { type: "string", enum: ["a", "b"] } }],
-        get: { operationId: "listItems", summary: "List items", tags: ["items"], security: [],
-          responses: { "200": { description: "Items", content: { "application/json": {
-            schema: { $ref: "#/components/schemas/Item" }, example: { name: "a" },
-          } } } },
-        },
-      },
-    },
-    components: { schemas: { Item: { type: "object", required: ["name"], properties: { name: { type: "string", enum: ["a", "b"] } } } } },
-  };
-}
 const operation = (doc) => doc.paths["/items"].get;
 const schema = (doc) => doc.components.schemas.Item;
 const media = (doc) => operation(doc).responses["200"].content["application/json"];
-
-async function owned(fn) {
-  const dir = await mkdtemp(path.join(tmpdir(), "catalog-api-tool-test-"));
-  const file = async (name, document) => {
-    const filename = path.join(dir, name + ".json");
-    await writeFile(filename, JSON.stringify(document));
-    return filename;
-  };
-  try { return await fn(dir, file); }
-  finally { await rm(dir, { recursive: true, force: true }); }
-}
 
 test("installed tool identity and authoritative contract pass without changes", async () => {
   await prerequisites();

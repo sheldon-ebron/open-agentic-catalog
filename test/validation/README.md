@@ -30,9 +30,10 @@ The directory's dependency-free `go.mod` is a traversal boundary for root Go com
 | `api-check` | Go API validation plus API/source lint; also part of `make check`. |
 | `api-validation-test` | Real pinned-tool positive/negative fixtures and launcher safety tests; run when changing tooling, rules or pins. |
 | `api-diff` | Semantic change report against an explicit baseline; changes alone do not fail. |
+| `release-api-check` | Use the verified, supported release tag as the baseline for the same breaking-change check. |
 | `api-breaking-check` | Fail when oasdiff reports an error-level breaking change. |
 
-`make verify` retains its Go/component/workflow boundary and does not require this npm installation. API-only Make goals ignore `.env` and `CATALOG_ENV_FILE` before parsing. They can be combined with each other, but not with unrelated goals; installation must run alone.
+`make verify` runs without this npm installation. Run `make validation-tools-install` on its own. The `api-*` checks in the table can share one Make invocation. Run `make release-api-check` separately from them, or group it with the [other supported-release comparisons](#supported-release-comparisons). All these checks bypass the local Make environment file.
 
 Normal aggregate targets retain their existing Make environment-file behavior: use `make check CATALOG_ENV_FILE=/dev/null` to omit local settings.
 
@@ -52,6 +53,12 @@ Output includes their SHA-256 digests and the semantic changes. The breaking gat
 Comparisons use `--flatten-params` to account for inherited path parameters while preserving operation-level overrides. This changes only the comparison model in memory, not either file. No `allOf` flattening, schema downgrade, auto-upgrade or automatic compatibility fix is performed.
 
 A breaking report calls for review; it does not independently determine the project's pre-release or released compatibility policy.
+
+## Supported release comparisons
+
+Run `make release-api-check` on a checkout containing the local tag and commit named by [the compatibility policy](../compatibility/baseline.json). The checker extracts the released contract into a private temporary directory and compares it with the candidate through the same installed validators. A missing tag, wrong commit, missing document or unavailable validator fails the command. It does not fetch tags. The target also checks the comparator in a disposable tagged repository. It requires a description edit to pass and the pinned validator to identify a new required request parameter as breaking. Affected contribution checks run the same target.
+
+The same baseline applies to `make release-migration-check` and `make release-chart-check`. The migration check compares exact released SQL, including optional semantic SQL, and verifies that every candidate SQL file reaches its actual loader. The chart check needs the developer Python environment and Helm. It compares names and selectors for the API and worker in the released installation with the candidate's ordinary and upgrade renders, using default naming and an explicit override. These checks run without PostgreSQL, Docker or Kubernetes.
 
 ## Rule and input boundaries
 
