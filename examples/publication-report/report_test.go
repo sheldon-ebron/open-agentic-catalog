@@ -101,6 +101,48 @@ func TestSnapshotSemanticRefusalsAfterSDKDecode(t *testing.T) {
 	}
 }
 
+func TestReceiptSnapshotCreationTime(t *testing.T) {
+	const utc = "2026-10-25T10:00:00Z"
+	for _, tc := range []struct{ input, wantUTC string }{
+		{utc, utc},
+		{"2026-10-25T10:00:00.125-09:30", "2026-10-25T19:30:00.125Z"},
+		{"2026-10-25T10:00:00+23:59", "2026-10-24T10:01:00Z"},
+		{"2026-10-25T10:00:00+00:60", ""},
+		{"2026-10-25T10:00:00+24:00", ""},
+		{"2026-10-25T1:00:00Z", ""},
+		{"2026-10-25T10:00:00,125Z", ""},
+		{"0001-01-01T00:00:00Z", ""}, // A missing creation instant cannot identify an active snapshot.
+	} {
+		t.Run(tc.input, func(t *testing.T) {
+			body := strings.Replace(activePage(8), utc, tc.input, 1)
+			response := snapshotReply(t, body, "application/json")
+			if response.JSON200 == nil {
+				t.Fatal("fixture did not reach receiver validation")
+			}
+			c := &catalogCalls{snapshots: func(_ context.Context, p *sdk.ListPublicationSnapshotsParams) (*sdk.ListPublicationSnapshotsResponse, error) {
+				requireSelection(t, p)
+				return response, nil
+			}}
+			e := publicationEvent()
+			s := &memoryStore{pending: &e, saved: Saved{LastSuccessful: &Report{Active: &Snapshot{Generation: 7}}}}
+			a := &application{store: s, catalog: c, tenant: testTenant, host: testHost, now: func() time.Time { return testTime }}
+			err := a.process(t.Context())
+			if tc.wantUTC == "" {
+				requireCode(t, err, "invalid_catalog_response")
+				prior := &Report{Active: &Snapshot{Generation: 7}}
+				if s.pending == nil || *s.pending != publicationEvent() || s.completions != 0 || !reflect.DeepEqual(s.saved.LastSuccessful, prior) || s.saved.RefreshFailure != "invalid_catalog_response" {
+					t.Fatalf("refusal changed receipt or prior observation: %+v", s)
+				}
+				return
+			}
+			report := s.saved.LastSuccessful
+			if err != nil || s.pending != nil || s.completions != 1 || report == nil || report.Active == nil || report.Active.CreatedAt.UTC().Format(time.RFC3339Nano) != tc.wantUTC {
+				t.Fatalf("expected receipt completion for snapshot at %s, got %+v, err %v", tc.wantUTC, report, err)
+			}
+		})
+	}
+}
+
 func TestReceiptRequiresBothSnapshotProfiles(t *testing.T) {
 	valid := activePage(8)
 	limit := strings.Repeat("界", 128)

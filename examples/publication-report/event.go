@@ -15,6 +15,16 @@ const eventSchema = "https://github.com/open-agentic-catalog/open-agentic-catalo
 
 var uuidPattern = regexp.MustCompile(`^[0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{12}$`)
 var digestPattern = regexp.MustCompile(`^sha256:[0-9a-f]{64}$`)
+var timestampPattern = regexp.MustCompile(`^[0-9]{4}-[0-9]{2}-[0-9]{2}T[0-9]{2}:[0-9]{2}:[0-9]{2}(\.[0-9]+)?(Z|[+-]([01][0-9]|2[0-3]):[0-5][0-9])$`)
+
+// time.Parse accepts single-digit hours, comma fractions and overflowing offsets.
+// Check the wire spelling before parsing the calendar date and instant.
+func parseTimestamp(value string) (time.Time, error) {
+	if !timestampPattern.MatchString(value) {
+		return time.Time{}, errors.New("invalid timestamp")
+	}
+	return time.Parse(time.RFC3339Nano, value)
+}
 
 // Event retains trigger context, never authority over the current publication.
 type Event struct {
@@ -126,7 +136,7 @@ func parseEvent(raw []byte, tenant, host string) (Event, error) {
 	if values["specversion"] != "1.0" || values["source"] != eventSource+tenant || !uuidPattern.MatchString(values["id"]) || !uuidPattern.MatchString(values["subject"]) || values["datacontenttype"] != "application/json" || values["dataschema"] != eventSchema {
 		return Event{}, invalid
 	}
-	if _, err := time.Parse(time.RFC3339Nano, values["time"]); err != nil {
+	if _, err := parseTimestamp(values["time"]); err != nil {
 		return Event{}, invalid
 	}
 	data, err := fields(root["data"], "action", "targetType", "targetId", "digest", "host")

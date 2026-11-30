@@ -199,6 +199,8 @@ func TestHandlerSignedEventSubscription(t *testing.T) {
 	}{
 		{"unsubscribed Listing release", eventBytes("listing.release.published")},
 		{"setup event with host", withHost},
+		{"invalid calendar date", bytes.Replace(setup, []byte("2026-10-25T"), []byte("2026-02-30T"), 1)},
+		{"invalid event time", bytes.Replace(setup, []byte(testTime.Format(time.RFC3339)), []byte("2026-10-25T12:00:00+00:60"), 1)},
 	} {
 		if status := post(tc.body); status != http.StatusBadRequest || len(store.accepted) != 0 {
 			t.Fatalf("%s: got status %d and %d admissions", tc.name, status, len(store.accepted))
