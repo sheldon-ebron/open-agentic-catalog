@@ -560,3 +560,25 @@ Suspending the membership makes A return HTTP 401. Reactivating it lets the same
 The test obtains a fresh token from Keycloak and atomically replaces B's mounted credential. While the grant is revoked, A still returns HTTP 403 and B records the refusal against the new credential revision. Restoring the discovery grant lets the same token read the original publication. B tests the Source and uses its current ETag to request a new synchronization. The complete snapshot identifies the tested Source revision and replacement credential revision. Both earlier Jobs retain their terminal results.
 
 Reports under `output/tutorial-oidc-federation/` contain selected input hashes, image identities, completed phases and cleanup outcome, without tokens or private response bodies. The owner removes only its unique project, volumes, network, generated frontend image and private inputs. Failed resource cleanup preserves private inputs and the exact owned stop command in the report. No retained development deployment is selected. Ordinary unit/local selections do not start this environment.
+
+### Upgrade the shipped v0.1.2 Compose deployment
+
+Run `make test-release-upgrade` with the release inputs described in the
+[release-upgrade preparation instructions](../../documentation/src/content/docs/contributing/testing.md#upgrade-from-the-supported-v012-release).
+This target creates a separate Linux AMD64 Compose project with its own PostgreSQL 18 volume,
+development identities and private HTTPS discovery peer. It applies the shipped migrations, uses
+the shipped CLI to seed a governed release, and creates a private draft Skill through a scoped grant.
+Before and after upgrading, its owner reads the same draft revision and verifies the retained
+artifact bytes against the original digest. A second tenant reads its own Resource and receives
+the same refusal for the private Resource and an absent one.
+A held peer request occupies the sole released worker slot while a second source's sync is queued.
+The target drains the API and worker, checks the Job still has zero attempts, takes a logical backup
+and applies the pending migrations once with the candidate image. It checks the images selected
+for both runtimes and the owner commands before setup, records the actual images used and checks
+each runtime's PostgreSQL login from its container address on both sides of the upgrade.
+
+Both CLI versions then read the same governed record and anonymous publication. The drill verifies
+the refreshed observation's retained bytes and filtered search tags. It replays the original create
+while the grant is active, checks for HTTP 403 on replay after revocation, and verifies a fresh write.
+Its `compose/report.json` under the invocation's
+`output/release-upgrade/` directory records the first failed phase and the cleanup outcome separately.

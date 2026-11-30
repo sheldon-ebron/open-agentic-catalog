@@ -326,6 +326,7 @@ Select a gate for the change. Run cluster scenarios separately, after their [hos
 | `make test-minikube-contract` | Harness tests without a cluster. |
 | `make test-minikube` | Owned cluster installation, failed migrations, retry and retained-state upgrades. |
 | `make test-minikube-upgrade` | Coordinated upgrades across nodes. It stops before the broader topology campaign. |
+| `make test-minikube-release-upgrade` | Upgrade the published v0.1.2 chart in place and read the retained release with both CLIs. See the [release artifact prerequisites](../../../documentation/src/content/docs/contributing/testing.md#upgrade-from-the-supported-v012-release). |
 | `make test-minikube-topology` | Cross-node upgrades, federation, disruption, node loss and network policies. |
 | `make test-minikube-pgbouncer` | Session pooling, private TLS, coordinated deployment and return to direct database connections. |
 | `make test-minikube-ui` | Optional UI, subpaths and sessions across replicas. |

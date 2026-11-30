@@ -2,7 +2,20 @@ name: Source quality
 
 on:
   workflow_call:
+    outputs:
+      release_api:
+        description: Outcome of the selected release API comparison
+        value: ${{ jobs.source-local.outputs.release_api }}
+      release_migration:
+        description: Outcome of the selected release migration comparison
+        value: ${{ jobs.source-local.outputs.release_migration }}
     inputs:
+      compare_release_api:
+        type: boolean
+        default: false
+      compare_release_migrations:
+        type: boolean
+        default: false
       suite:
         type: string
         default: all
@@ -142,6 +155,9 @@ jobs:
             coverage/unit.out
 
   source-local:
+    outputs:
+      release_api: ${{ steps.release_api.outcome }}
+      release_migration: ${{ steps.release_migration.outcome }}
     needs: admission
     name: Source checks and local regression
     if: ${{ inputs.suite == 'all' || inputs.suite == 'source' || inputs.suite == 'lint' }}
@@ -169,6 +185,14 @@ jobs:
         id: regression
         if: inputs.suite != 'lint'
         run: make check verify
+      - name: Check released migration compatibility
+        id: release_migration
+        if: inputs.compare_release_migrations
+        run: make release-migration-check
+      - name: Check released Control API compatibility
+        id: release_api
+        if: inputs.compare_release_api
+        run: make release-api-check
       # The nested validation module is outside the root Go test traversal.
       - name: Qualify the API validation launcher
         id: api_validation
@@ -209,7 +233,7 @@ jobs:
               printf 'Other quality suites are unselected.\n'
             fi
             if [[ "$SELECTED_SUITE" == lint ]]; then
-              printf 'Source lint: `%s`. Broad regression and API launcher tests are unselected.\n' "$LINT"
+              printf 'Source lint: `%s`. Broad regression and the full API validation suite are unselected.\n' "$LINT"
             else
               printf 'Source/local aggregate: `%s`; API launcher qualification: `%s`.\n\n' "$REGRESSION" "$API_VALIDATION"
               printf '`check verify` covers source checks, Go race/local functional coverage, binaries and pinned conformance fixtures.\n'

@@ -28,6 +28,7 @@ import (
 const maximumCommandOutput = 256 << 10
 
 type harness struct {
+	releaseUpgrade     *releaseUpgrade
 	vault              *vaultState
 	deploymentTool     string
 	catalogScope       string
@@ -62,6 +63,7 @@ type harness struct {
 	semantic           map[string]any
 	clusterReady       bool
 	networkReady       bool
+	networkPending     bool
 	forceStart         bool
 	portForwards       []*exec.Cmd
 	forwardOutput      []*boundedBuffer
@@ -487,7 +489,7 @@ func (h *harness) buildImages() error {
 		h.report.Images["metrics-server-config"] = strings.TrimSpace(string(raw))
 	}
 
-	if h.options.scenario == "spire" || h.options.scenario == "basic" || h.options.scenario == "topology" || h.options.scenario == "pgbouncer" || h.options.scenario == "peers" || h.options.scenario == "backup-restore" || h.options.scenario == "autoscaling" || h.options.scenario == "cert-manager" || h.options.scenario == "vault" || h.options.scenario == "flux" {
+	if h.releaseUpgrade != nil || h.options.scenario == "spire" || h.options.scenario == "basic" || h.options.scenario == "topology" || h.options.scenario == "pgbouncer" || h.options.scenario == "peers" || h.options.scenario == "backup-restore" || h.options.scenario == "autoscaling" || h.options.scenario == "cert-manager" || h.options.scenario == "vault" || h.options.scenario == "flux" {
 		if _, err := h.run("build deployment coordinator", "go", "build", "-o", filepath.Join(h.temporary, "catalog-deploy"), "./test/deployment"); err != nil {
 			return err
 		}
@@ -496,7 +498,11 @@ func (h *harness) buildImages() error {
 	if stamp := h.managedBuild(); stamp != nil {
 		buildArgs = agntcyBuildArguments(h.application, stamp)
 	}
-	if _, err := h.run("build unique Catalog image", h.options.docker, buildArgs...); err != nil {
+	if h.releaseUpgrade != nil {
+		if err := h.prepareReleaseImages(); err != nil {
+			return err
+		}
+	} else if _, err := h.run("build unique Catalog image", h.options.docker, buildArgs...); err != nil {
 		return err
 	}
 	if h.options.scenario == "flux" {
@@ -529,7 +535,9 @@ func (h *harness) buildImages() error {
 		h.report.Images[label] = strings.TrimSpace(string(raw))
 	}
 	h.report.Images["postgres-source"] = h.options.postgresImage
-	h.report.Checks = append(h.report.Checks, "unique-images-built")
+	if h.releaseUpgrade == nil {
+		h.report.Checks = append(h.report.Checks, "unique-images-built")
+	}
 	if h.ans != nil {
 		return h.buildANSRouter()
 	}
@@ -563,9 +571,11 @@ func (h *harness) startCluster() error {
 	if _, err := h.run("verify invocation network is absent", h.options.docker, "network", "inspect", h.network); err == nil {
 		return fmt.Errorf("refusing pre-existing Docker network %s", h.network)
 	}
-	if _, err := h.run("create invocation network", h.options.docker, "network", "create", "--driver", "bridge", h.network); err != nil {
+	h.networkPending = true
+	if _, err := h.run("create invocation network", h.options.docker, "network", "create", "--driver", "bridge", "--label", h.networkOwnerLabel(), h.network); err != nil {
 		return err
 	}
+	h.networkPending = false
 	h.networkReady = true
 	nodes, cpus, memory, cni := "1", "4", "6144mb", h.options.clusterCNI()
 	if h.options.scenario == "topology" {
@@ -833,6 +843,11 @@ func (h *harness) labelTestWorkers() error {
 
 // loadImages imports only the invocation's local image tags into its Minikube profile.
 func (h *harness) loadImages() error {
+	if h.releaseUpgrade != nil {
+		if _, err := h.minikube("load admitted candidate image", "image", "load", "--daemon=true", "--overwrite=true", h.upgradeTarget); err != nil {
+			return err
+		}
+	}
 	if h.vault != nil {
 		for name, image := range h.vault.images {
 			if _, err := h.minikube("load pinned Vault "+name, "image", "load", "--daemon=true", "--overwrite=true", image); err != nil {
@@ -1067,6 +1082,17 @@ func (h *harness) cleanup() error {
 				result = errors.Join(result, fmt.Errorf("delete profile %s: %w", h.profile, err))
 			}
 		}
+		if h.networkPending {
+			// Docker can commit a create before the client receives its reply.
+			// The random private directory identifies this invocation even if a
+			// concurrently created network has the same name.
+			raw, err := h.runCleanupCommand(15*time.Second, h.options.docker, "network", "ls", "--filter", "label="+h.networkOwnerLabel(), "--format", "{{.Name}}")
+			if err != nil {
+				result = errors.Join(result, fmt.Errorf("verify interrupted network creation: %w", err))
+			} else {
+				h.networkReady = slices.Contains(strings.Fields(string(raw)), h.network)
+			}
+		}
 		if h.networkReady {
 			output, err := h.runCleanupCommand(30*time.Second, h.options.docker, "network", "rm", h.network)
 			if err != nil && !strings.Contains(string(output), "No such network") {
@@ -1150,6 +1176,10 @@ func (h *harness) cleanup() error {
 		}
 	})
 	return result
+}
+
+func (h *harness) networkOwnerLabel() string {
+	return "io.open-agentic-catalog.minikube-run=" + filepath.Base(h.temporary)
 }
 
 // runCleanupCommand uses an independent timeout so cancellation of the workload

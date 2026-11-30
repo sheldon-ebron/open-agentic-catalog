@@ -31,14 +31,18 @@ class AdmissionFunctionalTests(unittest.TestCase):
             script.write_bytes(Path(a.__file__).read_bytes())
             (root / "documentation").mkdir()
             (root / "documentation/content-map.json").write_text("[]")
-            shared_jobs = {"charts": True, "ui": True, "docs": True, "languages": ["go", "python", "typescript", "rust"]}
+            shared_jobs = {"releaseChecks": [], "charts": True, "ui": True, "docs": True, "languages": ["go", "python", "typescript", "rust"]}
+            selected = subprocess.check_output([sys.executable, "-B", str(script), "select", "--all"], env=env)
+            self.assertEqual(json.loads(selected), {**shared_jobs, "releaseChecks": ["api", "migration"]})
             cases = (
                 ("pyproject.toml", shared_jobs, "docs"),
+                ("migrations/000057_future.sql", {**shared_jobs, "charts": False, "releaseChecks": ["migration"]}, "baseline"),
+                ("api/openapi/control-v1.yaml", {**shared_jobs, "charts": False, "releaseChecks": ["api"]}, "baseline"),
                 ("uv.lock", shared_jobs, "charts"),
                 ("deployments/helm/open-agentic-catalog/templates/new.yaml", shared_jobs, "charts"),
-                ("catalog-ui/scripts/native-test-completion.mjs", {"charts": False, "ui": True, "docs": True, "languages": ["typescript"]}, "clients"),
-                ("LICENSE", {"charts": True, "ui": True, "docs": True, "languages": ["go", "typescript"]}, "ui"),
-                ("examples/tutorials/local-oidc/service-read.py", {"charts": False, "ui": False, "docs": True, "languages": ["go", "python"]}, "clients"),
+                ("catalog-ui/scripts/native-test-completion.mjs", {"releaseChecks": [], "charts": False, "ui": True, "docs": True, "languages": ["typescript"]}, "clients"),
+                ("LICENSE", {"releaseChecks": [], "charts": True, "ui": True, "docs": True, "languages": ["go", "typescript"]}, "ui"),
+                ("examples/tutorials/local-oidc/service-read.py", {"releaseChecks": [], "charts": False, "ui": False, "docs": True, "languages": ["go", "python"]}, "clients"),
             )
             for name, _, _ in cases:
                 path = root / name
@@ -49,7 +53,7 @@ class AdmissionFunctionalTests(unittest.TestCase):
             for name, plan, required_job in cases:
                 with self.subTest(name=name):
                     before = git("rev-parse", "HEAD").decode().strip()
-                    if name == "LICENSE":
+                    if name in {"LICENSE", "migrations/000057_future.sql", "api/openapi/control-v1.yaml"}:
                         git("rm", name)
                     else:
                         (root / name).write_text("changed fixture\n")
@@ -59,6 +63,9 @@ class AdmissionFunctionalTests(unittest.TestCase):
                                             env=env, capture_output=True, text=True, timeout=20, check=True)
                     self.assertEqual(json.loads(result.stdout), plan)
                     results = dict.fromkeys(("selection", "baseline", "unit", "docs", "clients"), "success")
+                    results["releaseChecks"] = dict.fromkeys(plan["releaseChecks"], "success")
+                    if plan["charts"]:
+                        results["releaseChecks"]["chart"] = "success"
                     results["charts"] = "success" if plan["charts"] else "skipped"
                     results["ui"] = "success" if plan["ui"] else "skipped"
                     for outcome in ("success", "failure", "cancelled", "skipped"):
@@ -99,7 +106,7 @@ class AdmissionFunctionalTests(unittest.TestCase):
             git("commit", "-qm", "fixture renames")
             result = subprocess.run(["python3", "-B", str(root / "test/ci/admission.py"), "select", "--base", before],
                                     env=env, capture_output=True, text=True, timeout=20, check=True)
-            self.assertEqual(json.loads(result.stdout), {"charts": False, "ui": True, "docs": True, "languages": ["rust"]})
+            self.assertEqual(json.loads(result.stdout), {"releaseChecks": [], "charts": False, "ui": True, "docs": True, "languages": ["rust"]})
 
     def test_git_source_receipt_and_stale_package_refusal(self):
         with tempfile.TemporaryDirectory(prefix="catalog-admission-") as temporary:

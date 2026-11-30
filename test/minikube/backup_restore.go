@@ -147,6 +147,10 @@ func decodeBackupInventory(raw []byte) ([]backupTable, error) {
 // backupControl keeps owner credentials in a Secret and runs the real packaged
 // CLI. Each short-lived Job has no retries or runtime listener.
 func (h *harness) backupControl(name, secret string, arguments ...string) ([]byte, error) {
+	return h.backupControlImage(name, secret, h.application, arguments...)
+}
+
+func (h *harness) backupControlImage(name, secret, image string, arguments ...string) ([]byte, error) {
 	job := h.databaseJob(name, "", []any{
 		map[string]any{"name": "CATALOG_DATABASE_DRIVER", "value": "postgres"},
 		secretEnvironment("CATALOG_DATABASE_DSN", secret, "dsn"),
@@ -176,7 +180,7 @@ func (h *harness) backupControl(name, secret string, arguments ...string) ([]byt
 	if !ok {
 		return nil, errors.New("invalid backup operator container")
 	}
-	container["name"], container["image"] = "operator", h.application
+	container["name"], container["image"] = "operator", image
 	container["command"] = append([]string{"/usr/local/bin/catalogctl"}, arguments...)
 	if err := h.completeBackupJob(job); err != nil {
 		return nil, err

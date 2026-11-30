@@ -190,6 +190,8 @@ Use Administration > Settings or its API to reset an override deliberately. Supp
 
 ## Upgrade and failed migration
 
+Before upgrading an installed Catalog, retain an independently usable recovery point. After the API and worker are ready, read back a record created before maintenance. Maintainers rehearse shared schema and privilege changes on disposable v0.1.2 installations with both CLI versions. See the [Compose and Helm release-upgrade tests](../contributing/testing.md#upgrade-from-the-supported-v012-release).
+
 Do not edit numbered SQL, migration checksums or the ledger. `migrate plan` inspects the ledger/checksums; it does not admit runtime roles. `migrate apply` validates both existing roles before SQL, holds the advisory lock through forward migrations and exact grant reconciliation, and returns both manifest reports. Optional semantic installation uses the existing `--semantic` selection/chart semantic settings; it does not enable hybrid search by itself.
 
 | Failure point | Recovery |

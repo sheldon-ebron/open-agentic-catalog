@@ -308,6 +308,7 @@ func serve(arguments []string) error {
 	publication := flags.String("publication", "", "serve only one unchanged local publication and its controls")
 	credentials := flags.Bool("credentials", false, "enable the owned mounted-credential fixture")
 	publisherDNS := flags.Bool("publisher-dns", false, "serve owned Publisher TXT answers on port 53")
+	upgrade := flags.Bool("release-upgrade", false, "enable the released-to-candidate upgrade feed")
 	reportRecovery := flags.Bool("report-recovery", false, "observe the native recovery receiver's callbacks and Catalog reads")
 	peer := flags.Bool("peer", false, "serve only the fixed Catalog A discovery frontend")
 	peerNamespace := flags.String("peer-kubernetes-namespace", "", "owned primary namespace for Kubernetes Catalog peers")
@@ -332,6 +333,10 @@ func serve(arguments []string) error {
 		registerReportRecovery(mux)
 	}
 	registerTracingFixture(mux)
+	if *upgrade {
+		mux.HandleFunc("GET /upgrade/root.json", state.upgradeManifest)
+		mux.HandleFunc("GET /upgrade/entries.json", state.upgradeManifest)
+	}
 	registerPressureFixture(mux)
 	mux.HandleFunc("GET /healthz", func(writer http.ResponseWriter, _ *http.Request) { writer.WriteHeader(http.StatusOK) })
 	mux.HandleFunc("GET /.well-known/ard.json", state.manifest)

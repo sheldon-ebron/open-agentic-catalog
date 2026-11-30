@@ -43,6 +43,8 @@ Add the boundary-specific checks below. Use [coverage accounting](#coverage-acco
 
 The workflows under `.github/workflows/` call existing Make targets. Contribution checks run on pull requests and pushes to `main`. Pushes to `main` also build AMD64 images and charts. A maintainer starts release checks by manually selecting the exact signed version tag. Other verification selections remain manual. Pages also prepares the manual on `main`; external delivery requires maintainer activation.
 
+For changes affecting migration history, Control OpenAPI or Helm workloads, contribution CI selects the relevant comparison against the supported release tag. The Compose and Minikube [shipped-release upgrade drills](#upgrade-from-the-supported-v012-release) run locally during release preparation.
+
 Local act commands use disposable source copies and exclude developer credentials. Run `make workflow-local-tools-install`, then `make workflow-local-list`. The [local runner guide](../../../../../test/ci/README.md#local-workflow-commands) lists prerequisites, fixed selections and current qualification limits. Setup and parser checks do not establish that full application jobs pass locally. Agents do not dispatch hosted workflows or upload project data.
 
 Local results remain under ignored `output/artifacts/workflows/<run-id>/`. `run.json` records the source, inputs, selected files, execution outcome and wrapper cleanup. Required reports must exist before the wrapper can pass. Timeout and interruption return nonzero, while retaining available selected reports. The [result guide](../../../../../test/ci/README.md#read-local-results) explains missing reports and cleanup failures. The owned Docker controls qualify report export, nested mounts, loopback access and cancellation; full application jobs remain a separate check.
@@ -493,18 +495,13 @@ Install the pinned local tools with `make validation-tools-install` using Node.j
 | `make api-check` | API-tooling ESLint, existing Go API specification/examples tests, yamllint and configured Redocly structural, reference, example and convention rules. Included in `make check`. |
 | `make api-contract-check` | HTTP routing/behavior and event schema component tests; not a live API scanner. |
 | `make api-validation-test` | Positive/negative real-tool fixtures and launcher safety tests. Run when changing validation tools, rules or pins. |
+| `make release-api-check` | Compare Control OpenAPI against the supported release. The check verifies the local tag's commit and exercises the pinned validator with compatible and breaking changes. |
 | `make api-diff API_BASE=/absolute/path/to/baseline.yaml` | Semantic report against an explicitly selected local contract; no default baseline or Git/network acquisition. |
 | `make api-breaking-check API_BASE=/absolute/path/to/baseline.yaml` | The same comparison, failing on error-level breaking changes. |
 
-From the repository root, compare your working copy against the first supported release using the local `v0.1.2` tag. The baseline and the candidate must be separate files.
+Use `make release-api-check` for the supported `v0.1.2` baseline. For a comparison of your own, pass a separate local baseline file to `make api-breaking-check`. To exercise a released client against an upgraded server, follow [Upgrade from the supported v0.1.2 release](#upgrade-from-the-supported-v012-release).
 
-```sh
-mkdir -p output/api-baselines
-git show v0.1.2:api/openapi/control-v1.yaml > output/api-baselines/v0.1.2.yaml &&
-  make api-breaking-check API_BASE="$PWD/output/api-baselines/v0.1.2.yaml"
-```
-
-`api-validate`, `api-yaml-check` and `api-lint` are focused subsets. API-only Make goals ignore environment files and cannot be mixed with unrelated workflows. Installation runs alone. Normal `make check` retains Make's environment-file behavior, so use `CATALOG_ENV_FILE=/dev/null` to omit local settings. `make verify` and Go builds remain independent of these npm tools.
+`api-validate`, `api-yaml-check` and `api-lint` are focused subsets. Run `make validation-tools-install` on its own. The `api-*` checks above can share an invocation and bypass local Make environment files. Run `make release-api-check` separately from those checks or with the other supported-release comparisons. For the general `make check` target, set `CATALOG_ENV_FILE=/dev/null` to omit local settings. `make verify` and Go builds remain independent of these npm tools.
 
 Checks consume the original OpenAPI 3.1.0 document without fixes or generated replacements. oasdiff normalizes inherited parameters only in memory. It preserves operation overrides and does not flatten `allOf`. Tool input is restricted to bounded local files and local JSON Pointer references. Example values are data, not URLs to fetch. See the [validation harness](../../../../../test/validation/README.md) for exact limits, environment isolation and rule selection.
 
@@ -1480,6 +1477,7 @@ Install the tools for the selected gate even when no running services are requir
 | Flux maintenance handoff | `make flux-tools-install`, then `make test-minikube-flux` | Invocation-owned single-node Minikube cluster | Qualify suspension during an active Helm install, coordinated upgrade and recovery, exact target adoption, and the migration hook refusal on ordinary resume. See the [pinned fixture setup](../../../../../test/minikube/fixtures/flux/README.md). |
 | Argo CD installation and upgrades | `make argocd-tools-install`, then `make test-minikube-argocd` | Disposable single-node Minikube cluster with a private Git repository and PostgreSQL | Verify manual sync at the approved commit, API and worker drain before migration, recovery from migration and startup failures, and access to a release saved before the upgrade. See the [Argo CD guide](../operations/argocd.mdx). |
 | Cross-node coordinated upgrades | `make test-minikube-upgrade` | Invocation-owned three-node Minikube cluster with Calico | Reuse the topology fixture to prove complete pre-migration drain, invalid-input preservation, failed-hook/startup recovery, distinct-node replicas and retained-state reapplication. The report sets `upgradeOnly: true`; separate network-policy/federation/disruption checks are not selected. |
+| Upgrade a populated v0.1.2 Catalog | `make test-release-upgrade` (Compose) and `make test-minikube-release-upgrade` (Helm) | Native Linux AMD64, released artifacts and a prepared candidate | Read retained records with both CLI versions and verify a new write through the upgraded API. Follow the [setup and report checks](#upgrade-from-the-supported-v012-release). |
 | Multi-node Helm topology | `make test-minikube-topology` | Invocation-owned three-node Minikube cluster with Calico | Prove replica spread, cross-replica replay, worker lease takeover, PDB eviction, bounded drain, direct Pod loss, exact CNI identity, allowed and denied application traffic under NetworkPolicy, rolling spread, and survivor continuity after one worker-node loss. |
 | Optional Helm monitoring | `make test-minikube-monitoring` | Invocation-owned single-node Minikube cluster | Install the independent chart, check four Pod targets and excluded release/migration-shaped Pods, evaluate all dashboard queries, exercise Pod replacement, failed Secret isolation and external-PVC history retention across removal/reinstallation. |
 | Optional Helm UI | `make test-minikube-ui` | Invocation-owned single-node Minikube cluster | Check default-off deployment, two-replica shared sessions and authenticated API requests, subpath routing/probes and disable cleanup. HTTP-level qualification, not browser JavaScript or human OIDC login. |
@@ -2222,6 +2220,62 @@ Use `make test-functional-oidc` for focused iteration. `make test-functional` in
 The provider network belongs to the invocation. Only the random loopback TLS port for bounded token acquisition is published. Readiness checks use the exact realm discovery and token endpoints. The harness does not rebuild the image to add health tools.
 
 Keycloak is a test dependency. It is excluded from the developer Compose stack, Minikube dependencies, product chart, runtime readiness graph, shipped images, Go modules and release artifacts. ARD conformance and timed load measurements do not use it.
+
+## Upgrade from the supported v0.1.2 release
+
+Use these drills to test a candidate against data created by the shipped Catalog on native Linux AMD64. Each drill creates its own PostgreSQL 18 database, seeds a governed release and a separate private draft on v0.1.2, then upgrades that database. The shipped CLI reads the release before maintenance. Afterward, both the shipped and candidate CLIs must read the same release and validation evidence, find the exact version through anonymous ARD List, and receive the original manifest ETag. The private draft must stay out of discovery. Each drill then creates a new Resource and reads it back.
+
+| Select | Additional evidence |
+| --- | --- |
+| `make test-release-upgrade` | The candidate worker finishes the sync Job queued on v0.1.2. The original observation survives migration 56 and only supported tags are searchable after refresh. The drill checks tenant isolation. Replaying a create returns the original receipt and leaves exactly one Resource, one creation audit record and one creation event in the outbox. After the author's grant is revoked, the same replay returns HTTP 403. |
+| `make test-minikube-release-upgrade` | The coordinator upgrades the published application chart on an owned Minikube profile. The drill matches the blocked schema-owner connection to its migration Pod, checks that the old API and worker drained before SQL was applied, and verifies the new Pods serve the retained data with the correct grants. |
+| `make release-migration-check release-api-check release-chart-check` | Fast comparisons against the supported tag catch changed migration history, SQL omitted by a loader, breaking OpenAPI changes and incompatible API/worker Deployment identities. Affected contribution checks select these comparisons. |
+
+### Prepare the inputs
+
+Run from the repository root. The fast comparisons use the local `v0.1.2` tag. If it is missing, run `git fetch origin tag v0.1.2` from a checkout of the Catalog repository. Install the [developer Python environment](build-and-release.md#shared-development-tools), the [API validators](#api-validation), Go and Helm for those comparisons. The runtime drills also need Docker. Use Compose for the first drill and the [Minikube prerequisites](../operations/deployment.mdx#maintained-local-minikube-verification) for the second.
+
+Use the GitHub CLI, `jq` and `sha256sum` to prepare the four published files below. Keep them together. Cache both digest references to the released backend image and the PostgreSQL image pinned in `compose.yaml`. The Compose drill starts its services with pulling disabled.
+
+```sh
+assets="$PWD/output/release-upgrade/v0.1.2"
+(
+  set -e
+  mkdir -p "$assets"
+  gh release download v0.1.2 --repo open-agentic-catalog/open-agentic-catalog \
+    --dir "$assets" --skip-existing --pattern release.json --pattern SHA256SUMS \
+    --pattern catalogctl-0.1.2-linux-amd64.tar.gz --pattern open-agentic-catalog-0.1.2.tgz
+  (cd "$assets" && sha256sum --check --ignore-missing SHA256SUMS)
+  backend=ghcr.io/open-agentic-catalog/open-agentic-catalog
+  docker pull --platform linux/amd64 "$backend@$(jq -r '.indexDigests.backend' "$assets/release.json")"
+  docker pull --platform linux/amd64 "$backend@$(jq -r '.platformDigests["backend-amd64"]' "$assets/release.json")"
+  docker compose --env-file /dev/null -f compose.yaml pull postgres
+  make prepare-release-upgrade RELEASE_UPGRADE_ASSETS="$assets"
+)
+```
+
+Preparation verifies the inventories and archives, builds and inspects the candidate backend, extracts its CLI and packages the candidate chart. Reuse verified downloads and cached images on subsequent runs. If the candidate source changes, rerun `make prepare-release-upgrade RELEASE_UPGRADE_ASSETS="$assets"` and use the newly printed path.
+
+### Run the drills and check the results
+
+Copy the absolute `RELEASE_UPGRADE_INPUTS` path printed by preparation into the command below. Use the same file for both drills and run them sequentially during release preparation or for shared schema or privilege changes. For a single drill, you can instead pass `RELEASE_UPGRADE_ASSETS="$assets"` with `RELEASE_UPGRADE_INPUTS` unset. That invocation builds and cleans up its own image tags.
+
+```sh
+export RELEASE_UPGRADE_INPUTS=/absolute/path/from/prepare/prepared/inputs.json
+make test-release-upgrade && make test-minikube-release-upgrade
+```
+
+Each command prints its run directory under `output/release-upgrade/`. Require both commands to exit successfully. In each directory, open `verification.json` and check for `status: passed` and `stage: complete`. The two `admittedInputsSha256` values must match when using a shared pair. Each hashes that run's `admitted-inputs.json`, which records the image identities and the CLI and chart checksums.
+
+| If a drill stops | Where to look |
+| --- | --- |
+| Before a fixture starts | Read `stage` in `verification.json` and the command diagnostic. For an outdated candidate, prepare fresh inputs. |
+| During the Compose upgrade | Read `phase` and `cleanup` in `compose/report.json`. A failed quiescent backup stops the drill before the candidate owner applies SQL. |
+| During the Helm upgrade | Read `failedPhase` for the operation that failed and `cleanupPassed` for teardown in `helm.json`. A cleanup failure has a separate `cleanupError`. The report includes the hook, Helm revision and client checks completed before the failure. |
+
+Keep these reports private. For an operator deployment, follow the [coordinated maintenance and forward-recovery procedure](../operations/maintenance.mdx#upgrade-and-failed-migration).
+
+Both fixtures remove their deployments. An explicitly prepared pair remains available for reuse. When finished, remove its two unique local tags with `docker image rm "$(jq -r .released.image "$RELEASE_UPGRADE_INPUTS")" "$(jq -r .candidate.image "$RELEASE_UPGRADE_INPUTS")"`.
 
 ## Kubernetes developer gates and release boundaries
 

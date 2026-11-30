@@ -640,6 +640,8 @@ The same inputs support `remote search --text orders --limit 10`, `remote record
 
 ## Deployment and operational behavior
 
+The [supported-release upgrade checks](documentation/src/content/docs/contributing/testing.md#upgrade-from-the-supported-v012-release) compare migration SQL, Control OpenAPI and the API/worker Deployment identities against v0.1.2. Two separately selected Linux AMD64 drills exercise retained data with the shipped and candidate CLIs through Compose and the real Helm coordinator on Minikube.
+
 The manual includes conditional deployment guides for [IBM Cloud Code Engine](documentation/src/content/docs/operations/ibm-code-engine.mdx), [Azure Container Apps](documentation/src/content/docs/operations/azure-container-apps.mdx) and [Google Cloud Run](documentation/src/content/docs/operations/google-cloud-run.mdx), with managed PostgreSQL services. Their exact database-role authority, ingress and container-isolation requirements need provider qualification; these are documented procedures, not tested cloud support.
 
 The backend non-root `FROM scratch` image packages both static stripped commands for Linux AMD64/ARM64 using a digest-pinned Go toolchain and embedded fallback public roots. It has no shell/package manager; invoke `catalogctl` directly for operations. The UI image separately packages its host/assets.

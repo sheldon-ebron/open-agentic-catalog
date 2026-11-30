@@ -368,13 +368,25 @@ func requireUpgradeReplicas(pods []podIdentity, crossNode bool) error {
 
 // verifyUpgradeBarrier observes the real migration hook blocked on the ledger
 // while no old runtime Pods exist. The SQL lock is owned only by this fixture.
-func (h *harness) verifyUpgradeBarrier(values string) (resultErr error) {
+func (h *harness) verifyUpgradeBarrier(values string) error {
+	return h.migrationBarrier(values, false, nil)
+}
+
+// A shipped fresh install uses the v0.1.2 owner advisory lock because the
+// ledger does not exist yet. Actual upgrades lock the retained ledger.
+func (h *harness) migrationBarrier(values string, install bool, observe func(context.Context) (func() error, error)) (resultErr error) {
 	phase, cancel := context.WithTimeout(h.ctx, 2*time.Minute)
 	defer cancel()
 	lockContext, stopLock := context.WithCancel(phase)
 	lockDone := make(chan struct{})
+	lockSQL := "LOCK TABLE catalog_schema_migrations IN ACCESS EXCLUSIVE MODE"
+	granted := "l.relation='catalog_schema_migrations'::regclass AND l.mode='AccessExclusiveLock'"
+	if install {
+		lockSQL = "SELECT pg_advisory_xact_lock(880185172399)"
+		granted = "l.locktype='advisory'"
+	}
 	go func() {
-		_, _ = h.drainSQL(lockContext, "SET application_name='n94-migration-barrier'; BEGIN; LOCK TABLE catalog_schema_migrations IN ACCESS EXCLUSIVE MODE; SELECT pg_sleep(110); ROLLBACK")
+		_, _ = h.drainSQL(lockContext, "SET application_name='n94-migration-barrier'; BEGIN; "+lockSQL+"; SELECT pg_sleep(110); ROLLBACK")
 		close(lockDone)
 	}()
 	defer func() {
@@ -390,7 +402,7 @@ func (h *harness) verifyUpgradeBarrier(values string) (resultErr error) {
 		}
 	}()
 	if err := waitTopology(phase, func() (bool, error) {
-		raw, err := h.drainSQL(phase, "SELECT count(*) FROM pg_locks l JOIN pg_stat_activity a USING(pid) WHERE a.application_name='n94-migration-barrier' AND l.relation='catalog_schema_migrations'::regclass AND l.mode='AccessExclusiveLock' AND l.granted")
+		raw, err := h.drainSQL(phase, "SELECT count(*) FROM pg_locks l JOIN pg_stat_activity a USING(pid) WHERE a.application_name='n94-migration-barrier' AND "+granted+" AND l.granted")
 		return strings.TrimSpace(string(raw)) == "1", err
 	}); err != nil {
 		return err
@@ -417,13 +429,36 @@ func (h *harness) verifyUpgradeBarrier(values string) (resultErr error) {
 		}
 	}()
 	if err := waitTopology(phase, func() (bool, error) {
-		raw, err := h.drainSQL(phase, "SELECT count(*) FROM pg_locks l JOIN pg_stat_activity a USING(pid) WHERE l.relation='catalog_schema_migrations'::regclass AND NOT l.granted AND a.usename='catalog_owner'")
+		select {
+		case err := <-completed:
+			deploymentWaited = true
+			if err != nil {
+				return false, err
+			}
+			return false, errors.New("coordinator finished before the owner hook reached the migration barrier")
+		default:
+		}
+		raw, err := h.drainSQL(phase, "SELECT count(*) FROM pg_stat_activity a JOIN pg_stat_activity b ON b.pid=ANY(pg_blocking_pids(a.pid)) WHERE b.application_name='n94-migration-barrier' AND a.usename='catalog_owner'")
 		return strings.TrimSpace(string(raw)) == "1", err
 	}); err != nil {
 		return err
 	}
-	if err := h.requireDrainedRuntimes(); err != nil {
-		return err
+	if !install {
+		if err := h.requireDrainedRuntimes(); err != nil {
+			return err
+		}
+	}
+	if observe != nil {
+		finish, err := observe(phase)
+		if err != nil {
+			return err
+		}
+		defer func() {
+			if resultErr != nil {
+				cancel()
+			}
+			resultErr = errors.Join(resultErr, finish())
+		}()
 	}
 	if _, err := h.drainSQL(phase, "SELECT pg_terminate_backend(pid) FROM pg_stat_activity WHERE application_name='n94-migration-barrier' AND pid<>pg_backend_pid()"); err != nil {
 		return err
@@ -438,6 +473,8 @@ func (h *harness) verifyUpgradeBarrier(values string) (resultErr error) {
 	case <-phase.Done():
 		return phase.Err()
 	}
-	h.report.Checks = append(h.report.Checks, "migration-hook-observed-with-zero-old-api-worker-pods")
+	if !install {
+		h.report.Checks = append(h.report.Checks, "migration-hook-observed-with-zero-old-api-worker-pods")
+	}
 	return nil
 }

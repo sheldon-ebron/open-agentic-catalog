@@ -52,6 +52,7 @@ Select additional checks from the [test-layer matrix](documentation/src/content/
 | Browser engine compatibility | For changes to the selected cross-browser journeys or a Playwright upgrade, run `make test-ui-engine UI_BROWSER_ENGINE=firefox` and repeat with `webkit`. See [Firefox and WebKit qualification](documentation/src/content/docs/contributing/testing.md#qualify-firefox-and-webkit) for setup. |
 | UI dependencies | Local `make ui-deps-check`, plus the functional, visual and affected packaging gates in [UI dependency maintenance](documentation/src/content/docs/reference/dependencies.md#ui-dependency-maintenance). `ui-deps-audit` submits dependency metadata to its registry; external registry audits are maintainer-only. Leave them unrun and report that limit. |
 | Images, Compose and Helm | `make container-verify`, `make compose-check`, `make helm-check`, `make deploy-check`, and the affected owned deployment scenarios. |
+| Upgrades from a supported release | Run the comparison for the affected SQL, API contract or Helm workload. For shared schema or role-grant changes, verify that the shipped and candidate CLIs can read retained records after both the Compose and Helm upgrades. [Select and run the upgrade checks](documentation/src/content/docs/contributing/testing.md#upgrade-from-the-supported-v012-release). |
 | Security, parsers or dependencies | Adversarial tests, applicable fuzz targets and `make security`. |
 | Markdown or manual content | `make docs-check`; also `make docs-site-check` after `make docs-install` for reader-site changes. |
 
