@@ -7,7 +7,6 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
-	"github.com/open-agentic-catalog/open-agentic-catalog/test/identityfixture"
 	"net/http"
 	"net/url"
 	"slices"
@@ -24,6 +23,8 @@ import (
 	"github.com/open-agentic-catalog/open-agentic-catalog/internal/platform/clock"
 	"github.com/open-agentic-catalog/open-agentic-catalog/internal/platform/fetcher"
 	"github.com/open-agentic-catalog/open-agentic-catalog/internal/platform/id"
+	"github.com/open-agentic-catalog/open-agentic-catalog/internal/standards"
+	"github.com/open-agentic-catalog/open-agentic-catalog/test/identityfixture"
 )
 
 type automaticFetcher struct {
@@ -778,10 +779,10 @@ func TestSyncRunBoundsRemoteContextReuseAndCardinality(t *testing.T) {
 	cachedURL := "https://contexts.example/cached"
 	cachedRun := newSyncRun(Source{ID: "source"})
 	cachedRun.decodedBytes = maxSyncDecodedBytes
-	cachedRun.contexts[cachedURL] = contextResult{body: []byte(`{}`), digest: "sha256:" + strings.Repeat("a", 64)}
+	cachedRun.contexts[cachedURL] = contextResult{document: standards.ContextDocument{Body: []byte(`{}`)}, digest: "sha256:" + strings.Repeat("a", 64)}
 	cachedContext := context.WithValue(context.Background(), syncRunContextKey{}, cachedRun)
-	if body, digest, fetchErr := manager.fetchContext(cachedContext, sourceAccess{}, cachedURL); len(body) != 0 || digest != "" || catalog.ErrorCodeOf(fetchErr) != catalog.CodeDependencyUnavailable || !cachedRun.partial {
-		t.Fatalf("cached context overflow = body %q, digest %q, partial %t, err %v", body, digest, cachedRun.partial, fetchErr)
+	if result := manager.fetchContext(cachedContext, sourceAccess{}, cachedURL); len(result.document.Body) != 0 || result.digest != "" || catalog.ErrorCodeOf(result.err) != catalog.CodeDependencyUnavailable || !cachedRun.partial {
+		t.Fatalf("cached context overflow = body %q, digest %q, partial %t, err %v", result.document.Body, result.digest, cachedRun.partial, result.err)
 	}
 
 	cardinalityRun := newSyncRun(Source{ID: "source"})
@@ -789,8 +790,8 @@ func TestSyncRunBoundsRemoteContextReuseAndCardinality(t *testing.T) {
 		cardinalityRun.contexts[fmt.Sprintf("https://contexts.example/%d", index)] = contextResult{}
 	}
 	cardinalityContext := context.WithValue(context.Background(), syncRunContextKey{}, cardinalityRun)
-	if body, digest, fetchErr := manager.fetchContext(cardinalityContext, sourceAccess{}, "https://contexts.example/overflow"); len(body) != 0 || digest != "" || catalog.ErrorCodeOf(fetchErr) != catalog.CodeDependencyUnavailable || !cardinalityRun.partial {
-		t.Fatalf("context cardinality overflow = body %q, digest %q, partial %t, err %v", body, digest, cardinalityRun.partial, fetchErr)
+	if result := manager.fetchContext(cardinalityContext, sourceAccess{}, "https://contexts.example/overflow"); len(result.document.Body) != 0 || result.digest != "" || catalog.ErrorCodeOf(result.err) != catalog.CodeDependencyUnavailable || !cardinalityRun.partial {
+		t.Fatalf("context cardinality overflow = body %q, digest %q, partial %t, err %v", result.document.Body, result.digest, cardinalityRun.partial, result.err)
 	}
 }
 

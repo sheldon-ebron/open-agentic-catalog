@@ -287,6 +287,10 @@ ARD and AI Catalog share resource-description concepts but have separate require
 
 The supported AI Catalog profile checks the structural requirements for Minimal and Discoverable catalogs (Levels 1 and 2). It also checks Trust Manifest structure. If a manifest declares a subject, its content type and optional URL must match the entry. The subject must include a correctly formatted digest. These checks do not verify signatures or establish that a publisher's claims are true. The Catalog does not claim Trusted Catalog verification (Level 3).
 
+Entry `updatedAt` uses RFC 3339 with an uppercase `T` and, for UTC, `Z` or a numeric offset. Trust Manifest `issuedAt` and `expiresAt` also accept lowercase `t` and `z`. Use a period for fractional seconds. A malformed timestamp in a root AI Catalog document fails the refresh. Readers keep the last complete inventory until a valid refresh succeeds.
+
+An attestation's optional `size` is a whole byte count from zero through `18446744073709551615`. For example, `10`, `10.0` and `1e1` each declare ten bytes. In a trust identity URI, encode a space in a path as `%20`. Literal whitespace or control characters make the identity invalid.
+
 Extension keys can be absolute URIs or reverse-DNS names with at least two labels, such as `com.example`. Existing URI forms, including `urn:example:metadata`, remain accepted. This label minimum is a Catalog compatibility choice; the pinned specification does not define a minimum. Keys must not contain literal whitespace or control characters. The Catalog preserves namespace spelling and unknown values without fetching namespace identifiers. The same rules apply to document, entry, host Trust Manifest and entry Trust Manifest extension maps.
 
 Entry trust metadata requires the publisher domain encoded in an AIR identifier. The trust identity's domain must match that publisher domain or one of its subdomains. Existing identity forms include `did:web`, SPIFFE and HTTPS. Alternate identifiers, including HTTPS resource identifiers, remain acceptable without entry trust metadata. An artifact URL, optional publisher object or trust declaration cannot supply a missing publisher domain. ARD's framework-specific fields retain their separate, open rules.
@@ -499,6 +503,8 @@ The Catalog identifies draft, proposal, preview, experimental and published spec
 Discovery publication requires identifiers that follow the supported ARD `urn:air` naming rules. Private Control Resources also accept bounded opaque identifiers, including Unicode. An opaque identifier does not make a Resource eligible for discovery publication. See [identifier and version limits](api-conventions.md#identifier-and-version-lengths) for syntax and character limits, and [API conventions](api-conventions.md) for conditional requests, caching and release metadata.
 
 Inline, scoped and remotely loaded JSON-LD contexts accept numeric `"@version": 1.1`, including `1.10` and `11e-1`. A string value such as `"1.1"` is invalid. Native data and JSON literals retain exact numbers.
+
+During source synchronization, a relative context reference or `@import` inside a retrieved ARD context resolves against that context's final URL after redirects. For example, a context served at `/vocab/root.jsonld` loads `terms.jsonld` from `/vocab/terms.jsonld`. Both requests use the source's network policy and retrieval limits.
 
 A listing release's `sunsetAt` describes the resource. It is not an HTTP `Sunset` header or a promise to retire an API version. The Catalog does not currently emit HTTP `Deprecation` or `Sunset` headers.
 

@@ -12,11 +12,11 @@ This package validates protocol documents using the immutable inputs embedded by
 
 Schema validity is separate from publisher trust, local governance and invocation authorization. JSON-LD context fetching is a caller-supplied policy boundary. Preserve explicit format/profile evidence when interpreting discovery input; Agent Plugins is not an ARD profile.
 
-[JSON-LD unit tests](jsonld_unit_test.go) check identity/trust normalization, exact number preservation, query-context rejection and failed-fetch budgeting using static documents and controlled fetch functions.
+[JSON-LD unit tests](jsonld_unit_test.go) check identity/trust normalization, exact number preservation, relative context references and imports, query-context rejection and failed-fetch budgeting using static documents and controlled fetch functions.
 
 [Context-version regressions](jsonld_version_unit_test.go) accept numeric JSON-LD 1.1 declarations through inline, array, scoped and controlled remote contexts. They reject unsupported versions and wrong types, preserve caller-owned query contexts, and verify exact native numbers and JSON literals. The processor adapter converts context controls only; `UseNumber` remains enabled for opaque evidence.
 
-[AI Catalog unit tests](ai_catalog_test.go) derive typed-field expectations from the pinned 1.0 prose and CDDL. Optional typed fields reject null when present; empty string arrays and opaque artifact/extension JSON remain valid. Consumer/producer version and host checks are tested independently. An opaque local identifier can be retained without trust metadata, but cannot establish the publisher-domain binding required for an entry Trust Manifest. Structural checks do not verify signatures or confer publisher trust.
+[AI Catalog unit tests](ai_catalog_test.go) derive typed-field expectations from the pinned 1.0 prose and CDDL. Optional typed fields reject null when present; empty string arrays and opaque artifact/extension JSON remain valid. Consumer/producer version and host checks are tested independently. An opaque local identifier can be retained without trust metadata, but cannot establish the publisher-domain binding required for an entry Trust Manifest. The document tests also cover timestamp syntax, identity URI spelling and exact attestation sizes. [HTTPS refresh tests](../federation/standards_refresh_functional_test.go) verify retained inventory after a failed refresh and context resolution after redirects and conditional requests.
 
 Run `go test ./internal/standards -shuffle=on -count=1` and the profile gates described in [pinned profiles](../../schemas/PROFILES.md) when changing standards behavior.
 

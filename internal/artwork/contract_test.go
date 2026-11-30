@@ -77,10 +77,10 @@ func TestPublicArtworkSchemaAndJSONLDRoundTrip(t *testing.T) {
 		t.Fatal(err)
 	}
 	fetches := 0
-	normalized, err := standards.NormalizeARDEntry(encoded, func(string) ([]byte, error) {
+	normalized, err := standards.NormalizeARDEntry(encoded, func(string) (standards.ContextDocument, error) {
 		fetches++
 		t.Fatal("inline contract attempted remote context retrieval")
-		return nil, nil
+		return standards.ContextDocument{}, nil
 	})
 	if err != nil {
 		t.Fatal(err)

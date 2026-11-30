@@ -1391,9 +1391,9 @@ func TestAICatalogNamespacesPreserveEvidenceAndProfiles(t *testing.T) {
 			rawEntry := []byte(fmt.Sprintf(`{ "identifier":%q,"displayName":"Weather","type":"application/a2a-agent-card+json","data":{},"extensions":%s }`, identifier, extensions))
 			body := []byte(`{"specVersion":"1.0","host":{"displayName":"Example Catalog"},"entries":[` + string(rawEntry) + `]}`)
 			before := bytes.Clone(body)
-			noFetch := func(uri string) ([]byte, string, error) {
+			noFetch := func(uri string) contextResult {
 				t.Fatalf("namespace validation fetched %q", uri)
-				return nil, "", nil
+				return contextResult{}
 			}
 			document, err := parseDocumentWithContextInputs(body, aiCatalogDocumentMediaType, noFetch)
 			if err != nil || document.sourceType != SourceAICatalog || document.profileID != "ai-catalog-1.0-b062278" || len(document.entries) != 1 {

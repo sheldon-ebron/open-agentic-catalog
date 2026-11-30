@@ -16,9 +16,9 @@ func TestNormalizeARDEntryNumericContextVersion(t *testing.T) {
 		t.Run(version, func(t *testing.T) {
 			raw := []byte(fmt.Sprintf(`{"identifier":"urn:air:example.com:demo:agent","displayName":"Demo","type":"application/json","data":{"sequence":9007199254740993,"@version":1.10,"@context":{"@version":1.10}},"@context":{"@version":%s,"art":{"@id":"https://example.com/art","@type":"@json"}},"art":{"sequence":9007199254740993,"@version":1.10,"@context":{"@version":1.10},"screenshots":["first","second"]}}`, version))
 			before := bytes.Clone(raw)
-			got, err := NormalizeARDEntry(raw, func(string) ([]byte, error) {
+			got, err := NormalizeARDEntry(raw, func(string) (ContextDocument, error) {
 				t.Fatal("inline context attempted a network fetch")
-				return nil, errors.New("unexpected fetch")
+				return ContextDocument{}, errors.New("unexpected fetch")
 			})
 			if err != nil {
 				t.Fatal(err)
@@ -102,12 +102,12 @@ func TestNumericContextVersionsInArraysScopesAndRemoteDocuments(t *testing.T) {
 					remote = fmt.Sprintf(remote, version)
 				}
 				raw := []byte(fmt.Sprintf(`{"identifier":"urn:air:example.com:demo:agent","displayName":"Demo","type":"application/json","url":"https://example.com/card","@context":%s,"child":{"value":"hello"},"opaque":{"sequence":9007199254740993}}`, contextValue))
-				got, err := NormalizeARDEntry(raw, func(uri string) ([]byte, error) {
+				got, err := NormalizeARDEntry(raw, func(uri string) (ContextDocument, error) {
 					calls++
 					if tc.remote == "" || uri != "https://example.com/context" {
 						t.Fatalf("unexpected context fetch %q", uri)
 					}
-					return []byte(remote), nil
+					return ContextDocument{Body: []byte(remote)}, nil
 				})
 				if tc.remote == "" && calls != 0 || tc.remote != "" && calls != 1 {
 					t.Fatalf("context fetch count %d", calls)

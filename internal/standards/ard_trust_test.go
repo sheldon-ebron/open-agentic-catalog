@@ -37,9 +37,9 @@ func TestARDTrustSchemaValidationAcrossNormalization(t *testing.T) {
 						t.Errorf("%s validation error=%v, want valid=%t", name, err, tc.valid)
 					}
 				}
-				normalized, err := NormalizeARDEntry(raw, func(uri string) ([]byte, error) {
+				normalized, err := NormalizeARDEntry(raw, func(uri string) (ContextDocument, error) {
 					t.Fatalf("trust validation fetched a context: %s", uri)
-					return nil, nil
+					return ContextDocument{}, nil
 				})
 				if err != nil {
 					if tc.valid {

@@ -255,3 +255,98 @@ func aiCatalogNamespaceFixture(t *testing.T, location, key string) []byte {
 	}
 	return raw
 }
+
+// Exercise scalar declarations through complete AI Catalog documents.
+func TestAICatalogDeclaredTimestamps(t *testing.T) {
+	t.Parallel()
+	const entry = `{"identifier":"urn:air:example.com:demo:agent","type":"application/json","data":{}`
+	const manifest = `{"identity":"did:web:example.com","trustSchema":{"identifier":"test","version":"1"}`
+	for _, tc := range []struct {
+		stamp            string
+		entryOK, trustOK bool
+	}{
+		{"2024-02-29T00:01:02.123456789012+05:30", true, true},
+		{"1990-12-31T23:59:60Z", true, true},
+		{"1991-01-01T00:59:60+01:00", true, true},
+		{"1990-12-31T12:59:60Z", false, false},
+		{"1990-12-30T23:59:60Z", false, false},
+		{"2024-02-29t00:01:02z", false, true},
+		{"2024-02-29T00:01:02z", false, true},
+		{"2024-02-29T00:01:02+24:00", false, false},
+		{"2024-02-29T00:01:02+00:60", false, false},
+		{"2024-02-29T00:01:02,123Z", false, false},
+		{"2024-02-29T0:01:02Z", false, false},
+		{"2023-02-29T00:01:02Z", false, false},
+	} {
+		for _, field := range []string{"updatedAt", "issuedAt", "expiresAt"} {
+			t.Run(field+"/"+tc.stamp, func(t *testing.T) {
+				member := `,"` + field + `":"` + tc.stamp + `"`
+				want := tc.entryOK
+				if field != "updatedAt" {
+					member = `,"trustManifest":` + manifest + member + `}`
+					want = tc.trustOK
+				}
+				raw := []byte(`{"specVersion":"1.0","host":{"displayName":"Catalog"},"entries":[` + entry + member + `}]}`)
+				err := ValidateAICatalog(raw)
+				if (err == nil) != want || err != nil && !strings.Contains(err.Error(), field) {
+					t.Fatalf("valid=%t, field=%s, got %v", want, field, err)
+				}
+				if field == "updatedAt" && strings.HasSuffix(tc.stamp, "+24:00") {
+					if err := ValidateAICatalogLevel2(raw); err == nil || !strings.Contains(err.Error(), field) {
+						t.Fatalf("producer accepted invalid timestamp or returned wrong field: %v", err)
+					}
+				}
+			})
+		}
+	}
+}
+
+func TestAICatalogTrustIdentitySpelling(t *testing.T) {
+	t.Parallel()
+	for _, tc := range []struct {
+		identity string
+		valid    bool
+	}{
+		{"https://example.com/team%20one", true}, {"https://example.com/team one", false},
+		{" https://example.com/team", false}, {"https://example.com/team ", false},
+	} {
+		for _, location := range []string{"host", "entry"} {
+			t.Run(location+"/"+tc.identity, func(t *testing.T) {
+				trust := `,"trustManifest":{"identity":"` + tc.identity + `","trustSchema":{"identifier":"test","version":"1"}}`
+				host, entry := `{"displayName":"Catalog"`, `{"identifier":"urn:air:example.com:demo:agent","type":"application/json","data":{}`
+				if location == "host" {
+					host += trust
+				} else {
+					entry += trust
+				}
+				raw := []byte(`{"specVersion":"1.0","host":` + host + `},"entries":[` + entry + `}]}`)
+				err := ValidateAICatalog(raw)
+				if (err == nil) != tc.valid || err != nil && !strings.Contains(err.Error(), "identity") {
+					t.Fatalf("valid=%t, got %v", tc.valid, err)
+				}
+			})
+		}
+	}
+}
+
+func TestAICatalogAttestationSize(t *testing.T) {
+	t.Parallel()
+	for _, tc := range []struct {
+		size  string
+		valid bool
+	}{
+		{"10", true}, {"10.0", true}, {"1e1", true}, {"1000e-2", true},
+		{"18446744073709551615", true}, {"184467440737095516150e-1", true},
+		{"18446744073709551616", false}, {"10.0000000000000000001", false},
+		{"1e999999999999999999999", false}, {"1e-999999999999999999999", false},
+		{"-0e999999999999999999999", true}, {"-1", false}, {`"10"`, false}, {"null", false},
+	} {
+		t.Run(tc.size, func(t *testing.T) {
+			raw := []byte(`{"specVersion":"1.0","entries":[],"host":{"displayName":"Catalog","trustManifest":{"identity":"did:web:example.com","attestations":[{"type":"review","uri":"urn:example:review","size":` + tc.size + `}]}}}`)
+			err := ValidateAICatalog(raw)
+			if (err == nil) != tc.valid || err != nil && !strings.Contains(err.Error(), "attestations[0].size") {
+				t.Fatalf("valid=%t, got %v", tc.valid, err)
+			}
+		})
+	}
+}
