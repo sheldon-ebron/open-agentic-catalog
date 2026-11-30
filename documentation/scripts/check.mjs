@@ -466,6 +466,14 @@ function inspect(base) {
   for (const slug of operationMethods.keys()) {
     assert(pages.has(path.join(dist,'api/operations',slug,'index.html')), `Unrendered API operation: ${slug}`);
   }
+  const observation = pages.get(path.join(dist,'api/operations/getrawobservation/index.html')).document;
+  const headers = elements(observation, 'h4').filter(node => text(node).trim() === 'Headers');
+  assert(headers.length >= 2, 'Multi-response operation contains multiple header sections');
+  for (const heading of headers) {
+    const links = elements(heading.parentNode, 'a').filter(node => attr(node, 'class')?.split(/\s+/).includes('sl-anchor-link'));
+    assert.equal(links.length, 1, 'One response header permalink');
+    assert.equal(attr(links[0], 'href'), '#' + attr(heading, 'id'), 'Permalink points to its own response headers');
+  }
   assert(files.some(f=>f.endsWith('/pagefind/pagefind.js')),'Local Pagefind bundle missing');
   const allowed = new Set(entries.map(e=>path.join(dist,e.route,'index.html')));
   for (const page of pages.keys()) assert(allowed.has(page) || page.includes('/dist/api/') || page === path.join(dist,'404.html'),`Unexpected page: ${page}`);

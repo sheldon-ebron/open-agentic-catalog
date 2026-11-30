@@ -45,6 +45,7 @@ import {
   ratingsService,
   ratingsOIDCJourney,
   ratingsMissingScope,
+  saveFirstRealmSearch,
 } from "./ratings-oidc-journey.mjs";
 import {
   collectBrowserCoverage,
@@ -2790,6 +2791,9 @@ try {
       // Initial root/subpath checks finish before mutations alter the seed.
       await packagedJourneys({
         page,
+        orderAgent: initialSeedReport.items.find(
+          (item) => item.key === "order-agent",
+        ),
         captureDocumentation: async (name, target) => {
           const directory = join(root, "output/playwright", project);
           await mkdir(directory, { recursive: true });
@@ -3079,6 +3083,12 @@ try {
         await page.goto(origin + basePath + "/catalog");
         await signIn();
         await expect(page.getByTitle("Account", { exact: true })).toBeVisible();
+        const firstRealm = await saveFirstRealmSearch(
+          page,
+          basePath,
+          tenant,
+          subject,
+        );
         const collectionControl = await page.evaluate(
           async ({ prefix, namespaceId }) => {
             const reply = await fetch(prefix + "/_catalog/api/v1/collections", {
@@ -3435,6 +3445,7 @@ try {
           origin,
           basePath,
           subject: ratingsSubject,
+          firstRealm,
           service,
           expectFailure: ledger.expectFailure,
           restartAPI: async () => {
@@ -3447,6 +3458,34 @@ try {
             console.log(`Checking ${name}`);
           },
         });
+        phase = "oidc-original-saved-search-retained";
+        console.log(`Checking ${phase}`);
+        // A 404 under the second issuer would also be correct for a deleted item.
+        // The API now accepts only that issuer. Read the original row from the owned database.
+        const retained = await compose(
+          "exec",
+          "-T",
+          "-e",
+          "PGOPTIONS=-c statement_timeout=5000",
+          "postgres",
+          "psql",
+          "-XAt",
+          "-v",
+          "ON_ERROR_STOP=1",
+          "-U",
+          "catalog",
+          "-d",
+          "catalog",
+          "-c",
+          `SELECT json_build_array(realm_id, membership_id, revision, input) FROM personal_items
+            WHERE tenant_id='${tenant}'::uuid AND id='${firstRealm.id}'::uuid`,
+        );
+        expect(JSON.parse(retained.trim() || "null")).toEqual([
+          firstRealm.realmId,
+          firstRealm.membershipId,
+          1,
+          firstRealm.item,
+        ]);
         await collector.finish();
         await browser.close();
         await rm(join(directory, "ui.json"));
@@ -4254,6 +4293,20 @@ try {
         ).trim()
       )
         await command(["docker", "image", "rm", tag], 30, true);
+    }
+    // Compose can exit zero with a named volume still held by another container.
+    const filter = "label=com.docker.compose.project=" + project;
+    for (const list of [
+      ["ps", "-aq"],
+      ["network", "ls", "-q"],
+      ["volume", "ls", "-q"],
+    ]) {
+      const remaining = await command(
+        ["docker", ...list, "--filter", filter],
+        10,
+        true,
+      );
+      expect(remaining.trim()).toBe("");
     }
     cleaned = true;
   } catch {

@@ -5,7 +5,7 @@ const { join } = require("node:path");
 const { channel } = require("node:diagnostics_channel");
 
 exports.run = async (api, ui) => {
-  const { visible, title, pick, consent } =
+  const { field, visible, title, pick, consent } =
     require("./native-input.cjs").nativeInput(ui);
   const expected = JSON.parse(
     await readFile(
@@ -16,24 +16,23 @@ exports.run = async (api, ui) => {
   const saved = () =>
     vscode.commands.executeCommand("openAgenticCatalog.savedMcp");
   const listTitle = "Saved inert MCP references";
-  const focused = `(document.querySelector(${JSON.stringify(visible + " .monaco-list-row.focused")})?.textContent || '')`;
+  const activeRow = `document.getElementById((${field})?.getAttribute("aria-activedescendant"))`;
   const release = JSON.stringify(expected.releaseId),
     digest = JSON.stringify(expected.digest.slice(0, 12));
   const listHasRelease = `document.querySelector(${JSON.stringify(visible)})?.textContent.includes(${release})`;
   async function choose(action = "Reselect with fresh access and consent") {
     await ui.until(title(listTitle));
-    // Both rows name the same release. The digest in the description identifies the document.
-    await ui.until(focused);
-    if (!(await ui.evaluate(`${focused}.includes(${digest})`)))
-      await vscode.commands.executeCommand(
-        "workbench.action.quickOpenSelectNext",
-      );
+    // The two rows share a release. A highlighted row can outlive keyboard
+    // focus when a picker closes. Accept only the active input's exact choice.
+    await ui.evaluate(`(${field}).focus()`);
+    const ready = `(${title(listTitle)}) && document.activeElement===(${field}) && (${activeRow})?.textContent.includes(${release})`;
+    await ui.until(ready);
+    if (!(await ui.evaluate(`(${activeRow}).textContent.includes(${digest})`)))
+      await ui.key("ArrowDown");
     await ui.until(
-      `${focused}.includes(${release}) && ${focused}.includes(${digest})`,
+      `${ready} && (${activeRow}).textContent.includes(${digest})`,
     );
-    await vscode.commands.executeCommand(
-      "workbench.action.acceptSelectedQuickOpenItem",
-    );
+    await ui.key("Enter");
     await pick("Saved MCP reference", action);
   }
   async function approve() {
@@ -73,6 +72,16 @@ exports.run = async (api, ui) => {
     (doc) => doc.mediaType === "application/mcp-server-card+json",
   );
   assert.ok(index >= 0);
+  // The extension host can finish the read before the webview displays it.
+  // Wait for the same detail and enabled action a reader would start from.
+  const rendered = await require("./webview.cjs").webview();
+  try {
+    await rendered.until(
+      `document.getElementById('detail-heading')?.textContent===${JSON.stringify(item.name)} && document.getElementById('action-mcp-${index}')?.disabled===false`,
+    );
+  } finally {
+    rendered.close();
+  }
   const initial = api.useMcp(index);
   await pick("Choose one declared MCP connection or package", "Remote 1");
   await approve();

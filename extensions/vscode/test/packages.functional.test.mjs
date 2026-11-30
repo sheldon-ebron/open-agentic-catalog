@@ -745,6 +745,7 @@ test("real private OCI acquisition verifies exact manifest and layer evidence an
 });
 
 test("real HTTPS Plugin download verifies private trust, identity and streaming limits without credentials", async (t) => {
+  const { gzipPluginFixture } = await import("./plugin-fixtures.mjs");
   const { createServer } = await import("node:https");
   const { readFile } = await import("node:fs/promises");
   const { execFileSync } = await import("node:child_process");
@@ -752,6 +753,7 @@ test("real HTTPS Plugin download verifies private trust, identity and streaming 
   const {
     pluginPlan,
     acquireArchive,
+    acquirePackage,
     transport,
     PackageCredentials,
     credentialAccess,
@@ -798,13 +800,18 @@ test("real HTTPS Plugin download verifies private trust, identity and streaming 
       cert: await readFile(join(directory, "cert")),
     },
     (req, res) => {
-      seen.push({ path: req.url, headers: req.headers });
+      seen.push({ method: req.method, path: req.url, headers: req.headers });
       if (
         expectedAuthorization &&
         req.headers.authorization !== expectedAuthorization
       ) {
         res.writeHead(401);
         res.end();
+        return;
+      }
+      if (req.url === "/plugin.tar.gz") {
+        res.setHeader("content-type", "application/gzip");
+        res.end(gzipPlugin.archive);
         return;
       }
       res.setHeader("content-type", "application/zip");
@@ -833,6 +840,7 @@ test("real HTTPS Plugin download verifies private trust, identity and streaming 
   );
   const url = `https://127.0.0.1:${server.address().port}/plugin.zip`,
     tools = { timeoutMs: 10000, caFile: join(directory, "cert") };
+  const gzipPlugin = gzipPluginFixture(new URL("/plugin.tar.gz", url).href);
   const plan = pluginPlan(
     {
       validationState: "valid",
@@ -1007,6 +1015,25 @@ test("real HTTPS Plugin download verifies private trust, identity and streaming 
   }
   mode = "valid";
   assert.equal((await acquire()).size, 1);
+  const beforeGzip = seen.length;
+  const gzipContent = await acquirePackage(
+    gzipPlugin.plan,
+    gzipPlugin.plan.sources[0],
+    directory,
+    tools,
+  );
+  assert.equal(seen.length, beforeGzip + 1);
+  const gzipRequest = seen[beforeGzip];
+  assert.equal(gzipRequest.method, "GET");
+  assert.equal(gzipRequest.path, "/plugin.tar.gz");
+  assert.equal(gzipRequest.headers.authorization, undefined);
+  assert.equal(gzipRequest.headers.cookie, undefined);
+  assert.equal(gzipContent.size, gzipPlugin.entries.length);
+  for (const entry of gzipPlugin.entries)
+    assert.deepEqual(
+      gzipContent.get("owned.tools/" + entry.path)?.bytes,
+      entry.bytes,
+    );
   const secrets = new Map([["unrelated", "preserve"]]);
   const secretPort = {
     get: async (key) => secrets.get(key),

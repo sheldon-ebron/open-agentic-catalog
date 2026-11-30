@@ -874,6 +874,52 @@ async function publishedBrowser(t, handle) {
   };
 }
 
+test("published Search clears partial guidance when only an unrelated timing description remains", async (t) => {
+  // Search projection of the invoice Agent in the documented ARD manifest.
+  const entry = {
+    identifier: "urn:air:catalog.example.com:payments:invoice-resolution-agent",
+    displayName: "Invoice resolution agent",
+    type: "application/a2a-agent-card+json",
+    version: "1.0.0",
+    score: 90,
+    source: "https://catalog.example.com/ard/v1/",
+  };
+  let timing;
+  const { browser, publicationRequests } = await publishedBrowser(
+    t,
+    (_, res) => {
+      res.setHeader("Server-Timing", timing);
+      return { results: [entry] };
+    },
+  );
+  const input = { text: "invoice", federation: "auto" };
+  for (const [header, phase] of [
+    ['federation;desc="partial";dur=12', "partial"],
+    ['cache;desc="partial cache hit"', "loaded"],
+  ]) {
+    timing = header;
+    const result = await browser.search(input);
+    const panel = projection(browser, "published", 1, "anonymous");
+    assert.equal(result.partial, phase === "partial");
+    assert.equal(panel.guidance.phase, phase);
+    assert.deepEqual(
+      result.items.map((item) => item.identifier),
+      [entry.identifier],
+    );
+    assert.deepEqual(
+      panel.items.map((item) => item.name),
+      [entry.displayName],
+    );
+  }
+  const requests = publicationRequests();
+  assert.equal(requests.length, 2);
+  assert.deepEqual(requests[0], requests[1]);
+  assert.equal(requests[0].method, "POST");
+  assert.equal(requests[0].path, "/ard/v1/search");
+  assert.equal(requests[0].body.query.text, "invoice");
+  assert.equal(requests[0].body.federation, "auto");
+});
+
 test("published Search and Explore transmit the full Unicode text at the ARD limit", async (t) => {
   const { browser, requests, publicationRequests } = await publishedBrowser(
     t,

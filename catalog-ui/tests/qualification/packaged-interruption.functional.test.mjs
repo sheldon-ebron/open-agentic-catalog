@@ -103,8 +103,10 @@ async function createFixture(t, cause) {
       if (report.status === "passed")
         assert.equal(
           report.fallbackCleanup,
-          cause === "DOWN_FAILURE" ? "completed" : "not_needed",
-          "Only the deliberate Compose down refusal should require fallback cleanup",
+          ["DOWN_FAILURE", "HELD_VOLUME"].includes(cause)
+            ? "completed"
+            : "not_needed",
+          "Only the two deliberate teardown failures should require fallback cleanup",
         );
     } catch (error) {
       report.status = "failed";
@@ -271,19 +273,14 @@ chromium.launch = async (...args) => {
   );
 }
 
-test(
-  "an owned Compose down refusal fails an otherwise successful publisher journey",
-  { timeout: 600000 },
-  async (t) => {
-    const fixture = await createFixture(t, "DOWN_FAILURE");
-    const { scratch, projects, report } = fixture;
-    const bin = join(scratch, "bin");
-    await mkdir(bin);
-    // Only this child's Docker CLI sees the shim. The test and fallback keep
-    // their original PATH and always talk to the real engine.
-    await writeFile(
-      join(bin, "docker"),
-      `#!/bin/sh
+async function refuseComposeDown(scratch) {
+  const bin = join(scratch, "bin");
+  await mkdir(bin);
+  // Only this child's Docker CLI sees the shim. The test and fallback keep
+  // their original PATH and always talk to the real engine.
+  await writeFile(
+    join(bin, "docker"),
+    `#!/bin/sh
 PATH=$PACKAGED_TEST_DOCKER_PATH
 export PATH
 is_down() {
@@ -297,101 +294,176 @@ if [ "$1" = compose ] && [ "$2" = --env-file ] && [ "$3" = /dev/null ] && [ "$4"
 fi
 exec docker "$@"
 `,
-      { mode: 0o700 },
-    );
-    const child = spawn(
-      process.execPath,
-      ["scripts/packaged-test.mjs", "compose", "--publisher-dns"],
-      {
-        cwd: ui,
-        env: {
-          ...runtimeEnvironment(),
-          TMPDIR: scratch,
-          PATH: bin + ":" + process.env.PATH,
-          PACKAGED_TEST_DOCKER_PATH: process.env.PATH,
+    { mode: 0o700 },
+  );
+  return bin;
+}
+
+for (const [cause, description] of [
+  ["DOWN_FAILURE", "an owned Compose down refusal"],
+  ["HELD_VOLUME", "a held PostgreSQL volume after Compose down"],
+]) {
+  test(
+    description + " fails an otherwise successful publisher journey",
+    { timeout: 600000 },
+    async (t) => {
+      const fixture = await createFixture(t, cause);
+      const { scratch, projects, report } = fixture;
+      const env = { ...runtimeEnvironment(), TMPDIR: scratch };
+      if (cause === "DOWN_FAILURE") {
+        const bin = await refuseComposeDown(scratch);
+        env.PACKAGED_TEST_DOCKER_PATH = env.PATH;
+        env.PATH = bin + ":" + env.PATH;
+      }
+      const child = spawn(
+        process.execPath,
+        ["scripts/packaged-test.mjs", "compose", "--publisher-dns"],
+        {
+          cwd: ui,
+          env,
+          stdio: ["ignore", "pipe", "pipe"],
         },
-        stdio: ["ignore", "pipe", "pipe"],
-      },
-    );
-    const closed = once(child, "close");
-    const graceful = setTimeout(() => child.kill("SIGTERM"), 520000);
-    const force = setTimeout(() => child.kill("SIGKILL"), 550000);
-    let name,
-      journeyPassed = false,
-      inspection = false,
-      retained = false,
-      privateText = false,
-      browserCleaned = false;
-    createInterface({ input: child.stderr }).on("line", (line) => {
-      inspection ||=
-        !!name &&
-        line ===
-          "Cleanup requires inspection of owned project " + name.toLowerCase();
-      retained ||=
-        !!name &&
-        line ===
-          "Private fixture inputs retained for inspection: " +
-            join(scratch, name);
-      privateText ||= line.includes("SYNTHETIC_PRIVATE_DOWN");
-    });
-    try {
-      for await (const line of createInterface({ input: child.stdout })) {
-        if (line === "Checking publisher-dns-disabled") {
-          const names = (await readdir(scratch)).filter((n) =>
-            projectName.test(n),
-          );
-          assert.equal(names.length, 1);
-          [name] = names;
-          projects.add(name);
-          await writeFile(join(scratch, "down-project"), name.toLowerCase(), {
-            flag: "wx",
-          });
-          const db = docker(
-            "ps",
-            "-q",
-            "--filter",
-            "label=com.docker.compose.project=" + name.toLowerCase(),
-            "--filter",
-            "label=com.docker.compose.service=postgres",
-          );
-          const image = docker("inspect", "--format", "{{.Image}}", db);
-          fixture.sentinel = docker(
-            "create",
-            "--pull=never",
-            "--network=none",
-            "--entrypoint",
-            "/bin/true",
-            image,
-          );
-          assert.match(fixture.sentinel, /^[a-f0-9]{64}$/);
-        }
-        privateText ||= line.includes("SYNTHETIC_PRIVATE_DOWN");
-        journeyPassed ||= line === "Packaged Publisher DNS workflow passed";
-        browserCleaned ||= line === "Owned browser cleanup passed";
-      }
-      [report.exitCode, report.exitSignal] = await closed;
-      assert.equal(journeyPassed, true);
-      assert.equal(browserCleaned, true);
-      assert.equal(report.exitCode, 1);
-      assert.equal(report.exitSignal, null);
-      assert.equal(
-        await readFile(join(scratch, "down-refused"), "utf8"),
-        name.toLowerCase(),
       );
-      assert.equal(inspection, true);
-      assert.equal(retained, true);
-      assert.equal(privateText, false);
-      assert((await stat(join(scratch, name, "fixture", "api.json"))).isFile());
-      assert(projectResources(name).containers.length > 0);
-      report.status = "passed";
-    } finally {
-      clearTimeout(graceful);
-      clearTimeout(force);
-      if (child.exitCode === null && child.signalCode === null) {
-        child.kill("SIGKILL");
-        await closed;
+      const closed = once(child, "close");
+      const graceful = setTimeout(() => child.kill("SIGTERM"), 520000);
+      const force = setTimeout(() => child.kill("SIGKILL"), 550000);
+      let name,
+        holder,
+        volume,
+        cleanupAnnounced = false,
+        journeyPassed = false,
+        inspection = false,
+        retained = false,
+        privateText = false,
+        browserCleaned = false;
+      createInterface({ input: child.stderr }).on("line", (line) => {
+        inspection ||=
+          !!name &&
+          line ===
+            "Cleanup requires inspection of owned project " +
+              name.toLowerCase();
+        retained ||=
+          !!name &&
+          line ===
+            "Private fixture inputs retained for inspection: " +
+              join(scratch, name);
+        privateText ||= line.includes("SYNTHETIC_PRIVATE_DOWN");
+      });
+      try {
+        for await (const line of createInterface({ input: child.stdout })) {
+          if (line === "Checking publisher-dns-disabled") {
+            const names = (await readdir(scratch)).filter((n) =>
+              projectName.test(n),
+            );
+            assert.equal(names.length, 1);
+            [name] = names;
+            projects.add(name);
+            if (cause === "DOWN_FAILURE")
+              await writeFile(
+                join(scratch, "down-project"),
+                name.toLowerCase(),
+                { flag: "wx" },
+              );
+            const db = docker(
+              "ps",
+              "-q",
+              "--filter",
+              "label=com.docker.compose.project=" + name.toLowerCase(),
+              "--filter",
+              "label=com.docker.compose.service=postgres",
+            );
+            const image = docker("inspect", "--format", "{{.Image}}", db);
+            if (cause === "HELD_VOLUME") {
+              const mounts = JSON.parse(
+                docker("inspect", "--format", "{{json .Mounts}}", db),
+              );
+              const data = mounts.filter(
+                (m) =>
+                  m.Type === "volume" &&
+                  m.Destination === "/var/lib/postgresql",
+              );
+              assert.equal(data.length, 1);
+              volume = data[0].Name;
+              assert.equal(
+                docker(
+                  "volume",
+                  "inspect",
+                  "--format",
+                  '{{index .Labels "com.docker.compose.project"}}',
+                  volume,
+                ),
+                name.toLowerCase(),
+              );
+              // A stopped independent container holds the mount across a real down.
+              holder = docker(
+                "create",
+                "--pull=never",
+                "--network=none",
+                "--mount",
+                "type=volume,source=" +
+                  volume +
+                  ",target=/var/lib/postgresql,readonly",
+                "--entrypoint",
+                "/bin/true",
+                image,
+              );
+            } else {
+              fixture.sentinel = docker(
+                "create",
+                "--pull=never",
+                "--network=none",
+                "--entrypoint",
+                "/bin/true",
+                image,
+              );
+              assert.match(fixture.sentinel, /^[a-f0-9]{64}$/);
+            }
+          }
+          cleanupAnnounced ||=
+            line === "Owned infrastructure and private fixture cleanup passed";
+          privateText ||= line.includes("SYNTHETIC_PRIVATE_DOWN");
+          journeyPassed ||= line === "Packaged Publisher DNS workflow passed";
+          browserCleaned ||= line === "Owned browser cleanup passed";
+        }
+        [report.exitCode, report.exitSignal] = await closed;
+        assert.equal(journeyPassed, true);
+        assert.equal(browserCleaned, true);
+        assert.equal(report.exitCode, 1);
+        assert.equal(report.exitSignal, null);
+        assert.equal(cleanupAnnounced, false);
+        assert.equal(inspection, true);
+        assert.equal(retained, true);
+        assert.equal(privateText, false);
+        assert(
+          (await stat(join(scratch, name, "fixture", "api.json"))).isFile(),
+        );
+        const remaining = projectResources(name);
+        if (cause === "HELD_VOLUME") {
+          assert.deepEqual(remaining.containers, []);
+          assert.deepEqual(remaining.networks, []);
+          assert.deepEqual(remaining.volumes, [volume]);
+          assert.equal(
+            docker("inspect", "--format", "{{.Id}} {{.State.Status}}", holder),
+            holder + " created",
+          );
+        } else {
+          assert.equal(
+            await readFile(join(scratch, "down-refused"), "utf8"),
+            name.toLowerCase(),
+          );
+          assert(remaining.containers.length > 0);
+        }
+        report.status = "passed";
+      } finally {
+        clearTimeout(graceful);
+        clearTimeout(force);
+        if (child.exitCode === null && child.signalCode === null) {
+          child.kill("SIGKILL");
+          await closed;
+        }
+        [report.exitCode, report.exitSignal] = await closed;
+        if (holder) docker("rm", "-v", holder);
       }
-      [report.exitCode, report.exitSignal] = await closed;
-    }
-  },
-);
+    },
+  );
+}

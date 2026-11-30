@@ -15,7 +15,7 @@ const {
   unpackPackage,
   acquireArchive,
 } = await import(process.env.CATALOG_VSCODE_LIB);
-import { fixture } from "./plugin-fixtures.mjs";
+import { fixture, gzipPluginFixture } from "./plugin-fixtures.mjs";
 const binding = hash("owned identity and host");
 
 test("Plugin root and wrapper archives retain exact bytes and normalize only the storage path", () => {
@@ -380,27 +380,39 @@ test("anonymous archive acquisition closes responses, bounds bytes and rejects r
     plan = f.plan,
     signal = AbortSignal.timeout(1000),
   ) =>
-    acquireArchive(
-      plan,
-      f.plan.sources[0].url,
-      tools,
-      signal,
-      network(response),
-    );
-  assert.equal(
-    (
-      await acquire(
+    acquireArchive(plan, plan.sources[0].url, tools, signal, network(response));
+  for (const [plugin, generic, swapped] of [
+    [f, "application/zip", "application/gzip"],
+    [gzipPluginFixture(), "application/gzip", "application/zip"],
+  ]) {
+    const download = (contentType) =>
+      acquire(
         () =>
-          new Response(f.archive, {
+          new Response(plugin.archive, {
             headers: {
-              "content-type": "application/zip",
-              "content-length": String(f.archive.length),
+              "content-type": contentType,
+              "content-length": String(plugin.archive.length),
             },
           }),
-      )
-    ).size,
-    2,
-  );
+        plugin.plan,
+      );
+    for (const type of [
+      plugin.plan.mediaType,
+      "application/octet-stream",
+      generic,
+    ]) {
+      const content = await download(type);
+      assert.equal(content.size, plugin.entries.length);
+      for (const entry of plugin.entries)
+        assert.deepEqual(
+          content.get("owned.tools/" + entry.path)?.bytes,
+          entry.bytes,
+        );
+    }
+    await assert.rejects(download(swapped), {
+      code: "package_archive_unavailable",
+    });
+  }
   assert.equal(requests[0].options.redirect, "manual");
   assert.deepEqual(requests[0].options.headers, { accept: f.plan.mediaType });
   for (const response of [
@@ -442,11 +454,13 @@ test("anonymous archive acquisition closes responses, bounds bytes and rejects r
     }),
     { code: "package_archive_unavailable" },
   );
+  const requestsBeforeAbort = requests.length;
   await assert.rejects(
     acquire(() => {}, f.plan, AbortSignal.abort()),
     { code: "package_cancelled" },
   );
-  assert.equal(closed, 8);
+  assert.equal(requests.length, requestsBeforeAbort);
+  assert.equal(closed, requests.length);
 });
 
 test("late identity loss and uncertain activation writes leave the owned Plugin disabled", async () => {

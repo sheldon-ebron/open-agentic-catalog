@@ -1,4 +1,5 @@
-import { zip, hash } from "./package-fixtures.mjs";
+import { gzipSync } from "node:zlib";
+import { zip, tar, hash } from "./package-fixtures.mjs";
 const { pluginPlan } = await import(process.env.CATALOG_VSCODE_LIB);
 const binding = hash("owned identity and host");
 export function fixture(extra = {}, root = "") {
@@ -49,4 +50,22 @@ export function fixture(extra = {}, root = "") {
     representation,
     plan: pluginPlan(representation, binding),
   };
+}
+
+export function gzipPluginFixture(
+  url = "https://packages.example/plugin.tar.gz",
+) {
+  const { entries, representation } = fixture();
+  const archive = gzipSync(tar(entries));
+  const plan = pluginPlan(
+    {
+      ...representation,
+      mediaType: "application/agent-plugins+gzip",
+      contentDigest: hash(archive),
+      size: archive.length,
+      url,
+    },
+    binding,
+  );
+  return { entries, archive, plan };
 }

@@ -4,7 +4,6 @@ import {
   writeFile,
   readFile,
   rm,
-  copyFile,
   readdir,
 } from "node:fs/promises";
 import { join, resolve, dirname } from "node:path";
@@ -16,6 +15,7 @@ import { createRequire } from "node:module";
 import { pathToFileURL } from "node:url";
 import assert from "node:assert/strict";
 import { createHash } from "node:crypto";
+import { build } from "../../extensions/vscode/node_modules/esbuild/lib/main.js";
 import { peers } from "./host-peers.mjs";
 const { webview } = createRequire(import.meta.url)("./webview.cjs");
 const root = resolve(import.meta.dirname, "../..");
@@ -122,18 +122,16 @@ export async function qualifyRemote(parent, tools, host, vsix) {
     const remoteExtensions = join(serverRoot, "extensions"),
       driver = join(remoteExtensions, "local.catalog-remote-0.0.1");
     await mkdir(driver, { recursive: true });
-    await copyFile(
-      resolve(import.meta.dirname, "remote-host-tests.cjs"),
-      join(driver, "index.cjs"),
-    );
-    await copyFile(
-      resolve(import.meta.dirname, "webview.cjs"),
-      join(driver, "webview.cjs"),
-    );
-    await copyFile(
-      resolve(import.meta.dirname, "renderer-errors.cjs"),
-      join(driver, "renderer-errors.cjs"),
-    );
+    // The remote driver runs outside the build checkout. Include its debugger
+    // client in the fixture, while VS Code supplies its own extension API.
+    await build({
+      entryPoints: [resolve(import.meta.dirname, "remote-host-tests.cjs")],
+      outfile: join(driver, "index.cjs"),
+      bundle: true,
+      platform: "node",
+      format: "cjs",
+      external: ["vscode"],
+    });
     const remoteGit = join(work, "remote-tools/git"),
       uiGit = join(work, "ui-tools/git");
     await mkdir(dirname(remoteGit), { recursive: true });

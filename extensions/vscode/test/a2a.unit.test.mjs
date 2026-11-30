@@ -1,5 +1,6 @@
 import test from "node:test";
 import assert from "node:assert/strict";
+import { fixtureWait } from "../../../test/vscode/wait.mjs";
 const {
   a2aPlan,
   a2aSettings,
@@ -437,6 +438,71 @@ test("Explicit cancellation works while streaming and refusal never claims succe
   refusal.disconnect();
   assert.equal(cancels, 1);
   assert.equal(refusal.state.connected, false);
+});
+
+test("completion during cancellation authorization preserves the streamed reply without contacting the task", async () => {
+  const working = Promise.withResolvers(),
+    authorizing = Promise.withResolvers(),
+    finishStream = Promise.withResolvers(),
+    allowCancel = Promise.withResolvers();
+  let cancels = 0;
+  const c = conversation(
+    {
+      send: async (_prompt, _id, _context, _task, _stream, _signal, event) => {
+        event({ task: task() });
+        working.resolve();
+        await finishStream.promise;
+        event({
+          statusUpdate: {
+            taskId: "t",
+            contextId: "c",
+            status: {
+              state: "TASK_STATE_COMPLETED",
+              message: reply("Finished"),
+            },
+          },
+        });
+      },
+      task: async () => {
+        cancels++;
+        return task("TASK_STATE_COMPLETED");
+      },
+    },
+    async () => {
+      if (c.state.task) {
+        authorizing.resolve();
+        await allowCancel.promise;
+      }
+    },
+  );
+  const send = c.send("Question", true);
+  try {
+    await fixtureWait(working.promise, "working task", send);
+    const cancel = c.cancel().then(
+      () => undefined,
+      (e) => e.code,
+    );
+    await fixtureWait(authorizing.promise, "cancel authorization", cancel);
+    finishStream.resolve();
+    await send;
+    assert.equal(c.state.status, "completed");
+    allowCancel.resolve();
+    const outcome = await cancel;
+    assert.equal(cancels, 0);
+    assert.equal(outcome, "a2a_cancel_unavailable");
+    assert.equal(c.state.task, "t");
+    assert.equal(c.state.status, "completed");
+    assert.deepEqual(
+      c.state.messages.map((m) => [m.role, m.text]),
+      [
+        ["user", "Question"],
+        ["agent", "Finished"],
+      ],
+    );
+  } finally {
+    finishStream.resolve();
+    allowCancel.resolve();
+  }
 });
 
 function fakeNetwork(responder) {

@@ -162,11 +162,168 @@ const read = (page, basePath, path, method = "GET", body, etag) =>
     { route: basePath + "/_catalog" + path, method, body, etag },
   );
 
+const sharedLabel = "OIDC saved search";
+const firstRealmText = "first-realm-private-search";
+const savedCriteria = { text: "personal-oidc-query", origins: ["local"] };
+
+export async function saveFirstRealmSearch(page, basePath, tenant, subject) {
+  const me = await read(page, basePath, "/api/v1/me");
+  expect(me.status).toBe(200);
+  expect(me.data).toMatchObject({
+    tenantId: tenant,
+    subject,
+    actorType: "human",
+    scopeEnforcement: false,
+  });
+  expect(me.data.permissions).toContain("library.own");
+  const { realmId, membershipId } = me.data;
+  for (const id of [tenant, subject, realmId, membershipId])
+    expect(id).toMatch(/\S/);
+  const item = {
+    type: "search",
+    label: sharedLabel,
+    search: { text: firstRealmText },
+  };
+  const path = "/api/v1/personal/items";
+  const created = await read(page, basePath, path, "POST", item);
+  expect(created.status).toBe(201);
+  expect(created.data.id).toMatch(
+    /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/,
+  );
+  const saved = await read(page, basePath, path + "/" + created.data.id);
+  expect(saved.status).toBe(200);
+  expect(saved.data).toMatchObject({
+    ...item,
+    id: created.data.id,
+    revision: 1,
+  });
+  return { id: created.data.id, tenant, subject, realmId, membershipId, item };
+}
+
+async function checkRealmLibrary(
+  page,
+  origin,
+  basePath,
+  savedId,
+  otherLabelId,
+  firstRealm,
+  expectFailure,
+) {
+  const library = origin + basePath + "/saved-items";
+  const items = origin + basePath + "/_catalog/api/v1/personal/items";
+  expect(savedId).not.toBe(firstRealm.id);
+  const listReply = (label) =>
+    page.waitForResponse((reply) => {
+      const url = new URL(reply.url());
+      return (
+        reply.request().method() === "GET" &&
+        url.origin + url.pathname === items &&
+        url.searchParams.get("label") === label &&
+        !url.searchParams.has("cursor") &&
+        url.searchParams.get("type") === (label ? "search" : null)
+      );
+    });
+  const all = listReply(null);
+  await page.goto(library);
+  const response = await all;
+  expect(response.status()).toBe(200);
+  const body = await response.json();
+  const ids = body.items.map((item) => item.id);
+  expect(ids).toEqual(expect.arrayContaining([savedId, otherLabelId]));
+  expect(ids).not.toContain(firstRealm.id);
+  expect(JSON.stringify(body)).not.toContain(firstRealmText);
+  const results = page.getByRole("region", { name: "Saved library results" });
+  await expect(
+    results.locator(`a[href="${basePath}/saved-items/${otherLabelId}"]`),
+  ).toBeVisible();
+  await expect(results).not.toContainText(firstRealmText);
+  await expect(
+    results.locator(`a[href="${basePath}/saved-items/${firstRealm.id}"]`),
+  ).toHaveCount(0);
+  await page
+    .getByRole("combobox", { name: "Saved item type", exact: true })
+    .selectOption("search");
+  await page
+    .getByRole("textbox", { name: "Exact saved label", exact: true })
+    .fill(sharedLabel);
+  const filtered = listReply(sharedLabel);
+  await page.getByRole("button", { name: "Apply saved item filters" }).click();
+  const selected = await filtered;
+  expect(selected.status()).toBe(200);
+  const selection = await selected.json();
+  expect(JSON.stringify(selection)).not.toContain(firstRealmText);
+  expect(JSON.stringify(selection)).not.toContain(firstRealm.id);
+  expect(selection.nextCursor).toBeUndefined();
+  expect(selection.items).toEqual([
+    expect.objectContaining({
+      id: savedId,
+      label: sharedLabel,
+      search: savedCriteria,
+    }),
+  ]);
+  const row = results.locator("tbody tr");
+  await expect(row).toHaveCount(1);
+  await expect(
+    row.getByRole("cell", { name: savedCriteria.text }),
+  ).toContainText(savedCriteria.text, { useInnerText: true });
+  const link = row.getByRole("link", { name: sharedLabel, exact: true });
+  await expect(link).toHaveAttribute(
+    "href",
+    basePath + "/saved-items/" + savedId,
+  );
+  await link.click();
+  const checkOwn = async () => {
+    await expect(page).toHaveURL(library + "/" + savedId);
+    await expect(
+      page.getByRole("textbox", { name: "Saved search text", exact: true }),
+    ).toHaveValue(savedCriteria.text);
+    await page.getByText("More saved filters", { exact: true }).click();
+    const origins = page.getByRole("group", {
+      name: "Saved origins",
+      exact: true,
+    });
+    await expect(
+      origins.getByLabel("Local Catalog", { exact: true }),
+    ).toBeChecked();
+    for (const name of ["Indexed external", "Live external"])
+      await expect(origins.getByLabel(name, { exact: true })).not.toBeChecked();
+  };
+  await checkOwn();
+  expectFailure("GET", "/_catalog/api/v1/personal/items/" + firstRealm.id, 404);
+  const denied = page.waitForResponse(
+    (reply) =>
+      reply.request().method() === "GET" &&
+      reply.url() === items + "/" + firstRealm.id,
+  );
+  await page.goto(library + "/" + firstRealm.id);
+  const refusal = await denied;
+  expect(refusal.status()).toBe(404);
+  const problem = await refusal.json();
+  expect(problem.code).toBe("NOT_FOUND");
+  expect(JSON.stringify(problem)).not.toContain(firstRealmText);
+  await expect(
+    page
+      .getByRole("alert")
+      .filter({ hasText: "unavailable with your current access" }),
+  ).toBeVisible();
+  await expect(page.locator("body")).not.toContainText(firstRealmText);
+  await expect(
+    page.getByRole("textbox", { name: "Saved label", exact: true }),
+  ).toHaveCount(0);
+  await page.goto(library + "/" + savedId);
+  await expect(
+    page.getByRole("heading", { name: sharedLabel, exact: true }),
+  ).toBeVisible();
+  await page.reload();
+  await checkOwn();
+}
+
 export async function ratingsOIDCJourney({
   page,
   origin,
   basePath,
   subject,
+  firstRealm,
   service,
   onPhase,
   restartAPI,
@@ -220,6 +377,14 @@ export async function ratingsOIDCJourney({
   expect(me.data.scopeEnforcement).toBe(true);
   expect(me.data.actorType).toBe("human");
   expect(me.data.subject).toBe(subject);
+  expect(me.data).toMatchObject({
+    tenantId: firstRealm.tenant,
+    subject: firstRealm.subject,
+  });
+  for (const field of ["realmId", "membershipId"]) {
+    expect(me.data[field]).toMatch(/\S/);
+    expect(me.data[field]).not.toBe(firstRealm[field]);
+  }
   expect(me.data.permissions).toContain("resource.read");
   expect(me.data.permissions).toContain("ratings.own");
   expect(me.data.scopes).toEqual([
@@ -242,10 +407,10 @@ export async function ratingsOIDCJourney({
   await page.goto(at("/saved-items/new"));
   await page
     .getByRole("textbox", { name: "Saved label", exact: true })
-    .fill("OIDC saved search");
+    .fill(sharedLabel);
   await page
     .getByRole("textbox", { name: "Saved search text", exact: true })
-    .fill("personal-oidc-query");
+    .fill(savedCriteria.text);
   await page.getByText("More saved filters", { exact: true }).click();
   await page
     .getByRole("checkbox", { name: "Specify origins", exact: true })
@@ -340,6 +505,16 @@ export async function ratingsOIDCJourney({
     expect(refused.status).toBe(400);
     expect(refused.data.code).toBe("INVALID_ARGUMENT");
   }
+  onPhase("oidc-saved-search-owner-isolation");
+  await checkRealmLibrary(
+    page,
+    origin,
+    basePath,
+    saved.id,
+    owned[0].id,
+    firstRealm,
+    expectFailure,
+  );
   for (const item of owned) {
     const removed = await read(
       page,

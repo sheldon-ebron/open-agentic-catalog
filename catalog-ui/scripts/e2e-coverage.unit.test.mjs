@@ -13,25 +13,29 @@ import {
   combineBrowserCoverage,
 } from "./e2e-coverage.mjs";
 
+const fixtureFiles = {
+  "src/probe.ts":
+    "function answer(yes) { if (yes) return 1; return 2; } answer(true);",
+  "package-lock.json": "{}",
+  "vite.config.ts": "export default {}",
+  "scripts/e2e-instrument.mjs": "export default {}",
+};
+const fixtureHash = createHash("sha256");
+for (const [path, source] of Object.entries(fixtureFiles))
+  fixtureHash.update(path).update(source);
 const instrumenter = createInstrumenter();
-instrumenter.instrumentSync(
-  "function answer(yes) { if (yes) return 1; return 2; } answer(true);",
-  "src/probe.ts",
-);
+instrumenter.instrumentSync(fixtureFiles["src/probe.ts"], "src/probe.ts");
 const inventory = { "src/probe.ts": instrumenter.lastFileCoverage() };
 const manifest = {
-  build: "1".repeat(64),
+  build: fixtureHash.digest("hex"),
   javascriptSha256: "0".repeat(64),
   inputs: {},
   inventory,
-  sources: {
-    "src/probe.ts":
-      "function answer(yes) { if (yes) return 1; return 2; } answer(true);",
-  },
+  sources: { "src/probe.ts": fixtureFiles["src/probe.ts"] },
 };
 const document = {
   id: "one",
-  build: "1".repeat(64),
+  build: manifest.build,
   coverage: structuredClone(inventory),
 };
 document.coverage["src/probe.ts"].s["0"] = 2;
@@ -39,14 +43,8 @@ document.coverage["src/probe.ts"].s["0"] = 2;
 async function reportFixture(directory) {
   await mkdir(join(directory, "src"), { recursive: true });
   await mkdir(join(directory, "scripts"), { recursive: true });
-  const sources = {
-    ...manifest.sources,
-    "package-lock.json": "{}",
-    "vite.config.ts": "export default {}",
-    "scripts/e2e-instrument.mjs": "export default {}",
-  };
   const inputs = {};
-  for (const [path, source] of Object.entries(sources)) {
+  for (const [path, source] of Object.entries(fixtureFiles)) {
     await writeFile(join(directory, path), source);
     inputs[path] = createHash("sha256").update(source).digest("hex");
   }
@@ -147,6 +145,12 @@ test("only browser documents can award hits, including for files absent from eve
   assert.throws(
     () => reconcileCoverage(missingArm, [document]),
     /Incomplete coverage inventory/,
+  );
+  const misattributed = structuredClone(fixture);
+  misattributed.inventory[unused].path = "src/probe.ts";
+  assert.throws(
+    () => reconcileCoverage(misattributed, [document]),
+    /Coverage inventory path mismatch/,
   );
 });
 
@@ -296,6 +300,77 @@ test("reports refuse omitted contexts, skipped execution, failed cleanup and cha
   }
 });
 
+test("annotated source must match the measured input in individual and combined reports", async (t) => {
+  const root = await mkdtemp(join(tmpdir(), "catalog-coverage-listing-"));
+  t.after(() => rm(root, { recursive: true, force: true }));
+  const fixture = await reportFixture(root);
+  const path = "src/probe.ts";
+  const execution = {
+    profile: "local",
+    contexts: 1,
+    passed: 1,
+    failed: 0,
+    skipped: 0,
+    cleanup: "passed",
+    status: "passed",
+  };
+  const inputs = [];
+  for (const label of ["valid", "changed"]) {
+    const dir = join(root, label);
+    inputs.push(dir);
+    await mkdir(join(dir, "contexts"), { recursive: true });
+    await writeFile(
+      join(dir, "contexts/one.json"),
+      JSON.stringify({ browser: "test", documents: [document] }),
+    );
+    await writeFile(join(dir, "inventory.json"), JSON.stringify(fixture));
+  }
+  const [valid, changed] = inputs;
+  const union = join(root, "union");
+  await reportBrowserCoverage(valid, execution, root);
+  await combineBrowserCoverage([valid], union, root);
+  for (const dir of [valid, union])
+    assert.match(
+      await readFile(join(dir, "probe.ts.html"), "utf8"),
+      /answer\(true\)/,
+    );
+
+  const different = {
+    ...fixture,
+    sources: {
+      [path]: fixture.sources[path].replace("answer(true)", "answer(null)"),
+    },
+  };
+  for (const dir of inputs)
+    await writeFile(join(dir, "inventory.json"), JSON.stringify(different));
+  await assert.rejects(
+    reportBrowserCoverage(changed, execution, root),
+    /Embedded coverage source mismatch/,
+  );
+  const invalidUnion = join(root, "invalid-union");
+  await assert.rejects(
+    combineBrowserCoverage([valid], invalidUnion, root),
+    /Embedded coverage source mismatch/,
+  );
+  // The per-file records can agree with the edited checkout while the
+  // browser documents still belong to the earlier instrumented build.
+  const edited = different.sources[path];
+  await writeFile(join(root, path), edited);
+  different.inputs = {
+    ...fixture.inputs,
+    [path]: createHash("sha256").update(edited).digest("hex"),
+  };
+  await writeFile(join(valid, "inventory.json"), JSON.stringify(different));
+  await assert.rejects(
+    combineBrowserCoverage([valid], invalidUnion, root),
+    /Coverage build does not match its inputs/,
+  );
+  for (const dir of [changed, invalidUnion])
+    await assert.rejects(readFile(join(dir, "summary.json")), {
+      code: "ENOENT",
+    });
+});
+
 test("source identities and coverage inventories preserve exact path ordering", async (t) => {
   const root = await mkdtemp(join(tmpdir(), "catalog-coverage-order-"));
   t.after(() => rm(root, { recursive: true, force: true }));
@@ -311,12 +386,17 @@ test("source identities and coverage inventories preserve exact path ordering", 
     "\ud83d\ude00",
   ];
   for (const name of names)
-    await writeFile(join(root, `src/${name}.ts`), "export const value = 1;");
+    await writeFile(
+      join(root, `src/${name}.ts`),
+      `export const value = "${name}";`,
+    );
+  await writeFile(join(root, "src/empty.ts"), "");
   const expected = [
     "A",
     "a-b",
     "a",
     "a_b",
+    "empty",
     "e\u0301",
     "probe",
     "\u00e9",
@@ -339,6 +419,20 @@ test("source identities and coverage inventories preserve exact path ordering", 
   ])
     hash.update(name).update(await readFile(join(root, name)));
   assert.equal(fixture.build, hash.digest("hex"));
+  assert.equal(fixture.sources["src/empty.ts"], "");
+  for (const name of names) {
+    const source = `export const value = "${name}";`;
+    const path = `src/${name}.ts`;
+    assert.equal(fixture.sources[path], source);
+    assert.deepEqual(
+      plugin.transform(source, join(root, path)).map.sourcesContent,
+      [source],
+    );
+    assert.equal(
+      fixture.inputs[path],
+      createHash("sha256").update(source).digest("hex"),
+    );
+  }
   // A different serialization order must still match the same exact file set.
   fixture.inventory = Object.fromEntries(
     Object.entries(fixture.inventory).reverse(),

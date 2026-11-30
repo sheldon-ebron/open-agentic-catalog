@@ -133,7 +133,8 @@ export async function collectBrowserCoverage(context, directory) {
 
 /** Validate the original-source maps and merge disjoint documents with a complete denominator. */
 export function reconcileCoverage(manifest, documents) {
-  for (const file of Object.values(manifest.inventory)) {
+  for (const [path, file] of Object.entries(manifest.inventory)) {
+    if (file.path !== path) throw new Error("Coverage inventory path mismatch");
     for (const [counters, locations] of [
       [file.s, file.statementMap],
       [file.f, file.fnMap],
@@ -233,9 +234,10 @@ async function readBrowserCoverage(
     !/^[a-f0-9]{64}$/.test(manifest.javascriptSha256 ?? "")
   )
     throw new Error("Incomplete instrumented build");
+  const sourceFiles = coverageSourceFiles(ui);
   if (
-    JSON.stringify(coverageSourceFiles(ui)) !==
-    JSON.stringify(
+    !isDeepStrictEqual(
+      sourceFiles,
       Object.keys(manifest.inventory).sort(
         (a, b) => Number(a > b) - Number(a < b),
       ),
@@ -243,27 +245,33 @@ async function readBrowserCoverage(
   )
     throw new Error("Coverage source inventory changed during execution");
   const expectedInputs = [
-    ...Object.keys(manifest.inventory),
+    ...sourceFiles,
     "package-lock.json",
     "vite.config.ts",
     "scripts/e2e-instrument.mjs",
-  ].sort((a, b) => Number(a > b) - Number(a < b));
+  ];
+  const inputs = manifest.inputs ?? {};
   if (
-    !isDeepStrictEqual(
-      Object.keys(manifest.inputs ?? {}).sort(
-        (a, b) => Number(a > b) - Number(a < b),
-      ),
-      expectedInputs,
-    )
+    Object.keys(inputs).length !== expectedInputs.length ||
+    expectedInputs.some((path) => !Object.hasOwn(inputs, path))
   )
     throw new Error("Incomplete coverage input inventory");
-  for (const [path, hash] of Object.entries(manifest.inputs)) {
-    const current = createHash("sha256")
-      .update(await readFile(resolve(ui, path)))
-      .digest("hex");
-    if (current !== hash)
+  // Reproduce the instrumenter's build ID independently of JSON key order.
+  const build = createHash("sha256");
+  for (const path of expectedInputs) {
+    const bytes = await readFile(resolve(ui, path));
+    build.update(path).update(bytes);
+    const current = createHash("sha256").update(bytes).digest("hex");
+    if (current !== inputs[path])
       throw new Error("Coverage source changed during execution");
+    if (
+      Object.hasOwn(manifest.inventory, path) &&
+      manifest.sources?.[path] !== bytes.toString("utf8")
+    )
+      throw new Error("Embedded coverage source mismatch");
   }
+  if (build.digest("hex") !== manifest.build)
+    throw new Error("Coverage build does not match its inputs");
   const documents = [];
   const browsers = new Set();
   const contexts = await readdir(join(directory, "contexts"));

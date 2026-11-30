@@ -1,8 +1,10 @@
 // Test-only CDP client for the actual installed editor's rendered webview.
-// Native WebSocket avoids a second browser download or a product UI dependency.
+// Electron owns the loopback debugger port. Its test client must support the
+// full ephemeral range, including ports that browser-facing Fetch reserves.
 const { readFile, writeFile } = require("node:fs/promises");
 const { join } = require("node:path");
 const assert = require("node:assert/strict");
+const DebuggerSocket = require("../../extensions/vscode/node_modules/ws");
 const { rendererErrors } = require("./renderer-errors.cjs");
 const pause = () => new Promise((resolve) => setTimeout(resolve, 100));
 const contextGone = (error) =>
@@ -28,13 +30,20 @@ const ownedTarget = (info) => {
 exports.webview = async (
   workbench = false,
   directory = process.env.CATALOG_VSCODE_DEBUG_DIR,
+  Socket = DebuggerSocket,
 ) => {
-  const [port, path] = (
+  const endpoint = (
     await readFile(join(directory, "DevToolsActivePort"), "utf8")
-  )
-    .trim()
-    .split("\n");
-  const socket = new WebSocket(`ws://127.0.0.1:${port}${path}`),
+  ).trim();
+  const match =
+    /^(\d{1,5})\r?\n(\/devtools\/browser\/[0-9a-f]{8}(?:-[0-9a-f]{4}){3}-[0-9a-f]{12})$/iu.exec(
+      endpoint,
+    );
+  if (!match || Number(match[1]) < 1 || Number(match[1]) > 65535)
+    throw new Error("Invalid debugger endpoint in the owned editor profile");
+  const socket = new Socket(`ws://127.0.0.1:${match[1]}${match[2]}`, {
+      handshakeTimeout: 10000,
+    }),
     waiting = new Map(),
     contexts = [],
     detachedSessions = new Set();
@@ -57,7 +66,16 @@ exports.webview = async (
           : "catalog";
   await new Promise((resolve, reject) => {
     socket.addEventListener("open", resolve, { once: true });
-    socket.addEventListener("error", reject, { once: true });
+    socket.addEventListener(
+      "error",
+      (event) =>
+        reject(
+          new Error("Owned debugger WebSocket handshake failed", {
+            cause: event.error,
+          }),
+        ),
+      { once: true },
+    );
   });
   socket.addEventListener("message", (event) => {
     const m = JSON.parse(event.data);

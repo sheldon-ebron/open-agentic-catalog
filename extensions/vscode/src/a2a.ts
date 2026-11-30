@@ -620,6 +620,9 @@ export class A2AConversation {
       this.guard();
       if (generation !== this.generation)
         throw new ClientError("a2a_disconnected");
+      // A streaming reply can finish while Catalog access is being rechecked.
+      if (a2aTerminal(this.state.status))
+        throw new ClientError("a2a_cancel_unavailable");
       const task = await this.port.task(
         this.state.task,
         true,
