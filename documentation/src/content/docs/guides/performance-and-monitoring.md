@@ -33,6 +33,40 @@ For production setup, see [Monitoring with Prometheus and Grafana](../operations
 
 Run these seed/load/reset workflows only in their owned local fixtures, never against shared infrastructure. For deployment-specific monitoring and sizing, use your own PostgreSQL and platform controls. See the [deployment guide](../operations/deployment.mdx#artifact-and-deployment-ownership).
 
+### Reference deployment performance
+
+**Kubernetes (Helm).** The chart defaults to two API and two worker replicas. Each API or worker Pod requests 100m CPU and 128 MiB of memory. Each API Pod has a limit of 1 vCPU and 512 MiB, and each worker Pod has a limit of 2 vCPUs and 1 GiB. See [chart defaults and replica planning](../operations/deployment.mdx#start-with-the-chart-defaults).
+
+In the autoscaling test, two API Pods served **about 80 successful local Catalog searches per second**. Eight concurrent readers requested up to 20 results per search and completed 14,392 searches in three minutes with zero failures. The load generator paced each reader at ten requests per second, capping the workload at 80 requests/s. The maximum sustained rate and concurrent client count remain unmeasured.
+
+This test used a 50m CPU request per API Pod and two workers, which completed five synchronization Jobs. The API scaled from two ready Pods to three, held at three during metrics loss, and returned to two after recovery. The readers targeted the original two Pods throughout. To measure how a third replica affects throughput on your cluster, send the same workload through the Kubernetes Service at each replica count and verify which Pods serve it. To repeat the paced test, run `make test-minikube-autoscaling`. See [API autoscaling](../operations/deployment.mdx#use-an-external-api-autoscaler).
+
+The three-replica benchmark used a single Minikube node configured with 4 vCPUs and 6,144 MB of memory, running Kubernetes 1.37.1. It hosted three API, three worker and three UI Pods. The API and workers shared one PostgreSQL instance. The benchmark limited each API Pod to 0.5 vCPU and 256 MiB, each worker Pod to 0.75 vCPU and 384 MiB, and PostgreSQL to 1 vCPU and 1 GiB.
+
+| Direct requests to three API Pods | Requests per second | 95th-percentile latency |
+| --- | ---: | ---: |
+| Before replacing the Pods | 92.7 | 100.7 ms |
+| After replacing the Pods | 101.1 | 99.0 ms |
+
+Six concurrent clients issued 540 searches and 60 namespace creation requests in each batch. Timings include port-forwarding to the API Pods. The benchmark also checked that all three replicas could read and replay each write and that each creation produced one audit event. To repeat it, run `make test-minikube-replicas`. See [replica integrity and short load](../contributing/testing.md#replica-integrity-and-short-load).
+
+**Compose (development benchmark).** The benchmark sets limits on its disposable stack. It runs one API container with 1 vCPU and 256 MiB, one worker with 0.5 vCPU and 256 MiB, and one PostgreSQL instance with 1 vCPU and 512 MiB.
+
+| Workload | Concurrent readers | Mean response time | Throughput |
+| --- | ---: | ---: | ---: |
+| Fetch a full 1,001-entry public manifest | 2 | 59.0 to 59.2 ms | 28.7 to 28.8 reads/s |
+| Poll the same manifest with its current ETag (HTTP 304) | 2 | 53.8 to 54.2 ms | 31.0 to 31.2 reads/s |
+| Search three indexed resources | 2 | 28.4 ms | 51.7 reads/s |
+| Search the same resources | 4 | 67.6 ms | 51.2 reads/s |
+| Search a 1,000-item catalog, return 20 results | 2 | 30.7 ms | 48.6 reads/s |
+| Same search, return 100 results | 2 | 49.7 ms | 33.2 reads/s |
+
+With four Search readers, PostgreSQL used roughly its full CPU allowance. The API used at most four of its twelve pool connections in the samples, and no checkout was canceled. If you see latency rise while throughput stays flat and pool slots remain free, check database CPU and the query plan before increasing the pool or adding replicas.
+
+The manifest ranges cover two trials. Each invocation of `make test-public-delivery` measures both the full and conditional responses. See [public snapshot results](#public-snapshot-results) for the comparison with the original validation path. For Search, run `make test-load PERF_WORKERS=2` and `make test-load PERF_WORKERS=4` separately and compare the indexed Search phase.
+
+To reproduce the page-size comparison, run `make test-scale PERF_ITEMS=1000` and compare the `all` and `wide` scenarios. Both search the same 900 local releases and 100 indexed identifier/version groups for 30 seconds with two readers. Only the requested page size changes. See [scale trials](#scale-trials).
+
 ## Budget replicas before load
 
 Complete the [replica and dependency worksheet](../operations/database-roles.mdx#replica-and-dependency-budget) before selecting a load profile. It includes rollout and terminating-process overlap, PostgreSQL reserves, direct clients, pooler limits and independent work gates. Its direct and session-pool examples use explicit deployment allocations, not this host's capacity.
