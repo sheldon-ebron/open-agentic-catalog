@@ -332,6 +332,7 @@ Select a gate for the change. Run cluster scenarios separately, after their [hos
 | `make test-minikube-ui` | Optional UI, subpaths and sessions across replicas. |
 | `make test-minikube-peers` | Federation between two independent releases and PostgreSQL instances. |
 | `make test-minikube-replicas` | Three replicas per role, command integrity, replacement and short load. |
+| `make test-minikube-autoscaling` | External API HPA, Metrics Server outage and recovery, reader access, worker progress and maintenance handoff. |
 | `make test-minikube-monitoring` | Independent monitoring chart, dashboards and retained storage. |
 | `make test-minikube-tracing` | Optional trace export, causality and collector outages. |
 | `make test-minikube-semantic` | Hybrid search with the selected model and multiple replicas. |
@@ -356,6 +357,7 @@ The chart supports CNCF-certified Kubernetes 1.34+ distributions meeting its API
 | `test-minikube-spire` | Select an external SPIRE issuer, verify scoped SDK reads with native JWT-SVIDs, then restore the previous issuer and verify refusal. |
 | `test-minikube-ui` | Default-off UI, two-replica shared sessions and authenticated API requests, synthetic mounted-key staging/promotion and emergency retirement with process replacement, subpath routing/probes and disabling UI without removing the backend. HTTP/session checks, not browser JavaScript or human OIDC login. |
 | `test-minikube-replicas` | Three UI/API/worker replicas, concurrent duplicate commands and optimistic updates, exact readback/audit/replay, shared sessions after process replacement, bounded mixed traffic and resource observations. Single-node fixture; topology/node loss remain the separate scenario above. |
+| `test-minikube-autoscaling` | Verify ready API replicas change from two to three and back to two under an external CPU HPA. Check recovery and the maintenance handoff. |
 | `test-minikube-monitoring` | Separate optional companion, scoped Pod discovery, dashboard queries, replacement-Pod metrics, missing-Secret isolation and external-PVC history across disable/re-enable and uninstall/reinstall. |
 | `test-minikube-tracing` | Two-API parent propagation/replay, linked worker takeover, export credentials/private trust, collector failure isolation, new process identities after rollout and disablement. |
 

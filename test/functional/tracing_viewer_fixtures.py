@@ -2,6 +2,7 @@
 
 PARENT = "00-" + "a" * 32 + "-" + "b" * 16 + "-01"
 REPLAY_PARENT = "00-" + "2" * 32 + "-" + "4" * 16 + "-01"
+SEARCH_PARENT = "00-" + "6" * 32 + "-" + "7" * 16 + "-01"
 
 
 def fixture_case():
@@ -16,6 +17,14 @@ def fixture_case():
     return {"request": request, "enqueue": enqueue, "attempt": attempt, "sync": sync, "replay": replay}
 
 
+def fixture_search():
+    root = dict(fixture_case()["request"], name="HTTP POST /api/v1/catalog/search",
+                traceId=SEARCH_PARENT[3:35], parentId=SEARCH_PARENT[36:52])
+    domain = dict(root, name="catalog search", spanId="8" * 16, parentId=root["spanId"])
+    sql = dict(root, name="SQL with", spanId="9" * 16, parentId=domain["spanId"])
+    return [root, domain, sql]
+
+
 def stored_trace(values):
     """Independent Jaeger response fixture, with one process for each selected role."""
     spans, processes = [], {}
@@ -25,5 +34,6 @@ def stored_trace(values):
             {"key": "service.instance.id", "value": process_id}, {"key": "service.namespace", "value": "owned"}]}
         references = ([{"refType": "CHILD_OF", "traceID": want["traceId"], "spanID": want["parentId"]}] if want["parentId"] else [])
         references += [{"refType": "FOLLOWS_FROM", "traceID": link["traceId"], "spanID": link["spanId"]} for link in want["links"] or []]
-        spans.append({"traceID": want["traceId"], "spanID": want["spanId"], "operationName": want["name"], "processID": process_id, "references": references, "startTime": 1_800_000_000_000_000, "duration": 500})
+        spans.append({"traceID": want["traceId"], "spanID": want["spanId"], "operationName": want["name"], "processID": process_id, "references": references,
+                      "tags": [{"key": "catalog.outcome", "type": "string", "value": "ok"}], "startTime": 1_800_000_000_000_000, "duration": 500})
     return {"data": [{"traceID": values[0]["traceId"], "spans": spans, "processes": processes}], "errors": None}

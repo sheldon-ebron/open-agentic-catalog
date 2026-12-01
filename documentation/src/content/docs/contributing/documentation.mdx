@@ -373,7 +373,7 @@ The launcher checks local prerequisites before invoking Astro, disables telemetr
 
 Diagnostics may update `.astro/` but do not rewrite authored source or build the site; native unit tests and `docs-check` stay independent. Use `npm --prefix documentation run check:astro` for focused diagnostics; the site gate includes this command before tests and builds.
 
-`check` includes `docs-check`; use `docs-check` alone for focused Markdown/link iteration. Repository-only context, handoff, tracker or skill changes require the source gate; reader-site content or tooling changes also require the site gate.
+Use `make docs-check` to validate maintained Markdown and local links. The source gate excludes the gitignored root `todo/` directory. Run `make docs-site-check` as well for reader-site content or tooling changes.
 
 The site gate runs JavaScript lint and Astro diagnostics first. It then runs Node tests and builds root and non-root output. It checks local routes, anchors, assets, operation coverage, downloads and inclusion boundaries. It leaves a root-path build ready for preview.
 

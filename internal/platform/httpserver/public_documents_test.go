@@ -100,6 +100,55 @@ func TestPublicSnapshotDocumentProjection(t *testing.T) {
 		t.Fatalf("creation fallback=%v", got)
 	}
 }
+
+func TestPublicConditionalReadChecksBothRetainedDigests(t *testing.T) {
+	t.Parallel()
+	for _, path := range []string{"/.well-known/ard.json", "/.well-known/ai-catalog.json"} {
+		t.Run(path, func(t *testing.T) {
+			original, _ := publicFixtureSnapshot(t, DiscoveryAnonymous)
+			current := original
+			s := publicProjectionServer(t, DiscoveryAnonymous, func(context.Context, string) (publication.Snapshot, error) {
+				return current, nil
+			})
+			handler := s.handleARDManifest
+			if path == "/.well-known/ai-catalog.json" {
+				handler = s.handleAICatalog
+			}
+			read := func(etag string) *httptest.ResponseRecorder {
+				r := httptest.NewRequestWithContext(t.Context(), http.MethodGet, publicFixtureOrigin+path, nil)
+				if etag != "" {
+					r.Header.Set("If-None-Match", etag)
+				}
+				w := httptest.NewRecorder()
+				handler(w, r)
+				return w
+			}
+			full := read("")
+			etag, digest := full.Header().Get("ETag"), full.Header().Get("Content-Digest")
+			if full.Code != http.StatusOK || etag == "" || digest != digestHeader(full.Body.Bytes()) {
+				t.Fatalf("initial document: status=%d ETag=%q Content-Digest=%q", full.Code, etag, digest)
+			}
+			// Only the companion's retained digest changes. Both document bodies
+			// and the requested document's ETag still match the successful read.
+			if path == "/.well-known/ard.json" {
+				current.AIContentDigest = original.ARDContentDigest
+			} else {
+				current.ARDContentDigest = original.AIContentDigest
+			}
+			failed := read(etag)
+			requireARDProjectionProblem(t, failed, http.StatusServiceUnavailable, catalog.CodePublicationNotReady)
+			if failed.Header().Get("ETag") != "" || failed.Header().Get("Content-Digest") != "" {
+				t.Fatalf("unready snapshot returned document headers: %v", failed.Header())
+			}
+			current = original
+			recovered := read(etag)
+			if recovered.Code != http.StatusNotModified || recovered.Body.Len() != 0 || recovered.Header().Get("ETag") != etag || recovered.Header().Get("Content-Digest") != digest {
+				t.Fatalf("recovered document: status=%d bytes=%d headers=%v", recovered.Code, recovered.Body.Len(), recovered.Header())
+			}
+		})
+	}
+}
+
 func TestPublicSnapshotErrors(t *testing.T) {
 	t.Parallel()
 	for _, family := range []string{"ARD", "AI Catalog"} {

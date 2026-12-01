@@ -175,7 +175,7 @@ After the scaling experiment, the scenario freezes the API HPA at two replicas f
 
 The fixture has no HPA recreator. It removes both targeting HPAs before maintenance and leaves the unrelated HPA present. It reuses the existing coordinated-upgrade checks: a real ledger lock proves zero old API/worker Pods during owner migration; failed migration and startup leave both roles stopped; retries restore two ready replicas from target values. Original smoke state must remain unchanged. The unrelated HPA specification, serving Pod identity and health must survive the complete sequence.
 
-Only then does the fixture restore the reviewed API HPA configuration. It requires a new HPA identity, active metrics, two ready APIs and current command/authorization/worker readback. External GitOps suspension remains operator-owned. The [maintenance guide](../../documentation/src/content/docs/operations/maintenance.mdx#hand-off-an-external-autoscaler) explains that handoff and manual inspection after failure.
+After the coordinator reapplies the baseline Helm values, the fixture verifies the final API and worker replicas and reads the original governed state through the Catalog Service with the smoke identities. A failed read or a mismatch stops the handoff. After restoring the reviewed API HPA, the fixture verifies its new identity, active metrics, two ready APIs, command replay, current authorization and worker progress. External GitOps suspension remains operator-owned. The [maintenance guide](../../documentation/src/content/docs/operations/maintenance.mdx#hand-off-an-external-autoscaler) explains that handoff and manual inspection after failure.
 
 ## UI network-policy qualification
 

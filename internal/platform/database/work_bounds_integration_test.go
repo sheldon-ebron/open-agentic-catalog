@@ -85,6 +85,10 @@ func TestPostgresWorkCancellationAndConnectionRecovery(t *testing.T) {
 		}
 		// Several independent requests wait behind the exhausted pool. Every
 		// waiter must cancel without stealing or leaking a held connection.
+		before := pool.Stat()
+		if before.AcquiredConns() != before.MaxConns() {
+			t.Fatalf("expected a full pool, held %d of %d connections", before.AcquiredConns(), before.MaxConns())
+		}
 		results := make(chan error, 4)
 		for range 4 {
 			go func() {
@@ -104,8 +108,12 @@ func TestPostgresWorkCancellationAndConnectionRecovery(t *testing.T) {
 				t.Fatal("pool waiter did not finish")
 			}
 		}
-		if pool.Stat().AcquiredConns() != 4 {
-			t.Fatal("canceled waiter changed held connections")
+		after := pool.Stat()
+		if delta := after.CanceledAcquireCount() - before.CanceledAcquireCount(); delta != 4 {
+			t.Fatalf("four canceled waiters changed canceled acquisitions by %d", delta)
+		}
+		if after.AcquireCount() != before.AcquireCount() || after.AcquiredConns() != before.AcquiredConns() {
+			t.Fatal("a timed-out caller acquired a connection or changed pool occupancy")
 		}
 		for _, connection := range connections {
 			connection.Release()
@@ -143,6 +151,7 @@ func TestPostgresWorkCancellationAndConnectionRecovery(t *testing.T) {
 	})
 
 	t.Run("row lock", func(t *testing.T) {
+		ctx := t.Context()
 		holder, acquireErr := pool.Acquire(ctx)
 		if acquireErr != nil {
 			t.Fatal(acquireErr)
@@ -156,19 +165,37 @@ func TestPostgresWorkCancellationAndConnectionRecovery(t *testing.T) {
 		if _, lockErr := tx.Exec(ctx, `SELECT id FROM tenants WHERE id=$1 FOR UPDATE`, tenantID); lockErr != nil {
 			t.Fatal(lockErr)
 		}
-		waitContext, cancel := context.WithTimeout(ctx, 200*time.Millisecond)
-		_, waitErr := withTenantTx(waitContext, pool, tenantID, pgx.TxOptions{}, func(waiting pgx.Tx) (struct{}, error) {
-			_, operationErr := waiting.Exec(waitContext, `SELECT id FROM tenants WHERE id=$1 FOR UPDATE`, tenantID)
-			return struct{}{}, operationErr
+		canceledBefore := pool.Stat().CanceledAcquireCount()
+		waiterPID := make(chan uint32, 1)
+		done := trialAsync(t, func(runCtx context.Context) error {
+			waitContext, cancel := context.WithTimeout(runCtx, 2*time.Second)
+			defer cancel()
+			_, waitErr := withTenantTx(waitContext, pool, tenantID, pgx.TxOptions{}, func(waiting pgx.Tx) (struct{}, error) {
+				waiterPID <- waiting.Conn().PgConn().PID()
+				_, err := waiting.Exec(waitContext, `SELECT id FROM tenants WHERE id=$1 FOR UPDATE`, tenantID)
+				return struct{}{}, err
+			})
+			return waitErr
 		})
-		cancel()
-		if !errors.Is(waitErr, context.DeadlineExceeded) {
-			t.Fatalf("row-lock wait returned %v", waitErr)
+		select {
+		case pid := <-waiterPID:
+			trialWaitBlocked(t, adminPool, pid, holder.Conn().PgConn().PID())
+		case err := <-done:
+			t.Fatalf("waiter returned before reaching the row: %v", err)
+		}
+		if err := <-done; !errors.Is(err, context.DeadlineExceeded) {
+			t.Fatalf("row-lock wait returned %v", err)
+		}
+		if delta := pool.Stat().CanceledAcquireCount() - canceledBefore; delta != 0 {
+			t.Fatalf("canceling a blocked SQL statement changed canceled acquisitions by %d", delta)
 		}
 		if err := tx.Rollback(ctx); err != nil {
 			t.Fatal(err)
 		}
-		assertUsable("row-lock cancellation")
+		var recoveredID string
+		if err := pool.QueryRow(ctx, `SELECT id FROM tenants WHERE id=$1 FOR UPDATE NOWAIT`, tenantID).Scan(&recoveredID); err != nil || recoveredID != tenantID {
+			t.Fatalf("could not lock the original row after recovery: id=%q err=%v", recoveredID, err)
+		}
 	})
 
 	t.Run("statement", func(t *testing.T) {

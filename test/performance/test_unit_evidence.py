@@ -9,6 +9,27 @@ from evidence_test_helpers import profile, report
 
 
 class WorkloadEvidenceTests(unittest.TestCase):
+    def test_latency_total_matches_disjoint_bucket_counts_including_overflow(self):
+        data = report()
+        # One request <= 5 ms, one <= 10 ms and one <= 250 ms, in distinct buckets.
+        data["measured"]["latencyBuckets"] = [0, 1, 2, 2, 2, 2, 3, 3, 3, 3, 3, 3]
+        for total in (.1061, .265):
+            data["measured"]["latencySecondsTotal"] = total
+            runner.validate_workload(data, profile())
+        for total in (.10, .266):
+            data["measured"]["latencySecondsTotal"] = total
+            with self.assertRaisesRegex(runner.Failure, "inconsistent-workload-latency"):
+                runner.validate_workload(data, profile())
+        selected = profile() | {"seconds": 10}
+        data["profile"] = selected
+        data["measured"].update(elapsedSeconds=10, issuanceEndedAtUnixMillis=11000, finishedAtUnixMillis=11000,
+                                latencyBuckets=[0, 1]+[2]*10, latencyOverflow=1, latencySecondsTotal=8)
+        runner.validate_workload(data, selected)
+        for total in (5, 11):
+            data["measured"]["latencySecondsTotal"] = total
+            with self.assertRaisesRegex(runner.Failure, "inconsistent-workload-latency"):
+                runner.validate_workload(data, selected)
+
     def test_cursor_failure_classes_remain_failed_and_allowlisted(self):
         for classification in ("400", "400-stale-generation", "400-invalid-live-cursor"):
             with self.subTest(classification=classification):

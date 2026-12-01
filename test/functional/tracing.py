@@ -20,6 +20,25 @@ import tracing_viewer
 PHASE = "setup"
 
 
+def probe_reader_search(base_url, parent):
+    # The packaged smoke workflow already governed and published three releases.
+    manifest, _ = Client(base_url).request("GET", "/.well-known/ard.json")
+    page, _ = Client(base_url, "local-reader").request(
+        "POST", "/api/v1/catalog/search", {"limit": 20}, headers={"Traceparent": parent})
+    verify_reader_search(manifest, page)
+
+
+def verify_reader_search(manifest, page):
+    expected = [(entry["identifier"], entry["version"]) for entry in manifest["entries"]
+                if entry["type"] != "application/ai-registry+json"]
+    actual = {(item["identifier"], item.get("version")) for item in page["items"]
+              if item["type"] == "local" and item.get("versionPresent") is True}
+    if (len(expected) != 3 or len(page["items"]) != 3 or len(actual) != 3 or actual != set(expected)
+            or page["durableTotal"] != 3 or page.get("liveCount") != 0
+            or page.get("nextCursor") or page.get("partial") is not False):
+        raise Failure("tracing-search-result-mismatch")
+
+
 def main():
     env = dict(os.environ)
     suffix = env["CATALOG_FUNCTIONAL_SUFFIX"]
@@ -90,6 +109,10 @@ def main():
     worker_process, _ = Client("http://" + worker_address).request("GET", "/status")
     assert api_process["role"] == "api" and worker_process["role"] == "worker"
     assert api_process["instanceId"] != worker_process["instanceId"]
+    if viewer_selected:
+        phase("reader-search")
+        search_parent = tracing_recovery.fresh_parent()
+        probe_reader_search(env["CATALOG_FUNCTIONAL_BASE_URL"], search_parent)
     phase("ingress")
     parent = tracing_recovery.fresh_parent()
     api.request("GET", "/api/v1/namespaces?limit=2", headers={"Traceparent": parent, "Baggage": "private=fixture-secret", "Tracestate": "private=fixture-secret"})
@@ -121,8 +144,8 @@ def main():
         phase("viewer-retention")
         def actual_handoff():
             values = spans()
-            write_document(Path("output/functional") / ("run-" + suffix) / "tracing-viewer-spans.json", values)
             try:
+                tracing_viewer.search_spans(values, search_parent, api_process["instanceId"], settings["installation"])
                 return tracing_viewer.handoff(values, parent, api_process["instanceId"], worker_process["instanceId"], settings["installation"], replay_parent)
             except Failure:
                 return None
@@ -132,9 +155,12 @@ def main():
         decoded = subprocess.run([str(fixture / "trace-decode")], input=json.dumps(capture).encode(), capture_output=True, timeout=15, check=False)
         if decoded.returncode or len(decoded.stdout) > 24 << 20:
             raise Failure("invalid-viewer-otlp")
-        case = tracing_viewer.handoff(json.loads(decoded.stdout), parent, api_process["instanceId"], worker_process["instanceId"], settings["installation"], replay_parent)
+        values = json.loads(decoded.stdout)
+        write_document(Path("output/functional") / ("run-" + suffix) / "tracing-viewer-spans.json", values)
+        case = tracing_viewer.handoff(values, parent, api_process["instanceId"], worker_process["instanceId"], settings["installation"], replay_parent)
+        search = tracing_viewer.search_spans(values, search_parent, api_process["instanceId"], settings["installation"])
         write_document(Path("output/functional") / ("run-" + suffix) / "tracing-viewer.json", {"status": "pending", "spans": case})
-        evidence = tracing_viewer.qualify(env, command, capture, case, completed_job, source, api_process, worker_process)
+        evidence = tracing_viewer.qualify(env, command, capture, case, search, completed_job, source, api_process, worker_process)
         current_api, _ = api.request("GET", "/api/v1/service-information")
         current_worker, _ = Client("http://" + worker_address).request("GET", "/status")
         if current_api["instanceId"] != api_process["instanceId"] or current_worker["instanceId"] != worker_process["instanceId"]:

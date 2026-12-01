@@ -12,7 +12,7 @@ from unittest import mock
 import runner
 from http_client import ClientFailure
 import tracing_viewer as viewer
-from tracing_viewer_fixtures import fixture_case, stored_trace
+from tracing_viewer_fixtures import fixture_case, fixture_search, stored_trace
 
 
 class ViewerHTTPTests(unittest.TestCase):
@@ -20,6 +20,7 @@ class ViewerHTTPTests(unittest.TestCase):
         for fault in ("", "partial visibility", "partial rejection", "ingest failure", "query failure", "redirect", "ignored filters", "filter failure", "filter not found"):
             with self.subTest(fault=fault), contextlib.ExitStack() as stack:
                 case = fixture_case()
+                search = fixture_search()
                 payload = b"opaque fixture bytes, transport-only control"
                 requests = []
 
@@ -65,7 +66,8 @@ class ViewerHTTPTests(unittest.TestCase):
                             response = {"summaries": [{"traceId": span["traceId"]} for span in matches]}
                         else:
                             values = ((case["request"], case["enqueue"]) if parsed.path == "/api/traces/" + "a" * 32
-                                      else (case["attempt"], case["sync"]) if parsed.path == "/api/traces/" + "e" * 32 else (case["replay"],))
+                                      else (case["attempt"], case["sync"]) if parsed.path == "/api/traces/" + "e" * 32
+                                      else search if parsed.path == "/api/traces/" + search[0]["traceId"] else (case["replay"],))
                             if fault == "partial visibility" and sum(method == "GET" for method, _ in requests) == 1:
                                 values = values[:1]
                             response = stored_trace(values)
@@ -83,7 +85,7 @@ class ViewerHTTPTests(unittest.TestCase):
                     endpoints.append("http://127.0.0.1:" + str(server.server_address[1]))
                 backend = {"queryUrl": endpoints[0], "otlpUrl": endpoints[1]}
                 with mock.patch.object(viewer, "owned_viewer", return_value=backend):
-                    args = ({}, None, {"batches": [base64.b64encode(payload).decode()]}, case,
+                    args = ({}, None, {"batches": [base64.b64encode(payload).decode()]}, case, search,
                             {"id": "job", "kind": "source.sync", "state": "succeeded"}, {"id": "source"},
                             {"instanceId": "api-instance"}, {"instanceId": "worker-instance"})
                     if fault not in ("", "partial visibility"):
@@ -98,7 +100,10 @@ class ViewerHTTPTests(unittest.TestCase):
                         evidence = viewer.qualify(*args)
                         self.assertEqual(evidence["status"], "passed")
                         self.assertEqual(evidence["spans"], case)
-                        self.assertEqual(sum(method == "GET" for method, _ in requests), 10 if fault == "partial visibility" else 9)
+                        self.assertEqual(sum(method == "GET" for method, _ in requests), 11 if fault == "partial visibility" else 10)
+                        self.assertEqual(evidence["readerSearchTraceId"], search[0]["traceId"])
+                        self.assertEqual([(t["name"], t["durationMicros"], t["outcome"]) for t in evidence["spanTimings"]["readerSearch"]],
+                                         [(s["name"], 500, "ok") for s in search])
                         self.assertEqual(len(evidence["filterControls"]), 2)
                         for control in evidence["filterControls"]:
                             self.assertEqual(control["wrongInstallation"], 0)

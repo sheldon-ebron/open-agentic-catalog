@@ -7,12 +7,65 @@ import tempfile
 import unittest
 
 import runner
+from tracing import verify_reader_search
 import tracing_viewer as viewer
 
 
-from tracing_viewer_fixtures import PARENT, REPLAY_PARENT, fixture_case, stored_trace
+from tracing_viewer_fixtures import PARENT, REPLAY_PARENT, SEARCH_PARENT, fixture_case, fixture_search, stored_trace
 
 class ViewerTests(unittest.TestCase):
+    def test_reader_search_matches_releases_in_the_public_manifest(self):
+        releases = [{"identifier": key, "version": "1.0", "versionPresent": True, "type": "local"} for key in ("first", "second", "third")]
+        manifest = {"entries": [{"type": "application/ai-registry+json", "identifier": "registry"}] +
+                    [dict(item, type="application/json") for item in releases]}
+        page = {"items": releases, "durableTotal": 3, "liveCount": 0, "partial": False}
+        verify_reader_search(manifest, page)
+        with self.assertRaisesRegex(runner.Failure, "search-result-mismatch"):
+            verify_reader_search({"entries": [*manifest["entries"], manifest["entries"][-1]]}, page)
+        for wrong in (dict(releases[-1], version="2.0"), releases[0], dict(releases[-1], type="indexed"),
+                      dict(releases[-1], versionPresent=False)):
+            with self.subTest(wrong=wrong), self.assertRaisesRegex(runner.Failure, "search-result-mismatch"):
+                verify_reader_search(manifest, dict(page, items=[*releases[:2], wrong]))
+        for changes in ({"partial": True}, {"liveCount": 1}, {"nextCursor": "another-page"}, {"durableTotal": 4}):
+            with self.subTest(changes=changes), self.assertRaisesRegex(runner.Failure, "search-result-mismatch"):
+                verify_reader_search(manifest, dict(page, **changes))
+
+    def test_search_requires_query_under_the_selected_domain_span(self):
+        spans = fixture_search()
+        args = (SEARCH_PARENT, "api-instance", "owned")
+        for field, value in (("parentId", spans[0]["spanId"]), ("instance", "other-api"), ("traceId", "a" * 32)):
+            with self.subTest(field=field):
+                other = dict(spans[-1], **{field: value})
+                with self.assertRaisesRegex(runner.Failure, "missing-tracing-search-sql"):
+                    viewer.search_spans([*spans[:-1], other], *args)
+        # An unexpected classified write under Search also belongs in the timing evidence.
+        write = dict(spans[-1], name="SQL update", spanId="f" * 16)
+        self.assertEqual(viewer.search_spans([*spans, write], *args), [*spans, write])
+
+    def test_retained_search_timing_and_outcome(self):
+        spans = fixture_search()
+        data = stored_trace(spans)
+        data["data"][0]["spans"][2]["duration"] = 73
+        times, _ = viewer.retained_trace(data, spans)
+        self.assertEqual(times[2]["durationMicros"], 73)
+        for field, value, message in (("duration", -1, "time-window"), ("tags", [], "outcome"),
+                                      ("tags", [{"key": "catalog.outcome", "value": "partial"}], "unsuccessful")):
+            with self.subTest(field=field, value=value):
+                bad = copy.deepcopy(data)
+                bad["data"][0]["spans"][1][field] = value
+                with self.assertRaisesRegex(runner.Failure, message):
+                    viewer.retained_trace(bad, spans)
+
+    def test_repeated_export_counts_each_retained_span_once(self):
+        spans = fixture_search()
+        args = (SEARCH_PARENT, "api-instance", "owned")
+        selected = viewer.search_spans([*spans, *spans], *args)
+        timings, _ = viewer.retained_trace(stored_trace(spans), selected)
+        self.assertEqual([row["spanId"] for row in timings], [span["spanId"] for span in spans])
+        for changes in ({"parentId": spans[0]["spanId"]}, {"instance": "another-api"}):
+            with self.subTest(changes=changes), self.assertRaisesRegex(runner.Failure, "conflicting-tracing-search-span"):
+                viewer.search_spans([*spans, dict(spans[-1], **changes)], *args)
+
     def test_selected_is_explicit(self):
         self.assertFalse(viewer.selected({}))
         self.assertTrue(viewer.selected({"CATALOG_TRACING_VIEWER": "on"}))

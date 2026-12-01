@@ -116,7 +116,7 @@ func requireARDProjectionProblem(t *testing.T, w *httptest.ResponseRecorder, sta
 	t.Helper()
 	var fields map[string]json.RawMessage
 	if err := json.Unmarshal(w.Body.Bytes(), &fields); err != nil {
-		t.Fatal(err)
+		t.Fatalf("expected ARD problem, got HTTP %d: %v", w.Code, err)
 	}
 	var got ardProblem
 	if err := json.Unmarshal(w.Body.Bytes(), &got); err != nil {

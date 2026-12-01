@@ -193,7 +193,7 @@ $(error Embedding fixture targets must run alone)
 endif
 override CATALOG_ENV_FILE := /dev/null
 endif
-ISOLATED_MEASUREMENT_TARGETS := test-load-smoke test-load test-scale test-public-delivery test-soak test-monitoring perf-clean bench benchstat-tools-install bench-compare \
+ISOLATED_MEASUREMENT_TARGETS := test-load-smoke test-load test-scale test-public-delivery test-soak test-monitoring perf-clean perf-compare bench benchstat-tools-install bench-compare \
 	bench-search bench-search-dsn bench-search-plans bench-search-plans-dsn
 ifneq ($(filter $(ISOLATED_MEASUREMENT_TARGETS),$(MAKECMDGOALS)),)
 ifneq ($(words $(MAKECMDGOALS)),1)
@@ -1946,10 +1946,9 @@ test-docs-pdf: ## Qualify PDF export with the installed browser and local PDF in
 docs-site-check: ## Lint JS, check Astro, test root/base docs builds; leave root output ready to preview
 	cd documentation && ASTRO_TELEMETRY_DISABLED=1 npm run check
 
-# Exclude private GitHub issue drafts and copied upstream Markdown; local trackers and the corpus guide remain in this audit.
-# Adapter units own its checksum and complete-inventory checks.
+# Lint maintained documentation. Adapter units verify the excluded upstream corpus.
 docs-check: ## Lint Markdown and audit documentation plus tracked workflow defaults
-	"$(MARKDOWNLINT)" --dot --ignore .venv --ignore todo/epics --ignore schemas/upstream --ignore samples/upstream --ignore internal/adapter/testdata/upstream/openai --ignore internal/adapter/testdata/upstream/huggingface --ignore internal/adapter/testdata/upstream/context7/plugin --ignore specs --ignore documentation/node_modules --ignore documentation/.astro --ignore documentation/dist --ignore documentation/src/content/docs/generated --ignore catalog-ui/node_modules --ignore catalog-ui/dist --ignore test/validation/node_modules --ignore test/interoperability/mcp/node_modules --ignore test/validation/.tools --ignore test/apigenerated/.tools --ignore test/sdk/.tools --ignore examples/langgraph/.venv --ignore sdk/typescript/node_modules --ignore sdk/rust/target --ignore test/sdk/rust/consumer/target --ignore examples/rust-catalog-report/target --ignore extensions/vscode/node_modules --ignore extensions/vscode/.tools --ignore extensions/vscode/dist --ignore test/vscode/.tools --ignore .tools --ignore output '**/*.md' '**/*.mdx'
+	"$(MARKDOWNLINT)" --dot --ignore .venv --ignore todo --ignore schemas/upstream --ignore samples/upstream --ignore internal/adapter/testdata/upstream/openai --ignore internal/adapter/testdata/upstream/huggingface --ignore internal/adapter/testdata/upstream/context7/plugin --ignore specs --ignore documentation/node_modules --ignore documentation/.astro --ignore documentation/dist --ignore documentation/src/content/docs/generated --ignore catalog-ui/node_modules --ignore catalog-ui/dist --ignore test/validation/node_modules --ignore test/interoperability/mcp/node_modules --ignore test/validation/.tools --ignore test/apigenerated/.tools --ignore test/sdk/.tools --ignore examples/langgraph/.venv --ignore sdk/typescript/node_modules --ignore sdk/rust/target --ignore test/sdk/rust/consumer/target --ignore examples/rust-catalog-report/target --ignore extensions/vscode/node_modules --ignore extensions/vscode/.tools --ignore extensions/vscode/dist --ignore test/vscode/.tools --ignore .tools --ignore output '**/*.md' '**/*.mdx'
 	$(PYTHON) -B test/packaging/completion.py go --required TestDocumentationContracts -- $(GO) test ./internal/platform/runtime -run '^TestDocumentationContracts$$' -count=1 -json
 
 
@@ -2817,7 +2816,7 @@ search-relevance-benchmark: ## Run the owned real API/agent campaign (BENCHMARK_
 # ━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━
 
 .PHONY: bench-search bench-search-dsn bench-search-plans bench-search-plans-dsn test-load-smoke test-load
-.PHONY: test-scale test-public-delivery test-soak bench test-monitoring perf-clean benchstat-tools-install bench-compare
+.PHONY: test-scale test-public-delivery test-soak bench test-monitoring perf-clean benchstat-tools-install bench-compare perf-compare
 
 bench-search: ## Compare bounded batch and point hydration using disposable PostgreSQL
 	$(call run_postgres_integration,bench-search-dsn)
@@ -2858,6 +2857,11 @@ bench-compare: export BENCH_BASELINE := $(BENCH_BASELINE)
 bench-compare: export BENCH_CANDIDATE := $(BENCH_CANDIDATE)
 bench-compare: ## Compare two compatible bench reports; requires BENCH_BASELINE and BENCH_CANDIDATE
 	$(PYTHON) -B test/performance/benchmarks.py compare
+
+perf-compare: export PERF_BASELINE := $(value PERF_BASELINE)
+perf-compare: export PERF_CANDIDATE := $(value PERF_CANDIDATE)
+perf-compare: ## Compare two completed packaged smoke or public-delivery report files offline
+	@$(PYTHON) -B test/performance/compare.py
 
 MONITORING_BROWSER ?= off
 test-monitoring: export CATALOG_MONITORING_BROWSER := $(MONITORING_BROWSER)

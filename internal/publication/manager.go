@@ -17,6 +17,7 @@ import (
 	"sort"
 	"strconv"
 	"strings"
+	"sync/atomic"
 	"time"
 	"unicode/utf8"
 
@@ -69,6 +70,7 @@ type Options struct {
 // Manager builds and serves immutable ARD and AI Catalog publication snapshots
 // for one configured discovery-host binding.
 type Manager struct {
+	validatedActiveDocuments    atomic.Pointer[publicationDocumentDigests]
 	ratings                     ratings.Store
 	ratingsSharingEnabled       bool
 	ratingsMinimumSharedCount   int
@@ -773,7 +775,11 @@ func (m *Manager) validateSnapshotEligibility(ctx context.Context, snapshot Snap
 // validateSnapshotStructure checks document profiles, digests and row/document
 // bindings without assuming current release eligibility.
 func (m *Manager) validateSnapshotStructure(snapshot Snapshot) error {
-	if err := ValidateSnapshotIntegrity(snapshot); err != nil {
+	var validated *atomic.Pointer[publicationDocumentDigests]
+	if snapshot.State == SnapshotActive {
+		validated = &m.validatedActiveDocuments
+	}
+	if err := validateSnapshotIntegrity(snapshot, validated); err != nil {
 		return err
 	}
 	if snapshot.Host != m.host || snapshot.Audience != m.audience {

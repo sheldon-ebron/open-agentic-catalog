@@ -18,19 +18,13 @@ import (
 	"github.com/open-agentic-catalog/open-agentic-catalog/schemas"
 )
 
-// Only task families belong in the tracker index. ADRs, advisories, hashes and
-// curve names use separate identifier schemes, including longer numeric parts.
-const backlogIDPattern = `(?:ARD|B|C|D|F|I|N|O|Q|R|S|X)-[0-9]{2,}`
-
 var (
 	markdownLinkPattern  = regexp.MustCompile(`\[[^]\n]*\]\(([^)\s]+)`)
 	htmlIDPattern        = regexp.MustCompile(`\bid="([^"]+)"`)
-	backlogDefinition    = regexp.MustCompile(`(?m)^- \[[ xX]\] \*\*(` + backlogIDPattern + `) -`)
-	backlogReference     = regexp.MustCompile(`\b` + backlogIDPattern + `\b`)
 	adrIndexLink         = regexp.MustCompile(`^\[([0-9]{4})\]\(([^)]+)\)$`)
 	adrHeading           = regexp.MustCompile(`(?m)^title: "?ADR-([0-9]{4}):`)
 	adrStatus            = regexp.MustCompile(`(?m)^- Status: ([A-Za-z]+)$`)
-	skippedMarkdownTrees = map[string]struct{}{`.git`: {}, `.venv`: {}, `.tools`: {}, `.playwright-cli`: {}, `bin`: {}, `coverage`: {}, `objects`: {}, `schemas/upstream`: {}, `samples/upstream`: {}, `internal/adapter/testdata/upstream/openai`: {}, `internal/adapter/testdata/upstream/huggingface`: {}, `internal/adapter/testdata/upstream/context7/plugin`: {}, `specs`: {}, `output`: {}, `documentation/node_modules`: {}, `documentation/.astro`: {}, `documentation/dist`: {}, `documentation/src/content/docs/generated`: {}, `catalog-ui/node_modules`: {}, `catalog-ui/dist`: {}, `test/validation/node_modules`: {}, `test/interoperability/mcp/node_modules`: {}, `test/validation/.tools`: {}, `test/sdk/.tools`: {}, `examples/langgraph/.venv`: {}, `sdk/typescript/node_modules`: {}, `sdk/rust/target`: {}, `test/sdk/rust/consumer/target`: {}, `extensions/vscode/node_modules`: {}, `extensions/vscode/.tools`: {}, `extensions/vscode/dist`: {}, `test/vscode/.tools`: {}}
+	skippedMarkdownTrees = map[string]struct{}{`.git`: {}, `.venv`: {}, `.tools`: {}, `.playwright-cli`: {}, `bin`: {}, `coverage`: {}, `objects`: {}, `schemas/upstream`: {}, `samples/upstream`: {}, `internal/adapter/testdata/upstream/openai`: {}, `internal/adapter/testdata/upstream/huggingface`: {}, `internal/adapter/testdata/upstream/context7/plugin`: {}, `specs`: {}, `output`: {}, `todo`: {}, `documentation/node_modules`: {}, `documentation/.astro`: {}, `documentation/dist`: {}, `documentation/src/content/docs/generated`: {}, `catalog-ui/node_modules`: {}, `catalog-ui/dist`: {}, `test/validation/node_modules`: {}, `test/interoperability/mcp/node_modules`: {}, `test/validation/.tools`: {}, `test/sdk/.tools`: {}, `examples/langgraph/.venv`: {}, `sdk/typescript/node_modules`: {}, `sdk/rust/target`: {}, `test/sdk/rust/consumer/target`: {}, `extensions/vscode/node_modules`: {}, `extensions/vscode/.tools`: {}, `extensions/vscode/dist`: {}, `test/vscode/.tools`: {}}
 )
 
 type indexedADR struct {
@@ -121,27 +115,6 @@ func TestDocumentationContracts(t *testing.T) {
 					t.Errorf("%s repeats id %s", file, id)
 				}
 				ids[id] = struct{}{}
-			}
-		}
-	})
-
-	t.Run("backlog identifiers", func(t *testing.T) {
-		// Task IDs remain unique when their full entries move between trackers.
-		for _, obsolete := range []string{"todo.md", "done.md"} {
-			if _, err := fs.Stat(repository.FS(), obsolete); err == nil {
-				t.Errorf("obsolete root tracker %s must not duplicate todo/", obsolete)
-			}
-		}
-		definitions, problems := indexLocalBacklog(repository.FS())
-		for _, problem := range problems {
-			t.Error(problem)
-		}
-		if definitions == nil {
-			return // Local trackers are not distributed with the source.
-		}
-		for _, name := range markdownFiles {
-			for _, problem := range checkBacklogReferences(name, string(readTestFile(t, repository, name)), definitions) {
-				t.Error(problem)
 			}
 		}
 	})
@@ -377,7 +350,7 @@ func TestDocumentationSourceTreeBoundaries(t *testing.T) {
 		"output/private.md":                                                   &fstest.MapFile{},
 	}
 	got := serviceMarkdownFiles(t, repository)
-	want := []string{"documentation/README.md", "documentation/src/content/docs/architecture/overview.mdx", "documentation/src/content/docs/guide.md", "internal/adapter/testdata/upstream/README.md", "test/interoperability/mcp/README.md", "todo/implementation-status.md", "todo/records/testing.md"}
+	want := []string{"documentation/README.md", "documentation/src/content/docs/architecture/overview.mdx", "documentation/src/content/docs/guide.md", "internal/adapter/testdata/upstream/README.md", "test/interoperability/mcp/README.md"}
 	if strings.Join(got, "\n") != strings.Join(want, "\n") {
 		t.Fatalf("documentation source audit boundary: got %v, want %v", got, want)
 	}

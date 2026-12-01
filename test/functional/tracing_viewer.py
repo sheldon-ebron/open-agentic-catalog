@@ -125,6 +125,33 @@ def handoff(values, parent, api_instance, worker_instance, installation, replay_
     return {"request": requests[0], "enqueue": enqueue, "attempt": attempt, "sync": children[0], "replay": replay[0]}
 
 
+def search_spans(values, parent, instance, installation):
+    """Bind the Search and its SQL work to the reader's actual HTTP request."""
+    identities = {}
+    for span in values:
+        if span["traceId"] != parent[3:35]:
+            continue
+        previous = identities.setdefault(span["spanId"], span)
+        if previous != span:
+            raise Failure("conflicting-tracing-search-span")
+    trace = [s for s in identities.values() if s["service"] == "open-agentic-catalog-api"
+             and s["instance"] == instance and s["installation"] == installation]
+    roots = [s for s in trace if s["name"] == "HTTP POST /api/v1/catalog/search" and s["parentId"] == parent[36:52]]
+    if len(roots) != 1:
+        raise Failure("missing-tracing-search-request")
+    children = [s for s in trace if s["parentId"] == roots[0]["spanId"]]
+    domain = [s for s in children if s["name"] == "catalog search"]
+    if len(domain) != 1:
+        raise Failure("missing-tracing-search-child")
+    auth = [s for s in children if s["name"] == "authentication"]
+    parents = {s["spanId"] for s in [*roots, *domain, *auth]}
+    sql = [s for s in trace if s["parentId"] in parents
+           and re.fullmatch(r"SQL (select|with|insert|update|delete|begin|commit|rollback|copy|other)", s["name"])]
+    if not any(s["parentId"] == domain[0]["spanId"] and s["name"] in ("SQL select", "SQL with") for s in sql):
+        raise Failure("missing-tracing-search-sql")
+    return [*roots, *domain, *auth, *sql]
+
+
 def retained_trace(document, expected):
     """Require exact persisted IDs and process identity in the Jaeger result."""
     data = document.get("data")
@@ -133,6 +160,13 @@ def retained_trace(document, expected):
     trace = data[0]
     if trace.get("traceID") != expected[0]["traceId"]:
         raise Failure("wrong-retained-tracing-trace")
+    timings = []
+    stored_times = []
+    for item in trace.get("spans", []):
+        start, duration = item.get("startTime"), item.get("duration")
+        if type(start) is not int or type(duration) is not int or start <= 0 or duration < 0:
+            raise Failure("invalid-tracing-viewer-time-window")
+        stored_times.extend((start, start + duration))
     for want in expected:
         spans = [s for s in trace.get("spans", []) if s.get("spanID") == want["spanId"]]
         if len(spans) != 1:
@@ -151,6 +185,14 @@ def retained_trace(document, expected):
             raise Failure("wrong-retained-tracing-parent")
         if links != [(link["traceId"], link["spanId"]) for link in want["links"] or []]:
             raise Failure("wrong-retained-tracing-link")
+        outcomes = [t.get("value") for t in span.get("tags", []) if t.get("key") == "catalog.outcome"]
+        if len(outcomes) != 1 or outcomes[0] not in ("ok", "partial", "succeeded", "4xx", "cancelled", "unsupported", "waiting", "error", "failed", "dead_letter", "5xx", "dependency_error", "other"):
+            raise Failure("invalid-retained-tracing-outcome")
+        if want["name"] in ("catalog search", "HTTP POST /api/v1/catalog/search") and outcomes != ["ok"]:
+            raise Failure("unsuccessful-retained-reader-search")
+        timings.append({"name": want["name"], "spanId": want["spanId"], "parentId": want["parentId"],
+                        "startMicros": span["startTime"], "durationMicros": span["duration"], "outcome": outcomes[0]})
+    return timings, (min(stored_times), max(stored_times))
 
 
 
@@ -190,7 +232,7 @@ def filter_controls(query_url, case, window):
     return evidence
 
 
-def qualify(environment, command, capture, case, job, source, api_process, worker_process):
+def qualify(environment, command, capture, case, search, job, source, api_process, worker_process):
     backend = owned_viewer(environment, command)
     # The caller decodes this same capture through the existing privacy gate
     # before relay. No synthetic span, fixture auth header or browser state is sent.
@@ -211,10 +253,11 @@ def qualify(environment, command, capture, case, job, source, api_process, worke
             # empty message. Populated rejection/error responses must fail.
             raise Failure("tracing-viewer-ingestion-failed")
 
-    stored_times = []
+    timings, windows = {}, {}
+    groups = {"creation": (case["request"], case["enqueue"]), "worker": (case["attempt"], case["sync"]),
+              "replay": (case["replay"],), "readerSearch": search}
     def stored():
-        times = []
-        for group in ((case["request"], case["enqueue"]), (case["attempt"], case["sync"]), (case["replay"],)):
+        for label, group in groups.items():
             status, _, raw = request(urllib.request.Request(backend["queryUrl"] + "/api/traces/" + group[0]["traceId"]))
             if status == 404:
                 return False
@@ -224,25 +267,22 @@ def qualify(environment, command, capture, case, job, source, api_process, worke
             if not document.get("data"):
                 return False
             try:
-                retained_trace(document, group)
+                timings[label], windows[label] = retained_trace(document, group)
             except Failure as error:
                 if str(error) in ("missing-retained-tracing-span", "missing-retained-tracing-trace"):
                     return False
                 raise
-            for item in document["data"][0]["spans"]:
-                start, duration = item.get("startTime"), item.get("duration")
-                if type(start) is not int or type(duration) is not int or start <= 0 or duration < 0:
-                    raise Failure("invalid-tracing-viewer-time-window")
-                times.extend((start, start + duration))
-        stored_times[:] = times
         return True
     wait_until("actual Jaeger trace retention", stored, timeout=60)
-    window = [min(stored_times) - 1_000_000, max(stored_times) + 1_000_000]
+    handoff_windows = [windows[label] for label in ("creation", "worker", "replay")]
+    window = [min(start for start, _ in handoff_windows) - 1_000_000,
+              max(end for _, end in handoff_windows) + 1_000_000]
     filters = filter_controls(backend["queryUrl"], case, window)
     result = {"status": "passed", "backend": backend, "installation": case["attempt"]["installation"],
             "job": {"id": job["id"], "kind": job["kind"], "state": job["state"]}, "sourceId": source["id"],
             "apiInstance": api_process["instanceId"], "workerInstance": worker_process["instanceId"],
-            "sampleRatio": 1, "filterControls": filters, "searchWindowMicros": window, "replayUsesOriginalCause": True, "relay": "unchanged-privacy-checked-otlp", "spans": case}
+            "sampleRatio": 1, "filterControls": filters, "searchWindowMicros": window, "replayUsesOriginalCause": True, "relay": "unchanged-privacy-checked-otlp", "spans": case,
+            "readerSearchTraceId": search[0]["traceId"], "spanTimings": timings}
     if browser_selected(environment):
         result["browser"] = qualify_browser(environment, command, backend, case, window)
     return result

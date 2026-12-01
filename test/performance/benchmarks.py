@@ -17,14 +17,18 @@ ARGS = ["go", "test", "./internal/platform/observability", "-run", "^$", "-bench
 FIELDS = {"go", "system", "machine", "cpu", "affinity", "cpuLimit", "memoryLimit", "args"}
 
 
-def metadata(command, environment):
+def host_metadata(command, environment):
     cpu = next((line.split(":", 1)[1].strip() for line in Path("/proc/cpuinfo").read_text().splitlines() if line.startswith("model name")), "unknown")
     def limit(name):
         path = Path("/sys/fs/cgroup") / name
         return path.read_text().strip() if path.is_file() else "unavailable"
     return {"go": json.loads(command(["go", "env", "-json", "GOVERSION", "GOOS", "GOARCH", "GOAMD64", "CGO_ENABLED", "GOEXPERIMENT"], environment, 15, True)),
             "system": platform.system() + " " + platform.release(), "machine": platform.machine(), "cpu": cpu,
-            "affinity": sorted(os.sched_getaffinity(0)), "cpuLimit": limit("cpu.max"), "memoryLimit": limit("memory.max"), "args": ARGS}
+            "affinity": sorted(os.sched_getaffinity(0)), "cpuLimit": limit("cpu.max"), "memoryLimit": limit("memory.max")}
+
+
+def metadata(command, environment):
+    return host_metadata(command, environment) | {"args": ARGS}
 
 
 def samples(raw):
@@ -48,6 +52,14 @@ def samples(raw):
     return suffixes.pop()
 
 
+def validate_host_metadata(env):
+    if not isinstance(env, dict) or set(env) != FIELDS - {"args"} or not all(env.values()) or env["cpu"] == "unknown":
+        raise ValueError("benchmark-environment-missing")
+    go = env["go"]
+    if not isinstance(go, dict) or set(go) != {"GOVERSION", "GOOS", "GOARCH", "GOAMD64", "CGO_ENABLED", "GOEXPERIMENT"} or not all(isinstance(v, str) for v in go.values()) or not all(go[k] for k in ["GOVERSION", "GOOS", "GOARCH"]):
+        raise ValueError("benchmark-toolchain-missing")
+
+
 def validate(report):
     if not isinstance(report, dict) or report.get("version") != 2 or report.get("status") != "passed-development-diagnostic":
         raise ValueError("benchmark-report-incomplete")
@@ -55,11 +67,9 @@ def validate(report):
     if not isinstance(source, dict) or not re.fullmatch(r"[0-9a-f]{40}", source.get("commit", "")) or not re.fullmatch(r"sha256:[0-9a-f]{64}", source.get("sourceDigest", "")):
         raise ValueError("benchmark-source-invalid")
     env = report.get("environment")
-    if not isinstance(env, dict) or set(env) != FIELDS or env["args"] != ARGS or not all(env.values()) or env["cpu"] == "unknown":
+    if not isinstance(env, dict) or env.get("args") != ARGS:
         raise ValueError("benchmark-environment-missing")
-    go = env["go"]
-    if not isinstance(go, dict) or set(go) != {"GOVERSION", "GOOS", "GOARCH", "GOAMD64", "CGO_ENABLED", "GOEXPERIMENT"} or not all(isinstance(v, str) for v in go.values()) or not all(go[k] for k in ["GOVERSION", "GOOS", "GOARCH"]):
-        raise ValueError("benchmark-toolchain-missing")
+    validate_host_metadata({k: v for k, v in env.items() if k != "args"})
     raw = report.get("output")
     if not isinstance(raw, str) or len(raw) > 1024 * 1024 or not re.search(r"^PASS$", raw, re.MULTILINE) or re.search(r"^(FAIL|--- FAIL)", raw, re.MULTILINE):
         raise ValueError("benchmark-output-incomplete")
