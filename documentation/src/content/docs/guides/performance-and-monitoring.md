@@ -15,6 +15,7 @@ Choose a tool for the question you need to answer. Run measurements serially on 
 | Does a short Search workload remain correct? | `make test-load-smoke`. |
 | Do representative reads and concurrent publication remain correct? | `make test-load`. |
 | Does a one-hour mixed workload complete within its bounds? | `make test-soak`. |
+| What Search rate meets a latency objective with two or three Kubernetes replicas? | [Reference deployment performance](#reference-deployment-performance) covers sustained rates and a short spike. |
 | How do supported query cases behave at larger sizes? | `make test-scale`, starting at 1,000 items. |
 | Do collectors, stored metrics and dashboard queries work? | `make test-monitoring`. |
 | Do UI assets and requests meet the checked-in budgets? | `make ui-performance`. |
@@ -37,11 +38,37 @@ Run these seed/load/reset workflows only in their owned local fixtures, never ag
 
 **Kubernetes (Helm).** The chart defaults to two API and two worker replicas. Each API or worker Pod requests 100m CPU and 128 MiB of memory. Each API Pod has a limit of 1 vCPU and 512 MiB, and each worker Pod has a limit of 2 vCPUs and 1 GiB. See [chart defaults and replica planning](../operations/deployment.mdx#start-with-the-chart-defaults).
 
-In the autoscaling test, two API Pods served **about 80 successful local Catalog searches per second**. Eight concurrent readers requested up to 20 results per search and completed 14,392 searches in three minutes with zero failures. The load generator paced each reader at ten requests per second, capping the workload at 80 requests/s. The maximum sustained rate and concurrent client count remain unmeasured.
+**Authenticated Search through the Kubernetes Service.** Two API replicas sustained 10 searches/s and three sustained 20/s for the same lexical query. It matched 994 entries in a 1,000-item catalog and returned the first 20. Each rate passed four five-minute trials across two fresh deployments, with the replica order reversed on the second pass. All 36,000 scheduled searches returned the expected page within 250 ms.
+
+These rates are measured lower bounds. Each objective had to hold in every one-minute window. Latency runs from the scheduled arrival until the client receives the complete response body. Only a response that matches the reference page earns credit. The table gives the range of trial percentiles and the highest number of simultaneous workload requests. The independent one-search/s probe has separate counts.
+
+| API replicas | Offered rate for 99% correct within 1 s | Correct responses/s within 1 s | Offered rate for 95% within 250 ms and 99.9% within 2 s | Correct-response p95 / p99 | Peak requests in flight |
+| ---: | ---: | ---: | ---: | --- | ---: |
+| 2 | 10/s | 10/s | 10/s | 33.2 to 36.3 / 35.7 to 38.9 ms | 1 |
+| 3 | 20/s | 20/s | 20/s | 33.6 to 36.4 / 35.3 to 39.1 ms | 2 |
+
+The workload used one AMD64 Minikube node with 4 vCPUs and 6 GiB of memory running Kubernetes 1.37.2. Two workers, one PostgreSQL 18.7 writer and the client shared the node with the APIs. PostgreSQL had a 1-vCPU, 1-GiB limit and a 2-GiB volume. The fixture set each API and worker pool to eight connections, giving combined ceilings of 32 and 40 against 97 ordinary database slots. The chart default is 20 connections per process. The client had a 1-vCPU, 256-MiB limit and reused connections. Every serving replica handled verified searches.
+
+**Where latency degraded.** With two APIs, 20/s was the first observed miss for both objectives. Other trials passed at 20/s, but in the slowest fully issued minute only 1,074 of 1,200 searches (89.5%) returned within one second. Three APIs met both objectives through 20/s. During a repeated 30/s trial, PostgreSQL exceeded its 1 GiB memory limit and restarted. Clients received HTTP 503 responses, and the interruption prevented a complete latency measurement. The first fully measured miss for three replicas remains unknown. The two configurations had different confirmation ceilings, so this comparison cannot quantify the gain from adding a replica.
+
+In the campaign with CPU and pool measurements, PostgreSQL averaged about 0.29 vCPU at 10/s and 0.52 vCPU at 20/s. The serving APIs together averaged 0.10 and 0.20 vCPU respectively. Across all four trials the API pools recorded 11 ms of cumulative waiting for a free connection and zero canceled acquisitions.
+
+**Sudden demand.** Both configurations absorbed a 30-second burst from 5 to 20 searches/s. Across 16 trials, all 9,600 peak requests returned correctly within 250 ms. The first ten-second window after returning to 5/s met both objectives every time. Three consecutive qualifying windows, healthy Service endpoints and a successful independent read confirmed recovery 30.3 to 33.0 seconds after the drop. The Service continued answering during that verification interval.
+
+For sizing, 600 clients making one search every 30 seconds average 20 requests/s. They can create a much larger peak if their requests coincide. The measured in-flight counts apply to evenly paced in-cluster HTTP traffic. Measure your own arrival pattern, query mix, database allocation and ingress/TLS path before estimating concurrent users or setting an objective.
+
+To reproduce the comparison, follow the [Minikube prerequisites](../operations/deployment.mdx#maintained-local-minikube-verification), then run these commands sequentially from the repository root. The first applies the measured ceilings, and the second runs the same burst at both replica counts. For a short check of the fixture and load generator, use `make test-minikube-search-capacity`.
+
+```sh
+make test-minikube-search-sustained MINIKUBE_SEARCH_MAX_RPS_2=10 MINIKUBE_SEARCH_MAX_RPS_3=20
+make test-minikube-search-spike
+```
+
+**Autoscaling workload.** Two API Pods served **about 80 successful local Catalog searches per second**. Eight concurrent readers requested up to 20 results per search and completed 14,392 searches in three minutes with zero failures. The load generator paced each reader at ten requests per second, capping the workload at 80 requests/s. This workload exercises the autoscaler during concurrent reads and worker Jobs.
 
 This test used a 50m CPU request per API Pod and two workers, which completed five synchronization Jobs. The API scaled from two ready Pods to three, held at three during metrics loss, and returned to two after recovery. The readers targeted the original two Pods throughout. To measure how a third replica affects throughput on your cluster, send the same workload through the Kubernetes Service at each replica count and verify which Pods serve it. To repeat the paced test, run `make test-minikube-autoscaling`. See [API autoscaling](../operations/deployment.mdx#use-an-external-api-autoscaler).
 
-The three-replica benchmark used a single Minikube node configured with 4 vCPUs and 6,144 MB of memory, running Kubernetes 1.37.1. It hosted three API, three worker and three UI Pods. The API and workers shared one PostgreSQL instance. The benchmark limited each API Pod to 0.5 vCPU and 256 MiB, each worker Pod to 0.75 vCPU and 384 MiB, and PostgreSQL to 1 vCPU and 1 GiB.
+**Three-Pod mixed workload.** A separate benchmark used a single Minikube node configured with 4 vCPUs and 6,144 MB of memory, running Kubernetes 1.37.1. It hosted three API, three worker and three UI Pods. The API and workers shared one PostgreSQL instance. The benchmark limited each API Pod to 0.5 vCPU and 256 MiB, each worker Pod to 0.75 vCPU and 384 MiB, and PostgreSQL to 1 vCPU and 1 GiB.
 
 | Direct requests to three API Pods | Requests per second | 95th-percentile latency |
 | --- | ---: | ---: |

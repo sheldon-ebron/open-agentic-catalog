@@ -519,6 +519,9 @@ MINIKUBE_CONTAINER_RUNTIME := containerd
 MINIKUBE_BASE_IMAGE := gcr.io/k8s-minikube/kicbase:v0.0.51@sha256:4a1c825b61479e6c898851ea66f13c620aaeab6002746e95067fc2c4b38a0b24
 MINIKUBE_POSTGRES_IMAGE := pgvector/pgvector:pg18@sha256:38681dc6eaf55308e2a4c6de392d131652dcfac70e1263e35cd9b5ea3fe39782
 MINIKUBE_PRELOAD_ARCHIVE ?=
+MINIKUBE_SEARCH_MAX_RPS ?= 20
+MINIKUBE_SEARCH_MAX_RPS_2 ?= $(MINIKUBE_SEARCH_MAX_RPS)
+MINIKUBE_SEARCH_MAX_RPS_3 ?= $(MINIKUBE_SEARCH_MAX_RPS)
 MINIKUBE_TIMEOUT ?=
 MONITORING_CONTEXT ?=
 MONITORING_NAMESPACE ?=
@@ -2753,6 +2756,17 @@ cert-manager-tools-install: ## Cache exact test-only certificate controllers, ch
 
 test-minikube-cert-manager: helm-check test-minikube-contract ## Test external MCP ingress issuance, served renewal and issuer recovery in an owned cluster
 	$(call run_minikube_scenario,cert-manager)
+
+.PHONY: test-minikube-search-capacity
+test-minikube-search-capacity: helm-check test-minikube-contract ## Verify the Kubernetes Search fixture, calibrate the arrival driver and smoke-test Service traffic
+	$(call run_minikube_scenario,search-capacity)
+.PHONY: test-minikube-search-spike
+test-minikube-search-spike: helm-check test-minikube-contract ## Measure Kubernetes Search during a matched spike and recovery at two and three API replicas
+	$(call run_minikube_scenario,search-capacity,--search-spike)
+.PHONY: test-minikube-search-sustained
+test-minikube-search-sustained: helm-check test-minikube-contract ## Measure and confirm sustained authenticated Search rates through the Kubernetes Service
+	$(call run_minikube_scenario,search-capacity,--search-sustained --search-two-max-rps "$(MINIKUBE_SEARCH_MAX_RPS_2)" --search-three-max-rps "$(MINIKUBE_SEARCH_MAX_RPS_3)")
+
 
 test-minikube-replicas: helm-check test-minikube-contract ## Test three UI/API/worker replicas, concurrent integrity, recovery and bounded load
 	$(call run_minikube_scenario,replicas)

@@ -4,11 +4,10 @@
 package main
 
 import (
-	"bytes"
 	"crypto/sha256"
 	"encoding/json"
+	jsonv2 "encoding/json/v2"
 	"errors"
-	"io"
 	"slices"
 	"strconv"
 	"strings"
@@ -130,15 +129,8 @@ func decodeScale(body []byte, value any) error {
 	if err := jsondoc.Validate(body); err != nil {
 		return err
 	}
-	d := json.NewDecoder(bytes.NewReader(body))
-	d.DisallowUnknownFields()
-	if err := d.Decode(value); err != nil {
-		return err
-	}
-	if d.Decode(new(any)) != io.EOF {
-		return errors.New("trailing scale response")
-	}
-	return nil
+	return jsonv2.Unmarshal(body, value, json.DefaultOptionsV1(),
+		jsonv2.MatchCaseInsensitiveNames(false), jsonv2.RejectUnknownMembers(true))
 }
 
 // validateScale checks fixture-derived counts, filters, ordering, tenant scope and

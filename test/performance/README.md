@@ -1,6 +1,6 @@
 # Packaged performance workloads
 
-This directory measures the application through owned local Compose fixtures. It is not a generic PostgreSQL benchmark, production sizing tool or load generator for arbitrary external endpoints. The [performance guide](../../documentation/src/content/docs/guides/performance-and-monitoring.md) defines settings, phases, measurements and cleanup.
+This directory contains the workloads for owned local Compose fixtures and the Search client used by the Minikube harness. The [performance guide](../../documentation/src/content/docs/guides/performance-and-monitoring.md) defines settings, phases, measurements and cleanup.
 
 | Files | Responsibility |
 | --- | --- |
@@ -20,6 +20,9 @@ Use these Make entry points from the repository root:
 | `make test-load` | Local/indexed/public read phases and bounded mixed mutations. |
 | `make test-public-delivery` | Separate 1,001-entry full/conditional public delivery trial with fixed settings. |
 | `make test-scale PERF_ITEMS=1000` | Fresh 1k, 10k or 100k searchable-item fixture; 16 timed read cases, three Plugin preflight checks and mixed writes. Default size is 1k. |
+| `make test-minikube-search-capacity` | [Kubernetes Search reference deployment](../minikube/README.md#search-capacity-reference-deployment) with the 1k fixture, authenticated Service reads and [fixed-arrival driver qualification](../minikube/README.md#search-load-generator-qualification) at two and three API replicas. |
+| `make test-minikube-search-sustained` | [Sustained Search throughput](../minikube/README.md#sustained-search-throughput) with scheduled arrivals and repeated five-minute confirmations of both latency objectives at each replica count. |
+| `make test-minikube-search-spike` | [Kubernetes spike and recovery](../minikube/README.md#search-spike-and-recovery) with continuous authenticated Search, a separate probe and per-Pod observations through each rate change. |
 | `make test-soak` | Finite one-hour mixed profile with bounded writes and two readers. |
 | `make test-monitoring` | Owned collector/provisioning qualification using the same workload infrastructure. |
 | `make perf-compare PERF_BASELINE=<report> PERF_CANDIDATE=<report>` | Compare two completed smoke or two public-delivery reports offline. |
@@ -27,7 +30,7 @@ Use these Make entry points from the repository root:
 
 The separately selected [PgBouncer qualification](../pgbouncer/README.md) reuses this directory's workload client for three short matched direct/pooled public-local Search pairs. Its fixed bounds and aggressive connection-churn settings, exact response equality, error checks, source/image identity and cleanup belong to `make test-pgbouncer`; results remain under `output/pgbouncer/`, separate from the packaged performance reports. Ordinary load/scale targets retain their direct PostgreSQL fixtures.
 
-`go test -tags=functional ./test/performance/... -shuffle=on -count=1` runs service-free regressions, not a measured container trial. Run public load targets as single Make goals; they ignore developer env files and accept only their documented inputs. Reports under ignored `coverage/performance/` retain identity, measured phases, failures and cleanup; incomplete work must not become passing evidence.
+`go test -tags=functional ./test/performance/... -shuffle=on -count=1` runs service-free regressions. Run each load target as a single Make goal. The Compose workloads ignore developer env files and accept only their documented inputs. The supervisor writes reports under ignored `coverage/performance/`. The Minikube harness prints its JSON report after cleanup. For the sustained and spike targets, check the Make exit status and the selected campaign's `verifiedAfterCleanup` field.
 
 Job polling allows 30 seconds on a monotonic clock. All polls for one Job share this allowance. Only `queued`, `running` and `waiting` continue polling. A `succeeded` response must complete before the deadline. The `failed`, `cancelled` and `dead_letter` states stop the workflow immediately. Malformed or unknown states fail explicitly; request errors retain their original classification.
 

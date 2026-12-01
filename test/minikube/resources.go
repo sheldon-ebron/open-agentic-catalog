@@ -583,6 +583,16 @@ func (h *harness) writeHelmValues(marker, apiRole string) (string, error) {
 	if h.options.scenario == "topology" {
 		values["podDNSOptions"] = []map[string]string{{"name": "use-vc"}}
 	}
+	if h.options.scenario == "search-capacity" {
+		// Use the application's chart defaults for all API and worker CPU/memory settings.
+		for _, role := range []string{"api", "worker"} {
+			workload, ok := values[role].(map[string]any)
+			if !ok {
+				return "", errors.New("invalid reference workload values")
+			}
+			delete(workload, "resources")
+		}
+	}
 	if h.options.scenario == "replicas" || h.options.scenario == "topology" || h.options.scenario == "peers" {
 		// The shared federation workflow qualifies these non-default budgets,
 		// including an upstream retry minimum added to the capped local delay.

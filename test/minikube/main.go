@@ -12,6 +12,7 @@ import (
 	"os"
 	"os/signal"
 	"syscall"
+	"time"
 )
 
 // main exits with the isolated Minikube runner's status.
@@ -24,11 +25,15 @@ func run() int {
 	spireRenewal := flag.Bool("spire-renewal", false, "qualify projected source credentials between independent Helm releases")
 	spireLab := flag.Bool("spire-lab", false, "keep the verified SPIRE profile running until interrupted")
 	lab := flag.Bool("argocd-lab", false, "retain the owned Argo CD lab until signaled by its lifecycle command")
-	scenario := flag.String("scenario", "basic", "basic, release-upgrade, topology, monitoring, tracing, ui, replicas, semantic, pgbouncer, agntcy, gateway, ans, peers, backup-restore, autoscaling, cert-manager, vault, spire, flux or argocd")
+	scenario := flag.String("scenario", "basic", "basic, release-upgrade, topology, monitoring, tracing, ui, replicas, semantic, pgbouncer, agntcy, gateway, ans, peers, backup-restore, search-capacity, autoscaling, cert-manager, vault, spire, flux or argocd")
 	upgradeOnly := flag.Bool("upgrade-only", false, "qualify coordinated upgrades only in the topology scenario")
 	ansCapture := flag.Bool("ans-capture", false, "capture authentic ANS V1/V2 public verification fixtures; requires --scenario ans")
 	ansTrust := flag.Bool("ans-trust", false, "qualify explicit ANS assessment Jobs; requires --scenario ans")
 	vaultCleanupTest := flag.String("vault-cleanup-test", "", "test cleanup after failure or interrupt; requires --scenario vault")
+	steady := flag.Bool("search-sustained", false, "run the sustained Search campaign on the disposable search-capacity fixture")
+	spike := flag.Bool("search-spike", false, "run the spike and recovery Search campaign on the disposable fixture")
+	twoMax := flag.Int("search-two-max-rps", 20, "maximum offered Search rate for two API replicas (10-160)")
+	threeMax := flag.Int("search-three-max-rps", 20, "maximum offered Search rate for three API replicas (10-160)")
 	flag.Parse()
 	if flag.NArg() != 0 {
 		fmt.Fprintln(os.Stderr, "the Minikube harness does not accept positional arguments")
@@ -38,6 +43,27 @@ func run() int {
 	if err != nil {
 		fmt.Fprintln(os.Stderr, err)
 		return 2
+	}
+	if *steady && *scenario != "search-capacity" {
+		fmt.Fprintln(os.Stderr, "--search-sustained requires search-capacity")
+		return 2
+	}
+	if *steady && (min(*twoMax, *threeMax) < 10 || max(*twoMax, *threeMax) > 160) {
+		fmt.Fprintln(os.Stderr, "sustained Search rate ceilings must be between 10 and 160")
+		return 2
+	}
+	if *spike && (*scenario != "search-capacity" || *steady) {
+		fmt.Fprintln(os.Stderr, "--search-spike requires search-capacity and excludes --search-sustained")
+		return 2
+	}
+	if *spike && os.Getenv("CATALOG_MINIKUBE_TIMEOUT") == "" {
+		configured.overallTimeout = 40 * time.Minute
+	}
+	configured.searchSpike = *spike
+	configured.searchSustained = *steady
+	configured.searchMaxRPS = [2]int{*twoMax, *threeMax}
+	if *steady && os.Getenv("CATALOG_MINIKUBE_TIMEOUT") == "" {
+		configured.overallTimeout = 3 * time.Hour
 	}
 	if *lab && *scenario != "argocd" {
 		fmt.Fprintln(os.Stderr, "--argocd-lab requires --scenario argocd")
@@ -129,7 +155,16 @@ func run() int {
 		runner.report.Checks = append(runner.report.Checks, "vault-expected-"+configured.vaultCleanupTest+"-cleanup-complete")
 	}
 	runErr = errors.Join(runErr, runner.interopProgress("finished", runErr, cleanupErr))
-	if runErr == nil {
+	if runner.report.SearchReference != nil {
+		runner.report.SearchReference.finishGenerator(runErr, cleanupErr)
+		if c := runner.report.SearchReference.Sustained; c != nil {
+			c.Verified = runErr == nil && cleanupErr == nil && runner.report.SearchReference.GeneratorVerified && c.Finished
+		}
+		if spike := runner.report.SearchReference.Spike; spike != nil {
+			spike.Verified = runner.report.SearchReference.GeneratorVerified && spike.Finished
+		}
+		runErr = errors.Join(runErr, runner.printReport())
+	} else if runErr == nil {
 		runErr = runner.printReport()
 	}
 	if err := errors.Join(runErr, cleanupErr); err != nil {

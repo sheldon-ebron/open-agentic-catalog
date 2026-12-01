@@ -1,6 +1,6 @@
 # Governed scale setup
 
-This test-only command is launched by `make test-scale`, not an operator import tool. It accepts the supervisor's owned PostgreSQL loopback port, closed item count, setup deadline and exclusive private result path. It does not accept an arbitrary URL or DSN.
+The Compose scale harness and the Minikube Search reference deployment run this test-only command against disposable data. It accepts the supervisor's owned PostgreSQL loopback port, closed item count, setup deadline and exclusive private result path. It does not accept an arbitrary URL or DSN.
 
 Never point it at retained data.
 
@@ -29,3 +29,5 @@ Scale and public-delivery setup run the static helper in a temporary container, 
 The `seedResult.sql` map records calls, failures and elapsed microseconds for fixed statement classes. It does not retain SQL, parameters or error text. These client-side times include network and server work; they are not PostgreSQL execution plans. Preparation overlaps queries, so the sum of SQL times can exceed setup elapsed time. The map includes provisioning and inventory queries. A failed setup keeps its actual `failureStage` and `seedResult.stage`; an earlier source-sync command is not its cause.
 
 `completedLocalRecords` counts fully published generated records. It excludes the three smoke releases. An unreadable partial report sets `seedReportStatus` to `unreadable` without replacing the original failure.
+
+In the [Minikube Search reference deployment](../../minikube/README.md#search-capacity-reference-deployment), the helper runs inside the owned PostgreSQL Pod and receives its three role credentials on stdin. The Helm smoke setup supplies three local releases. The helper adds 897 local releases and 100 distinct indexed groups, including three entries outside the common-term query. Compose supplies its three additional indexed groups through a separate publication. Sparse-reader checks belong to the Compose scale workflow.

@@ -116,6 +116,8 @@ Choose API, worker and UI capacity separately. More application replicas do not 
 | Runtime termination grace | 40 seconds for API and worker. | Keep the grace above the configured shutdown budget and allow time for endpoint changes. |
 | Backend shutdown budget | `CATALOG_HTTP_SHUTDOWN_TIMEOUT: 20s`. | API requests drain within this bound. Worker cancellation stops new claims and begins component shutdown. |
 
+For a sizing example with two and three serving API Pods, see [measured Search throughput, latency and spike recovery](../guides/performance-and-monitoring.md#reference-deployment-performance). The example gives the database budget and workload used at each rate.
+
 The chart has no UI PDB or UI-specific topology-spread setting. Shared node selection, affinity and tolerations also affect the UI. Review actual placement when the UI needs node-level redundancy.
 
 API and worker Deployments use Kubernetes' default rolling-update strategy. It allows 25% surge and 25% unavailability. At two desired replicas, percentage rounding allows one surge Pod and zero unavailable Pods. Terminating processes can add further overlap. This strategy does not replace the [coordinated release procedure](maintenance.mdx#coordinated-release-deployment).

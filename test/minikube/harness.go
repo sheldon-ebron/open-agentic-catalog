@@ -90,6 +90,7 @@ type fixtureSecrets struct {
 }
 
 type runReport struct {
+	SearchReference   *searchReferenceReport          `json:"searchReference,omitempty"`
 	ArgoCD            json.RawMessage                 `json:"argoCD,omitempty"`
 	Flux              json.RawMessage                 `json:"flux,omitempty"`
 	Vault             *vaultReport                    `json:"vault,omitempty"`
