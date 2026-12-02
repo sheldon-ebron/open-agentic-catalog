@@ -38,6 +38,10 @@ Run these seed/load/reset workflows only in their owned local fixtures, never ag
 
 For the measured 10, 20, 50 and 100 searches/s configurations and the capacity calculator, see [Plan your deployment](../operations/plan-deployment.mdx#measured-search-configurations). To reproduce the 30-minute benchmark, use the [Helm values and qualification command](../operations/deployment.mdx#apply-the-search-sizing-example).
 
+### Benchmark results at 100 searches per second
+
+The generator scheduled 101 workload searches/s, or 181,800 in each 30-minute run. The generator missed its launch time for 11 searches in the first run and three in the second. It skipped sending those requests. Every search it sent returned the expected page. The slowest minutes delivered 6,046 and 6,057 correct pages, respectively. The p99 latencies were 35.5 and 35.9 ms. Both runs exceeded the sizing target in every minute. Formal qualification also requires the generator to issue every scheduled search.
+
 ### Reference deployment performance
 
 The [measured Search configurations](../operations/plan-deployment.mdx#measured-search-configurations) include five-minute measurements with two and three API replicas on a 1-vCPU, 1-GiB writer.

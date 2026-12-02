@@ -57,8 +57,9 @@ test('size a deployment through the rendered manual', {timeout:90_000}, async t 
   await widget.getByLabel('Demand input').selectOption('rate');
   await widget.getByLabel('Peak searches/s (optional)').fill('');
   await widget.getByLabel('Target sustained searches/s').fill('100');
-  assert.match(await demand.innerText(), /Observed reference: 100 searches\/s with 3 APIs and a 6-vCPU, 4-GiB writer/);
-  assert.match(await demand.innerText(), /missed 11 and 3 scheduled starts/);
+  assert.match(await demand.innerText(), /For 100 searches\/s, start with 3 API replicas and a PostgreSQL writer with 6 vCPUs and 4 GiB of memory/);
+  assert.match(await demand.innerText(), /every minute of both 30-minute runs averaged more than 100 correct searches\/s/);
+  assert.match(await demand.innerText(), /Confirm capacity with your own catalog and query mix/);
   await widget.getByLabel('Target sustained searches/s').fill('150');
   assert.match(await demand.innerText(), /Unverified estimate above 100 observed searches\/s: try 5 API replicas and 9 writer vCPUs/);
   assert.match(await demand.innerText(), /assumes linear scaling/);

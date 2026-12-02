@@ -4,7 +4,7 @@ export const searchProfiles = [
   { rate: 20, nodeCPU: 4, nodeGiB: 6, apis: 3, cpu: 1, gib: 1, minutes: 5, p99: '35.3 to 39.1', peakInFlight: '1 to 2' },
   { rate: 50, nodeCPU: 4, nodeGiB: 6, apis: 2, cpu: 2, gib: 2, minutes: 30, p99: 'about 35', peakInFlight: '3 to 4' },
   { rate: 100, nodeCPU: 8, nodeGiB: 12, apis: 3, cpu: 6, gib: 4, minutes: 30, p99: '35.5 to 35.9', peakInFlight: '43 to 65',
-    limitation: 'Both 30-minute runs delivered over 100 correct searches/s in every minute. The generator missed 11 and 3 scheduled starts, so both runs fell short of full qualification.' },
+    observation: 'On the reference lexical search workload, every minute of both 30-minute runs averaged more than 100 correct searches/s. Confirm capacity with your own catalog and query mix.' },
 ] as const;
 
 export function averageRate(clients: number, interval: number) {

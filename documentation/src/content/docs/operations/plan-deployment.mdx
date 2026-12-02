@@ -63,7 +63,7 @@ The reference query returned the first 20 of 994 matches in a 1,000-item catalog
 
 The 10 and 20 searches/s rows show five-minute runs at those arrival rates. The 50 searches/s configuration passed the stricter 30-minute qualification with two APIs and a 2-vCPU writer. Each fixed minute delivered at least 3,000 correct workload pages, excluding the independent probe. Each API Pod had a 1-vCPU, 512-MiB limit. Use the table to choose a starting configuration, then [test it](deployment.mdx#apply-the-search-sizing-example) with your data, ingress and background traffic.
 
-**100 searches/s is an observed sizing point.** With three APIs and a 6-vCPU writer, the slowest fixed minutes of two 30-minute runs delivered 6,046 and 6,057 correct workload pages. Every issued search returned the expected page. The p99 latencies were 35.5 and 35.9 ms. At 101 scheduled workload searches/s, the generator missed 11 of 181,800 starts in one run and 3 in the other. Both runs fell short of the zero-missed-start requirement for full qualification.
+**For 100 searches/s, start with 3 API replicas and a PostgreSQL writer with 6 vCPUs and 4 GiB of memory.** On the reference lexical search workload, every minute of both 30-minute runs averaged more than 100 correct searches/s. Confirm capacity with your own catalog and query mix. See the [100 searches/s benchmark notes](../guides/performance-and-monitoring.md#benchmark-results-at-100-searches-per-second) for the measurement details.
 
 Peak searches in flight counts workload requests from the time the client starts each request until it finishes checking the response. To size for clients that search at the same time, reproduce their peak rate and duration through your own entry point.
 

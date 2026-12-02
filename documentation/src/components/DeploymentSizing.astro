@@ -15,7 +15,7 @@ const writerInputs = [
   <caption>Measured sustained authenticated lexical Search through the Kubernetes Service</caption>
   <thead><tr><th>Searches/s</th><th>API replicas</th><th>Writer limit</th><th>Shared node limit</th><th>Duration</th><th>p99 latency</th><th>Peak searches in flight</th></tr></thead>
   <tbody>{searchProfiles.map(p => <tr>
-    <th scope="row">{p.rate}{'limitation' in p && ' (observed)'}</th><td>{p.apis}</td><td>{p.cpu} vCPU / {p.gib} GiB</td>
+    <th scope="row">{p.rate}{'observation' in p && ' (observed)'}</th><td>{p.apis}</td><td>{p.cpu} vCPU / {p.gib} GiB</td>
     <td>{p.nodeCPU} vCPU / {p.nodeGiB} GiB</td><td>{p.minutes} min</td><td>{p.p99} ms</td><td>{p.peakInFlight}</td>
   </tr>)}</tbody>
 </table>
@@ -107,9 +107,9 @@ const writerInputs = [
           if (rate === 0) comparison = 'Zero sustained demand.';
           if (sizing?.kind === 'measured') {
             const p = sizing.profile;
-            const observed = 'limitation' in p;
-            comparison = `${observed ? 'Observed' : 'Measured'} reference: ${p.rate} searches/s with ${p.apis} APIs and a ${p.cpu}-vCPU, ${p.gib}-GiB writer.`;
-            if (observed) comparison += ` ${p.limitation}`;
+            comparison = 'observation' in p
+              ? `For ${p.rate} searches/s, start with ${p.apis} API replicas and a PostgreSQL writer with ${p.cpu} vCPUs and ${p.gib} GiB of memory. ${p.observation}`
+              : `Measured reference: ${p.rate} searches/s with ${p.apis} APIs and a ${p.cpu}-vCPU, ${p.gib}-GiB writer.`;
           } else if (sizing?.kind === 'estimate') {
             comparison = `Unverified estimate above ${sizing.profile.rate} observed searches/s: try ${sizing.apis} API replicas and ${sizing.cpu} writer vCPUs in a load test. This assumes linear scaling. Size memory for your data and verify latency and throughput before deployment.`;
           }
