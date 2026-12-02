@@ -34,6 +34,29 @@ Use your existing metrics collector or install the [monitoring companion chart](
 
 Estimate sustained demand from active clients and their average search interval. For example, 600 clients making one search every 30 seconds average 20 searches/s. Record a separate peak rate and duration for synchronized clients. Record your latency objective, catalog size, page size, write traffic and background Job workload.
 
+### Size PostgreSQL storage and plan for growth
+
+Two catalogs with 1,000 current listings can need very different amounts of disk. A catalog that publishes revisions daily retains more history than one that rarely changes. Count local releases and indexed groups per tenant, including the largest tenant and publication host. Record typical and large document sizes, how much content is unique, and how often authors publish or sources refresh.
+
+PostgreSQL stores bounded documents, revisions, publication snapshots, source observations and audit evidence. Git and OCI retain the source trees and runtime images. Operational backlogs can grow during an outage, and housekeeping reclaims only [eligible state](housekeeping.md#what-is-reclaimed). If you enable hybrid search, measure vector storage and peak disk use during a rebuild. A replacement generation can reuse compatible vectors and coexist with the current generation. See [storage ownership](../architecture/persistence.md#storage-authorities) and [hybrid indexing and recovery](hybrid-search.mdx#indexing-and-recovery).
+
+**Establish a baseline.** For a new deployment, start with a disposable Catalog and measure its freshly migrated database. Load representative records, then publish revisions and refresh sources at the rates you expect. On an existing deployment, sample across a normal period and a busy period. At each point, record elapsed time, catalog counts, bytes in the largest tables and indexes, and used and free space on each database volume. An operator connected to the Catalog database can run `SELECT pg_database_size(current_database());` to get its size in bytes. If the database spans multiple tablespaces, measure the space used on each volume. When explaining growth by table, `pg_total_relation_size` already includes its indexes and out-of-line data. The [storage runbook](maintenance.mdx#plan-storage-growth) explains how to break down the readings.
+
+For comparison, a [synthetic scale fixture](../guides/performance-and-monitoring.md#scale-trials) with 900 local releases and 100 indexed groups occupied about **38.5 MiB** in PostgreSQL after seeding. It reused small documents and retained few prior versions. Use your own sample to estimate how much each additional release or revision costs.
+
+**Forecast each volume.** The following example uses illustrative numbers for one dedicated writer volume. Substitute measurements from your deployment.
+
+| Worksheet step | Example |
+| --- | --- |
+| Measure net database growth | Growth from 10.25 to 12 GiB in seven days averages **0.25 GiB/day** (1.75 / 7). Repeat for a busy period. |
+| Project from the most recent reading | At the same rate, another 90 days gives 12 + (90 x 0.25) = **34.5 GiB** for the database. |
+| Allow for peak disk use | Suppose retained write-ahead log (WAL) and other cluster files occupy 2 GiB at peak. If temporary files and index maintenance need another 4 GiB at the same time, allow **40.5 GiB** in total. Count only space above the database projection. |
+| Reserve time to expand | With a further 4 GiB of free space reserved for growth while capacity is added, plan for **44.5 GiB of usable space**. Choose the reserve from your busy-period growth rate and provisioning lead time. |
+
+Use filesystem or provider measurements for peak space. PostgreSQL's cumulative WAL and temporary-byte counters show how much was written over time. Budget standby copies, backup retention, archived WAL and space for a test restore at their actual destinations. Check that the [restore](backup-restore.mdx#backup-contract) meets your recovery time objective at the projected size. In Kubernetes, the application chart uses an external PostgreSQL writer shared by the API and worker replicas.
+
+Start expansion while free space still covers the expected peak and growth during provisioning. If usage is flat or falling, collect a longer interval before estimating an exhaustion date. Disk capacity alone does not establish Search throughput. When the working set, query match counts or indexing volume grow materially, replay representative searches and writes at the projected catalog size. Compare correct results, p95 and p99 latency, database I/O and how quickly workers drain the queue. See [Performance tuning](performance-tuning.md#establish-a-baseline).
+
 ### Measured Search configurations
 
 The reference query returned the first 20 of 994 matches in a 1,000-item catalog. It used authenticated lexical Search over in-cluster HTTP. Two workers, the serving APIs, a direct PostgreSQL writer and the client shared one AMD64 Minikube node with the limits shown below. Each API and worker pool allowed eight connections. Background Jobs had drained before measurement. Latency runs from the scheduled arrival to receipt of the complete correct page.
