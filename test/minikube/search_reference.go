@@ -467,8 +467,9 @@ func (h *harness) referenceSettings(report *searchReferenceReport, apis, workers
 		return err
 	}
 
-	if report.DriverLimits.NanoCPUs != 4_000_000_000 || report.DriverLimits.MemoryBytes != 6<<30 {
-		return errors.New("owned Search node requires a four-CPU quota and six GiB of memory")
+	cores, gib := report.Settings.nodeBudget()
+	if report.DriverLimits.NanoCPUs != int64(cores)*1_000_000_000 || report.DriverLimits.MemoryBytes != gib<<30 {
+		return fmt.Errorf("owned Search node requires %d CPUs and %d GiB", cores, gib)
 	}
 	raw, err = h.run("verify kernel-enforced Search node limits", h.options.docker, "exec", h.profile, "cat", "/sys/fs/cgroup/cpu.max", "/sys/fs/cgroup/memory.max")
 	if err != nil {
@@ -478,7 +479,7 @@ func (h *harness) referenceSettings(report *searchReferenceReport, apis, workers
 	quota, period, hasPeriod := strings.Cut(cpuMax, " ")
 	quotaUS, quotaErr := strconv.ParseInt(quota, 10, 32)
 	periodUS, periodErr := strconv.ParseInt(period, 10, 32)
-	if !ok || !hasPeriod || quotaErr != nil || periodErr != nil || periodUS <= 0 || quotaUS != 4*periodUS || memoryMax != strconv.FormatInt(6<<30, 10) {
+	if !ok || !hasPeriod || quotaErr != nil || periodErr != nil || periodUS <= 0 || quotaUS != int64(cores)*periodUS || memoryMax != strconv.FormatInt(gib<<30, 10) {
 		return errors.New("kernel CPU or memory quota differs from the reference node budget")
 	}
 	report.KernelCPUQuota, report.KernelMemoryMax = cpuMax, memoryMax

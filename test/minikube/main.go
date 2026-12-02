@@ -35,20 +35,10 @@ func run() int {
 	twoMax := flag.Int("search-two-max-rps", 20, "maximum offered Search rate for two API replicas (10-160)")
 	threeMax := flag.Int("search-three-max-rps", 20, "maximum offered Search rate for three API replicas (10-160)")
 	var settings searchSettings
-	flag.StringVar(&settings.DatabaseLimits, "search-db-limits", "1cpu-1gi", "owned PostgreSQL budget: 1cpu-1gi, 1cpu-2gi or 2cpu-2gi")
+	flag.StringVar(&settings.DatabaseLimits, "search-db-limits", "1cpu-1gi", "owned PostgreSQL budget: 1cpu-1gi, 1cpu-2gi, 2cpu-2gi, 4cpu-4gi or 6cpu-4gi")
 	flag.IntVar(&settings.MaxConnections, "search-db-connections", 100, "owned PostgreSQL max_connections")
 	flag.StringVar(&settings.Runtime, "search-runtime", "reference", "runtime pool and worker settings: reference, chart or chart-pool-8")
-	flag.Func("search-qualify-replicas", "fixed 51/s qualification at two or three API replicas", func(v string) error {
-		switch v {
-		case "2":
-			settings.QualifyReplicas = 2
-		case "3":
-			settings.QualifyReplicas = 3
-		default:
-			return errors.New("qualification requires two or three replicas")
-		}
-		return nil
-	})
+	registerSearchQualificationFlags(flag.CommandLine, &settings)
 	flag.Parse()
 	if flag.NArg() != 0 {
 		fmt.Fprintln(os.Stderr, "the Minikube harness does not accept positional arguments")

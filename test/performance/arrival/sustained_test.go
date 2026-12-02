@@ -205,7 +205,7 @@ func TestSustainedReportKeepsServiceRefusalsAndRejectsBrokenEvidence(t *testing.
 }
 
 func TestQualificationNeedsCleanResponsesEveryMinuteAndThroughDrain(t *testing.T) {
-	stage := Stage{"confirm", QualificationRate}
+	stage := Stage{"confirm", 51}
 	var budget Budget
 	if budget.Reserve(Stage{"hold", 51}) == nil || budget.Reserve(Stage{"warmup", 10}) != nil || budget.Reserve(Stage{"hold", 50}) == nil || budget.Reserve(Stage{"hold", 51}) != nil || budget != (Budget{92100, 1830}) {
 		t.Fatal("invalid hold reservation")
@@ -238,6 +238,12 @@ func TestQualificationNeedsCleanResponsesEveryMinuteAndThroughDrain(t *testing.T
 		pods := map[string]int{"a": 7800, "b": 7800}
 		if err := QualifyDelivered(stage, pair, pods, 2); err != nil {
 			t.Fatal(err)
+		}
+		incomplete := pair
+		incomplete.Work.Report.Started--
+		incomplete.Work.Report.Missed++
+		if err := QualifyDelivered(stage, incomplete, pods, 2); err == nil || err.Error() != "incomplete workload arrivals or observations (workload starts 15299/15300, probe starts 300/300)" {
+			t.Fatalf("missed workload start diagnostic: %v", err)
 		}
 		if QualifyDelivered(Stage{"confirm", 50}, pair, pods, 2) == nil || QualifyDelivered(stage, pair, pods, 3) == nil {
 			t.Fatal("qualified different rate or topology")

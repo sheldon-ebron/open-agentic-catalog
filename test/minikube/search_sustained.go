@@ -353,7 +353,7 @@ func (h *harness) verifySustained(ref *searchReferenceReport, workers []podIdent
 				if !warm.OneSecond || !warm.Combined {
 					return errors.New("qualification warm-up failed")
 				}
-				stage := arrival.Stage{Kind: kind, Rate: arrival.QualificationRate}
+				stage := arrival.Stage{Kind: kind, Rate: ref.Settings.QualifyRPS + 1}
 				if _, err := s.stage(stage); err != nil {
 					return err
 				}

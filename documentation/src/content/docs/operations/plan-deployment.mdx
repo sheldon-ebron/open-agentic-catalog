@@ -9,14 +9,26 @@ import DeploymentSizing from "../../../components/DeploymentSizing.astro";
 
 | Deployment model | When to use it | Installation guide |
 | --- | --- | --- |
+| In-memory development | Try the API and worker in one process with `catalogd all`, locally or in a container. State clears when the process exits. | [Start the service](../guides/local-development.mdx#start-the-service) |
 | Local Compose | Develop or evaluate the Catalog with a disposable or persistent local database. See the [Compose benchmark](../guides/performance-and-monitoring.md#compose-development-benchmark) for measured resource limits, page sizes and throughput. | [Local quickstart](../guides/local-development.mdx) |
 | Standalone containers | Operate the API and worker yourself and supply a PostgreSQL writer. | [Docker and PostgreSQL](docker.mdx) |
 | Kubernetes with Helm | Manage replicas, placement, resource limits and upgrades on your cluster. | [Kubernetes prerequisites](deployment.mdx#kubernetes-prerequisites) |
-| Managed container hosting | Use a provider's container and database services. Check database privileges and support for a continuously running worker. The provider guides describe deployments that have not been qualified. | [Managed container platforms](deployment.mdx#managed-container-platforms) |
+| Managed container hosting | Check that the platform can keep a worker running, grant the worker `BYPASSRLS`, and provide the schema owner's required database privileges. The IBM Cloud, Azure and Google Cloud procedures are untested. | [Managed container platforms](deployment.mdx#managed-container-platforms) |
 
-Run the API and worker as separate roles and provide a PostgreSQL 18 writer. Run migrations with the schema owner. Production sign-in requires a configured OIDC issuer. Add the UI if people will browse or administer the Catalog in a browser. Identify who supplies DNS, TLS, credentials and backups. The [deployment diagram](deployment.mdx#helm-runtime-topology) shows which components the chart delivers.
+For persistent deployments, run the API and worker as separate roles and provide a PostgreSQL 18 writer with `pgcrypto`. Run migrations with the schema owner. Start from the [sample profile](../reference/configuration.mdx#sample-profiles) for your environment. The [Helm deployment diagram](deployment.mdx#helm-runtime-topology) shows which components the chart delivers.
 
-Add a [session pooler](database-roles.mdx#connection-pooling-boundary) when you need separate client and database connection budgets. [Monitoring](helm-monitoring.mdx) can use an existing collector. [Hybrid search](hybrid-search.mdx) adds a model endpoint and vector indexing. Ordinary lexical Search works with the database alone.
+## Choose access and integrations
+
+| What will the deployment serve? | What to plan |
+| --- | --- |
+| Internal API, CLI or SDK clients | Configure the production OIDC issuer and API audience. Choose a dedicated tenant or shared tenancy with organization mappings. Provision Catalog memberships and grants. These clients can use the API with the UI disabled. See [authentication and Catalog identity](../reference/configuration.mdx#authentication-and-catalog-identity). |
+| Browser users | Enable the UI, register its OIDC client and callback, and supply session keys shared by UI replicas. See [browser sign-in](sign-in.md). |
+| Workloads using SPIRE | The inbound JWT-SVID profile uses the API's single issuer and a dedicated tenant. It requires OAuth scope enforcement to be off. A Catalog that only uses SPIRE to authenticate to an upstream source can keep its own inbound issuer. See [SPIRE prerequisites and restrictions](spire-workload-identity.md#connect-an-existing-installation). |
+| Public or tenant-only discovery | Map each discovery host to its tenant and audience, preserve the host through ingress and activate its publication. The authenticated Control MCP endpoint and host-scoped ARD Search tool are separate opt-ins. See [discovery hosts](../reference/configuration.mdx#discovery-host-configuration) and [HTTP MCP](../reference/configuration.mdx#optional-http-mcp). |
+| Discovery across Catalogs | Indexed sources add worker and database load during synchronization. Live queries also depend on peer latency and availability. Choose allowed origins and decide which peers may receive search text. See [indexed, live and referral participation](federation.mdx#choose-indexed-live-and-referral-participation). |
+| Event notifications | Plan receiver capacity, signing, retries and outbound HTTPS when enabling webhooks. Helm defaults to off. The local Compose launcher enables delivery by default. See [webhook operations](webhooks.mdx). |
+
+Use your existing metrics collector or install the [monitoring companion chart](helm-monitoring.mdx). For request traces, supply an [OTLP/HTTP endpoint](observability.mdx#distributed-tracing). See [capability activation and retained state](../reference/configuration.mdx#capability-activation-and-retained-state) for other optional features.
 
 ## Size your deployment
 
@@ -24,30 +36,54 @@ Estimate sustained demand from active clients and their average search interval.
 
 ### Measured Search configurations
 
-The reference query returned the first 20 of 994 matches in a 1,000-item catalog. It used authenticated lexical Search over in-cluster HTTP. Two workers, the serving APIs, a direct PostgreSQL writer and the client shared one 4-vCPU, 6-GiB AMD64 Minikube node. Each API and worker pool allowed eight connections. Background Jobs had drained before measurement. Latency runs from the scheduled arrival to receipt of the complete correct page.
+The reference query returned the first 20 of 994 matches in a 1,000-item catalog. It used authenticated lexical Search over in-cluster HTTP. Two workers, the serving APIs, a direct PostgreSQL writer and the client shared one AMD64 Minikube node with the limits shown below. Each API and worker pool allowed eight connections. Background Jobs had drained before measurement. Latency runs from the scheduled arrival to receipt of the complete correct page.
 
-For a comparable read-heavy deployment, the 50 searches/s example uses two APIs and the default Pod resources. It delivered at least 50 correct searches/s in each measured minute for 30 minutes. Use the table to choose a starting configuration. Verify it with your own traffic, ingress and data. For other query shapes, active writes, replica loss or demand beyond the table, [qualify the workload](deployment.mdx#apply-the-search-sizing-example).
+The 10 and 20 searches/s rows show five-minute runs at those arrival rates. The 50 searches/s configuration passed the stricter 30-minute qualification with two APIs and a 2-vCPU writer. Each fixed minute delivered at least 3,000 correct workload pages, excluding the independent probe. Each API Pod had a 1-vCPU, 512-MiB limit. Use the table to choose a starting configuration, then [test it](deployment.mdx#apply-the-search-sizing-example) with your data, ingress and background traffic.
 
-Peak searches in flight counts requests awaiting a response during the evenly paced benchmark. To size for clients that search at the same time, reproduce their peak rate and duration through your own entry point.
+**100 searches/s is an observed sizing point.** With three APIs and a 6-vCPU writer, the slowest fixed minutes of two 30-minute runs delivered 6,046 and 6,057 correct workload pages. Every issued search returned the expected page. The p99 latencies were 35.5 and 35.9 ms. At 101 scheduled workload searches/s, the generator missed 11 of 181,800 starts in one run and 3 in the other. Both runs fell short of the zero-missed-start requirement for full qualification.
 
-The calculator compares your sustained demand with the reference rates and budgets direct PostgreSQL connections separately. Editing a pool or replica count changes the connection calculation.
+Peak searches in flight counts workload requests from the time the client starts each request until it finishes checking the response. To size for clients that search at the same time, reproduce their peak rate and duration through your own entry point.
+
+For demand within the table, the calculator selects the lowest measured rate that covers it. Above 100 searches/s it gives an **unverified estimate** for the same query. It multiplies API replicas and writer vCPUs by the target rate divided by 100 and rounds each up. For example, 150 searches/s gives five APIs and nine writer vCPUs to try. Contention can limit scaling. Size memory for your working set, allow for peak traffic and replica loss, and measure completed searches and tail latency before choosing production capacity.
+
+Select **Different or unknown** under **Expected workload** for embedding search, live peer queries or a materially different query mix. The calculator still estimates search traffic from active clients. Use the [hybrid search guidance](#plan-for-hybrid-search) to size the embedding provider. Budget database connections separately using your planned replica counts, pool caps and rollout limits.
 
 <DeploymentSizing />
+
+### Plan for hybrid search
+
+Lexical search is the default and needs no model. To enable hybrid search, provision PostgreSQL with pgvector, apply the semantic schema and grants, and configure the same model profile on the API and workers. See the [hybrid search setup sequence](hybrid-search.mdx#setup-sequence).
+
+| Where will the embedding model run? | What to plan |
+| --- | --- |
+| Local Compose fixture | The optional model service runs on the development host. Starting it and enabling hybrid search are separate steps. Follow the [Compose procedure](hybrid-search.mdx#local-compose-and-helm). |
+| Self-hosted inference | Provision the model server separately. Helm accepts an existing endpoint. If inference shares cluster nodes with the Catalog or PostgreSQL, budget its compute and memory alongside those workloads. |
+| Hosted provider | Check network latency, request and token quotas, and which tenant data may leave your deployment. Eligible query text and selected metadata go to the configured endpoint. Review [provider inputs and tenant exclusions](hybrid-search.mdx#data-sent-to-the-provider). |
+
+The throughput figures above cover lexical search. With hybrid search enabled, the API asks the configured embedding provider for a query vector before PostgreSQL ranks the results. Only eligible queries take this path. For example, an exact AIR identifier lookup uses no inference. Workers send batches of metadata to the same provider during indexing and rebuilds.
+
+Estimate provider demand from the fraction of traffic that needs a query embedding. At 100 searches/s, if 60% need an embedding, allow for 60 query requests/s (3,600/minute), plus indexing traffic. Check the provider's request and token limits for your model and typical input lengths. Adding API replicas can increase demand on a provider that already throttles requests.
+
+Budget concurrent calls as well as requests per minute. At the default settings, three API replicas can issue up to 12 concurrent query calls (`queryConcurrency` of four per replica). Two workers allow up to two concurrent batch calls (`batchConcurrency` of one per worker). Leave room for batches when setting the provider quota. Longer provider response times keep these slots busy and leave less time for PostgreSQL ranking within your search latency objective.
+
+Track end-to-end latency and count responses that actually used hybrid retrieval. During indexing or a provider outage, a fresh search can return keyword results. In Control Search, inspect `tier` and `fallbackReason`. On the ARD Search HTTP endpoint, inspect the `Catalog-Search-Tier` and `Catalog-Search-Fallback` response headers. If the provider is unavailable during hybrid pagination, retry the same cursor or restart the search. See [hybrid search behavior and monitoring](hybrid-search.mdx#search-behavior-and-monitoring).
 
 ### Work the connection budget by hand
 
 Ordinary slots equal the writer's connection limit minus its superuser and additional reserved slots. PostgreSQL requires at least one ordinary slot. For each role, multiply desired processes by the effective per-process pool cap. Add other clients and fault headroom. For a rollout, use the maximum replica count plus surge and still-connected terminating processes for each role.
 
-With two APIs, two workers and eight connections per process, the steady runtime ceiling is 32. Four other clients and ten spare slots bring the steady budget to 46. One surge Pod and one terminating Pod per role bring the rollout budget to **78 of 197 ordinary slots**, leaving 119. This example assumes a 200-slot writer with three superuser reserves.
+The worksheet starts with the benchmark pool cap of eight connections per process. The chart default is 20. With two APIs and two workers, those settings allow 32 and 80 steady runtime connections, respectively. Using the benchmark cap, four other clients and ten spare slots bring the steady budget to 46. One surge Pod and one terminating Pod per role bring the rollout budget to **78 of 197 ordinary slots**, leaving 119. This example assumes a 200-slot writer with three superuser reserves.
 
-Include other releases that share the writer. If a terminating overlap is unknown, the known counts give a minimum budget. Reject a rollout that already exceeds ordinary capacity. Establish an overlap limit for each role before concluding that it fits.
+Include other releases that share the writer. For fixed replicas, use the desired count as the maximum. For an [external API autoscaler](deployment.mdx#use-an-external-api-autoscaler), use its configured maximum. If a terminating overlap is unknown, the known counts give a minimum budget. Establish an overlap limit before concluding that a rollout fits.
 
-Use the [complete connection worksheet](database-roles.mdx#replica-and-dependency-budget) for shared databases and the [session-pool example](database-roles.mdx#session-pool-example) for PgBouncer. To use the measured profile, [apply the Search sizing example](deployment.mdx#apply-the-search-sizing-example).
+The calculator assumes direct connections. With PgBouncer in session mode, budget API and worker connections to the pooler, then budget its backend pools and other direct clients against the writer. Keep schema-owner operations on a direct connection. See the [session-pool example](database-roles.mdx#session-pool-example) and [shared database worksheet](database-roles.mdx#replica-and-dependency-budget).
 
 ## Plan for failure and growth
 
-Choose the node or zone loss you need to tolerate. Budget for replacement Pods, terminating connections and the traffic the surviving replicas must serve. Set recovery time and data loss objectives, assign a database recovery owner, and verify a restore. Review [placement and autoscaling](deployment.mdx#plan-replicas-and-availability), [storage growth](maintenance.mdx#plan-storage-growth) and [backup and restore](backup-restore.mdx).
+Choose the node or zone loss you need to tolerate. Budget for replacement Pods, terminating connections and the traffic the surviving replicas must serve. For a highly available database, the database platform must provide a stable writer endpoint and handle promotion. See [placement and autoscaling](deployment.mdx#plan-replicas-and-availability) and [PostgreSQL writer failover](deployment.mdx#postgresql-writer-routing-and-failover).
+
+Set recovery time and data loss objectives, assign a database recovery owner, and verify a restore. Review [storage growth](maintenance.mdx#plan-storage-growth) and [backup and restore](backup-restore.mdx).
 
 ## Prepare to install
 
-Record the serving hosts, deployment values, database identities, issuer and audiences, backup destination and monitoring owner. Confirm the [operator decisions](deployment.mdx#record-the-operator-decisions), then follow the [coordinated installation procedure](maintenance.mdx#coordinated-release-deployment). After installation, check readiness and an authenticated search through the intended route. Use [Performance tuning](performance-tuning.md) to compare the deployment with your latency and throughput objectives.
+Record the serving hosts, deployment values, database identities, issuer and audiences, backup destination and monitoring owner. Confirm the [operator decisions](deployment.mdx#record-the-operator-decisions). If Flux or Argo CD manages the application, establish [who controls migrations and rollout](maintenance.mdx#application-ownership-with-flux-or-argo-cd). Follow the [coordinated installation procedure](maintenance.mdx#coordinated-release-deployment). After installation, check readiness and an authenticated search through the intended route. Use [Performance tuning](performance-tuning.md) to compare the deployment with your latency and throughput objectives.

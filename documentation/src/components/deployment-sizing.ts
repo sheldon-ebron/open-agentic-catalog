@@ -1,8 +1,10 @@
 // Fixed-duration, in-cluster measurements of the same authenticated lexical query.
 export const searchProfiles = [
-  { rate: 10, apis: 2, cpu: 1, gib: 1, minutes: 5, p99: '35.7 to 38.9', peakInFlight: '1' },
-  { rate: 20, apis: 3, cpu: 1, gib: 1, minutes: 5, p99: '35.3 to 39.1', peakInFlight: '1 to 2' },
-  { rate: 50, apis: 2, cpu: 2, gib: 2, minutes: 30, p99: 'about 35', peakInFlight: '3 to 4' },
+  { rate: 10, nodeCPU: 4, nodeGiB: 6, apis: 2, cpu: 1, gib: 1, minutes: 5, p99: '35.7 to 38.9', peakInFlight: '1' },
+  { rate: 20, nodeCPU: 4, nodeGiB: 6, apis: 3, cpu: 1, gib: 1, minutes: 5, p99: '35.3 to 39.1', peakInFlight: '1 to 2' },
+  { rate: 50, nodeCPU: 4, nodeGiB: 6, apis: 2, cpu: 2, gib: 2, minutes: 30, p99: 'about 35', peakInFlight: '3 to 4' },
+  { rate: 100, nodeCPU: 8, nodeGiB: 12, apis: 3, cpu: 6, gib: 4, minutes: 30, p99: '35.5 to 35.9', peakInFlight: '43 to 65',
+    limitation: 'Both 30-minute runs delivered over 100 correct searches/s in every minute. The generator missed 11 and 3 scheduled starts, so both runs fell short of full qualification.' },
 ] as const;
 
 export function averageRate(clients: number, interval: number) {
@@ -10,9 +12,14 @@ export function averageRate(clients: number, interval: number) {
   return clients / interval;
 }
 
-export function referenceProfile(rate: number, comparable: boolean) {
-  if (!comparable || !Number.isFinite(rate) || rate <= 0) return undefined;
-  return searchProfiles.find(profile => profile.rate >= rate);
+export function searchSizing(rate: number, comparable: boolean) {
+  if (!comparable || !Number.isFinite(rate) || rate <= 0 || rate > Number.MAX_SAFE_INTEGER) return undefined;
+  const measured = searchProfiles.find(profile => profile.rate >= rate);
+  if (measured) return {kind: 'measured', profile: measured} as const;
+
+  const profile = searchProfiles[searchProfiles.length - 1];
+  const factor = rate / profile.rate;
+  return {kind: 'estimate', profile, apis: Math.ceil(factor * profile.apis), cpu: Math.ceil(factor * profile.cpu)} as const;
 }
 
 export interface Role {

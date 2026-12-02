@@ -26,8 +26,8 @@ func (s Stage) Config() (Config, error) {
 	case "sweep", "midpoint", "repeat":
 		seconds = 120
 	case "hold":
-		if s.Rate != QualificationRate {
-			return Config{}, errors.New("qualification hold requires 51 arrivals per second")
+		if !ValidDeliveryTarget(s.Rate - 1) {
+			return Config{}, errors.New("qualification hold requires 51 or 101 arrivals per second")
 		}
 		seconds, width = 1800, 60
 	case "confirm":

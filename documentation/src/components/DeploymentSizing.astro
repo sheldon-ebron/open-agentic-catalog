@@ -13,10 +13,10 @@ const writerInputs = [
 ---
 <table>
   <caption>Measured sustained authenticated lexical Search through the Kubernetes Service</caption>
-  <thead><tr><th>Searches/s</th><th>API replicas</th><th>Writer limit</th><th>Duration</th><th>p99 latency</th><th>Peak searches in flight</th></tr></thead>
+  <thead><tr><th>Searches/s</th><th>API replicas</th><th>Writer limit</th><th>Shared node limit</th><th>Duration</th><th>p99 latency</th><th>Peak searches in flight</th></tr></thead>
   <tbody>{searchProfiles.map(p => <tr>
-    <th scope="row">{p.rate}</th><td>{p.apis}</td><td>{p.cpu} vCPU / {p.gib} GiB</td>
-    <td>{p.minutes} min</td><td>{p.p99} ms</td><td>{p.peakInFlight}</td>
+    <th scope="row">{p.rate}{'limitation' in p && ' (observed)'}</th><td>{p.apis}</td><td>{p.cpu} vCPU / {p.gib} GiB</td>
+    <td>{p.nodeCPU} vCPU / {p.nodeGiB} GiB</td><td>{p.minutes} min</td><td>{p.p99} ms</td><td>{p.peakInFlight}</td>
   </tr>)}</tbody>
 </table>
 
@@ -62,7 +62,7 @@ const writerInputs = [
 </catalog-deployment-sizing>
 
 <script>
-  import { averageRate, referenceProfile, connectionBudget } from './deployment-sizing';
+  import { averageRate, searchSizing, connectionBudget } from './deployment-sizing';
   class DeploymentSizing extends HTMLElement {
     connectedCallback() {
       const template = this.querySelector('template');
@@ -97,12 +97,22 @@ const writerInputs = [
         const peak = optional('peak');
         if (!Number.isFinite(rate) || rate < 0) {
           message('[data-demand]', 'Enter a finite nonnegative rate, or a whole client count and a positive search interval.');
+        } else if (rate > Number.MAX_SAFE_INTEGER) {
+          message('[data-demand]', 'Demand exceeds the range for a whole-replica estimate. Check the rate and its units.');
         } else if (peak !== null && (!Number.isFinite(peak) || peak < rate)) {
           message('[data-demand]', 'Peak demand must equal or exceed the sustained rate. Leave it blank if unknown.');
         } else {
-          const profile = referenceProfile(rate, selection('workload') === 'reference');
-          const comparison = profile ? `Measured reference: ${profile.rate} searches/s with ${profile.apis} APIs and a ${profile.cpu}-vCPU, ${profile.gib}-GiB writer.`
-            : rate === 0 ? 'Zero sustained demand.' : 'No measured configuration for this workload.';
+          const sizing = searchSizing(rate, selection('workload') === 'reference');
+          let comparison = 'Benchmark your query mix to size this workload.';
+          if (rate === 0) comparison = 'Zero sustained demand.';
+          if (sizing?.kind === 'measured') {
+            const p = sizing.profile;
+            const observed = 'limitation' in p;
+            comparison = `${observed ? 'Observed' : 'Measured'} reference: ${p.rate} searches/s with ${p.apis} APIs and a ${p.cpu}-vCPU, ${p.gib}-GiB writer.`;
+            if (observed) comparison += ` ${p.limitation}`;
+          } else if (sizing?.kind === 'estimate') {
+            comparison = `Unverified estimate above ${sizing.profile.rate} observed searches/s: try ${sizing.apis} API replicas and ${sizing.cpu} writer vCPUs in a load test. This assumes linear scaling. Size memory for your data and verify latency and throughput before deployment.`;
+          }
           const burst = peak === null ? '' : ` Peak demand: ${peak} searches/s. Verify bursts at their expected duration.`;
           message('[data-demand]', `Sustained demand: ${rate} searches/s. ${comparison}${burst}`);
         }

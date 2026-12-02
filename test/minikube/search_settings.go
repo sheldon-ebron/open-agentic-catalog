@@ -5,9 +5,12 @@ package main
 import (
 	"encoding/json"
 	"errors"
+	"flag"
 	"fmt"
 	"strconv"
 	"strings"
+
+	"github.com/open-agentic-catalog/open-agentic-catalog/test/performance/arrival"
 )
 
 // These are budgets for the owned Search fixture, independent of production configuration.
@@ -15,15 +18,44 @@ type searchSettings struct {
 	DatabaseLimits  string `json:"databaseLimits"`
 	MaxConnections  int    `json:"postgresMaxConnections"`
 	Runtime         string `json:"runtimeSettings"`
+	QualifyRPS      int    `json:"qualificationDeliveredRps,omitempty"`
 	QualifyReplicas int    `json:"qualificationReplicas,omitempty"`
 }
 
+func registerSearchQualificationFlags(flags *flag.FlagSet, s *searchSettings) {
+	flags.Func("search-qualify-rps", "completed workload reads per second with --search-qualify-replicas (50 by default, or 100)", func(value string) error {
+		rate, err := strconv.Atoi(value)
+		if err != nil || !arrival.ValidDeliveryTarget(rate) {
+			return errors.New("qualification requires 50 or 100 completed reads/s")
+		}
+		s.QualifyRPS = rate
+		return nil
+	})
+	flags.Func("search-qualify-replicas", "fixed-rate qualification at two or three API replicas", func(value string) error {
+		switch value {
+		case "2":
+			s.QualifyReplicas = 2
+		case "3":
+			s.QualifyReplicas = 3
+		default:
+			return errors.New("qualification requires two or three replicas")
+		}
+		if s.QualifyRPS == 0 {
+			s.QualifyRPS = 50
+		}
+		return nil
+	})
+}
+
 func (s searchSettings) validate(scenario string, steady, spike bool) error {
-	if s.DatabaseLimits != "1cpu-1gi" && s.DatabaseLimits != "1cpu-2gi" && s.DatabaseLimits != "2cpu-2gi" {
+	if s.DatabaseLimits != "1cpu-1gi" && s.DatabaseLimits != "1cpu-2gi" && s.DatabaseLimits != "2cpu-2gi" && s.DatabaseLimits != "4cpu-4gi" && s.DatabaseLimits != "6cpu-4gi" {
 		return errors.New("unknown Search database limits")
 	}
 	if (s.Runtime != "reference" && !s.chartRuntime()) || s.MaxConnections < 100 || s.MaxConnections > 256 {
 		return errors.New("invalid Search runtime settings or database connection budget")
+	}
+	if (s.QualifyReplicas == 0 && s.QualifyRPS != 0) || (s.QualifyReplicas != 0 && !arrival.ValidDeliveryTarget(s.QualifyRPS)) {
+		return errors.New("select 50 or 100 delivered reads/s for a fixed-replica qualification")
 	}
 	if s.QualifyReplicas != 0 && (s.QualifyReplicas != 2 && s.QualifyReplicas != 3 || steady || spike) {
 		return errors.New("search qualification requires a separate two- or three-API deployment")
@@ -38,11 +70,23 @@ func (s searchSettings) limits() (cpu, memory string) {
 	switch s.DatabaseLimits {
 	case "1cpu-2gi":
 		return "1", "2Gi"
+	case "6cpu-4gi":
+		return "6", "4Gi"
+	case "4cpu-4gi":
+		return "4", "4Gi"
 	case "2cpu-2gi":
 		return "2", "2Gi"
 	default:
 		return "1", "1Gi"
 	}
+}
+
+// The larger writer shares its node with the APIs, workers and load generator.
+func (s searchSettings) nodeBudget() (cpus int, memoryGiB int64) {
+	if s.DatabaseLimits == "4cpu-4gi" || s.DatabaseLimits == "6cpu-4gi" {
+		return 8, 12
+	}
+	return 4, 6
 }
 
 func (s searchSettings) chartRuntime() bool {

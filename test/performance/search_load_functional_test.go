@@ -297,7 +297,7 @@ func TestQualificationHoldStopsOnWrongPageFromHTTPPeer(t *testing.T) {
 	defer peer.Close()
 	read, closeReaders := steadyReaders(time.Second, peer.URL, "fixture", match, 1, 1)
 	defer closeReaders()
-	stage := arrival.Stage{Kind: "hold", Rate: arrival.QualificationRate}
+	stage := arrival.Stage{Kind: "hold", Rate: 51}
 	pair, err := runSteadyPhase(t.Context(), stage, time.Second, read, read)
 	if err != nil || calls.Load() == 0 || pair.Work.Report.Planned != 91800 || pair.Probe.Planned != 1800 || pair.Work.Report.StopReason != arrival.Incorrect || pair.Probe.StopReason != arrival.Incorrect || arrival.QualifyDelivered(stage, pair, nil, 2) == nil {
 		t.Fatalf("hold did not report the failed read: %v, %q, %q", err, pair.Work.Report.StopReason, pair.Probe.StopReason)

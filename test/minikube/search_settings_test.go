@@ -4,14 +4,47 @@ package main
 
 import (
 	"encoding/json"
+	"flag"
+	"io"
 	"maps"
 	"os"
 	"path/filepath"
 	"testing"
 )
 
+func TestSearchQualificationFlagSelection(t *testing.T) {
+	const replicas = "--search-qualify-replicas=3"
+	const hundred = "--search-qualify-rps=100"
+	for _, tc := range []struct {
+		args     []string
+		valid    bool
+		replicas int
+		rate     int
+	}{
+		{nil, true, 0, 0},
+		{[]string{replicas}, true, 3, 50},
+		{[]string{replicas, hundred}, true, 3, 100},
+		{[]string{hundred, replicas}, true, 3, 100},
+		{[]string{"--search-qualify-rps=50"}, false, 0, 0},
+		{[]string{"--search-qualify-rps=0"}, false, 0, 0},
+		{[]string{hundred}, false, 0, 0},
+	} {
+		settings := searchSettings{DatabaseLimits: "1cpu-1gi", Runtime: "reference", MaxConnections: 100}
+		flags := flag.NewFlagSet("minikube", flag.ContinueOnError)
+		flags.SetOutput(io.Discard)
+		registerSearchQualificationFlags(flags, &settings)
+		err := flags.Parse(tc.args)
+		if err == nil {
+			err = settings.validate("search-capacity", false, false)
+		}
+		if (err == nil) != tc.valid || (tc.valid && (settings.QualifyReplicas != tc.replicas || settings.QualifyRPS != tc.rate)) {
+			t.Errorf("%v selected %d replicas, %d reads/s, error %v", tc.args, settings.QualifyReplicas, settings.QualifyRPS, err)
+		}
+	}
+}
+
 func TestSearchFixtureUsesLargestInstalledTopologyAndChartValues(t *testing.T) {
-	s := searchSettings{DatabaseLimits: "1cpu-2gi", Runtime: "chart", MaxConnections: 100, QualifyReplicas: 2}
+	s := searchSettings{DatabaseLimits: "1cpu-2gi", Runtime: "chart", MaxConnections: 100, QualifyReplicas: 2, QualifyRPS: 50}
 	db := searchDatabaseSettings{"18.3", 100, 97, "128MB", "4MB"}
 	if s.validate("search-capacity", false, false) != nil || s.checkDatabase(db) != nil || s.validate("basic", false, false) == nil || s.validate("search-capacity", true, false) == nil {
 		t.Fatal("wrong settings admission")
@@ -115,5 +148,41 @@ func TestSearchFixtureUsesLargestInstalledTopologyAndChartValues(t *testing.T) {
 	cs := writer.Spec.Template.Spec.Containers
 	if len(cs) != 1 || cs[0].Name != "postgres" || cs[0].Resources.Limits["cpu"] != "1" || cs[0].Resources.Limits["memory"] != "2Gi" || len(cs[0].Args) != 3 || cs[0].Args[2] != "max_connections=120" {
 		t.Fatalf("unexpected writer settings: %+v", cs)
+	}
+}
+
+func TestSearchHundredPerSecondFixture(t *testing.T) {
+	s := searchSettings{DatabaseLimits: "4cpu-4gi", Runtime: "chart-pool-8", MaxConnections: 200, QualifyReplicas: 3, QualifyRPS: 100}
+	if err := s.validate("search-capacity", false, false); err != nil {
+		t.Fatal(err)
+	}
+	cpu, mem := s.limits()
+	cores, gib := s.nodeBudget()
+	if cpu != "4" || mem != "4Gi" || cores != 8 || gib != 12 {
+		t.Fatal("wrong node or writer for larger fixture")
+	}
+	s.DatabaseLimits = "6cpu-4gi"
+	if err := s.validate("search-capacity", false, false); err != nil {
+		t.Fatal(err)
+	}
+	cpu, mem = s.limits()
+	cores, gib = s.nodeBudget()
+	if cpu != "6" || mem != "4Gi" || cores != 8 || gib != 12 {
+		t.Fatal("writer CPU comparison also changed the node or memory")
+	}
+	s.DatabaseLimits = "2cpu-2gi"
+	if cores, gib = s.nodeBudget(); cores != 4 || gib != 6 {
+		t.Fatal("original node budget changed")
+	}
+	s.QualifyReplicas = 0
+	if s.validate("search-capacity", false, false) == nil {
+		t.Fatal("accepted delivery target without a qualification")
+	}
+	s.QualifyReplicas = 2
+	for _, rate := range []int{0, 99, 101} {
+		s.QualifyRPS = rate
+		if s.validate("search-capacity", false, false) == nil {
+			t.Fatalf("accepted invalid delivery target %d", rate)
+		}
 	}
 }

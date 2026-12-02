@@ -2,18 +2,25 @@ package arrival
 
 import (
 	"errors"
+	"fmt"
 	"math"
 )
 
-const QualificationRate = 51
+// ValidDeliveryTarget selects the maintained completed-read objectives.
+func ValidDeliveryTarget(rps int) bool { return rps == 50 || rps == 100 }
 
-// QualifyDelivered applies the fixed 50 completed/s objective to one stage.
+// QualifyDelivered applies the selected completed-read objective to one stage.
 // Arrival windows own latency; wall-clock windows own delivered throughput.
 func QualifyDelivered(s Stage, pair StageResult, pods map[string]int, replicas int) error {
-	if s.Rate != QualificationRate || (s.Kind != "confirm" && s.Kind != "hold") {
+	target := s.Rate - 1 // One additional arrival/s allows for responses crossing a minute boundary.
+	if !ValidDeliveryTarget(target) || (s.Kind != "confirm" && s.Kind != "hold") {
 		return errors.New("qualification requires the exact confirmation or hold schedule")
 	}
 	a := Assess(s, pair, pods, replicas)
+	if a.Limit != "" {
+		return fmt.Errorf("%s (workload starts %d/%d, probe starts %d/%d)", a.Limit,
+			pair.Work.Report.Started, pair.Work.Report.Planned, pair.Probe.Started, pair.Probe.Planned)
+	}
 	if !a.OneSecond || !a.Combined {
 		return errors.New("qualification lost latency, probe or serving-replica evidence")
 	}
@@ -35,12 +42,12 @@ func QualifyDelivered(s Stage, pair StageResult, pods map[string]int, replicas i
 	}
 	r := pair.Work.Report
 	for _, w := range r.Windows {
-		if w.WallOutcomes[Correct] < 3000 {
-			return errors.New("fewer than 3000 correct workload reads received in a full minute")
+		if w.WallOutcomes[Correct] < target*60 {
+			return fmt.Errorf("fewer than %d correct workload reads received in a full minute", target*60)
 		}
 	}
-	if float64(r.Correct) < 50*(r.IssuanceSeconds+r.DrainSeconds) {
-		return errors.New("fewer than 50 correct workload reads per elapsed second including drain")
+	if float64(r.Correct) < float64(target)*(r.IssuanceSeconds+r.DrainSeconds) {
+		return fmt.Errorf("fewer than %d correct workload reads per elapsed second including drain", target)
 	}
 	return nil
 }

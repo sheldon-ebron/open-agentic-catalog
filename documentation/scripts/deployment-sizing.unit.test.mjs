@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict';
 import test from 'node:test';
-import {averageRate, connectionBudget, referenceProfile} from '../src/components/deployment-sizing.ts';
+import {averageRate, connectionBudget, searchSizing} from '../src/components/deployment-sizing.ts';
 
 const role = {desired:2, maximum:2, pool:8, surge:1, terminating:1};
 const writer = {connections:200, superuser:3, reserved:0, clients:4, headroom:10};
@@ -22,13 +22,25 @@ test('demand selects the smallest comparable measured configuration that meets t
   for (const [target, rate, apis, cpu, gib, minutes] of [
     [0.5, 10, 2, 1, 1, 5], [10, 10, 2, 1, 1, 5], [10.01, 20, 3, 1, 1, 5],
     [20, 20, 3, 1, 1, 5], [20.01, 50, 2, 2, 2, 30], [50, 50, 2, 2, 2, 30],
+    [50.01, 100, 3, 6, 4, 30], [100, 100, 3, 6, 4, 30],
   ]) {
-    const profile = referenceProfile(target, true);
-    assert.ok(profile);
+    const sizing = searchSizing(target, true);
+    assert.equal(sizing.kind, 'measured');
+    const {profile} = sizing;
     assert.deepEqual([profile.rate, profile.apis, profile.cpu, profile.gib, profile.minutes], [rate, apis, cpu, gib, minutes]);
   }
-  for (const target of [0, -1, 50.001, 100, Infinity, NaN]) assert.equal(referenceProfile(target, true), undefined);
-  assert.equal(referenceProfile(10, false), undefined);
+  for (const target of [0, -1, Number.MAX_SAFE_INTEGER + 1, Infinity, NaN]) assert.equal(searchSizing(target, true), undefined);
+  assert.equal(searchSizing(10, false), undefined);
+});
+
+test('above the highest measurement, scale API replicas and writer CPU as a load-test estimate', () => {
+  for (const [rate, apis, cpu] of [[100.01, 4, 7], [125, 4, 8], [150, 5, 9], [200, 6, 12]]) {
+    const sizing = searchSizing(rate, true);
+    assert.equal(sizing.kind, 'estimate');
+    assert.equal(sizing.profile.rate, 100);
+    assert.deepEqual([sizing.apis, sizing.cpu], [apis, cpu]);
+  }
+  assert.equal(searchSizing(150, false), undefined);
 });
 
 test('direct writer budgets include reserves and both roles at their own rollout maximum', () => {

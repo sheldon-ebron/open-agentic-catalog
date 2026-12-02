@@ -526,6 +526,7 @@ MINIKUBE_SEARCH_DB_LIMITS ?= 1cpu-1gi
 MINIKUBE_SEARCH_DB_CONNECTIONS ?= 100
 MINIKUBE_SEARCH_RUNTIME ?= reference
 MINIKUBE_SEARCH_QUALIFY_REPLICAS ?= 2
+MINIKUBE_SEARCH_QUALIFY_RPS ?= 50
 search_fixture_args = --search-db-limits $(call shell-quote,$(MINIKUBE_SEARCH_DB_LIMITS)) --search-db-connections $(call shell-quote,$(MINIKUBE_SEARCH_DB_CONNECTIONS)) --search-runtime $(call shell-quote,$(MINIKUBE_SEARCH_RUNTIME))
 MINIKUBE_TIMEOUT ?=
 MONITORING_CONTEXT ?=
@@ -2776,8 +2777,8 @@ test-minikube-search-sustained: helm-check test-minikube-contract ## Measure and
 	$(call run_minikube_scenario,search-capacity,$(search_fixture_args) --search-sustained --search-two-max-rps $(call shell-quote,$(MINIKUBE_SEARCH_MAX_RPS_2)) --search-three-max-rps $(call shell-quote,$(MINIKUBE_SEARCH_MAX_RPS_3)))
 
 .PHONY: test-minikube-search-qualification
-test-minikube-search-qualification: helm-check test-minikube-contract ## Qualify 50 delivered Search reads/s at a fixed replica count on one fresh installation
-	$(call run_minikube_scenario,search-capacity,$(search_fixture_args) --search-qualify-replicas $(call shell-quote,$(MINIKUBE_SEARCH_QUALIFY_REPLICAS)))
+test-minikube-search-qualification: helm-check test-minikube-contract ## Qualify the selected delivered Search rate at a fixed replica count on one fresh installation
+	$(call run_minikube_scenario,search-capacity,$(search_fixture_args) --search-qualify-replicas $(call shell-quote,$(MINIKUBE_SEARCH_QUALIFY_REPLICAS)) --search-qualify-rps $(call shell-quote,$(MINIKUBE_SEARCH_QUALIFY_RPS)))
 
 test-minikube-replicas: helm-check test-minikube-contract ## Test three UI/API/worker replicas, concurrent integrity, recovery and bounded load
 	$(call run_minikube_scenario,replicas)

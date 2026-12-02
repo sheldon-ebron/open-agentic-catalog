@@ -15,7 +15,7 @@ Choose a tool for the question you need to answer. Run measurements serially on 
 | Does a short Search workload remain correct? | `make test-load-smoke`. |
 | Do representative reads and concurrent publication remain correct? | `make test-load`. |
 | Does a one-hour mixed workload complete within its bounds? | `make test-soak`. |
-| What Search rate meets a latency objective with two or three Kubernetes replicas? | [50 sustained searches/s](#size-for-50-sustained-searches-per-second-on-kubernetes) covers the two-vCPU writer. [Reference deployment performance](#reference-deployment-performance) covers the smaller writer and a short spike. |
+| What Search rate meets a latency objective with two or three Kubernetes replicas? | [Sustained Search sizing](../operations/plan-deployment.mdx#measured-search-configurations) covers the 50 and 100 searches/s deployments. [Reference deployment performance](#reference-deployment-performance) covers the smaller writer and a short spike. |
 | How do supported query cases behave at larger sizes? | `make test-scale`, starting at 1,000 items. |
 | Do collectors, stored metrics and dashboard queries work? | `make test-monitoring`. |
 | Do UI assets and requests meet the checked-in budgets? | `make ui-performance`. |
@@ -36,7 +36,7 @@ Run these seed/load/reset workflows only in their owned local fixtures, never ag
 
 ### Size for 50 sustained searches per second on Kubernetes
 
-For the measured 10, 20 and 50 searches/s configurations and the capacity calculator, see [Plan your deployment](../operations/plan-deployment.mdx#measured-search-configurations). To reproduce the 30-minute benchmark, use the [Helm values and qualification command](../operations/deployment.mdx#apply-the-search-sizing-example).
+For the measured 10, 20, 50 and 100 searches/s configurations and the capacity calculator, see [Plan your deployment](../operations/plan-deployment.mdx#measured-search-configurations). To reproduce the 30-minute benchmark, use the [Helm values and qualification command](../operations/deployment.mdx#apply-the-search-sizing-example).
 
 ### Reference deployment performance
 

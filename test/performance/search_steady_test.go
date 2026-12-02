@@ -49,27 +49,38 @@ func TestSteadyClientCannotEmitAReceiptWithoutOwnedInputs(t *testing.T) {
 }
 
 func TestQualificationHoldCompletesUnderClientReceiptLimit(t *testing.T) {
-	synctest.Test(t, func(t *testing.T) {
-		stage := arrival.Stage{Kind: "hold", Rate: arrival.QualificationRate}
-		read := func(context.Context) arrival.Response {
-			var wait time.Duration
-			time.Sleep(time.Millisecond)
-			return arrival.Response{Outcome: arrival.Correct, Received: time.Now(), ConnectionWait: &wait}
-		}
-		pair, err := runSteadyPhase(t.Context(), stage, 12*time.Second, read, read)
-		if err != nil {
-			t.Fatal(err)
-		}
-		if pair.Work.Report.Correct != 91800 || pair.Probe.Correct != 1800 || len(pair.Work.Report.Windows) != 30 {
-			t.Fatal("incomplete hold")
-		}
-		if err := arrival.QualifyDelivered(stage, pair, map[string]int{"a": 46800, "b": 46800}, 2); err != nil {
-			t.Fatal(err)
-		}
-		raw, err := json.Marshal(pair)
-		if err != nil || len(raw)+1 >= 2<<20 {
-			t.Fatalf("supervisor receipt %d bytes: %v", len(raw), err)
-		}
-		t.Logf("full 30-minute simulated schedule receipt: %d bytes", len(raw)+1)
-	})
+	for _, rate := range []int{51, 101} {
+		synctest.Test(t, func(t *testing.T) {
+			stage := arrival.Stage{Kind: "hold", Rate: rate}
+			read := func(context.Context) arrival.Response {
+				var wait time.Duration
+				time.Sleep(time.Millisecond)
+				return arrival.Response{Outcome: arrival.Correct, Received: time.Now(), ConnectionWait: &wait}
+			}
+			pair, err := runSteadyPhase(t.Context(), stage, 12*time.Second, read, read)
+			if err != nil {
+				t.Fatal(err)
+			}
+			if pair.Work.Report.Correct != rate*1800 || pair.Probe.Correct != 1800 || len(pair.Work.Report.Windows) != 30 {
+				t.Fatal("incomplete hold")
+			}
+			half := (rate + 1) * 900
+			pods := map[string]int{"a": half, "b": half}
+			if err := arrival.QualifyDelivered(stage, pair, pods, 2); err != nil {
+				t.Fatal(err)
+			}
+			raw, err := json.Marshal(pair)
+			if err != nil || len(raw)+1 >= 2<<20 {
+				t.Fatalf("supervisor receipt %d bytes: %v", len(raw), err)
+			}
+			// One minute one completion below target still reconciles over the full hold.
+			windows := pair.Work.Report.Windows
+			shift := windows[0].WallOutcomes[arrival.Correct] - (rate-1)*60 + 1
+			windows[0].WallOutcomes[arrival.Correct] -= shift
+			windows[1].WallOutcomes[arrival.Correct] += shift
+			if !pair.Work.Report.CompletionsReconcile() || arrival.QualifyDelivered(stage, pair, pods, 2) == nil {
+				t.Fatalf("%d/s hold concealed an under-target minute", rate-1)
+			}
+		})
+	}
 }

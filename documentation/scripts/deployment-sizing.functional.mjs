@@ -52,12 +52,23 @@ test('size a deployment through the rendered manual', {timeout:90_000}, async t 
   await widget.getByLabel('Peak searches/s (optional)').fill('60');
   assert.match(await demand.innerText(), /Peak demand: 60 searches\/s/);
   await widget.getByLabel('Expected workload').selectOption('other');
-  assert.match(await demand.innerText(), /No measured configuration/);
+  assert.match(await demand.innerText(), /Benchmark your query mix/);
   await widget.getByLabel('Expected workload').selectOption('reference');
   await widget.getByLabel('Demand input').selectOption('rate');
   await widget.getByLabel('Peak searches/s (optional)').fill('');
   await widget.getByLabel('Target sustained searches/s').fill('100');
-  assert.match(await demand.innerText(), /No measured configuration/);
+  assert.match(await demand.innerText(), /Observed reference: 100 searches\/s with 3 APIs and a 6-vCPU, 4-GiB writer/);
+  assert.match(await demand.innerText(), /missed 11 and 3 scheduled starts/);
+  await widget.getByLabel('Target sustained searches/s').fill('150');
+  assert.match(await demand.innerText(), /Unverified estimate above 100 observed searches\/s: try 5 API replicas and 9 writer vCPUs/);
+  assert.match(await demand.innerText(), /assumes linear scaling/);
+  await widget.getByLabel('Demand input').selectOption('clients');
+  await widget.getByRole('spinbutton', {name:'Active clients', exact:true}).fill('4500');
+  assert.match(await demand.innerText(), /Sustained demand: 150 searches\/s.*Unverified estimate.*5 API replicas and 9 writer vCPUs/);
+  await widget.getByLabel('Expected workload').selectOption('other');
+  assert.doesNotMatch(await demand.innerText(), /Measured reference|writer vCPUs/);
+  assert.match(await demand.innerText(), /Benchmark your query mix/);
+  assert.match(await budget.innerText(), /Steady runtime pools: 32/);
 
   const api = widget.getByRole('group', {name:'API pools', exact:true});
   await api.getByLabel('Maximum replicas').fill('3');
@@ -88,7 +99,8 @@ test('size a deployment through the rendered manual', {timeout:90_000}, async t 
   assert.equal(await fallback.getByText('78 of 197 ordinary slots', {exact:true}).isVisible(), true);
   const profiles = fallback.getByRole('table', {name:/Measured sustained/});
   assert.equal(await profiles.getByRole('columnheader', {name:'Peak searches in flight'}).isVisible(), true);
+  assert.equal(await profiles.getByRole('rowheader', {name:'100 (observed)'}).isVisible(), true);
   assert.deepEqual(await profiles.getByRole('row').last().getByRole('cell').allTextContents(),
-    ['2', '2 vCPU / 2 GiB', '30 min', 'about 35 ms', '3 to 4']);
+    ['3', '6 vCPU / 4 GiB', '8 vCPU / 12 GiB', '30 min', '35.5 to 35.9 ms', '43 to 65']);
   assert.deepEqual(errors, []);
 });

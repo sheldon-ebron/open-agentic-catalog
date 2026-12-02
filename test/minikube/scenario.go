@@ -64,7 +64,8 @@ func (h *harness) execute() error {
 	if h.options.scenario == "search-capacity" {
 		// The Docker driver can accept --cpus at startup without applying a
 		// cgroup quota. Fix the budget on this invocation's verified node.
-		if _, err := h.run("set owned Search node CPU quota", h.options.docker, "update", "--cpus=4", h.profile); err != nil {
+		cpus, _ := h.options.searchSettings.nodeBudget()
+		if _, err := h.run("set owned Search node CPU quota", h.options.docker, "update", fmt.Sprintf("--cpus=%d", cpus), h.profile); err != nil {
 			return err
 		}
 	}
