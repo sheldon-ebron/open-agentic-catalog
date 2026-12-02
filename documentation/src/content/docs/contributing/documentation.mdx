@@ -85,6 +85,8 @@ The PDF includes the built manual's license and third-party notices. Playwright 
 
 Ordinary site builds and checks do not install or launch this browser. Run `make test-docs-pdf` explicitly for real PDF regression tests. It also requires `pdftotext`, `pdfinfo` and `mutool`. Pure transformation tests run with the normal documentation units. Exports and reports remain ignored local artifacts. External publication remains maintainer-owned.
 
+After building the manual, run `make test-docs-sizing` to exercise the deployment calculator with the same browser. It opens an owned loopback preview of the built site, checks keyboard input and tests the static worksheet with JavaScript disabled. To check a local UI image, set `DOCS_SIZING_TEST_URL` to its loopback documentation base, including the trailing slash.
+
 `make clean` removes the PDF browser cache and default export directory. `make clean-output` removes the default export directory without removing the browser. Stop exports before cleanup.
 
 ## Prepare the public website and PDF
@@ -361,7 +363,7 @@ make docs-site-check
 
 `docs-check` lints maintained Markdown/MDX and audits repository documentation contracts. Copied upstream Markdown retains its original formatting and third-party links, so it is excluded from those rules. The maintained guide in `internal/adapter/testdata/upstream/README.md` remains checked. The [corpus tests](testing.md#reviewed-upstream-resource-fixtures) separately verify retained bytes and complete inventories; a lint exclusion is not an integrity check.
 
-The separate `lint` command checks maintained `.mjs` tooling, configuration and tests, including new files. It uses installed ESLint 10.14.0, `@eslint/js` 10.0.1 and globals 17.14.0. Recommended correctness rules use Node ES-module globals; they do not format files or check Astro/TypeScript. The command uses explicit configuration and disables inline overrides, caching and fixes. It does not modify source files. Installed packages, `.astro/`, `dist/` and generated content are excluded.
+The `lint` command checks maintained `.mjs` tooling, configuration and tests with the recommended ESLint rules and Node ES-module globals. It also checks authored `src/**/*.ts` files with the recommended JavaScript and TypeScript rules. The command uses explicit configuration and disables inline overrides, caching and fixes. Installed packages, build output and generated content are excluded.
 
 A missing local executable fails without a global fallback or download; run `make docs-install` explicitly. The site gate includes lint once; native unit tests and `docs-check` stay independent. Use `npm --prefix documentation run lint` for focused source iteration.
 
@@ -375,7 +377,7 @@ Diagnostics may update `.astro/` but do not rewrite authored source or build the
 
 Use `make docs-check` to validate maintained Markdown and local links. The source gate excludes the gitignored root `todo/` directory. Run `make docs-site-check` as well for reader-site content or tooling changes.
 
-The site gate runs JavaScript lint and Astro diagnostics first. It then runs Node tests and builds root and non-root output. It checks local routes, anchors, assets, operation coverage, downloads and inclusion boundaries. It leaves a root-path build ready for preview.
+The site gate runs JavaScript and TypeScript lint and Astro diagnostics first. It then runs Node tests and builds root and non-root output. It checks local routes, anchors, assets, operation coverage, downloads and inclusion boundaries. It leaves a root-path build ready for preview.
 
 Repository audits inspect authored Markdown, MDX, configuration, role, ADR and contract sources. They remain independent of Node. Generated output, npm dependencies and caches are the only documentation-specific exclusions.
 
@@ -385,7 +387,7 @@ After navigation, theme, search or dependency changes, preview the built output 
 
 ## Dependencies and distributed assets
 
-ESLint, its recommended JS configuration and globals package are exact pinned MIT-licensed development dependencies. Their added lockfile entries declare MIT, Apache-2.0, BSD-2-Clause, BSD-3-Clause, ISC or BlueOak-1.0.0. They execute locally and are not browser assets.
+ESLint 10.14.0, `@eslint/js` 10.0.1, globals 17.14.0 and typescript-eslint 8.72.1 are exact pinned MIT-licensed development dependencies. Their added lockfile entries declare MIT, Apache-2.0, BSD-2-Clause, BSD-3-Clause, ISC or BlueOak-1.0.0. They run during source verification.
 
 The existing generated dependency inventory and notices include their installed license texts; source lint does not introduce a runtime dependency on the UI or API-validation project.
 

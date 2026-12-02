@@ -124,7 +124,7 @@ API and worker Deployments use Kubernetes' default rolling-update strategy. It a
 
 #### Apply the Search sizing example
 
-The [50 searches/s benchmark](../guides/performance-and-monitoring.md#size-for-50-sustained-searches-per-second-on-kubernetes) used two API replicas and two workers with autoscaling off. Each Pod requested 100m CPU and 128 MiB of memory. Each API had a limit of 1 vCPU and 512 MiB. Each worker had a limit of 2 vCPUs and 1 GiB.
+The [50 searches/s planning example](plan-deployment.mdx#measured-search-configurations) used two API replicas and two workers with autoscaling off. Each Pod requested 100m CPU and 128 MiB of memory. Each API had a limit of 1 vCPU and 512 MiB. Each worker had a limit of 2 vCPUs and 1 GiB.
 
 **Set the pool cap.** Merge the [Search values example](../../../../../deployments/helm/open-agentic-catalog/examples/search-50-rps-values.yaml) into the existing `configEnv` map in your complete deployment values. It reduces the chart default of 20 connections per process to eight. Each worker still has 16 Job slots. Check pool waits and Job completion under mixed traffic before adopting this setting.
 

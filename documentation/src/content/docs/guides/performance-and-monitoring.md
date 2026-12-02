@@ -36,22 +36,11 @@ Run these seed/load/reset workflows only in their owned local fixtures, never ag
 
 ### Size for 50 sustained searches per second on Kubernetes
 
-For a read-heavy Catalog, start with two API replicas, two workers and a PostgreSQL writer with 2 vCPUs and 2 GiB of memory. Use the chart's default Pod resources and cap the database pool at eight connections per API or worker process. See how to [apply the Search sizing example](../operations/deployment.mdx#apply-the-search-sizing-example).
-
-This configuration sustained **at least 50 correct authenticated lexical searches/s** in each measured minute for 30 minutes. The 99th-percentile latency was about 35 ms from scheduled arrival to receipt of the complete page.
-
-The query returned the first 20 of 994 matches in a 1,000-item catalog. The client used in-cluster HTTP through the Kubernetes Service. The client, API, workers and PostgreSQL shared one AMD64 Minikube node with 4 vCPUs and 6 GiB of memory. Background Jobs had drained before the reads began.
-
-For a deployment with active Jobs, check worker progress and database pool waits under your usual load. Measure with your own catalog size, read/write mix and ingress/TLS path. If your service must sustain the same rate during a replica outage, repeat the measurement with one API replica unavailable.
+For the measured 10, 20 and 50 searches/s configurations and the capacity calculator, see [Plan your deployment](../operations/plan-deployment.mdx#measured-search-configurations). To reproduce the 30-minute benchmark, use the [Helm values and qualification command](../operations/deployment.mdx#apply-the-search-sizing-example).
 
 ### Reference deployment performance
 
-**Authenticated Search with a smaller PostgreSQL writer.** With a 1-vCPU, 1-GiB writer, two workers and eight connections per runtime pool, the same lexical query sustained the rates below. The API Pods used the [chart's default resources](../operations/deployment.mdx#start-with-the-chart-defaults) on a 4-vCPU, 6-GiB node. At each listed rate, every scheduled search returned the expected page within 250 ms.
-
-| API replicas | Sustained searches/s over 5 minutes | 99th-percentile latency | Peak simultaneous searches |
-| ---: | ---: | ---: | ---: |
-| 2 | 10 | 35.7 to 38.9 ms | 1 |
-| 3 | 20 | 35.3 to 39.1 ms | 2 |
+The [measured Search configurations](../operations/plan-deployment.mdx#measured-search-configurations) include five-minute measurements with two and three API replicas on a 1-vCPU, 1-GiB writer.
 
 **When demand exceeds these rates.** At 20 searches/s, two APIs sometimes missed the target of 99% of scheduled searches returning the correct page within one second. At 30 searches/s with three APIs, the writer exhausted its 1 GiB memory limit and restarted. Clients received HTTP 503 responses. Check PostgreSQL memory and restart events before adding API replicas.
 
@@ -79,7 +68,9 @@ This test used a 50m CPU request per API Pod and two workers, which completed fi
 
 Six concurrent clients issued 540 searches and 60 namespace creation requests in each batch. Timings include port-forwarding to the API Pods. The benchmark also checked that all three replicas could read and replay each write and that each creation produced one audit event. To repeat it, run `make test-minikube-replicas`. See [replica integrity and short load](../contributing/testing.md#replica-integrity-and-short-load).
 
-**Compose (development benchmark).** The benchmark sets limits on its disposable stack. It runs one API container with 1 vCPU and 256 MiB, one worker with 0.5 vCPU and 256 MiB, and one PostgreSQL instance with 1 vCPU and 512 MiB.
+#### Compose development benchmark
+
+The benchmark sets limits on its disposable stack. It runs one API container with 1 vCPU and 256 MiB, one worker with 0.5 vCPU and 256 MiB, and one PostgreSQL instance with 1 vCPU and 512 MiB.
 
 | Workload | Concurrent readers | Mean response time | Throughput |
 | --- | ---: | ---: | ---: |
@@ -103,6 +94,8 @@ Complete the [replica and dependency worksheet](../operations/database-roles.mdx
 Use measured pool waits, Job queue age, CPU/memory and latency to assess the chosen allocation. The connection calculation is a ceiling, not an optimal pool size or throughput target. Existing test request caps remain test settings. A separate pressure/recovery qualification must declare its workload and deadlines before execution.
 
 ### Choose the next measurement
+
+For a running deployment, follow [Performance tuning](../operations/performance-tuning.md). Use the following checks when reproducing the symptom locally.
 
 | Symptom | Evidence to compare | Decision and readback |
 | --- | --- | --- |

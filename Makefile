@@ -1923,7 +1923,7 @@ ui-visual-update: ## Explicitly regenerate visual baselines; review every change
 ##@ 📚 Documentation
 # ━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━
 
-.PHONY: docs-delivery docs-install docs-build docs-preview docs-site-check docs-check docs-pdf-browser-install docs-pdf test-docs-pdf
+.PHONY: docs-delivery docs-install docs-build docs-preview docs-site-check docs-check docs-pdf-browser-install docs-pdf test-docs-pdf test-docs-sizing
 
 # Documentation dependencies stay separate from API validation and service builds.
 # Install explicitly, then build/check. Preview serves existing output without rebuilding.
@@ -1950,6 +1950,9 @@ docs-pdf: ## Export the completed local manual to output/documentation-pdf/catal
 test-docs-pdf: ## Qualify PDF export with the installed browser and local PDF inspection tools
 	@test -f documentation/node_modules/playwright/package.json || { echo "Run make docs-install before test-docs-pdf." >&2; exit 1; }
 	cd documentation && node --test scripts/pdf.functional.mjs
+
+test-docs-sizing: ## Exercise the built deployment sizing worksheet with the installed documentation browser
+	cd documentation && ASTRO_TELEMETRY_DISABLED=1 node --test scripts/deployment-sizing.functional.mjs
 
 docs-site-check: ## Lint JS, check Astro, test root/base docs builds; leave root output ready to preview
 	cd documentation && ASTRO_TELEMETRY_DISABLED=1 npm run check

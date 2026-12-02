@@ -24,7 +24,7 @@ COPY test/interoperability/agentic-registry/README.md /src/test/interoperability
 COPY test/interoperability/spire/reader.go /src/test/interoperability/spire/reader.go
 COPY test/interoperability/spire/renew.py /src/test/interoperability/spire/renew.py
 COPY test/minikube/fixtures/vault/catalog-sync.yaml test/minikube/fixtures/vault/runtime-policy.hcl test/minikube/fixtures/vault/owner-policy.hcl /src/test/minikube/fixtures/vault/
-COPY deployments/helm/open-agentic-catalog/examples/spire-values.yaml deployments/helm/open-agentic-catalog/examples/spire-source-values.yaml /src/deployments/helm/open-agentic-catalog/examples/
+COPY deployments/helm/open-agentic-catalog/examples/spire-values.yaml deployments/helm/open-agentic-catalog/examples/spire-source-values.yaml deployments/helm/open-agentic-catalog/examples/search-50-rps-values.yaml /src/deployments/helm/open-agentic-catalog/examples/
 COPY deployments/helm/open-agentic-catalog/README.md /src/deployments/helm/open-agentic-catalog/README.md
 COPY examples/git-draft-delivery/README.md /src/examples/git-draft-delivery/README.md
 COPY examples/langgraph/README.md /src/examples/langgraph/README.md

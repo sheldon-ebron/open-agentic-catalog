@@ -10,10 +10,11 @@
   },
   "packageManager": "npm@12.2.2",
   "scripts": {
-    "lint": "node node_modules/eslint/bin/eslint.js --config eslint.config.mjs --no-config-lookup --no-inline-config --no-cache --no-fix --max-warnings 0 \"**/*.mjs\"",
+    "lint": "node node_modules/eslint/bin/eslint.js --config eslint.config.mjs --no-config-lookup --no-inline-config --no-cache --no-fix --max-warnings 0 \"**/*.mjs\" \"src/**/*.ts\"",
     "build": "node scripts/prepare.mjs && astro build && node scripts/bundle.mjs",
     "preview": "node scripts/preview.mjs",
     "test:unit": "node ../catalog-ui/scripts/native-test-completion.mjs scripts/*.unit.test.mjs",
+    "coverage:sizing": "node scripts/deployment-sizing-coverage.mjs",
     "check": "npm run lint && npm run check:astro && node --test scripts/*.test.mjs && node scripts/check.mjs",
     "check:astro": "node scripts/astro-check.mjs"
   },
@@ -32,6 +33,7 @@
     "parse5": "8.1.1",
     "playwright": "1.64.1",
     "typescript": "6.0.3",
+    "typescript-eslint": "8.72.1",
     "yaml": "2.9.1"
   },
   "overrides": {

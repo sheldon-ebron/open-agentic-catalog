@@ -2,7 +2,7 @@
 
 Project documentation covers usage, contribution, architecture, development, testing, deployment and operations. The published [manual](src/content/docs/index.mdx) serves users, developers, architects and operators. Engineering records, trackers and colocated guides also belong to the documentation. Apply the same writing standards to all of these documents. Start with the [authoring and build guide](src/content/docs/contributing/documentation.mdx) for Node/npm prerequisites, Make targets, root/base-path builds, testing, source placement and dependency review.
 
-From the repository root, run `make docs-install`, `make docs-build`, then `make docs-preview`. The preview is loopback-only and serves `documentation/dist/`. `make docs-site-check` runs JavaScript lint and Astro diagnostics before native tests and root/non-root builds; `make docs-check` remains the independent Markdown and repository contract gate. These Make commands do not publish the site. The separately enabled Pages workflow is maintainer-operated.
+From the repository root, run `make docs-install`, `make docs-build`, then `make docs-preview`. The preview is loopback-only and serves `documentation/dist/`. `make docs-site-check` runs JavaScript and TypeScript lint, Astro diagnostics, native tests and root/non-root builds. `make docs-check` runs the independent Markdown and repository contract checks. The separately enabled Pages workflow is maintainer-operated.
 
 The optional `make docs-pdf` exports a completed build to `output/documentation-pdf/catalog-manual.pdf`. Follow the [PDF procedure](src/content/docs/contributing/documentation.mdx#export-the-complete-manual-to-pdf) for explicit browser installation and verification. Ordinary site builds need no browser.
 
@@ -82,6 +82,6 @@ Root [CONTEXT.md](../CONTEXT.md) consolidates application context for repository
 | [src/components/architecture/](src/components/architecture), [src/styles/architecture.css](src/styles/architecture.css) | Accessible technical SVGs for architecture and in-context workflow diagrams, with shared responsive light/dark styling. |
 | [content-map.json](content-map.json) | Explicit source-to-route mapping and projection/exclusion rules. |
 | [package.json](package.json), [package-lock.json](package-lock.json), [.nvmrc](.nvmrc) | Documentation-only toolchain and locked dependencies. |
-| [eslint.config.mjs](eslint.config.mjs), [tsconfig.json](tsconfig.json) | Separate JavaScript lint and strict Astro/TypeScript source scopes. |
+| [eslint.config.mjs](eslint.config.mjs), [tsconfig.json](tsconfig.json) | JavaScript and TypeScript lint rules and strict Astro/TypeScript diagnostics. |
 
 `src/content/docs/generated/` and `public/generated/` are disposable build projections, `dist/` is static output, `.astro/` is the build cache, and `node_modules/` contains installed dependencies. They are ignored and must not be hand-edited or committed. Directory guides elsewhere in the repository remain repository navigation; adding a README does not automatically add a published manual page.

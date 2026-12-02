@@ -1,0 +1,53 @@
+---
+title: Plan your deployment
+description: Choose a deployment model, size the Catalog and its database, and prepare for installation.
+---
+
+import DeploymentSizing from "../../../components/DeploymentSizing.astro";
+
+## Choose where to run the Catalog
+
+| Deployment model | When to use it | Installation guide |
+| --- | --- | --- |
+| Local Compose | Develop or evaluate the Catalog with a disposable or persistent local database. See the [Compose benchmark](../guides/performance-and-monitoring.md#compose-development-benchmark) for measured resource limits, page sizes and throughput. | [Local quickstart](../guides/local-development.mdx) |
+| Standalone containers | Operate the API and worker yourself and supply a PostgreSQL writer. | [Docker and PostgreSQL](docker.mdx) |
+| Kubernetes with Helm | Manage replicas, placement, resource limits and upgrades on your cluster. | [Kubernetes prerequisites](deployment.mdx#kubernetes-prerequisites) |
+| Managed container hosting | Use a provider's container and database services. Check database privileges and support for a continuously running worker. The provider guides describe deployments that have not been qualified. | [Managed container platforms](deployment.mdx#managed-container-platforms) |
+
+Run the API and worker as separate roles and provide a PostgreSQL 18 writer. Run migrations with the schema owner. Production sign-in requires a configured OIDC issuer. Add the UI if people will browse or administer the Catalog in a browser. Identify who supplies DNS, TLS, credentials and backups. The [deployment diagram](deployment.mdx#helm-runtime-topology) shows which components the chart delivers.
+
+Add a [session pooler](database-roles.mdx#connection-pooling-boundary) when you need separate client and database connection budgets. [Monitoring](helm-monitoring.mdx) can use an existing collector. [Hybrid search](hybrid-search.mdx) adds a model endpoint and vector indexing. Ordinary lexical Search works with the database alone.
+
+## Size your deployment
+
+Estimate sustained demand from active clients and their average search interval. For example, 600 clients making one search every 30 seconds average 20 searches/s. Record a separate peak rate and duration for synchronized clients. Record your latency objective, catalog size, page size, write traffic and background Job workload.
+
+### Measured Search configurations
+
+The reference query returned the first 20 of 994 matches in a 1,000-item catalog. It used authenticated lexical Search over in-cluster HTTP. Two workers, the serving APIs, a direct PostgreSQL writer and the client shared one 4-vCPU, 6-GiB AMD64 Minikube node. Each API and worker pool allowed eight connections. Background Jobs had drained before measurement. Latency runs from the scheduled arrival to receipt of the complete correct page.
+
+For a comparable read-heavy deployment, the 50 searches/s example uses two APIs and the default Pod resources. It delivered at least 50 correct searches/s in each measured minute for 30 minutes. Use the table to choose a starting configuration. Verify it with your own traffic, ingress and data. For other query shapes, active writes, replica loss or demand beyond the table, [qualify the workload](deployment.mdx#apply-the-search-sizing-example).
+
+Peak searches in flight counts requests awaiting a response during the evenly paced benchmark. To size for clients that search at the same time, reproduce their peak rate and duration through your own entry point.
+
+The calculator compares your sustained demand with the reference rates and budgets direct PostgreSQL connections separately. Editing a pool or replica count changes the connection calculation.
+
+<DeploymentSizing />
+
+### Work the connection budget by hand
+
+Ordinary slots equal the writer's connection limit minus its superuser and additional reserved slots. PostgreSQL requires at least one ordinary slot. For each role, multiply desired processes by the effective per-process pool cap. Add other clients and fault headroom. For a rollout, use the maximum replica count plus surge and still-connected terminating processes for each role.
+
+With two APIs, two workers and eight connections per process, the steady runtime ceiling is 32. Four other clients and ten spare slots bring the steady budget to 46. One surge Pod and one terminating Pod per role bring the rollout budget to **78 of 197 ordinary slots**, leaving 119. This example assumes a 200-slot writer with three superuser reserves.
+
+Include other releases that share the writer. If a terminating overlap is unknown, the known counts give a minimum budget. Reject a rollout that already exceeds ordinary capacity. Establish an overlap limit for each role before concluding that it fits.
+
+Use the [complete connection worksheet](database-roles.mdx#replica-and-dependency-budget) for shared databases and the [session-pool example](database-roles.mdx#session-pool-example) for PgBouncer. To use the measured profile, [apply the Search sizing example](deployment.mdx#apply-the-search-sizing-example).
+
+## Plan for failure and growth
+
+Choose the node or zone loss you need to tolerate. Budget for replacement Pods, terminating connections and the traffic the surviving replicas must serve. Set recovery time and data loss objectives, assign a database recovery owner, and verify a restore. Review [placement and autoscaling](deployment.mdx#plan-replicas-and-availability), [storage growth](maintenance.mdx#plan-storage-growth) and [backup and restore](backup-restore.mdx).
+
+## Prepare to install
+
+Record the serving hosts, deployment values, database identities, issuer and audiences, backup destination and monitoring owner. Confirm the [operator decisions](deployment.mdx#record-the-operator-decisions), then follow the [coordinated installation procedure](maintenance.mdx#coordinated-release-deployment). After installation, check readiness and an authenticated search through the intended route. Use [Performance tuning](performance-tuning.md) to compare the deployment with your latency and throughput objectives.

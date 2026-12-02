@@ -376,7 +376,7 @@ For documentation-only changes:
 make check
 ```
 
-`check` includes `docs-check`; use the latter alone for focused prose/link iteration. For documentation site/content changes, also run `make docs-site-check` after explicitly installing the pinned documentation dependencies with `make docs-install`. It runs documentation JavaScript lint and Astro/TypeScript diagnostics before native tests and site builds. This separate Node-based gate is not part of `make check` or `make verify`. Preview built output after navigation, search, theme or tooling changes using the authoring guide's browser checks.
+`check` includes `docs-check`; use the latter alone for focused prose/link iteration. For documentation site/content changes, also run `make docs-site-check` after explicitly installing the pinned documentation dependencies with `make docs-install`. It runs documentation JavaScript and TypeScript lint and Astro/TypeScript diagnostics before native tests and site builds. This separate Node-based gate is not part of `make check` or `make verify`. Preview built output after navigation, search, theme or tooling changes using the authoring guide's browser checks.
 
 Use additional gates when the boundary changes:
 
