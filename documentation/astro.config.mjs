@@ -102,7 +102,11 @@ export default defineConfig({
           { label: 'IBM Security Verify', slug: 'operations/oidc-ibm-security-verify', attrs: { 'data-nav-icon': 'padlock' } },
           { label: 'Amazon Cognito', slug: 'operations/oidc-cognito', attrs: { 'data-nav-icon': 'padlock' } },
         ] },
-        { label: 'Performance tuning', slug: 'operations/performance-tuning', attrs: { 'data-nav-icon': 'analytics' } },
+        { label: 'Performance tuning', collapsed: true, items: [
+          { label: 'Overview', slug: 'operations/performance-tuning', attrs: { 'data-nav-icon': 'analytics' } },
+          { label: 'PostgreSQL and connection pools', slug: 'operations/performance-tuning/postgresql', attrs: { 'data-nav-icon': 'database' } },
+          { label: 'Containers and Kubernetes', slug: 'operations/performance-tuning/containers-and-kubernetes', attrs: { 'data-nav-icon': 'map' } },
+        ] },
         { label: 'Monitor and troubleshoot', collapsed: true, items: [
           { label: 'Logs, metrics, traces and worker health', slug: 'operations/observability', attrs: { 'data-nav-icon': 'analytics' } },
           { label: 'Monitoring with Prometheus and Grafana', slug: 'operations/helm-monitoring', attrs: { 'data-nav-icon': 'analytics' } },
