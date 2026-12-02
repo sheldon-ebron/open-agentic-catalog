@@ -104,6 +104,7 @@ export const downloads = [
   'test/minikube/fixtures/vault/owner-policy.hcl',
   'test/interoperability/spire/reader.go',
   'test/interoperability/spire/renew.py',
+  'deployments/helm/open-agentic-catalog/examples/search-50-rps-values.yaml',
   'deployments/helm/open-agentic-catalog/examples/spire-values.yaml',
   'deployments/helm/open-agentic-catalog/examples/spire-source-values.yaml',
   'extensions/vscode/media/catalog-preview.png',

@@ -34,6 +34,21 @@ func run() int {
 	spike := flag.Bool("search-spike", false, "run the spike and recovery Search campaign on the disposable fixture")
 	twoMax := flag.Int("search-two-max-rps", 20, "maximum offered Search rate for two API replicas (10-160)")
 	threeMax := flag.Int("search-three-max-rps", 20, "maximum offered Search rate for three API replicas (10-160)")
+	var settings searchSettings
+	flag.StringVar(&settings.DatabaseLimits, "search-db-limits", "1cpu-1gi", "owned PostgreSQL budget: 1cpu-1gi, 1cpu-2gi or 2cpu-2gi")
+	flag.IntVar(&settings.MaxConnections, "search-db-connections", 100, "owned PostgreSQL max_connections")
+	flag.StringVar(&settings.Runtime, "search-runtime", "reference", "runtime pool and worker settings: reference, chart or chart-pool-8")
+	flag.Func("search-qualify-replicas", "fixed 51/s qualification at two or three API replicas", func(v string) error {
+		switch v {
+		case "2":
+			settings.QualifyReplicas = 2
+		case "3":
+			settings.QualifyReplicas = 3
+		default:
+			return errors.New("qualification requires two or three replicas")
+		}
+		return nil
+	})
 	flag.Parse()
 	if flag.NArg() != 0 {
 		fmt.Fprintln(os.Stderr, "the Minikube harness does not accept positional arguments")
@@ -59,10 +74,15 @@ func run() int {
 	if *spike && os.Getenv("CATALOG_MINIKUBE_TIMEOUT") == "" {
 		configured.overallTimeout = 40 * time.Minute
 	}
+	if err := settings.validate(*scenario, *steady, *spike); err != nil {
+		fmt.Fprintln(os.Stderr, err)
+		return 2
+	}
+	configured.searchSettings = settings
 	configured.searchSpike = *spike
 	configured.searchSustained = *steady
 	configured.searchMaxRPS = [2]int{*twoMax, *threeMax}
-	if *steady && os.Getenv("CATALOG_MINIKUBE_TIMEOUT") == "" {
+	if (*steady || settings.QualifyReplicas != 0) && os.Getenv("CATALOG_MINIKUBE_TIMEOUT") == "" {
 		configured.overallTimeout = 3 * time.Hour
 	}
 	if *lab && *scenario != "argocd" {
@@ -120,8 +140,21 @@ func run() int {
 		runner.forwardLifetime = parent
 	}
 	runErr := runner.interopProgress("setup", nil, nil)
+	if runErr == nil && *scenario == "search-capacity" {
+		ref := &searchReferenceReport{Settings: settings, PoolPerRuntime: settings.pool(), Resources: map[string]string{}}
+		runner.report.SearchReference = ref
+		ref.Source, runErr = runner.readSearchSource()
+	}
 	if runErr == nil {
 		runErr = runner.execute()
+		if ref := runner.report.SearchReference; runErr == nil && ref != nil {
+			source, e := runner.readSearchSource()
+			if e != nil {
+				runErr = e
+			} else if source != ref.Source {
+				runErr = errors.New("search source changed during measurement")
+			}
+		}
 	}
 	if runErr == nil && (*lab || *spireLab) {
 		<-parent.Done()
@@ -159,6 +192,10 @@ func run() int {
 		runner.report.SearchReference.finishGenerator(runErr, cleanupErr)
 		if c := runner.report.SearchReference.Sustained; c != nil {
 			c.Verified = runErr == nil && cleanupErr == nil && runner.report.SearchReference.GeneratorVerified && c.Finished
+
+		}
+		if c := runner.report.SearchReference.Sustained; settings.QualifyReplicas != 0 && (c == nil || !c.Verified) {
+			runErr = errors.Join(runErr, errors.New("search qualification incomplete"))
 		}
 		if spike := runner.report.SearchReference.Spike; spike != nil {
 			spike.Verified = runner.report.SearchReference.GeneratorVerified && spike.Finished

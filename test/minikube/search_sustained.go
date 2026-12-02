@@ -18,10 +18,12 @@ import (
 )
 
 type steadyCampaign struct {
-	Finished bool                 `json:"campaignCompleted"`
-	Verified bool                 `json:"verifiedAfterCleanup"`
-	Visits   []*steadyVisit       `json:"visits"`
-	Results  map[int]*steadyRates `json:"resultsByReplicaCount"`
+	AfterHold             *referenceReceipt    `json:"postHoldReadback,omitempty"`
+	Finished              bool                 `json:"campaignCompleted"`
+	Verified              bool                 `json:"verifiedAfterCleanup"`
+	Visits                []*steadyVisit       `json:"visits"`
+	QualificationReplicas int                  `json:"qualificationReplicas,omitempty"`
+	Results               map[int]*steadyRates `json:"resultsByReplicaCount,omitempty"`
 }
 type steadyRates struct {
 	MaxRPS    int      `json:"maxOfferedRps"`
@@ -38,14 +40,15 @@ type steadyVisit struct {
 	Stages       []*steadyStage          `json:"stages"`
 }
 type steadyStage struct {
-	Stage              arrival.Stage               `json:"stage"`
-	Pair               arrival.StageResult         `json:"client"`
-	ByPod              map[string]int              `json:"successfulServiceReadsByPod"`
-	Resources          []searchResourceSample      `json:"resourceSamples"`
-	Counters           map[string]podSearchMetrics `json:"counterDeltasByPod"`
-	PostgresWorkingSet []uint64                    `json:"postgresWorkingSetBytes"`
-	Samples            int                         `json:"healthSamples"`
-	Assessment         arrival.Assessment          `json:"assessment"`
+	Stage                arrival.Stage               `json:"stage"`
+	Pair                 arrival.StageResult         `json:"client"`
+	ByPod                map[string]int              `json:"successfulServiceReadsByPod"`
+	Resources            []searchResourceSample      `json:"resourceSamples"`
+	Counters             map[string]podSearchMetrics `json:"counterDeltasByPod"`
+	PostgresWorkingSet   []uint64                    `json:"postgresWorkingSetBytes"`
+	Samples              int                         `json:"healthSamples"`
+	QualificationFailure string                      `json:"qualificationFailure,omitempty"`
+	Assessment           arrival.Assessment          `json:"assessment"`
 }
 
 // A missing Pod in a sample indicates unavailable kubelet counters.
@@ -112,6 +115,18 @@ func (s *steadySession) read(value any) error {
 	}
 	return json.Unmarshal(s.lines.Bytes(), value)
 }
+
+// Keep missing drain evidence distinguishable from a measured zero on the fixed-rate path.
+func (s *steadySession) readStage(pair *arrival.StageResult) error {
+	if s.h.options.searchSettings.QualifyReplicas != 0 {
+		for _, r := range []*arrival.Report{&pair.Work.Report, &pair.Probe} {
+			r.DrainSeconds = -1
+			r.OutstandingAtStop = -1
+		}
+	}
+	return s.read(pair)
+}
+
 func (s *steadySession) close() error {
 	if s.proc == nil || s.proc.Process == nil {
 		return nil
@@ -255,7 +270,7 @@ func (s *steadySession) stage(plan arrival.Stage) (arrival.Assessment, error) {
 		return arrival.Assessment{}, err
 	}
 	done := make(chan error, 1)
-	go func() { done <- s.read(&detail.Pair) }()
+	go func() { done <- s.readStage(&detail.Pair) }()
 	ticker := time.NewTicker(10 * time.Second)
 	defer ticker.Stop()
 	var healthErr error
@@ -326,6 +341,49 @@ func (h *harness) verifySustained(ref *searchReferenceReport, workers []podIdent
 	campaign := &steadyCampaign{Results: map[int]*steadyRates{2: {MaxRPS: h.options.searchMaxRPS[0]}, 3: {MaxRPS: h.options.searchMaxRPS[1]}}}
 	ref.Sustained = campaign
 	visit := h.searchVisits(ref, workers, &campaign.Visits)
+	if n := ref.Settings.QualifyReplicas; n != 0 {
+		campaign.QualificationReplicas = n
+		campaign.Results = nil
+		for i, kind := range []string{"confirm", "confirm", "hold"} {
+			err := visit(n, fmt.Sprintf("qualification-%s-%d", kind, i+1), func(s *steadySession) error {
+				warm, err := s.stage(arrival.Stage{Kind: "warmup", Rate: 10})
+				if err != nil {
+					return err
+				}
+				if !warm.OneSecond || !warm.Combined {
+					return errors.New("qualification warm-up failed")
+				}
+				stage := arrival.Stage{Kind: kind, Rate: arrival.QualificationRate}
+				if _, err := s.stage(stage); err != nil {
+					return err
+				}
+				obs := s.visit.Stages[len(s.visit.Stages)-1]
+				err = arrival.QualifyDelivered(stage, obs.Pair, obs.ByPod, n)
+				if err != nil {
+					obs.QualificationFailure = err.Error()
+				}
+				return err
+			})
+			if err != nil {
+				return err
+			}
+		}
+		// The hold checks only the first page. Follow its cursor again after drain
+		// and verify tenant exclusion against the original seed on this install.
+		if err := h.issueTokens(); err != nil {
+			return err
+		}
+		receipt, err := h.readReferencePages(ref.Service)
+		if err != nil {
+			return err
+		}
+		if receipt.Digest != ref.Stages[0].Digest {
+			return errors.New("reference search page changed after the qualification hold")
+		}
+		campaign.AfterHold = &receipt
+		campaign.Finished = true
+		return nil
+	}
 	err := scheduleSteady(campaign.Results, func(n int, name string, run func(stageFn) error) error {
 		return visit(n, name, func(s *steadySession) error { return run(s.stage) })
 	})
@@ -347,8 +405,10 @@ func (h *harness) searchVisits(ref *searchReferenceReport, workers []podIdentity
 			return err
 		}
 		defer func() { result = errors.Join(result, h.stopPortForwards()) }()
-		if err := h.scaleReferenceRole("api", n); err != nil {
-			return err
+		if ref.Settings.QualifyReplicas == 0 {
+			if err := h.scaleReferenceRole("api", n); err != nil {
+				return err
+			}
 		}
 		var apis []podIdentity
 		check, cancel := context.WithTimeout(h.ctx, time.Minute)

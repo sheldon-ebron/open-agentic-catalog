@@ -25,6 +25,11 @@ func (s Stage) Config() (Config, error) {
 		seconds = 30
 	case "sweep", "midpoint", "repeat":
 		seconds = 120
+	case "hold":
+		if s.Rate != QualificationRate {
+			return Config{}, errors.New("qualification hold requires 51 arrivals per second")
+		}
+		seconds, width = 1800, 60
 	case "confirm":
 		seconds, width = 300, 60
 	default:
@@ -37,6 +42,9 @@ func (s Stage) Config() (Config, error) {
 type Budget struct{ Requests, Seconds int }
 
 func (b *Budget) Reserve(s Stage) error {
+	if s.Kind == "hold" && *b != (Budget{Requests: 300, Seconds: 30}) {
+		return errors.New("qualification hold requires only the fresh warm-up")
+	}
 	var c Config
 	if s.Kind == "spike" {
 		if s.Rate != SpikePeakRPS || *b != (Budget{}) {

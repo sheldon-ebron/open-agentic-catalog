@@ -19,23 +19,30 @@ import (
 )
 
 type searchReferenceReport struct {
-	Spike               *spikeCampaign      `json:"spike,omitempty"`
-	Sustained           *steadyCampaign     `json:"sustained,omitempty"`
-	GeneratorVerified   bool                `json:"generatorVerified"`
-	CleanupPassed       bool                `json:"cleanupPassed"`
-	Local               int                 `json:"localReleases"`
-	Indexed             int                 `json:"indexedGroups"`
-	Matched             int                 `json:"commonMatches"`
-	PageSize            int                 `json:"pageSize"`
-	Service             string              `json:"clusterIP"`
-	OrdinaryConnections int                 `json:"ordinaryConnections"`
-	PoolPerRuntime      int                 `json:"poolPerRuntime"`
-	DriverLimits        referenceNodeLimits `json:"dockerNodeLimits"`
-	NodeAllocatable     string              `json:"nodeAllocatable"`
-	NodeCapacity        string              `json:"nodeCapacity"`
-	Storage             string              `json:"postgresVolume"`
-	Resources           map[string]string   `json:"podResources"`
-	Stages              []referenceStage    `json:"stages"`
+	Settings            searchSettings         `json:"selectedSettings"`
+	Source              searchSource           `json:"source"`
+	Database            searchDatabaseSettings `json:"database"`
+	WorkerConcurrency   string                 `json:"workerConcurrency"`
+	WorkerLease         string                 `json:"workerLeaseDuration"`
+	Spike               *spikeCampaign         `json:"spike,omitempty"`
+	Sustained           *steadyCampaign        `json:"sustained,omitempty"`
+	GeneratorVerified   bool                   `json:"generatorVerified"`
+	CleanupPassed       bool                   `json:"cleanupPassed"`
+	Local               int                    `json:"localReleases"`
+	Indexed             int                    `json:"indexedGroups"`
+	Matched             int                    `json:"commonMatches"`
+	PageSize            int                    `json:"pageSize"`
+	Service             string                 `json:"clusterIP"`
+	OrdinaryConnections int                    `json:"ordinaryConnections"`
+	PoolPerRuntime      int                    `json:"poolPerRuntime"`
+	DriverLimits        referenceNodeLimits    `json:"dockerNodeLimits"`
+	KernelCPUQuota      string                 `json:"nodeCpuMax"`
+	KernelMemoryMax     string                 `json:"nodeMemoryMax"`
+	NodeAllocatable     string                 `json:"nodeAllocatable"`
+	NodeCapacity        string                 `json:"nodeCapacity"`
+	Storage             string                 `json:"postgresVolume"`
+	Resources           map[string]string      `json:"podResources"`
+	Stages              []referenceStage       `json:"stages"`
 }
 
 // Docker and Kubernetes can report different CPU and memory budgets on the same node.
@@ -113,7 +120,7 @@ func (h *harness) seedSearchReference() error {
 
 func (h *harness) setupReferenceClient() error {
 	lifetime := "3600"
-	if h.options.searchSustained {
+	if h.options.searchSustained || h.options.searchSettings.QualifyReplicas != 0 {
 		lifetime = "14400"
 	}
 	labels := testLabels(referenceClient)
@@ -185,10 +192,10 @@ func readyReferenceEndpoints(raw []byte, pods []podIdentity) int {
 	return ready
 }
 
-func referencePool(result httpResult) error {
+func (h *harness) referencePool(result httpResult) error {
 	maxConns, err := searchMetricCount(result.Body, `open_agentic_catalog_postgresql_pool_connections{state="maximum"}`)
-	if result.Status != http.StatusOK || err != nil || maxConns != 8 {
-		return errors.New("reference runtime pool does not expose eight slots")
+	if result.Status != http.StatusOK || err != nil || maxConns != h.options.searchSettings.pool() {
+		return errors.New("reference runtime pool differs from the selected maximum")
 	}
 	return nil
 }
@@ -212,10 +219,34 @@ func (h *harness) referenceCount(base string) (int, error) {
 	if err != nil || result.Status != http.StatusOK {
 		return 0, errors.New("reference API metrics unavailable")
 	}
-	if err := referencePool(result); err != nil {
+	if err := h.referencePool(result); err != nil {
 		return 0, err
 	}
 	return searchMetricCount(result.Body, searchCounter)
+}
+
+type referenceReceipt struct {
+	Digest   string `json:"digest"`
+	Requests int    `json:"requests"`
+}
+
+func (h *harness) readReferencePages(address string) (referenceReceipt, error) {
+	var receipt referenceReceipt
+	input, err := json.Marshal(map[string]string{"address": address, "reader": h.tokens["reader"], "other": h.tokens["other"]})
+	if err != nil {
+		return receipt, err
+	}
+	raw, err := h.kubectlInput("validate Search pages through the API ClusterIP", input, "-n", namespace, "exec", "-i", referenceClient, "--", "/tools/search-reference", "minikube-reference")
+	if err != nil {
+		return receipt, err
+	}
+	if json.Unmarshal(raw, &receipt) != nil || len(receipt.Digest) != 64 || receipt.Requests != 55 {
+		return receipt, errors.New("incomplete Search client receipt")
+	}
+	if _, err := hex.DecodeString(receipt.Digest); err != nil {
+		return receipt, errors.New("invalid Search page digest")
+	}
+	return receipt, nil
 }
 
 func (h *harness) referenceBatch(address string, pods []podIdentity) (referenceStage, error) {
@@ -232,6 +263,8 @@ func (h *harness) referenceBatch(address string, pods []podIdentity) (referenceS
 	}
 	h.recordPlacement(fmt.Sprintf("search-%d-api", n), pods)
 	bases := map[string]string{}
+	// A failed client batch still emits its stage. Keep starting counters out of its results.
+	before := map[string]int{}
 	for _, pod := range pods {
 		if pod.ImageID != h.report.Images["application"] || pod.Restarts != 0 {
 			return stage, errors.New("unexpected API image or restart")
@@ -247,28 +280,14 @@ func (h *harness) referenceBatch(address string, pods []podIdentity) (referenceS
 		if e != nil || result.Status != http.StatusOK {
 			return stage, errors.New("reference reader admission failed")
 		}
-		stage.ByPod[pod.Name], e = h.referenceCount(base)
+		before[pod.Name], e = h.referenceCount(base)
 		if e != nil {
 			return stage, e
 		}
 	}
-	input, err := json.Marshal(map[string]string{"address": address, "reader": h.tokens["reader"], "other": h.tokens["other"]})
+	receipt, err := h.readReferencePages(address)
 	if err != nil {
 		return stage, err
-	}
-	raw, err := h.kubectlInput("validate Search pages through the API ClusterIP", input, "-n", namespace, "exec", "-i", referenceClient, "--", "/tools/search-reference", "minikube-reference")
-	if err != nil {
-		return stage, err
-	}
-	var receipt struct {
-		Digest   string `json:"digest"`
-		Requests int    `json:"requests"`
-	}
-	if json.Unmarshal(raw, &receipt) != nil || len(receipt.Digest) != 64 || receipt.Requests != 55 {
-		return stage, errors.New("incomplete Search client receipt")
-	}
-	if _, err := hex.DecodeString(receipt.Digest); err != nil {
-		return stage, errors.New("invalid Search page digest")
 	}
 	stage.Digest = receipt.Digest
 	total := 0
@@ -277,7 +296,7 @@ func (h *harness) referenceBatch(address string, pods []podIdentity) (referenceS
 		if e != nil {
 			return stage, e
 		}
-		delta := count - stage.ByPod[pod]
+		delta := count - before[pod]
 		if delta < 1 {
 			return stage, fmt.Errorf("no Service Search observed on %s", pod)
 		}
@@ -301,7 +320,6 @@ func (h *harness) referenceBatch(address string, pods []podIdentity) (referenceS
 	if err != nil {
 		return stage, err
 	}
-	before := map[string]int{}
 	for pod, base := range bases {
 		count, e := h.referenceCount(base)
 		if e != nil {
@@ -309,7 +327,7 @@ func (h *harness) referenceBatch(address string, pods []podIdentity) (referenceS
 		}
 		before[pod] = count
 	}
-	raw, err = h.kubectlInput("calibrate arrival driver and exercise Service", loadInput, "-n", namespace, "exec", "-i", referenceClient, "--", "/tools/search-reference", "minikube-load")
+	raw, err := h.kubectlInput("calibrate arrival driver and exercise Service", loadInput, "-n", namespace, "exec", "-i", referenceClient, "--", "/tools/search-reference", "minikube-load")
 	if err != nil {
 		return stage, err
 	}
@@ -342,8 +360,7 @@ func (h *harness) referenceBatch(address string, pods []podIdentity) (referenceS
 }
 
 func (h *harness) verifySearchReference() error {
-	report := &searchReferenceReport{PoolPerRuntime: 8, Resources: map[string]string{}}
-	h.report.SearchReference = report
+	report := h.report.SearchReference
 	controllers, err := h.kubectl("verify fixed replica counts", "-n", namespace, "get", "hpa", "-o", "name")
 	if err != nil {
 		return err
@@ -351,14 +368,11 @@ func (h *harness) verifySearchReference() error {
 	if strings.TrimSpace(string(controllers)) != "" {
 		return errors.New("unexpected autoscaler on reference deployment")
 	}
-	budget, err := h.drainSQL(h.ctx, "SELECT current_setting('max_connections')::int-current_setting('superuser_reserved_connections')::int-current_setting('reserved_connections')::int")
+	err = h.readSearchSettings(report)
 	if err != nil {
 		return err
 	}
-	report.OrdinaryConnections, err = strconv.Atoi(strings.TrimSpace(string(budget)))
-	if err != nil || report.OrdinaryConnections < 54 {
-		return errors.New("insufficient ordinary PostgreSQL slots for 40 runtime, four setup/observer and ten spare")
-	}
+
 	if err = h.seedSearchReference(); err != nil {
 		return err
 	}
@@ -387,8 +401,8 @@ func (h *harness) verifySearchReference() error {
 	}
 	h.recordPlacement("search-initial-worker", workers)
 	var previous []podIdentity
-	for _, n := range []int{2, 3} {
-		if n == 3 {
+	for i, n := range report.Settings.replicas() {
+		if i > 0 {
 			if err = h.scaleReferenceRole("api", n); err != nil {
 				return err
 			}
@@ -406,7 +420,7 @@ func (h *harness) verifySearchReference() error {
 		if e != nil {
 			return e
 		}
-		if n == 3 && report.Stages[0].Digest != stage.Digest {
+		if i > 0 && report.Stages[0].Digest != stage.Digest {
 			return errors.New("first Search page changed after scale-up")
 		}
 	}
@@ -418,7 +432,7 @@ func (h *harness) verifySearchReference() error {
 	if h.options.searchSpike {
 		return h.verifySpike(report, workers)
 	}
-	if h.options.searchSustained {
+	if h.options.searchSustained || report.Settings.QualifyReplicas != 0 {
 		return h.verifySustained(report, workers)
 	}
 	return nil
@@ -456,6 +470,18 @@ func (h *harness) referenceSettings(report *searchReferenceReport, apis, workers
 	if report.DriverLimits.NanoCPUs != 4_000_000_000 || report.DriverLimits.MemoryBytes != 6<<30 {
 		return errors.New("owned Search node requires a four-CPU quota and six GiB of memory")
 	}
+	raw, err = h.run("verify kernel-enforced Search node limits", h.options.docker, "exec", h.profile, "cat", "/sys/fs/cgroup/cpu.max", "/sys/fs/cgroup/memory.max")
+	if err != nil {
+		return err
+	}
+	cpuMax, memoryMax, ok := strings.Cut(strings.TrimSpace(string(raw)), "\n")
+	quota, period, hasPeriod := strings.Cut(cpuMax, " ")
+	quotaUS, quotaErr := strconv.ParseInt(quota, 10, 32)
+	periodUS, periodErr := strconv.ParseInt(period, 10, 32)
+	if !ok || !hasPeriod || quotaErr != nil || periodErr != nil || periodUS <= 0 || quotaUS != 4*periodUS || memoryMax != strconv.FormatInt(6<<30, 10) {
+		return errors.New("kernel CPU or memory quota differs from the reference node budget")
+	}
+	report.KernelCPUQuota, report.KernelMemoryMax = cpuMax, memoryMax
 	if len(h.report.Nodes) != 1 || !h.report.Nodes[0].Ready || !referencePairPresent(report.NodeCapacity) || !referencePairPresent(report.NodeAllocatable) {
 		return errors.New("incomplete reference node capacity")
 	}
@@ -468,7 +494,8 @@ func (h *harness) referenceSettings(report *searchReferenceReport, apis, workers
 		return errors.New("missing bound reference PostgreSQL volume")
 	}
 	report.Storage = string(raw)
-	for role, expected := range map[string]string{"api": "100m/128Mi/1/512Mi", "worker": "100m/128Mi/2/1Gi", "postgres": "100m/256Mi/1/1Gi", "client": "100m/64Mi/1/256Mi"} {
+	cpu, mem := report.Settings.limits()
+	for role, expected := range map[string]string{"api": "100m/128Mi/1/512Mi", "worker": "100m/128Mi/2/1Gi", "postgres": "100m/256Mi/" + cpu + "/" + mem, "client": "100m/64Mi/1/256Mi"} {
 		names := []string{referenceClient}
 		switch role {
 		case "api", "worker":
@@ -498,7 +525,7 @@ func (h *harness) referenceSettings(report *searchReferenceReport, apis, workers
 					if e != nil {
 						return e
 					}
-					if e = referencePool(metrics); e != nil {
+					if e = h.referencePool(metrics); e != nil {
 						return e
 					}
 				}
@@ -529,9 +556,10 @@ func referencePairPresent(value string) bool {
 
 func (r *searchReferenceReport) finishGenerator(runErr, cleanupErr error) {
 	r.CleanupPassed = cleanupErr == nil
-	r.GeneratorVerified = runErr == nil && r.CleanupPassed && len(r.Stages) == 2
+	want := r.Settings.replicas()
+	r.GeneratorVerified = runErr == nil && r.CleanupPassed && len(r.Stages) == len(want)
 	for i, s := range r.Stages {
-		if s.APIReplicas != i+2 || s.Load == nil || !s.Load.Passed() {
+		if i >= len(want) || s.APIReplicas != want[i] || s.Load == nil || !s.Load.Passed() {
 			r.GeneratorVerified = false
 		}
 	}

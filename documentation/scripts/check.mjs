@@ -111,7 +111,7 @@ function inspect(base) {
     ['operations/docker', [], ['Remove or replace the development CATALOG_PUBLIC_BASE_URL in $CATALOG_INPUTS/runtime.env.', 'catalog_owner config validate --config /config/config.json --role migration']],
     ...['architecture/catalog-ui', 'reference/api-conventions'].map(route => [route, ['architecture/persistence/#000046---publisher-search-ordering'], ['PostgreSQL Publisher inserts, updates and deletes invalidate tenant Search generations']]),
     ['operations/troubleshooting', ['guides/search-cookbook/#origin-and-local-namespace-filters'], ['The Resource and its Listing share that namespace.', 'A Resource UUID or the textual namespace segment in an AIR identifier is not a substitute.']],
-    ['guides/performance-and-monitoring', [], ['42 local Search/Explore probes, 24 indexed Search probes and 20 Overview probes, totaling 86.', 'eight publisher-order page probes']],
+    ['guides/performance-and-monitoring', ['operations/deployment/#apply-the-search-sizing-example'], ['42 local Search/Explore probes, 24 indexed Search probes and 20 Overview probes, totaling 86.', 'eight publisher-order page probes']],
     ['architecture/decisions/0021-logging-observability-and-audit', [], ['GET and implicit HEAD for /api/v1/service-activity.']],
     ...['sdk/rust', 'contributing/testing'].map(route => [route, ['reference/dependencies/#rust-sdk-dependencies'], ['An audit result applies only to its selected inputs and advisory snapshot.', 'dependencyAudit: not_run', 'advisory data older than seven days']]),
     ...['sdk/rust', 'guides/rust-catalog-report'].map(route => [route, ['contributing/testing/#rust-sdk-verification'], ['separate audit procedure']]),
@@ -154,7 +154,8 @@ function inspect(base) {
     ['operations/troubleshooting', ['guides/search-cookbook/#origin-and-local-namespace-filters'], []],
     ['reference/api-assets', ['generated/api/examples/hybrid-search.json', 'generated/api/examples/mcp-tools-search.json'], ['" Support "']],
     ['reference/profiles', ['reference/standards/#verify-and-update-standards-profiles', 'contributing/testing/#schema-validation-and-ard-conformance'], []],
-    ['reference/helm', ['operations/helm-monitoring/'], []],
+    ['operations/deployment', ['generated/deployments/helm/open-agentic-catalog/examples/search-50-rps-values.yaml', 'guides/performance-and-monitoring/#size-for-50-sustained-searches-per-second-on-kubernetes'], []],
+    ['reference/helm', ['operations/helm-monitoring/', 'generated/deployments/helm/open-agentic-catalog/examples/search-50-rps-values.yaml'], []],
     ['reference/receiver-example', ['generated/LICENSE'], ['examples/webhookreceiver/verify.go']],
     ...['operations/docker', 'operations/azure-container-apps', 'operations/ibm-code-engine', 'operations/google-cloud-run', 'operations/sign-in'].map(route => [route, ['reference/ui-host-configuration/#host-configuration'], []]),
 

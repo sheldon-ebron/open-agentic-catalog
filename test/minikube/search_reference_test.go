@@ -3,6 +3,7 @@
 package main
 
 import (
+	"bufio"
 	"context"
 	"errors"
 	"fmt"
@@ -113,6 +114,33 @@ func TestSearchPodMetricsKeepCanceledAcquisitionsDistinctFromWaitTime(t *testing
 	for _, tail := range []string{"", canceled + "0.5", canceled + "0\n" + canceled + "1"} {
 		if _, err := readPodSearchMetrics([]byte(prefix + tail)); err == nil {
 			t.Fatalf("accepted incomplete or invalid cancellation evidence %q", tail)
+		}
+	}
+}
+
+func TestFixedRateReceiptDistinguishesZeroFromMissingDrain(t *testing.T) {
+	const zero = `{"outstandingAtIssuanceEnd":0,"drainSeconds":0}`
+	const missing = `{"drainSeconds":null}`
+	for _, tc := range []struct {
+		work, probe         string
+		wantWork, wantProbe int
+	}{
+		{zero, zero, 0, 0},
+		{missing, zero, -1, 0},
+		{zero, missing, 0, -1},
+	} {
+		line := fmt.Sprintf(`{"workload":{"report":%s},"probe":%s}`, tc.work, tc.probe)
+		s := steadySession{
+			h:     &harness{options: options{searchSettings: searchSettings{QualifyReplicas: 2}}},
+			lines: bufio.NewScanner(strings.NewReader(line)),
+		}
+		var pair arrival.StageResult
+		if err := s.readStage(&pair); err != nil {
+			t.Fatal(err)
+		}
+		if pair.Work.Report.OutstandingAtStop != tc.wantWork || pair.Work.Report.DrainSeconds != float64(tc.wantWork) ||
+			pair.Probe.OutstandingAtStop != tc.wantProbe || pair.Probe.DrainSeconds != float64(tc.wantProbe) {
+			t.Fatalf("drain evidence lost decoding %s", line)
 		}
 	}
 }

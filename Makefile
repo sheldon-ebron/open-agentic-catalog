@@ -511,7 +511,7 @@ KUBECONFORM_SCHEMA_LOCATION := https://raw.githubusercontent.com/yannh/kubernete
 KUBECONFORM_IMAGE := ghcr.io/yannh/kubeconform:$(KUBECONFORM_VERSION)@sha256:faffaf43f95aa6425306e1ab8d6fcad72acb9049158f38e574c085ea1ec0f64e
 HELM_CHART := deployments/helm/open-agentic-catalog
 HELM_KUBE_VERSION := 1.34.0
-HELM_CHECK_VALUES := $(HELM_CHART)/ci/shared-values.yaml $(HELM_CHART)/ci/optional-values.yaml $(HELM_CHART)/ci/ambiguous-values.yaml $(HELM_CHART)/ci/ui-values.yaml $(HELM_CHART)/ci/mcp-values.yaml $(HELM_CHART)/ci/ard-mcp-values.yaml $(HELM_CHART)/ci/semantic-values.yaml $(HELM_CHART)/ci/pgbouncer.yaml $(HELM_CHART)/ci/payload-values.yaml $(HELM_CHART)/examples/spire-values.yaml $(HELM_CHART)/examples/spire-source-values.yaml
+HELM_CHECK_VALUES := $(HELM_CHART)/ci/shared-values.yaml $(HELM_CHART)/ci/optional-values.yaml $(HELM_CHART)/ci/ambiguous-values.yaml $(HELM_CHART)/ci/ui-values.yaml $(HELM_CHART)/ci/mcp-values.yaml $(HELM_CHART)/ci/ard-mcp-values.yaml $(HELM_CHART)/ci/semantic-values.yaml $(HELM_CHART)/ci/pgbouncer.yaml $(HELM_CHART)/ci/payload-values.yaml $(HELM_CHART)/examples/spire-values.yaml $(HELM_CHART)/examples/spire-source-values.yaml $(HELM_CHART)/examples/search-50-rps-values.yaml
 MINIKUBE_VERSION := v1.39.0
 MINIKUBE_KUBERNETES_VERSION := v1.37.2
 MINIKUBE_DRIVER := docker
@@ -522,6 +522,11 @@ MINIKUBE_PRELOAD_ARCHIVE ?=
 MINIKUBE_SEARCH_MAX_RPS ?= 20
 MINIKUBE_SEARCH_MAX_RPS_2 ?= $(MINIKUBE_SEARCH_MAX_RPS)
 MINIKUBE_SEARCH_MAX_RPS_3 ?= $(MINIKUBE_SEARCH_MAX_RPS)
+MINIKUBE_SEARCH_DB_LIMITS ?= 1cpu-1gi
+MINIKUBE_SEARCH_DB_CONNECTIONS ?= 100
+MINIKUBE_SEARCH_RUNTIME ?= reference
+MINIKUBE_SEARCH_QUALIFY_REPLICAS ?= 2
+search_fixture_args = --search-db-limits $(call shell-quote,$(MINIKUBE_SEARCH_DB_LIMITS)) --search-db-connections $(call shell-quote,$(MINIKUBE_SEARCH_DB_CONNECTIONS)) --search-runtime $(call shell-quote,$(MINIKUBE_SEARCH_RUNTIME))
 MINIKUBE_TIMEOUT ?=
 MONITORING_CONTEXT ?=
 MONITORING_NAMESPACE ?=
@@ -2759,14 +2764,17 @@ test-minikube-cert-manager: helm-check test-minikube-contract ## Test external M
 
 .PHONY: test-minikube-search-capacity
 test-minikube-search-capacity: helm-check test-minikube-contract ## Verify the Kubernetes Search fixture, calibrate the arrival driver and smoke-test Service traffic
-	$(call run_minikube_scenario,search-capacity)
+	$(call run_minikube_scenario,search-capacity,$(search_fixture_args))
 .PHONY: test-minikube-search-spike
 test-minikube-search-spike: helm-check test-minikube-contract ## Measure Kubernetes Search during a matched spike and recovery at two and three API replicas
-	$(call run_minikube_scenario,search-capacity,--search-spike)
+	$(call run_minikube_scenario,search-capacity,$(search_fixture_args) --search-spike)
 .PHONY: test-minikube-search-sustained
 test-minikube-search-sustained: helm-check test-minikube-contract ## Measure and confirm sustained authenticated Search rates through the Kubernetes Service
-	$(call run_minikube_scenario,search-capacity,--search-sustained --search-two-max-rps "$(MINIKUBE_SEARCH_MAX_RPS_2)" --search-three-max-rps "$(MINIKUBE_SEARCH_MAX_RPS_3)")
+	$(call run_minikube_scenario,search-capacity,$(search_fixture_args) --search-sustained --search-two-max-rps $(call shell-quote,$(MINIKUBE_SEARCH_MAX_RPS_2)) --search-three-max-rps $(call shell-quote,$(MINIKUBE_SEARCH_MAX_RPS_3)))
 
+.PHONY: test-minikube-search-qualification
+test-minikube-search-qualification: helm-check test-minikube-contract ## Qualify 50 delivered Search reads/s at a fixed replica count on one fresh installation
+	$(call run_minikube_scenario,search-capacity,$(search_fixture_args) --search-qualify-replicas $(call shell-quote,$(MINIKUBE_SEARCH_QUALIFY_REPLICAS)))
 
 test-minikube-replicas: helm-check test-minikube-contract ## Test three UI/API/worker replicas, concurrent integrity, recovery and bounded load
 	$(call run_minikube_scenario,replicas)

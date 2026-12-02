@@ -1,0 +1,4 @@
+# Merge into the complete values for your deployment.
+# Size the external PostgreSQL writer separately. See the chart README.
+configEnv:
+  CATALOG_DATABASE_MAX_CONNECTIONS: "8"

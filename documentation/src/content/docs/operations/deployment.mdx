@@ -122,6 +122,35 @@ The chart has no UI PDB or UI-specific topology-spread setting. Shared node sele
 
 API and worker Deployments use Kubernetes' default rolling-update strategy. It allows 25% surge and 25% unavailability. At two desired replicas, percentage rounding allows one surge Pod and zero unavailable Pods. Terminating processes can add further overlap. This strategy does not replace the [coordinated release procedure](maintenance.mdx#coordinated-release-deployment).
 
+#### Apply the Search sizing example
+
+The [50 searches/s benchmark](../guides/performance-and-monitoring.md#size-for-50-sustained-searches-per-second-on-kubernetes) used two API replicas and two workers with autoscaling off. Each Pod requested 100m CPU and 128 MiB of memory. Each API had a limit of 1 vCPU and 512 MiB. Each worker had a limit of 2 vCPUs and 1 GiB.
+
+**Set the pool cap.** Merge the [Search values example](../../../../../deployments/helm/open-agentic-catalog/examples/search-50-rps-values.yaml) into the existing `configEnv` map in your complete deployment values. It reduces the chart default of 20 connections per process to eight. Each worker still has 16 Job slots. Check pool waits and Job completion under mixed traffic before adopting this setting.
+
+```yaml
+configEnv:
+  CATALOG_DATABASE_MAX_CONNECTIONS: "8"
+```
+
+**Budget PostgreSQL connections.** Provide a direct PostgreSQL 18 writer. The sizing example used 2 vCPUs, 2 GiB of memory, `shared_buffers=128MB` and `work_mem=4MB`. With `max_connections=200` and three reserved slots, 197 ordinary connections were available.
+
+| Connection budget | Calculation | Ordinary slots |
+| --- | --- | ---: |
+| API and worker pools at steady state | 4 processes at 8 connections each | 32 |
+| Steady state with other clients and headroom | 32 runtime connections + 4 other clients + 10 spare slots | 46 |
+| With rollout overlap | 46 + 4 extra processes at 8 connections each | 78 |
+
+The overlap example allows one surge Pod and one still-connected terminating Pod for each role. Use your own client counts, reserved slots and rollout overlap in the [database connection worksheet](database-roles.mdx#replica-and-dependency-budget).
+
+**Deploy.** Apply your complete values with the [coordinated installation or upgrade procedure](maintenance.mdx#coordinated-release-deployment).
+
+**Optional verification on Minikube.** To reproduce the benchmark, follow the [local prerequisites](#maintained-local-minikube-verification) and run the command below from the repository root. Allow time for setup, 40 minutes of measured traffic and cleanup. The command creates and removes its own profile.
+
+```sh
+make test-minikube-search-qualification MINIKUBE_SEARCH_DB_LIMITS=2cpu-2gi MINIKUBE_SEARCH_DB_CONNECTIONS=200 MINIKUBE_SEARCH_RUNTIME=chart-pool-8 MINIKUBE_SEARCH_QUALIFY_REPLICAS=2
+```
+
 ### Record the operator decisions
 
 Complete these decisions before installation or a replica increase:

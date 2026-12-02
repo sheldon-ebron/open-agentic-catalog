@@ -3,6 +3,7 @@ package main
 import (
 	"bytes"
 	"context"
+	"encoding/json"
 	"errors"
 	"io"
 	"strings"
@@ -45,4 +46,30 @@ func TestSteadyClientCannotEmitAReceiptWithoutOwnedInputs(t *testing.T) {
 	if err := runSteadyClient(ctx, input, &out); !errors.Is(err, context.Canceled) || out.Len() != 0 {
 		t.Fatalf("lost supervisor: %v, %q", err, out.String())
 	}
+}
+
+func TestQualificationHoldCompletesUnderClientReceiptLimit(t *testing.T) {
+	synctest.Test(t, func(t *testing.T) {
+		stage := arrival.Stage{Kind: "hold", Rate: arrival.QualificationRate}
+		read := func(context.Context) arrival.Response {
+			var wait time.Duration
+			time.Sleep(time.Millisecond)
+			return arrival.Response{Outcome: arrival.Correct, Received: time.Now(), ConnectionWait: &wait}
+		}
+		pair, err := runSteadyPhase(t.Context(), stage, 12*time.Second, read, read)
+		if err != nil {
+			t.Fatal(err)
+		}
+		if pair.Work.Report.Correct != 91800 || pair.Probe.Correct != 1800 || len(pair.Work.Report.Windows) != 30 {
+			t.Fatal("incomplete hold")
+		}
+		if err := arrival.QualifyDelivered(stage, pair, map[string]int{"a": 46800, "b": 46800}, 2); err != nil {
+			t.Fatal(err)
+		}
+		raw, err := json.Marshal(pair)
+		if err != nil || len(raw)+1 >= 2<<20 {
+			t.Fatalf("supervisor receipt %d bytes: %v", len(raw), err)
+		}
+		t.Logf("full 30-minute simulated schedule receipt: %d bytes", len(raw)+1)
+	})
 }

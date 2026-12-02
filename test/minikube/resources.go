@@ -11,6 +11,7 @@ import (
 	"fmt"
 	"os"
 	"path/filepath"
+	"strconv"
 	"strings"
 	"time"
 )
@@ -316,6 +317,10 @@ func (h *harness) dependencyObjects() []kubernetesObject {
 		"metadata": map[string]any{"name": "postgres", "namespace": h.catalogNamespace(), "labels": testLabels("postgres")},
 		"spec":     map[string]any{"selector": map[string]string{"app.kubernetes.io/name": "open-agentic-catalog-e2e", "app.kubernetes.io/component": "postgres"}, "ports": []any{map[string]any{"name": "postgres", "port": 5432, "targetPort": "postgres"}}},
 	}
+	pgCPU, pgMemory := "1", "1Gi"
+	if h.options.scenario == "search-capacity" {
+		pgCPU, pgMemory = h.options.searchSettings.limits()
+	}
 	postgresContainer := map[string]any{
 		"name": "postgres", "image": h.postgres, "imagePullPolicy": "Never",
 		"ports": []any{map[string]any{"name": "postgres", "containerPort": 5432}},
@@ -324,11 +329,16 @@ func (h *harness) dependencyObjects() []kubernetesObject {
 		},
 		"readinessProbe":  map[string]any{"exec": map[string]any{"command": []string{"pg_isready", "-U", "catalog_owner", "-d", "catalog"}}, "periodSeconds": 2, "timeoutSeconds": 2, "failureThreshold": 30},
 		"livenessProbe":   map[string]any{"exec": map[string]any{"command": []string{"pg_isready", "-U", "catalog_owner", "-d", "catalog"}}, "periodSeconds": 10, "timeoutSeconds": 2, "failureThreshold": 6},
-		"resources":       map[string]any{"requests": map[string]string{"cpu": "100m", "memory": "256Mi"}, "limits": map[string]string{"cpu": "1", "memory": "1Gi"}},
+		"resources":       map[string]any{"requests": map[string]string{"cpu": "100m", "memory": "256Mi"}, "limits": map[string]string{"cpu": pgCPU, "memory": pgMemory}},
 		"securityContext": map[string]any{"allowPrivilegeEscalation": false, "readOnlyRootFilesystem": false, "capabilities": map[string]any{"drop": []string{"ALL"}}},
 		"volumeMounts": []any{
 			map[string]any{"name": "data", "mountPath": "/var/lib/postgresql"}, map[string]any{"name": "run", "mountPath": "/var/run/postgresql"}, map[string]any{"name": "tmp", "mountPath": "/tmp"}, map[string]any{"name": "init", "mountPath": "/docker-entrypoint-initdb.d", "readOnly": true},
 		},
+	}
+	if h.options.scenario == "search-capacity" {
+		if n := h.options.searchSettings.MaxConnections; n > 100 {
+			postgresContainer["args"] = []string{"postgres", "-c", "max_connections=" + strconv.Itoa(n)}
+		}
 	}
 	postgresVolumes := []any{
 		map[string]any{"name": "run", "emptyDir": map[string]any{"sizeLimit": "32Mi"}}, map[string]any{"name": "tmp", "emptyDir": map[string]any{"sizeLimit": "32Mi"}}, map[string]any{"name": "init", "configMap": map[string]any{"name": "postgres-init"}},
@@ -584,11 +594,24 @@ func (h *harness) writeHelmValues(marker, apiRole string) (string, error) {
 		values["podDNSOptions"] = []map[string]string{{"name": "use-vc"}}
 	}
 	if h.options.scenario == "search-capacity" {
+		if h.options.searchSettings.chartRuntime() {
+			config, ok := values["configEnv"].(map[string]any)
+			if !ok {
+				return "", errors.New("invalid reference config values")
+			}
+			for _, k := range []string{"CATALOG_DATABASE_MAX_CONNECTIONS", "CATALOG_WORKER_CONCURRENCY", "CATALOG_WORKER_LEASE_DURATION",
+				"CATALOG_WORKER_SOURCE_MAINTENANCE_INTERVAL", "CATALOG_FEDERATION_REQUEST_TIMEOUT"} {
+				delete(config, k)
+			}
+		}
 		// Use the application's chart defaults for all API and worker CPU/memory settings.
 		for _, role := range []string{"api", "worker"} {
 			workload, ok := values[role].(map[string]any)
 			if !ok {
 				return "", errors.New("invalid reference workload values")
+			}
+			if role == "api" && h.options.searchSettings.QualifyReplicas != 0 {
+				workload["replicas"] = h.options.searchSettings.QualifyReplicas
 			}
 			delete(workload, "resources")
 		}

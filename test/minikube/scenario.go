@@ -282,6 +282,10 @@ func (h *harness) installCatalog() error {
 	}
 	command := "install"
 	arguments := []string{releaseName, h.options.repositoryRoot + "/deployments/helm/open-agentic-catalog", "--namespace", h.catalogNamespace(), "--values", values, "--wait", "--wait-for-jobs", "--timeout=4m"}
+	if h.options.scenario == "search-capacity" && h.options.searchSettings.Runtime == "chart-pool-8" {
+		example := filepath.Join(h.options.repositoryRoot, "deployments/helm/open-agentic-catalog/examples/search-50-rps-values.yaml")
+		arguments = append(arguments, "--values", example)
+	}
 	if h.options.scenario == "basic" {
 		command = "upgrade"
 		arguments = append([]string{"--install"}, arguments...)
@@ -460,6 +464,9 @@ func (h *harness) verifyInstalledWorkloads() error {
 			return err
 		}
 		want := h.options.runtimeReplicas()
+		if role == "api" && h.options.searchSettings.QualifyReplicas != 0 {
+			want = h.options.searchSettings.QualifyReplicas
+		}
 		if len(pods) != want {
 			return fmt.Errorf("%s has %d pods, want %d", role, len(pods), want)
 		}

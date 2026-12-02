@@ -15,7 +15,7 @@ Choose a tool for the question you need to answer. Run measurements serially on 
 | Does a short Search workload remain correct? | `make test-load-smoke`. |
 | Do representative reads and concurrent publication remain correct? | `make test-load`. |
 | Does a one-hour mixed workload complete within its bounds? | `make test-soak`. |
-| What Search rate meets a latency objective with two or three Kubernetes replicas? | [Reference deployment performance](#reference-deployment-performance) covers sustained rates and a short spike. |
+| What Search rate meets a latency objective with two or three Kubernetes replicas? | [50 sustained searches/s](#size-for-50-sustained-searches-per-second-on-kubernetes) covers the two-vCPU writer. [Reference deployment performance](#reference-deployment-performance) covers the smaller writer and a short spike. |
 | How do supported query cases behave at larger sizes? | `make test-scale`, starting at 1,000 items. |
 | Do collectors, stored metrics and dashboard queries work? | `make test-monitoring`. |
 | Do UI assets and requests meet the checked-in budgets? | `make ui-performance`. |
@@ -34,26 +34,28 @@ For production setup, see [Monitoring with Prometheus and Grafana](../operations
 
 Run these seed/load/reset workflows only in their owned local fixtures, never against shared infrastructure. For deployment-specific monitoring and sizing, use your own PostgreSQL and platform controls. See the [deployment guide](../operations/deployment.mdx#artifact-and-deployment-ownership).
 
+### Size for 50 sustained searches per second on Kubernetes
+
+For a read-heavy Catalog, start with two API replicas, two workers and a PostgreSQL writer with 2 vCPUs and 2 GiB of memory. Use the chart's default Pod resources and cap the database pool at eight connections per API or worker process. See how to [apply the Search sizing example](../operations/deployment.mdx#apply-the-search-sizing-example).
+
+This configuration sustained **at least 50 correct authenticated lexical searches/s** in each measured minute for 30 minutes. The 99th-percentile latency was about 35 ms from scheduled arrival to receipt of the complete page.
+
+The query returned the first 20 of 994 matches in a 1,000-item catalog. The client used in-cluster HTTP through the Kubernetes Service. The client, API, workers and PostgreSQL shared one AMD64 Minikube node with 4 vCPUs and 6 GiB of memory. Background Jobs had drained before the reads began.
+
+For a deployment with active Jobs, check worker progress and database pool waits under your usual load. Measure with your own catalog size, read/write mix and ingress/TLS path. If your service must sustain the same rate during a replica outage, repeat the measurement with one API replica unavailable.
+
 ### Reference deployment performance
 
-**Kubernetes (Helm).** The chart defaults to two API and two worker replicas. Each API or worker Pod requests 100m CPU and 128 MiB of memory. Each API Pod has a limit of 1 vCPU and 512 MiB, and each worker Pod has a limit of 2 vCPUs and 1 GiB. See [chart defaults and replica planning](../operations/deployment.mdx#start-with-the-chart-defaults).
+**Authenticated Search with a smaller PostgreSQL writer.** With a 1-vCPU, 1-GiB writer, two workers and eight connections per runtime pool, the same lexical query sustained the rates below. The API Pods used the [chart's default resources](../operations/deployment.mdx#start-with-the-chart-defaults) on a 4-vCPU, 6-GiB node. At each listed rate, every scheduled search returned the expected page within 250 ms.
 
-**Authenticated Search through the Kubernetes Service.** Two API replicas sustained 10 searches/s and three sustained 20/s for the same lexical query. It matched 994 entries in a 1,000-item catalog and returned the first 20. Each rate passed four five-minute trials across two fresh deployments, with the replica order reversed on the second pass. All 36,000 scheduled searches returned the expected page within 250 ms.
+| API replicas | Sustained searches/s over 5 minutes | 99th-percentile latency | Peak simultaneous searches |
+| ---: | ---: | ---: | ---: |
+| 2 | 10 | 35.7 to 38.9 ms | 1 |
+| 3 | 20 | 35.3 to 39.1 ms | 2 |
 
-These rates are measured lower bounds. Each objective had to hold in every one-minute window. Latency runs from the scheduled arrival until the client receives the complete response body. Only a response that matches the reference page earns credit. The table gives the range of trial percentiles and the highest number of simultaneous workload requests. The independent one-search/s probe has separate counts.
+**When demand exceeds these rates.** At 20 searches/s, two APIs sometimes missed the target of 99% of scheduled searches returning the correct page within one second. At 30 searches/s with three APIs, the writer exhausted its 1 GiB memory limit and restarted. Clients received HTTP 503 responses. Check PostgreSQL memory and restart events before adding API replicas.
 
-| API replicas | Offered rate for 99% correct within 1 s | Correct responses/s within 1 s | Offered rate for 95% within 250 ms and 99.9% within 2 s | Correct-response p95 / p99 | Peak requests in flight |
-| ---: | ---: | ---: | ---: | --- | ---: |
-| 2 | 10/s | 10/s | 10/s | 33.2 to 36.3 / 35.7 to 38.9 ms | 1 |
-| 3 | 20/s | 20/s | 20/s | 33.6 to 36.4 / 35.3 to 39.1 ms | 2 |
-
-The workload used one AMD64 Minikube node with 4 vCPUs and 6 GiB of memory running Kubernetes 1.37.2. Two workers, one PostgreSQL 18.7 writer and the client shared the node with the APIs. PostgreSQL had a 1-vCPU, 1-GiB limit and a 2-GiB volume. The fixture set each API and worker pool to eight connections, giving combined ceilings of 32 and 40 against 97 ordinary database slots. The chart default is 20 connections per process. The client had a 1-vCPU, 256-MiB limit and reused connections. Every serving replica handled verified searches.
-
-**Where latency degraded.** With two APIs, 20/s was the first observed miss for both objectives. Other trials passed at 20/s, but in the slowest fully issued minute only 1,074 of 1,200 searches (89.5%) returned within one second. Three APIs met both objectives through 20/s. During a repeated 30/s trial, PostgreSQL exceeded its 1 GiB memory limit and restarted. Clients received HTTP 503 responses, and the interruption prevented a complete latency measurement. The first fully measured miss for three replicas remains unknown. The two configurations had different confirmation ceilings, so this comparison cannot quantify the gain from adding a replica.
-
-In the campaign with CPU and pool measurements, PostgreSQL averaged about 0.29 vCPU at 10/s and 0.52 vCPU at 20/s. The serving APIs together averaged 0.10 and 0.20 vCPU respectively. Across all four trials the API pools recorded 11 ms of cumulative waiting for a free connection and zero canceled acquisitions.
-
-**Sudden demand.** Both configurations absorbed a 30-second burst from 5 to 20 searches/s. Across 16 trials, all 9,600 peak requests returned correctly within 250 ms. The first ten-second window after returning to 5/s met both objectives every time. Three consecutive qualifying windows, healthy Service endpoints and a successful independent read confirmed recovery 30.3 to 33.0 seconds after the drop. The Service continued answering during that verification interval.
+**Short bursts.** Both configurations handled a 30-second burst from 5 to 20 searches/s. Every search during the burst returned the expected page within 250 ms. Both met their latency objectives in the first ten seconds after demand returned to 5/s.
 
 For sizing, 600 clients making one search every 30 seconds average 20 requests/s. They can create a much larger peak if their requests coincide. The measured in-flight counts apply to evenly paced in-cluster HTTP traffic. Measure your own arrival pattern, query mix, database allocation and ingress/TLS path before estimating concurrent users or setting an objective.
 

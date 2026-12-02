@@ -62,6 +62,7 @@ type options struct {
 	searchSpike      bool
 	searchSustained  bool
 	searchMaxRPS     [2]int
+	searchSettings   searchSettings
 	upgradeOnly      bool
 	ansCapture       bool
 	ansTrust         bool

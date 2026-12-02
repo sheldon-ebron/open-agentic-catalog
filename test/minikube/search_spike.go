@@ -56,7 +56,7 @@ type spikeTrial struct {
 
 func (h *harness) searchPodMetrics(base string) (podSearchMetrics, error) {
 	r, err := h.request(http.MethodGet, base+"/metrics", "", "", "", nil, nil)
-	if err != nil || referencePool(r) != nil {
+	if err != nil || h.referencePool(r) != nil {
 		return podSearchMetrics{}, errors.New("search API pool metrics unavailable")
 	}
 	return readPodSearchMetrics(r.Body)

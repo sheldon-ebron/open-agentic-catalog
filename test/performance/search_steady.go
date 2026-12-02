@@ -145,7 +145,7 @@ func serveSteadyStages(ctx context.Context, lines <-chan []byte, enc *json.Encod
 			if e != nil {
 				return e
 			}
-			if err := enc.Encode(pair); err != nil {
+			if err := enc.Encode(pair); err != nil || stage.Kind == "hold" {
 				return err
 			}
 		}

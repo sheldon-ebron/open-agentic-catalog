@@ -203,3 +203,104 @@ func TestSustainedReportKeepsServiceRefusalsAndRejectsBrokenEvidence(t *testing.
 		}
 	})
 }
+
+func TestQualificationNeedsCleanResponsesEveryMinuteAndThroughDrain(t *testing.T) {
+	stage := Stage{"confirm", QualificationRate}
+	var budget Budget
+	if budget.Reserve(Stage{"hold", 51}) == nil || budget.Reserve(Stage{"warmup", 10}) != nil || budget.Reserve(Stage{"hold", 50}) == nil || budget.Reserve(Stage{"hold", 51}) != nil || budget != (Budget{92100, 1830}) {
+		t.Fatal("invalid hold reservation")
+	}
+	synctest.Test(t, func(t *testing.T) {
+		run := func(cfg Config, refuse bool) Report {
+			calls := 0
+			got, err := NewGroup().Run(t.Context(), cfg, time.Second, time.Time{}, func(context.Context) Response {
+				calls++
+				if calls == cfg.Phases[0].Seconds*cfg.Phases[0].Rate {
+					// The last workload response crosses the end of the schedule.
+					time.Sleep(50 * time.Millisecond)
+				}
+				var wait time.Duration
+				out := Response{Outcome: Correct, Received: time.Now(), ConnectionWait: &wait}
+				if refuse && calls == 10 {
+					out.Outcome = HTTPError
+					out.StatusCode = "503"
+				}
+				return out
+			})
+			if err != nil {
+				t.Fatal(err)
+			}
+			return got
+		}
+		cfg, _ := stage.Config()
+		probe := Config{Phases: []Phase{{"independent-probe", 1, 300}}, WindowSeconds: 60, InFlight: 1}
+		pair := StageResult{Work: Trial{Report: run(cfg, false)}, Probe: run(probe, false)}
+		pods := map[string]int{"a": 7800, "b": 7800}
+		if err := QualifyDelivered(stage, pair, pods, 2); err != nil {
+			t.Fatal(err)
+		}
+		if QualifyDelivered(Stage{"confirm", 50}, pair, pods, 2) == nil || QualifyDelivered(stage, pair, pods, 3) == nil {
+			t.Fatal("qualified different rate or topology")
+		}
+		for _, failedProbe := range []bool{false, true} {
+			bad := pair
+			if failedProbe {
+				bad.Probe = run(probe, true)
+			} else {
+				bad.Work.Report = run(cfg, true)
+			}
+			byPod := map[string]int{"a": 7799, "b": 7800}
+			if !Assess(stage, bad, byPod, 2).Combined || QualifyDelivered(stage, bad, byPod, 2) == nil {
+				t.Fatalf("503 on probe=%t was misclassified", failedProbe)
+			}
+		}
+		r := &pair.Work.Report
+		actualDrain := r.DrainSeconds
+		if actualDrain <= 0 || r.OutstandingAtStop != 1 || r.AfterIssuance[Correct] != 1 || r.DrainOutcomes[Correct] != 1 {
+			t.Fatal("the last workload read must be received and validated during drain")
+		}
+		for _, tc := range []struct {
+			name    string
+			probe   bool
+			pending int
+			drain   map[string]int
+			seconds float64
+		}{
+			{"workload timeout during a clean drain", false, 1, map[string]int{Correct: 1, Timeout: 1}, actualDrain},
+			{"probe timeout during a clean drain", true, 0, map[string]int{Timeout: 1}, actualDrain},
+			{"more pending than in-flight limit", false, Connections + 1, map[string]int{Correct: Connections + 1}, actualDrain},
+			{"completion after a zero-duration drain", false, 1, map[string]int{Correct: 1}, 0},
+			{"missing pending count", false, -1, map[string]int{}, actualDrain},
+		} {
+			bad := pair
+			stream := &bad.Work.Report
+			if tc.probe {
+				stream = &bad.Probe
+			}
+			stream.OutstandingAtStop, stream.AfterIssuance, stream.DrainSeconds = tc.pending, tc.drain, tc.seconds
+			if QualifyDelivered(stage, bad, pods, 2) == nil {
+				t.Errorf("%s qualified", tc.name)
+			}
+		}
+		r.DrainSeconds = 6
+		if err := QualifyDelivered(stage, pair, pods, 2); err != nil {
+			t.Fatal(err)
+		}
+		r.DrainSeconds += 0.000001
+		if QualifyDelivered(stage, pair, pods, 2) == nil {
+			t.Fatal("rounded up throughput")
+		}
+		r.DrainSeconds = actualDrain
+		r.Windows[0].WallOutcomes[Correct] -= 61
+		r.Windows[1].WallOutcomes[Correct] += 61
+		if !r.CompletionsReconcile() || QualifyDelivered(stage, pair, pods, 2) == nil {
+			t.Fatal("averaged away a slow minute")
+		}
+		r.Windows[0].WallOutcomes[Correct] += 61
+		r.Windows[1].WallOutcomes[Correct] -= 61
+		r.DrainOutcomes = nil
+		if QualifyDelivered(stage, pair, pods, 2) == nil {
+			t.Fatal("missing drain evidence")
+		}
+	})
+}

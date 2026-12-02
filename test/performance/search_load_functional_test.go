@@ -283,3 +283,23 @@ func TestSteadyCalibrationCountsConnectionWarmupSeparately(t *testing.T) {
 		t.Fatalf("warm-up polluted measured calibration: warm=%d, scheduled=%d, started=%d, correct=%d, peer=%d", q.CalibrationWarmup, r.Scheduled, r.Started, r.Correct, q.CalibrationPeerRequests)
 	}
 }
+
+func TestQualificationHoldStopsOnWrongPageFromHTTPPeer(t *testing.T) {
+	_, match := loadTestReference(t)
+	var calls atomic.Int32
+	peer := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		if r.Header.Get("Authorization") != "Bearer fixture" {
+			t.Error("wrong credential")
+		}
+		calls.Add(1)
+		_, _ = w.Write([]byte("{}"))
+	}))
+	defer peer.Close()
+	read, closeReaders := steadyReaders(time.Second, peer.URL, "fixture", match, 1, 1)
+	defer closeReaders()
+	stage := arrival.Stage{Kind: "hold", Rate: arrival.QualificationRate}
+	pair, err := runSteadyPhase(t.Context(), stage, time.Second, read, read)
+	if err != nil || calls.Load() == 0 || pair.Work.Report.Planned != 91800 || pair.Probe.Planned != 1800 || pair.Work.Report.StopReason != arrival.Incorrect || pair.Probe.StopReason != arrival.Incorrect || arrival.QualifyDelivered(stage, pair, nil, 2) == nil {
+		t.Fatalf("hold did not report the failed read: %v, %q, %q", err, pair.Work.Report.StopReason, pair.Probe.StopReason)
+	}
+}

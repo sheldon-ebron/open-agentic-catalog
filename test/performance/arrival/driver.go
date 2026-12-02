@@ -117,7 +117,11 @@ func (g *Group) run(ctx context.Context, c Config, deadline time.Duration, origi
 	if deadline <= 0 || deadline > time.Minute {
 		return Report{}, errors.New("invalid request deadline")
 	}
-	var slots []slot
+	planned := 0
+	for _, p := range c.Phases {
+		planned += p.Seconds * p.Rate
+	}
+	slots := make([]slot, 0, planned)
 	offset := time.Duration(0)
 	for _, p := range c.Phases {
 		for i := range p.Seconds * p.Rate {

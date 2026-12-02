@@ -5,6 +5,7 @@ import base64
 import fcntl
 import hashlib
 import importlib.util
+import json
 import math
 import os
 from pathlib import Path
@@ -1329,7 +1330,10 @@ def check_models():
 
 if __name__ == "__main__":
     try:
-        if len(sys.argv) == 2 and sys.argv[1] == "clean":
+        if sys.argv[1:] == ["source"]:
+            identity = source_identity(os.environ.copy())
+            print(json.dumps({key: identity[key] for key in ("commit", "sourceDigest")}))
+        elif len(sys.argv) == 2 and sys.argv[1] == "clean":
             clean(os.environ.get("PERF_RUN_ID", ""))
         elif len(sys.argv) == 2 and sys.argv[1] == "check":
             check_models()

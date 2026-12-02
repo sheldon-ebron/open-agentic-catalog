@@ -443,6 +443,12 @@ The repository's [payload values overlay](ci/payload-values.yaml) combines those
 
 `make helm-check` renders the overlay together with the existing UI fixture, validates backend settings through the typed runtime loader and checks delivered UI JSON. Job results remain compact references, observation groups retain the fixed 100-contribution preview, and occurrence histories use their existing paged endpoint. These read-projection contracts do not introduce new chart settings or change access to retained evidence.
 
+## Search sizing example
+
+The packaged [Search values example](examples/search-50-rps-values.yaml) sets `configEnv.CATALOG_DATABASE_MAX_CONNECTIONS` to `"8"`. Merge that key into your complete deployment values before running the coordinator. The chart default is 20. Both API and worker pools use the setting.
+
+Two APIs and two workers with these values sustained 50 authenticated lexical searches/s on a 1,000-item catalog. The test used the default Pod resources and a separately provisioned PostgreSQL writer limited to 2 vCPUs and 2 GiB. See the [installation and connection budget](../../../documentation/src/content/docs/operations/deployment.mdx#apply-the-search-sizing-example) and the [measured throughput and latency](../../../documentation/src/content/docs/guides/performance-and-monitoring.md#size-for-50-sustained-searches-per-second-on-kubernetes).
+
 ## PostgreSQL pool timing
 
 The `configEnv` values `CATALOG_DATABASE_MAX_CONN_LIFETIME`, `CATALOG_DATABASE_MAX_CONN_IDLE_TIME` and `CATALOG_DATABASE_HEALTH_CHECK_PERIOD` default to `30m`, `5m` and `30s`. These positive Go durations reach API, worker and migration pools. Configuration updates roll the API and worker Pods. The runtime parser validates positivity and representability; schema validation checks string shape. The optional-values profile exercises explicit overrides.
