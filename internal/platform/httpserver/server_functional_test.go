@@ -43,6 +43,7 @@ import (
 	"github.com/open-agentic-catalog/open-agentic-catalog/internal/platform/observability"
 	"github.com/open-agentic-catalog/open-agentic-catalog/internal/publication"
 	"github.com/open-agentic-catalog/open-agentic-catalog/internal/ratings"
+	"github.com/open-agentic-catalog/open-agentic-catalog/internal/tenantsettings"
 )
 
 type unavailableFetcher struct{}
@@ -1396,16 +1397,21 @@ func TestHTTPFederationLifecycleAndEvidence(t *testing.T) {
 		t.Fatal(err)
 	}
 	authenticator, identityService := newTestIdentity(t, serviceClock, map[string]config.DevelopmentUser{
-		"source-reader":    {Subject: "source-reader", TenantID: tenantID, Roles: []identity.Role{}},
-		"source-admin":     {Subject: "source-admin", TenantID: tenantID, Roles: []identity.Role{identity.RoleSourceAdmin, identity.RoleTenantAdmin, identity.RoleContributor, identity.RoleReader}},
-		"source-only":      {Subject: "source-only", TenantID: tenantID, Roles: []identity.Role{identity.RoleSourceAdmin, identity.RoleReader}},
-		"no-reader":        {Subject: "no-reader", TenantID: tenantID, Roles: []identity.Role{identity.RoleReviewer}},
-		"other-reader":     {Subject: "other-reader", TenantID: "00000000-0000-7000-8000-000000000002", Roles: []identity.Role{identity.RoleReader}},
-		"contributor-only": {Subject: "contributor-only", TenantID: tenantID, Roles: []identity.Role{identity.RoleContributor, identity.RoleReader}},
-		"reader":           {Subject: "reader", TenantID: tenantID, Roles: []identity.Role{identity.RoleReader}},
-		"adopter":          {Subject: "adopter", TenantID: tenantID, Roles: []identity.Role{identity.RoleServiceClient}},
+		"source-reader":        {Subject: "source-reader", TenantID: tenantID, Roles: []identity.Role{}},
+		"source-admin":         {Subject: "source-admin", TenantID: tenantID, Roles: []identity.Role{identity.RoleSourceAdmin, identity.RoleTenantAdmin, identity.RoleContributor, identity.RoleReader}},
+		"source-only":          {Subject: "source-only", TenantID: tenantID, Roles: []identity.Role{identity.RoleSourceAdmin, identity.RoleReader}},
+		"no-reader":            {Subject: "no-reader", TenantID: tenantID, Roles: []identity.Role{identity.RoleReviewer}},
+		"foreign-source-admin": {Subject: "foreign-source-admin", TenantID: "00000000-0000-7000-8000-000000000002", Roles: []identity.Role{identity.RoleSourceAdmin}},
+		"other-reader":         {Subject: "other-reader", TenantID: "00000000-0000-7000-8000-000000000002", Roles: []identity.Role{identity.RoleReader}},
+		"contributor-only":     {Subject: "contributor-only", TenantID: tenantID, Roles: []identity.Role{identity.RoleContributor, identity.RoleReader}},
+		"reader":               {Subject: "reader", TenantID: tenantID, Roles: []identity.Role{identity.RoleReader}},
+		"adopter":              {Subject: "adopter", TenantID: tenantID, Roles: []identity.Role{identity.RoleServiceClient}},
 	})
-	dependencies := Dependencies{PersonalStore: personal.NewMemoryStore(catalogRepository), RatingsStore: ratings.NewMemoryStore(catalogRepository), Artwork: media, MediaPolicyDigest: "fixture-media-policy", Catalog: catalogService, Identity: identityService, Federation: federationManager, Jobs: jobService, Authenticator: authenticator, Idempotency: idempotency.NewMemoryStore(), Logger: slog.New(slog.DiscardHandler), DiscoveryHosts: []DiscoveryHost{anonymousDiscoveryHost(publicationManager)}, MaxBodyBytes: 1 << 20, RequestTimeout: time.Second, ServiceVersion: "test", Commit: "test", ARDProfile: "ard-test", AICatalogProfile: "ai-catalog-test", CursorKey: cursorKey[:], Now: serviceClock.Now}
+	settings, err := tenantsettings.New(tenantsettings.NewMemoryStore(catalogRepository), 15*time.Minute, 5, serviceClock, id.Generator{})
+	if err != nil {
+		t.Fatal(err)
+	}
+	dependencies := Dependencies{TenantSettings: settings, PersonalStore: personal.NewMemoryStore(catalogRepository), RatingsStore: ratings.NewMemoryStore(catalogRepository), Artwork: media, MediaPolicyDigest: "fixture-media-policy", Catalog: catalogService, Identity: identityService, Federation: federationManager, Jobs: jobService, Authenticator: authenticator, Idempotency: idempotency.NewMemoryStore(), Logger: slog.New(slog.DiscardHandler), DiscoveryHosts: []DiscoveryHost{anonymousDiscoveryHost(publicationManager)}, MaxBodyBytes: 1 << 20, RequestTimeout: time.Second, ServiceVersion: "test", Commit: "test", ARDProfile: "ard-test", AICatalogProfile: "ai-catalog-test", CursorKey: cursorKey[:], Now: serviceClock.Now}
 	server, err := New(dependencies)
 	if err != nil {
 		t.Fatal(err)
@@ -1460,6 +1466,7 @@ func TestHTTPFederationLifecycleAndEvidence(t *testing.T) {
 	requireControlSchema(t, "FederationSourceInspection", inspectionGet.body)
 
 	connectResult := requestJSON(t, testServer.URL, http.MethodPost, "/api/v1/federation/sources", "source-admin", "source-one", "", map[string]any{
+		"syncInterval":         "60m",
 		"inspectionId":         inspection.ID,
 		"displayName":          "Remote catalog",
 		"scope":                map[string]any{"tags": []string{"selected"}},
@@ -1475,6 +1482,10 @@ func TestHTTPFederationLifecycleAndEvidence(t *testing.T) {
 	if source.Revision != 1 || connectResult.header.Get("ETag") != `"rev-1"` || connectResult.header.Get("Location") != "/api/v1/federation/sources/"+source.ID {
 		t.Fatalf("unexpected connected source: %#v", source)
 	}
+	if source.SyncInterval != 0 {
+		t.Fatal("connect exposed interval in legacy receipt")
+	}
+	checkSourceIntervalHTTP(t, testServer.URL, source)
 	sourcesResult := requestJSON(t, testServer.URL, http.MethodGet, "/api/v1/federation/sources", "source-admin", "", "", nil)
 	requireStatus(t, sourcesResult, http.StatusOK)
 	requireControlSchema(t, "FederationSourcePage", sourcesResult.body)
@@ -1834,6 +1845,7 @@ func TestHTTPFederationLifecycleAndEvidence(t *testing.T) {
 		t.Fatal("source removal did not replay after removal")
 	}
 	requireStatus(t, requestJSON(t, testServer.URL, http.MethodGet, "/api/v1/federation/sources/"+source.ID, "source-admin", "", "", nil), http.StatusNotFound)
+	requireControlProblem(t, requestJSON(t, testServer.URL, http.MethodGet, "/api/v1/federation/sources/"+source.ID+"?includeSyncInterval=true", "source-admin", "", "", nil), http.StatusNotFound, catalog.CodeNotFound)
 	removedObservations := requestJSON(t, testServer.URL, http.MethodGet, "/api/v1/observations?freshness=all", "source-admin", "", "", nil)
 	requireStatus(t, removedObservations, http.StatusOK)
 
@@ -2029,4 +2041,40 @@ func federationHTTPResult(urlValue, mediaType, body string) fetcher.Result {
 
 func jsonNumber(value int64) string {
 	return strconv.FormatInt(value, 10)
+}
+
+func checkSourceIntervalHTTP(t *testing.T, origin string, src federation.Source) {
+	t.Helper()
+	base := "/api/v1/federation/sources"
+	path := base + "/" + src.ID
+	for _, suffix := range []string{"", "?includeSyncInterval=false", "?includeSyncInterval=true"} {
+		response := requestJSON(t, origin, http.MethodGet, path+suffix, "source-reader", "", "", nil)
+		requireStatus(t, response, http.StatusOK)
+		var doc map[string]any
+		decodeResult(t, response, &doc)
+		if suffix == "?includeSyncInterval=true" {
+			if doc["syncInterval"] != "1h0m0s" || doc["effectiveSyncInterval"] != "1h0m0s" || response.header.Get("ETag") != "" {
+				t.Fatal("expanded projection or validator", doc, response.header)
+			}
+		} else if _, exists := doc["effectiveSyncInterval"]; exists || doc["syncInterval"] != nil || response.header.Get("ETag") == "" {
+			t.Fatal("legacy projection or validator", doc, response.header)
+		}
+	}
+	requireStatus(t, requestJSON(t, origin, http.MethodGet, "/api/v1/tenant-settings", "source-reader", "", "", nil), http.StatusForbidden)
+	requireStatus(t, requestJSON(t, origin, http.MethodPatch, path, "source-reader", "read-only-interval", `"rev-1"`, map[string]any{"syncInterval": "2h"}), http.StatusForbidden)
+	for _, id := range []string{src.ID, "00000000-0000-7000-8000-000000000099"} {
+		requireControlProblem(t, requestJSON(t, origin, http.MethodGet, base+"/"+id+"?includeSyncInterval=true", "foreign-source-admin", "", "", nil), http.StatusNotFound, catalog.CodeNotFound)
+	}
+	for _, target := range []string{base, path} {
+		for _, suffix := range []string{"?includeSyncInterval=", "?includeSyncInterval=1", "?includeSyncInterval=false&includeSyncInterval=true"} {
+			requireStatus(t, requestJSON(t, origin, http.MethodGet, target+suffix, "source-admin", "", "", nil), http.StatusBadRequest)
+		}
+	}
+	for _, body := range []map[string]any{
+		{"intent": "remove", "syncInterval": "1h"}, {"intent": "update", "syncInterval": nil}, {"intent": "update", "syncInterval": "24h1ns"},
+		{"intent": "update", "syncInterval": 42}, {"intent": "update", "resetSyncInterval": false}, {"intent": "update", "resetSyncInterval": nil},
+		{"intent": "update", "syncInterval": "1h", "resetSyncInterval": true},
+	} {
+		requireStatus(t, requestJSON(t, origin, http.MethodPost, path+"/change-previews", "source-admin", fmt.Sprintf("invalid-interval-%v", body), "", body), http.StatusBadRequest)
+	}
 }

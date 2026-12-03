@@ -494,3 +494,200 @@ func TestPostgresTenantSettingsSelectionFairnessAndPlans(t *testing.T) {
 	}
 	t.Logf("tenant-settings selection: paused=35 eligible=1 limit=32 actual_rows=1 planning_ms=%.3f execution_ms=%.3f singleton_reads=16 singleton_duration=%s", plans[0].PlanningTime, plans[0].ExecutionTime, time.Since(started))
 }
+
+// Use the later of a completed sync and an admission. Recheck the effective
+// interval under lock when the tenant policy changes after selection.
+func TestPostgresPerSourceAutomaticInterval(t *testing.T) {
+	db, settings, ctx := tenantSettingsFixture(t)
+	now := time.Now().UTC().Truncate(time.Microsecond)
+	policy := "sha256:" + strings.Repeat("a", 64)
+	inherited := tenantsettings.Duration(time.Minute)
+	saveTenantPolicy(t, settings, ctx, tenantsettings.Overrides{AutomaticSourceSyncInterval: &inherited})
+	source := federation.Source{ID: "00000000-0000-7000-8000-000000000240", TenantID: housekeepingTenantA, DisplayName: "Inheriting source", Type: federation.SourceARDManifest, Endpoint: "https://slow.example/manifest", Status: federation.SourceActive, RetrievalMode: federation.RetrievalIndexed, UpdateMode: federation.UpdateAutomatic, Scope: federation.Scope{Kinds: []catalog.Kind{catalog.KindAgent}}, PolicyID: "integration", PolicyRevision: 1, PolicyDigest: policy, Revision: 1, ProfileID: "integration", CreatedBy: "integration", CreatedAt: now.Add(-8 * time.Hour), UpdatedAt: now.Add(-8 * time.Hour)}
+	fast := source
+	fast.ID = "00000000-0000-7000-8000-000000000241"
+	fast.Endpoint = "https://fast.example/manifest"
+	fast.SyncInterval = catalog.SourceSyncInterval(90*time.Second + 500*time.Millisecond)
+	markers := map[string]time.Time{source.ID: now.Add(-4 * time.Minute), fast.ID: now.Add(-2 * time.Minute)}
+	for _, src := range []federation.Source{source, fast} {
+		if _, err := db.federation.CreateSource(ctx, src); err != nil {
+			t.Fatal(err)
+		}
+		got, err := db.federation.GetSource(ctx, src.TenantID, src.ID)
+		if err != nil || got.SyncInterval != src.SyncInterval {
+			t.Fatalf("persisted cadence for %s: %v, %v", src.ID, got.SyncInterval, err)
+		}
+		if _, err := db.worker.Exec(ctx, `INSERT INTO source_maintenance_state(tenant_id,source_id,source_revision,last_admitted_at) VALUES($1,$2,1,$3)`, src.TenantID, src.ID, markers[src.ID]); err != nil {
+			t.Fatal(err)
+		}
+	}
+	store, err := NewPostgresSourceMaintenanceStore(db.housekeeper.repository)
+	if err != nil {
+		t.Fatal(err)
+	}
+	candidates, err := store.ListDueAutomaticSources(ctx, now, time.Minute, policy, 5)
+	if err != nil || len(candidates) != 2 || candidates[0].SourceID != source.ID || candidates[1].SourceID != fast.ID {
+		t.Fatalf("initial due sources: %v, %v", candidates, err)
+	}
+	// The same completion is newer than one admission and older than the other.
+	// Within each unchanged revision the jitter is stable across both reads.
+	worker, err := NewPostgresFederationStore(db.housekeeper.repository)
+	if err != nil {
+		t.Fatal(err)
+	}
+	completed := now.Add(-3 * time.Minute)
+	for index, src := range []federation.Source{source, fast} {
+		snapshot := federation.Snapshot{
+			ID:       fmt.Sprintf("00000000-0000-7000-8000-%012d", 250+index),
+			TenantID: src.TenantID, SourceID: src.ID, SourceRevision: src.Revision,
+			State: federation.SnapshotComplete, EnumerationComplete: true, StartedAt: src.CreatedAt, CompletedAt: &completed,
+			PolicyID: src.PolicyID, PolicyRevision: src.PolicyRevision, PolicyDigest: src.PolicyDigest,
+		}
+		src.LastCompleteSnapshotID, src.LastSyncAt, src.UpdatedAt = snapshot.ID, &completed, completed
+		if _, _, err := worker.CommitSync(ctx, snapshot, nil, src, src.Revision); err != nil {
+			t.Fatal(err)
+		}
+	}
+	after, err := store.ListDueAutomaticSources(ctx, now, time.Minute, policy, 5)
+	if err != nil || len(after) != 2 || after[0].SourceID != source.ID || after[1].SourceID != fast.ID ||
+		!after[0].DueAt.Equal(candidates[0].DueAt.Add(completed.Sub(markers[source.ID]))) || !after[1].DueAt.Equal(candidates[1].DueAt) {
+		t.Fatalf("later sync or admission must anchor each source: before=%v, after=%v, err=%v", candidates, after, err)
+	}
+	inherited = tenantsettings.Duration(24 * time.Hour)
+	saveTenantPolicy(t, settings, ctx, tenantsettings.Overrides{AutomaticSourceSyncInterval: &inherited})
+	if due, err := store.ListDueAutomaticSources(ctx, now, time.Minute, policy, 5); err != nil || len(due) != 1 || due[0].SourceID != fast.ID {
+		t.Fatalf("due sources after tenant policy changed: %v, %v", due, err)
+	}
+	refused := sourceIntervalJob("00000000-0000-7000-8000-000000000242", source)
+	if _, _, err := store.AdmitAutomaticSync(ctx, candidates[0], refused, time.Minute, policy, 32); catalog.ErrorCodeOf(err) != catalog.CodePreconditionFailed {
+		t.Fatal("admitted a candidate after its inherited interval changed", err)
+	}
+	if _, err := db.apiJobs.Get(ctx, source.TenantID, refused.ID); catalog.ErrorCodeOf(err) != catalog.CodeNotFound {
+		t.Fatal("refusal persisted a Job", err)
+	}
+	job := sourceIntervalJob("00000000-0000-7000-8000-000000000243", fast)
+	got, reused, err := store.AdmitAutomaticSync(ctx, candidates[1], job, time.Minute, policy, 32)
+	if err != nil || reused || got.ID != job.ID {
+		t.Fatalf("override admission: %+v %v %v", got, reused, err)
+	}
+	retained, err := db.apiJobs.Get(ctx, fast.TenantID, job.ID)
+	if err != nil || retained.State != jobs.StateQueued || retained.DeduplicationKey != job.DeduplicationKey {
+		t.Fatalf("persisted automatic Job: %+v, %v", retained, err)
+	}
+	for sourceID, want := range map[string]time.Time{source.ID: markers[source.ID], fast.ID: retained.CreatedAt} {
+		var marker time.Time
+		if err := db.worker.QueryRow(ctx, `SELECT last_admitted_at FROM source_maintenance_state WHERE tenant_id=$1 AND source_id=$2 AND source_revision=1`, source.TenantID, sourceID).Scan(&marker); err != nil || !marker.Equal(want) {
+			t.Fatalf("admission marker for %s: got %v, want %v, err %v", sourceID, marker, want, err)
+		}
+	}
+	if got, err := store.ListDueAutomaticSources(ctx, now, time.Minute, policy, 5); err != nil || len(got) != 0 {
+		t.Fatal("duplicate admission", got, err)
+	}
+	invalid := source
+	invalid.Endpoint = "https://invalid.example/manifest"
+	invalid.ID = "00000000-0000-7000-8000-000000000244"
+	invalid.SyncInterval = catalog.SourceSyncInterval(59 * time.Second)
+	if _, err := db.federation.CreateSource(ctx, invalid); err == nil {
+		t.Fatal("out-of-range SQL interval accepted")
+	}
+	if _, err := db.federation.GetSource(ctx, invalid.TenantID, invalid.ID); catalog.ErrorCodeOf(err) != catalog.CodeNotFound {
+		t.Fatal("invalid source survived rollback", err)
+	}
+}
+
+func sourceIntervalJob(id string, source federation.Source) jobs.Job {
+	return jobs.Job{
+		ID: id, TenantID: source.TenantID, Kind: "source.sync", Actor: audit.InitiatorSourceMaintainer,
+		State: jobs.StateQueued, PayloadVersion: 2, AttemptLimit: 5,
+		Payload:          json.RawMessage(fmt.Sprintf(`{"sourceId":%q,"sourceRevision":%d,"trigger":"automatic"}`, source.ID, source.Revision)),
+		DeduplicationKey: fmt.Sprintf("source.sync:%s:%d", source.ID, source.Revision),
+	}
+}
+
+func TestPostgresAutomaticSyncAnchorsBelongToCurrentRevision(t *testing.T) {
+	db := newHousekeepingDatabase(t)
+	ctx := t.Context()
+	now := time.Now().UTC().Truncate(time.Microsecond)
+	source := housekeepingSource("00000000-0000-7000-8000-000000000245", housekeepingTenantA, now.Add(-10*time.Hour))
+	if _, err := db.federation.CreateSource(ctx, source); err != nil {
+		t.Fatal(err)
+	}
+	worker, err := NewPostgresFederationStore(db.housekeeper.repository)
+	if err != nil {
+		t.Fatal(err)
+	}
+	completed := now.Add(-2 * time.Hour)
+	snapshot := federation.Snapshot{ID: "00000000-0000-7000-8000-000000000246", TenantID: source.TenantID, SourceID: source.ID,
+		SourceRevision: source.Revision, State: federation.SnapshotComplete, EnumerationComplete: true, StartedAt: source.CreatedAt, CompletedAt: &completed,
+		PolicyID: source.PolicyID, PolicyRevision: source.PolicyRevision, PolicyDigest: source.PolicyDigest}
+	workerSource := source
+	workerSource.LastCompleteSnapshotID, workerSource.UpdatedAt, workerSource.LastSyncAt = snapshot.ID, completed, &completed
+	if _, _, err := worker.CommitSync(ctx, snapshot, nil, workerSource, source.Revision); err != nil {
+		t.Fatal(err)
+	}
+
+	recorded := now.Add(-time.Hour)
+	source.Revision++
+	source.UpdatedAt, source.SyncInterval = recorded, catalog.SourceSyncInterval(6*time.Hour)
+	// The API prepared the revision before seeing the worker's snapshot.
+	if _, err := db.federation.UpdateSource(ctx, source, 1, federation.MutationEvidence{ExpectedStatus: source.Status}); err != nil {
+		t.Fatal(err)
+	}
+	current, err := db.federation.GetSource(ctx, source.TenantID, source.ID)
+	if err != nil || current.Revision != 2 || current.SyncInterval != source.SyncInterval || current.LastCompleteSnapshotID != snapshot.ID || current.LastSyncAt == nil || !current.LastSyncAt.Equal(completed) {
+		t.Fatalf("revised source lost prior successful enumeration: %+v, %v", current, err)
+	}
+
+	store, err := NewPostgresSourceMaintenanceStore(db.housekeeper.repository)
+	if err != nil {
+		t.Fatal(err)
+	}
+	list := func() []federation.MaintenanceCandidate {
+		t.Helper()
+		rows, err := store.ListDueAutomaticSources(ctx, now, time.Minute, source.PolicyDigest, 5)
+		if err != nil {
+			t.Fatal(err)
+		}
+		return rows
+	}
+	due := list()
+	if len(due) != 1 || due[0].SourceID != source.ID || due[0].SourceRevision != current.Revision || due[0].DueAt.Before(recorded) || !due[0].DueAt.Before(recorded.Add(36*time.Minute)) {
+		t.Fatalf("new revision's first admission should use its recorded time plus spread: %+v", due)
+	}
+	if _, err := db.worker.Exec(ctx, `INSERT INTO source_maintenance_state(tenant_id,source_id,source_revision,last_admitted_at) VALUES($1,$2,$3,$4)`, source.TenantID, source.ID, current.Revision, recorded); err != nil {
+		t.Fatal(err)
+	}
+	if got := list(); len(got) != 0 {
+		t.Fatalf("repeat admission ignored same-instant marker: %+v", got)
+	}
+	job := sourceIntervalJob("00000000-0000-7000-8000-000000000247", current)
+	if _, _, err := store.AdmitAutomaticSync(ctx, due[0], job, time.Minute, source.PolicyDigest, 32); catalog.ErrorCodeOf(err) != catalog.CodePreconditionFailed {
+		t.Fatalf("stale candidate admission: %v", err)
+	}
+	if _, err := db.apiJobs.Get(ctx, source.TenantID, job.ID); catalog.ErrorCodeOf(err) != catalog.CodeNotFound {
+		t.Fatalf("refused admission wrote a job: %v", err)
+	}
+	var marker time.Time
+	if err := db.worker.QueryRow(ctx, `SELECT last_admitted_at FROM source_maintenance_state WHERE tenant_id=$1 AND source_id=$2 AND source_revision=$3`, source.TenantID, source.ID, current.Revision).Scan(&marker); err != nil || !marker.Equal(recorded) {
+		t.Fatalf("refused admission changed marker: %v, %v", marker, err)
+	}
+
+	// The worker can also change status without advancing the source revision.
+	failed := snapshot
+	failed.ID, failed.State, failed.EnumerationComplete = "00000000-0000-7000-8000-000000000248", federation.SnapshotFailed, false
+	failed.SourceRevision, failed.StartedAt, failed.CompletedAt = current.Revision, recorded, &now
+	workerSource = current
+	workerSource.Status, workerSource.LastError, workerSource.LastSyncAt, workerSource.UpdatedAt = federation.SourceError, "Source sync failed.", &now, now
+	if _, _, err := worker.CommitSync(ctx, failed, nil, workerSource, current.Revision); err != nil {
+		t.Fatal(err)
+	}
+	source.Revision++
+	source.SyncInterval, source.UpdatedAt = catalog.SourceSyncInterval(time.Hour), now
+	if _, err := db.federation.UpdateSource(ctx, source, current.Revision, federation.MutationEvidence{ExpectedStatus: current.Status}); catalog.ErrorCodeOf(err) != catalog.CodePreconditionFailed {
+		t.Fatalf("stale edit overwrote concurrent failure: %v", err)
+	}
+	retained, err := db.federation.GetSource(ctx, source.TenantID, source.ID)
+	if err != nil || retained.Revision != current.Revision || retained.Status != federation.SourceError || retained.LastError != workerSource.LastError || retained.SyncInterval != current.SyncInterval || retained.LastCompleteSnapshotID != snapshot.ID || retained.LastSyncAt == nil || !retained.LastSyncAt.Equal(now) {
+		t.Fatalf("refused edit lost worker state: %+v, %v", retained, err)
+	}
+}

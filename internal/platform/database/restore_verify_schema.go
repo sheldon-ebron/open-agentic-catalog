@@ -383,8 +383,8 @@ SELECT table_record.relname,constraint_record.conname,constraint_record.contype,
 	}
 
 	digest := sha256.Sum256([]byte(inventory.String()))
-	// PostgreSQL 18 through migration 000055, including the private follow input shape.
-	if hex.EncodeToString(digest[:]) != "e259bb8d8208074191eef5bc82e16f6547bdbd03900e41dc0b83f2d489844040" {
+	// PostgreSQL 18 through migration 000057, including the nullable source sync interval constraint.
+	if hex.EncodeToString(digest[:]) != "1081e0cb6575b3732a04401a1e50a893367e045d8673e1d71e462fffdc724cdc" {
 		return fmt.Errorf("catalog constraint inventory or definition drifted (observed digest %x)", digest)
 	}
 	return nil

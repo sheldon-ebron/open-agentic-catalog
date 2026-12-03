@@ -84,3 +84,5 @@ Migration `000054_native_capability_projection.sql` adds generated private card 
 Migration `000055_personal_listing_follows.sql` extends the private library input constraint and adds owner/Listing uniqueness. Existing personal items and runtime grants are unchanged.
 
 Migration `000056_indexed_tag_length.sql` replaces the indexed observation projection trigger. Previously accepted tag values already fit, so the migration requires no data backfill or new grants.
+
+Migration `000057_source_sync_interval.sql` adds a nullable, range-checked source revision interval in nanoseconds. Retained revisions inherit without a backfill. Drain both runtimes and apply the migration and manifest v32 as the schema owner before restarting them.

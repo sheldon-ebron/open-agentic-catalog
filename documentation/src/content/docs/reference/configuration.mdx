@@ -42,7 +42,7 @@ Tenant settings are the exception to startup-only configuration. Open **Administ
 | Override | Inherited default | Accepted values | Effect |
 | --- | --- | --- | --- |
 | `automaticSourceSyncEnabled` | `true` | Boolean | False stops new automatic source sync admissions for this tenant. |
-| `automaticSourceSyncInterval` | `worker.sourceMaintenanceInterval`, normally `15m` | Go duration string from `1m` through `24h`; fractions are supported | Rechecks the next due time using existing anchors and jitter. |
+| `automaticSourceSyncInterval` | `worker.sourceMaintenanceInterval`, normally `15m` | Go duration string from `1m` through `24h`; fractions are supported | Controls inheriting sources. Rechecks the next due time using existing anchors and jitter. |
 | `newJobMaxAttempts` | `jobs.maxAttempts`, normally `5` | Integer from 1 through 20, including the first attempt | Applies to new default-budget source sync, ANS assessment and semantic reindex Jobs. |
 
 An omitted field inherits. Explicit false pauses; null is invalid. Saving replaces the complete overrides object. Send `{}` as `overrides` to reset all fields. To reset one field, omit it and preserve the others.
@@ -649,7 +649,7 @@ Healthy polling and maintenance cadence, durable Job attempts and scheduled due 
 
 ### Automatic source maintenance
 
-`worker.sourceMaintenanceInterval` controls automatic source admission cadence. It defaults to `15m`, accepts `1m` through `24h`, appears in the redacted configuration diagnostics, and supplies the API-reported fallback and worker admission cadence. API and worker-capable roles validate its bounds. `CATALOG_WORKER_SOURCE_MAINTENANCE_INTERVAL` supplies the same value to direct processes, Compose, or Helm. Admitted Jobs use the shared [durable Job retry policy](#durable-job-retry-policy). Changing the deployment default requires a coordinated rollout. A saved tenant interval takes precedence without restart; see [live tenant settings](#live-tenant-settings). No per-source cron expression is supported.
+`worker.sourceMaintenanceInterval` controls automatic source admission cadence. It defaults to `15m`, accepts `1m` through `24h`, appears in the redacted configuration diagnostics, and supplies the API-reported fallback and worker admission cadence. API and worker-capable roles validate its bounds. `CATALOG_WORKER_SOURCE_MAINTENANCE_INTERVAL` supplies the same value to direct processes, Compose, or Helm. Admitted Jobs use the shared [durable Job retry policy](#durable-job-retry-policy). Changing the deployment default requires a coordinated rollout. A saved tenant interval takes precedence without restart; see [live tenant settings](#live-tenant-settings). An explicit [source interval](../operations/federation.mdx#set-one-sources-automatic-sync-interval) overrides the effective tenant interval for that source.
 
 The interval is a minimum. It does not specify an exact execution time. PostgreSQL time, a deterministic source-and-revision jitter of less than ten percent, and the later of the latest successful complete synchronization or automatic admission marker determine when a source becomes due. A new eligible revision receives only its initial deterministic spread.
 

@@ -287,6 +287,8 @@ func TestSourcePreviewAndUpdateRollBackWhenAuditFails(t *testing.T) {
 		t.Run(name, func(t *testing.T) {
 			manager, store, _, evidence, source, input := newChangePreviewTest(t)
 			ctx := auditEvidenceContext()
+			interval := catalog.SourceSyncInterval(6 * time.Hour)
+			input.SyncInterval = &interval
 			if applying {
 				preview, err := manager.PreviewChange(ctx, source.ID, input)
 				if err != nil {
@@ -312,12 +314,15 @@ func TestSourcePreviewAndUpdateRollBackWhenAuditFails(t *testing.T) {
 				t.Fatal("failed audit changed retained previews")
 			}
 			assertUnchangedPreviewSource(t, store, source, evidence, beforeAudits)
+			if _, recorded := store.presentationGenerations[source.ID][source.Revision+1]; recorded || !store.revisionRecordedAt[source.ID].Equal(source.UpdatedAt) {
+				t.Fatal("failed audit retained source revision history")
+			}
 			// A transient audit outage must not leave a half-written command that
 			// prevents the same reviewed change from succeeding after recovery.
 			evidence.err = nil
 			if applying {
 				changed, err := manager.UpdateSource(ctx, source.ID, input, source.Revision)
-				if err != nil || changed.Revision != source.Revision+1 || changed.DisplayName != *input.DisplayName {
+				if err != nil || changed.Revision != source.Revision+1 || changed.DisplayName != *input.DisplayName || changed.SyncInterval != interval {
 					t.Fatalf("update could not recover: %#v, %v", changed, err)
 				}
 				if len(evidence.audit) != beforeAudits+1 || len(evidence.outbox) != 1 {
@@ -336,6 +341,139 @@ func TestSourcePreviewAndUpdateRollBackWhenAuditFails(t *testing.T) {
 				if err != nil || retained != preview {
 					t.Fatalf("recovered preview was not retained: %#v, %v", retained, err)
 				}
+			}
+		})
+	}
+}
+
+func TestReviewedSourceIntervalSetKeepClear(t *testing.T) {
+	manager, store, _, evidence, source, _ := newChangePreviewTest(t)
+	ctx := auditEvidenceContext()
+	apply := func(input PatchInput) Source {
+		t.Helper()
+		input.Intent = ChangeUpdate
+		p, err := manager.PreviewChange(ctx, source.ID, input)
+		if err != nil {
+			t.Fatal(err)
+		}
+		input.ChangePreviewDigest = p.Digest
+		input.Reason = "Reviewed source schedule"
+		result, err := manager.UpdateSource(ctx, source.ID, input, source.Revision)
+		if err != nil {
+			t.Fatal(err)
+		}
+		retained, err := store.GetSource(ctx, source.TenantID, source.ID)
+		if err != nil || retained.Revision != source.Revision+1 || result.SyncInterval != retained.SyncInterval {
+			t.Fatal("revision or retained cadence", retained, err)
+		}
+		return result
+	}
+	hour := catalog.SourceSyncInterval(time.Hour)
+	invalid := catalog.SourceSyncInterval(time.Minute - time.Nanosecond)
+	no := false
+	yes := true
+	for _, patch := range []PatchInput{{SyncInterval: &invalid}, {ResetSyncInterval: &no}, {SyncInterval: &hour, ResetSyncInterval: &yes}} {
+		patch.Intent = ChangeUpdate
+		if _, err := manager.PreviewChange(ctx, source.ID, patch); catalog.ErrorCodeOf(err) != catalog.CodeInvalidArgument {
+			t.Fatalf("invalid interval change accepted: %+v, %v", patch, err)
+		}
+	}
+	source = apply(PatchInput{SyncInterval: &hour})
+	if source.SyncInterval != hour {
+		t.Fatal("override missing")
+	}
+	if _, err := manager.PreviewChange(ctx, source.ID, PatchInput{Intent: ChangeUpdate, SyncInterval: &hour}); catalog.ErrorCodeOf(err) != catalog.CodeInvalidArgument {
+		t.Fatal("no-op accepted", err)
+	}
+	name := "Renamed peer"
+	source = apply(PatchInput{DisplayName: &name})
+	if source.SyncInterval != hour {
+		t.Fatal("unrelated change erased interval")
+	}
+	reset := true
+	source = apply(PatchInput{ResetSyncInterval: &reset})
+	if _, err := manager.PreviewChange(ctx, source.ID, PatchInput{Intent: ChangeUpdate, ResetSyncInterval: &reset}); catalog.ErrorCodeOf(err) != catalog.CodeInvalidArgument {
+		t.Fatal("already inherited interval was reset twice", err)
+	}
+	if source.SyncInterval != 0 || len(evidence.outbox) != 3 || len(evidence.audit) != 6 {
+		t.Fatal("reset or evidence count", source.SyncInterval, len(evidence.outbox), len(evidence.audit))
+	}
+	// Computed with the v0.1.2 configuration encoder and the same two names.
+	const original = "sha256:7f4273e6e596a610473eb4796f1f59523025ba8dc8165777403f1c29c0902214"
+	const renamed = "sha256:a1eefa549b5fcbab411371fb04e8ff722c11b7093146fee8e967d536cfe0fa94"
+	setFacts := auditFacts(t, evidence.audit[1])
+	renameFacts := auditFacts(t, evidence.audit[3])
+	clearFacts := auditFacts(t, evidence.audit[5])
+	if setFacts["beforeConfigurationDigest"] != original || clearFacts["afterConfigurationDigest"] != renamed {
+		t.Fatal("inherited configurations lost their released audit digests", setFacts, clearFacts)
+	}
+	pinned, _ := setFacts["afterConfigurationDigest"].(string)
+	renamedPinned, _ := renameFacts["afterConfigurationDigest"].(string)
+	if !validPolicyDigest(pinned) || !validPolicyDigest(renamedPinned) || pinned == original || renamedPinned == renamed || pinned == renamedPinned ||
+		renameFacts["beforeConfigurationDigest"] != pinned || clearFacts["beforeConfigurationDigest"] != renamedPinned {
+		t.Fatal("audit digests did not bind the override across reviewed revisions", setFacts, renameFacts, clearFacts)
+	}
+}
+
+func TestReviewedIntervalChangeDuringSync(t *testing.T) {
+	for _, tc := range []struct {
+		name     string
+		state    SnapshotState
+		delay    time.Duration
+		conflict bool
+	}{
+		{"completed at the same instant", SnapshotComplete, 0, false},
+		{"failed at the same instant", SnapshotFailed, 0, true},
+		{"completed after command preparation", SnapshotComplete, time.Second, true},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			manager, store, _, evidence, source, _ := newChangePreviewTest(t)
+			ctx := auditEvidenceContext()
+			hour := catalog.SourceSyncInterval(time.Hour)
+			input := PatchInput{Intent: ChangeUpdate, SyncInterval: &hour, Reason: "Reviewed partner interval"}
+			preview, err := manager.PreviewChange(ctx, source.ID, input)
+			if err != nil {
+				t.Fatal(err)
+			}
+			input.ChangePreviewDigest = preview.Digest
+			completed := source.UpdatedAt.Add(tc.delay)
+			snapshot := Snapshot{ID: "00000000-0000-7000-8000-000000000910", TenantID: source.TenantID, SourceID: source.ID, SourceRevision: source.Revision, State: tc.state, EnumerationComplete: tc.state == SnapshotComplete, StartedAt: source.UpdatedAt, CompletedAt: &completed}
+			worker := source
+			worker.LastSyncAt, worker.UpdatedAt = &completed, completed
+			if tc.state == SnapshotComplete {
+				worker.LastCompleteSnapshotID = snapshot.ID
+			} else {
+				worker.Status, worker.LastError = SourceError, "Source sync failed."
+			}
+			manager.store = &observationChangeAtCommitStore{Store: store, beforeCommit: func() {
+				if _, _, err := store.CommitSync(t.Context(), snapshot, nil, worker, source.Revision); err != nil {
+					t.Fatal(err)
+				}
+			}}
+			audits := len(evidence.audit)
+			result, err := manager.UpdateSource(ctx, source.ID, input, source.Revision)
+			if tc.conflict {
+				if catalog.ErrorCodeOf(err) != catalog.CodePreconditionFailed {
+					t.Fatalf("stale command returned %v", err)
+				}
+				assertUnchangedPreviewSource(t, store, worker, evidence, audits)
+				manager.store = store
+				result, err = manager.UpdateSource(ctx, source.ID, input, source.Revision)
+			}
+			if err != nil {
+				t.Fatal(err)
+			}
+			retained, err := store.GetSource(ctx, source.TenantID, source.ID)
+			if err != nil {
+				t.Fatal(err)
+			}
+			for _, got := range []Source{result, retained} {
+				if got.Revision != source.Revision+1 || got.SyncInterval != hour || got.Status != worker.Status || got.LastError != worker.LastError || got.LastCompleteSnapshotID != worker.LastCompleteSnapshotID || got.LastSyncAt == nil || !got.LastSyncAt.Equal(completed) || got.UpdatedAt.Before(completed) {
+					t.Fatalf("reviewed change lost concurrent sync result: revision=%d interval=%s status=%s error=%q snapshot=%q lastSync=%v updatedAt=%v", got.Revision, time.Duration(got.SyncInterval), got.Status, got.LastError, got.LastCompleteSnapshotID, got.LastSyncAt, got.UpdatedAt)
+				}
+			}
+			if len(evidence.audit) != audits+1 || len(evidence.outbox) != 1 {
+				t.Fatal("expected exactly one applied revision and notification")
 			}
 		})
 	}

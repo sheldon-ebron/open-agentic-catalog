@@ -20,7 +20,7 @@ import (
 // read-only, feedback remains API-only and vectors cannot be rewritten. Outbox
 // causal context stays worker-readable; notification-counter writes remain
 // confined to fixed owner-authorized triggers, never runtime DML or EXECUTE.
-const runtimePrivilegeManifestVersion = 31
+const runtimePrivilegeManifestVersion = 32
 
 // RuntimePrivilegeManifestVersion identifies the exact role grant contract
 // embedded in this binary for bounded operator diagnostics.
@@ -164,7 +164,7 @@ var catalogTableColumns = map[string][]string{
 	"evidence_sets":                  {"id", "tenant_id", "subject_digest", "digest", "state", "findings", "validation_profile", "policy_version", "rights", "trust", "created_at", "external_retrievals"},
 	"federation_source_audiences":    {"tenant_id", "source_id", "source_revision", "discovery_host", "audience"},
 	"federation_source_referrals":    {"tenant_id", "source_id", "source_revision", "target_source_id"},
-	"federation_source_revisions":    {"tenant_id", "source_id", "revision", "retrieval_mode", "policy_id", "policy_revision", "policy_digest", "credential_revision", "configuration_digest", "configuration", "recorded_at", "update_mode", "registry_list_url", "inspection_id"},
+	"federation_source_revisions":    {"tenant_id", "source_id", "revision", "retrieval_mode", "policy_id", "policy_revision", "policy_digest", "credential_revision", "configuration_digest", "configuration", "recorded_at", "update_mode", "registry_list_url", "inspection_id", "sync_interval_ns"},
 	"federation_sources":             {"id", "tenant_id", "display_name", "source_type", "endpoint", "status", "revision", "configuration", "last_complete_snapshot_id", "last_sync_at", "created_by", "created_at", "updated_at", "last_error"},
 	"idempotency_keys":               {"tenant_id", "actor", "route", "idempotency_key", "request_digest", "expires_at", "created_at", "reservation_id", "protocol_version", "authorization_digest", "execution_token", "started_at", "completed_at", "atomic_response_status", "atomic_response_headers", "atomic_response_body", "released_at", "repair_reason", "replay_authorization"},
 	"jobs":                           {"id", "tenant_id", "kind", "actor", "parent_job_id", "payload_version", "payload", "state", "priority", "progress", "not_before", "attempt", "attempt_limit", "lease_owner", "lease_expires_at", "cancellation_requested", "deduplication_key", "result", "safe_error", "failure_class", "created_at", "updated_at", "cleanup_after", "causal_trace"},
@@ -315,7 +315,7 @@ func apiPrivilegeManifest() runtimePrivilegeManifest {
 		manifest.tables[table] = privilege
 	}
 	for table, columns := range map[string][]string{
-		"federation_source_revisions": columnsExcept(catalogTableColumns["federation_source_revisions"], "inspection_id"),
+		"federation_source_revisions": columnsExcept(catalogTableColumns["federation_source_revisions"], "inspection_id", "sync_interval_ns"),
 		"jobs":                        columnsExcept(catalogTableColumns["jobs"], "cleanup_after"),
 		"webhook_deliveries":          columnsExcept(catalogTableColumns["webhook_deliveries"], "cleanup_after"),
 		"outbox_events":               {"tenant_id", "is_internal", "published_at"},
@@ -369,7 +369,7 @@ func apiPrivilegeManifest() runtimePrivilegeManifest {
 	setUpdate("source_artwork_heads", "revision", "current_revision_id")
 	setInsert("source_inspections", "id", "tenant_id", "document", "expires_at", "created_at")
 	setInsert("source_change_previews", "id", "tenant_id", "source_id", "digest", "document", "expires_at", "created_at")
-	setInsert("federation_source_revisions", "tenant_id", "source_id", "revision", "retrieval_mode", "update_mode", "registry_list_url", "policy_id", "policy_revision", "policy_digest", "credential_revision", "configuration_digest", "configuration", "recorded_at", "inspection_id")
+	setInsert("federation_source_revisions", "tenant_id", "source_id", "revision", "retrieval_mode", "update_mode", "registry_list_url", "policy_id", "policy_revision", "policy_digest", "credential_revision", "configuration_digest", "configuration", "recorded_at", "inspection_id", "sync_interval_ns")
 	setInsert("federation_source_audiences", "tenant_id", "source_id", "source_revision", "discovery_host", "audience")
 	setInsert("federation_source_referrals", "tenant_id", "source_id", "source_revision", "target_source_id")
 	setInsert("publication_snapshots", "id", "tenant_id", "host", "document_family", "profile_id", "generation", "state", "etag", "document", "created_at", "activated_at")

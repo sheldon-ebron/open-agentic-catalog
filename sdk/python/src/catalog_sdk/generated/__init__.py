@@ -213,6 +213,7 @@ __all__ = [
     "FederationSource",
     "FederationSourceInspection",
     "FederationSourcePage",
+    "FederationSourceRead",
     "FederationTestResult",
     "Feedback",
     "FeedbackCategory",
@@ -943,6 +944,9 @@ from catalog_sdk.generated.models.federation_source_inspection import (
 )
 from catalog_sdk.generated.models.federation_source_page import (
     FederationSourcePage as FederationSourcePage,
+)
+from catalog_sdk.generated.models.federation_source_read import (
+    FederationSourceRead as FederationSourceRead,
 )
 from catalog_sdk.generated.models.federation_test_result import (
     FederationTestResult as FederationTestResult,

@@ -168,9 +168,10 @@ func (p *PostgresFederationStore) UpdateSource(ctx context.Context, source feder
 				return federation.Source{}, catalog.E(catalog.CodePreconditionFailed, "source observations changed after the consequence preview")
 			}
 		}
-		source.LastCompleteSnapshotID = current.LastCompleteSnapshotID
-		source.LastSyncAt = current.LastSyncAt
-		source.LastError = current.LastError
+		if !federation.PreserveSyncState(&source, current, evidence) {
+			deferredPrecondition = catalog.E(catalog.CodePreconditionFailed, "source synchronization state changed during the update")
+			return federation.Source{}, nil
+		}
 		configuration, err := marshalFederationSourceConfiguration(source)
 		if err != nil {
 			return federation.Source{}, catalog.Wrap(catalog.CodeInternal, "encode federation source", err)
@@ -288,10 +289,10 @@ func saveFederationSourceRevision(ctx context.Context, tx pgx.Tx, source federat
 	_, err := tx.Exec(ctx, `
     INSERT INTO federation_source_revisions(
       tenant_id,source_id,revision,retrieval_mode,update_mode,registry_list_url,policy_id,policy_revision,policy_digest,credential_revision,
-      configuration_digest,configuration,recorded_at,inspection_id
-    ) VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,'sha256:' || encode(digest($11::jsonb::text,'sha256'),'hex'),$11,$12,nullif($13,'')::uuid)`,
+      configuration_digest,configuration,recorded_at,inspection_id,sync_interval_ns
+    ) VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,'sha256:' || encode(digest($11::jsonb::text,'sha256'),'hex'),$11,$12,nullif($13,'')::uuid,nullif($14::bigint,0))`,
 		source.TenantID, source.ID, source.Revision, retrievalMode, updateMode, source.RegistryListURL, source.PolicyID, source.PolicyRevision,
-		source.PolicyDigest, source.CredentialRevision, configuration, recordedAt, source.InspectionID)
+		source.PolicyDigest, source.CredentialRevision, configuration, recordedAt, source.InspectionID, int64(source.SyncInterval))
 	if err != nil {
 		return translateError("save immutable federation source revision", err)
 	}

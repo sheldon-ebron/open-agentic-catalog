@@ -2195,6 +2195,72 @@ func (e FederationSourceInspectionSourceType) Valid() bool {
 	}
 }
 
+// Defines values for FederationSourceReadStatus.
+const (
+	FederationSourceReadStatusActive  FederationSourceReadStatus = "active"
+	FederationSourceReadStatusError   FederationSourceReadStatus = "error"
+	FederationSourceReadStatusPaused  FederationSourceReadStatus = "paused"
+	FederationSourceReadStatusRemoved FederationSourceReadStatus = "removed"
+)
+
+// Valid indicates whether the value is a known member of the FederationSourceReadStatus enum.
+func (e FederationSourceReadStatus) Valid() bool {
+	switch e {
+	case FederationSourceReadStatusActive:
+		return true
+	case FederationSourceReadStatusError:
+		return true
+	case FederationSourceReadStatusPaused:
+		return true
+	case FederationSourceReadStatusRemoved:
+		return true
+	default:
+		return false
+	}
+}
+
+// Defines values for FederationSourceReadType.
+const (
+	FederationSourceReadTypeAiCatalog   FederationSourceReadType = "ai_catalog"
+	FederationSourceReadTypeArdManifest FederationSourceReadType = "ard_manifest"
+	FederationSourceReadTypeArdRegistry FederationSourceReadType = "ard_registry"
+	FederationSourceReadTypeHybrid      FederationSourceReadType = "hybrid"
+)
+
+// Valid indicates whether the value is a known member of the FederationSourceReadType enum.
+func (e FederationSourceReadType) Valid() bool {
+	switch e {
+	case FederationSourceReadTypeAiCatalog:
+		return true
+	case FederationSourceReadTypeArdManifest:
+		return true
+	case FederationSourceReadTypeArdRegistry:
+		return true
+	case FederationSourceReadTypeHybrid:
+		return true
+	default:
+		return false
+	}
+}
+
+// Defines values for FederationSourceReadUpdateMode.
+const (
+	FederationSourceReadUpdateModeAutomatic    FederationSourceReadUpdateMode = "automatic"
+	FederationSourceReadUpdateModeManualReview FederationSourceReadUpdateMode = "manual_review"
+)
+
+// Valid indicates whether the value is a known member of the FederationSourceReadUpdateMode enum.
+func (e FederationSourceReadUpdateMode) Valid() bool {
+	switch e {
+	case FederationSourceReadUpdateModeAutomatic:
+		return true
+	case FederationSourceReadUpdateModeManualReview:
+		return true
+	default:
+		return false
+	}
+}
+
 // Defines values for FederationTestResultStatus.
 const (
 	FederationTestResultStatusFailed    FederationTestResultStatus = "failed"
@@ -3281,6 +3347,21 @@ func (e PreviewSourceChangeIntent) Valid() bool {
 	case PreviewSourceChangeIntentRemove:
 		return true
 	case PreviewSourceChangeIntentUpdate:
+		return true
+	default:
+		return false
+	}
+}
+
+// Defines values for PreviewSourceChangeResetSyncInterval.
+const (
+	PreviewSourceChangeResetSyncIntervalTrue PreviewSourceChangeResetSyncInterval = true
+)
+
+// Valid indicates whether the value is a known member of the PreviewSourceChangeResetSyncInterval enum.
+func (e PreviewSourceChangeResetSyncInterval) Valid() bool {
+	switch e {
+	case PreviewSourceChangeResetSyncIntervalTrue:
 		return true
 	default:
 		return false
@@ -4664,6 +4745,21 @@ func (e TrustSummaryState) Valid() bool {
 	case TrustSummaryStateUnverified:
 		return true
 	case TrustSummaryStateVerified:
+		return true
+	default:
+		return false
+	}
+}
+
+// Defines values for UpdateSourceResetSyncInterval.
+const (
+	UpdateSourceResetSyncIntervalTrue UpdateSourceResetSyncInterval = true
+)
+
+// Valid indicates whether the value is a known member of the UpdateSourceResetSyncInterval enum.
+func (e UpdateSourceResetSyncInterval) Valid() bool {
+	switch e {
+	case UpdateSourceResetSyncIntervalTrue:
 		return true
 	default:
 		return false
@@ -7310,6 +7406,9 @@ type ConnectSource struct {
 	RetrievalMode *RetrievalMode `json:"retrievalMode,omitempty"`
 	Scope         SourceScope    `json:"scope"`
 
+	// SyncInterval Go duration between 1m and 24h inclusive. Reads use canonical Go duration strings such as 1h0m0s.
+	SyncInterval *SourceSyncInterval `json:"syncInterval,omitempty"`
+
 	// TrustVerificationPolicy Named operator ANS policy; empty clears selection. Inert when verification is disabled.
 	TrustVerificationPolicy *string                  `json:"trustVerificationPolicy,omitempty"`
 	UpdateMode              *ConnectSourceUpdateMode `json:"updateMode,omitempty"`
@@ -7735,9 +7834,72 @@ type FederationSourceInspectionSourceType string
 
 // FederationSourcePage defines model for FederationSourcePage.
 type FederationSourcePage struct {
-	Items      []FederationSource `json:"items"`
-	NextCursor *string            `json:"nextCursor,omitempty"`
+	Items      []FederationSourceRead `json:"items"`
+	NextCursor *string                `json:"nextCursor,omitempty"`
 }
+
+// FederationSourceRead Source detail or directory entry. Both interval fields are omitted for default reads. The expanded view always includes the effective interval and includes the override only when saved.
+type FederationSourceRead struct {
+	// ArtworkEnabled Explicit opt-in to source-provided artwork and native icons; image origin policy still applies.
+	ArtworkEnabled *bool     `json:"artworkEnabled,omitempty"`
+	CreatedAt      time.Time `json:"createdAt"`
+	CreatedBy      string    `json:"createdBy"`
+
+	// CredentialBinding Opaque deployment-resolved reference. It is not a credential value.
+	CredentialBinding    *CredentialBindingReference `json:"credentialBinding,omitempty"`
+	CredentialRevision   *string                     `json:"credentialRevision,omitempty"`
+	DiscoveryAssignments *[]DiscoveryAssignment      `json:"discoveryAssignments,omitempty"`
+	DisplayName          string                      `json:"displayName"`
+
+	// EffectiveSyncInterval Go duration between 1m and 24h inclusive. Reads use canonical Go duration strings such as 1h0m0s.
+	EffectiveSyncInterval  *SourceSyncInterval `json:"effectiveSyncInterval,omitempty"`
+	Endpoint               string              `json:"endpoint"`
+	Id                     UUID                `json:"id"`
+	LastCompleteSnapshotId *UUID               `json:"lastCompleteSnapshotId,omitempty"`
+	LastError              *string             `json:"lastError,omitempty"`
+	LastSyncAt             *time.Time          `json:"lastSyncAt,omitempty"`
+
+	// LatestCompletedSync Directory-only scalar projection of the latest completed current-revision indexed attempt. Absent for live-only or unsynchronized configurations. Not configuration, last complete membership or a freshness guarantee.
+	LatestCompletedSync *SourceSyncAttempt       `json:"latestCompletedSync,omitempty"`
+	Live                LivePolicy               `json:"live"`
+	Nesting             NestingPolicy            `json:"nesting"`
+	NetworkProfile      *NetworkProfileReference `json:"networkProfile,omitempty"`
+	PolicyDigest        string                   `json:"policyDigest"`
+	PolicyId            string                   `json:"policyId"`
+	PolicyRevision      int64                    `json:"policyRevision"`
+
+	// PresentationGeneration Source presentation authority generation; replacement authority starts a new generation.
+	PresentationGeneration *int64         `json:"presentationGeneration,omitempty"`
+	ProfileId              string         `json:"profileId"`
+	Referrals              ReferralPolicy `json:"referrals"`
+	RegistryListUrl        *string        `json:"registryListUrl,omitempty"`
+	RegistrySearchUrl      *string        `json:"registrySearchUrl,omitempty"`
+
+	// RetrievalMode Indexed sources contribute durable observations, live sources are queried during discovery, and hybrid sources do both.
+	RetrievalMode RetrievalMode              `json:"retrievalMode"`
+	Revision      int64                      `json:"revision"`
+	Scope         SourceScope                `json:"scope"`
+	Status        FederationSourceReadStatus `json:"status"`
+
+	// SyncInterval Go duration between 1m and 24h inclusive. Reads use canonical Go duration strings such as 1h0m0s.
+	SyncInterval *SourceSyncInterval `json:"syncInterval,omitempty"`
+	TenantId     UUID                `json:"tenantId"`
+
+	// TrustVerificationPolicy Named operator ANS policy; empty clears selection. Inert when verification is disabled.
+	TrustVerificationPolicy *string                        `json:"trustVerificationPolicy,omitempty"`
+	Type                    FederationSourceReadType       `json:"type"`
+	UpdateMode              FederationSourceReadUpdateMode `json:"updateMode"`
+	UpdatedAt               time.Time                      `json:"updatedAt"`
+}
+
+// FederationSourceReadStatus defines model for FederationSourceRead.Status.
+type FederationSourceReadStatus string
+
+// FederationSourceReadType defines model for FederationSourceRead.Type.
+type FederationSourceReadType string
+
+// FederationSourceReadUpdateMode defines model for FederationSourceRead.UpdateMode.
+type FederationSourceReadUpdateMode string
 
 // FederationTestResult defines model for FederationTestResult.
 type FederationTestResult struct {
@@ -8869,9 +9031,15 @@ type PreviewSourceChange struct {
 	NetworkProfile *NetworkProfilePatchReference `json:"networkProfile,omitempty"`
 	Referrals      *ReferralPolicy               `json:"referrals,omitempty"`
 
+	// ResetSyncInterval Clear the override on a reviewed update. Mutually exclusive with syncInterval.
+	ResetSyncInterval *PreviewSourceChangeResetSyncInterval `json:"resetSyncInterval,omitempty"`
+
 	// RetrievalMode Indexed sources contribute durable observations, live sources are queried during discovery, and hybrid sources do both.
 	RetrievalMode *RetrievalMode `json:"retrievalMode,omitempty"`
 	Scope         *SourceScope   `json:"scope,omitempty"`
+
+	// SyncInterval Go duration between 1m and 24h inclusive. Reads use canonical Go duration strings such as 1h0m0s.
+	SyncInterval *SourceSyncInterval `json:"syncInterval,omitempty"`
 
 	// TrustVerificationPolicy Named operator ANS policy; empty clears selection. Inert when verification is disabled.
 	TrustVerificationPolicy *string                        `json:"trustVerificationPolicy,omitempty"`
@@ -8880,6 +9048,9 @@ type PreviewSourceChange struct {
 
 // PreviewSourceChangeIntent defines model for PreviewSourceChange.Intent.
 type PreviewSourceChangeIntent string
+
+// PreviewSourceChangeResetSyncInterval Clear the override on a reviewed update. Mutually exclusive with syncInterval.
+type PreviewSourceChangeResetSyncInterval bool
 
 // PreviewSourceChangeUpdateMode defines model for PreviewSourceChange.UpdateMode.
 type PreviewSourceChangeUpdateMode string
@@ -9964,6 +10135,9 @@ type SourceSyncAttempt struct {
 // SourceSyncAttemptState defines model for SourceSyncAttempt.State.
 type SourceSyncAttemptState string
 
+// SourceSyncInterval Go duration between 1m and 24h inclusive. Reads use canonical Go duration strings such as 1h0m0s.
+type SourceSyncInterval = string
+
 // SourceSyncProblem defines model for SourceSyncProblem.
 type SourceSyncProblem struct {
 	DisplayName  string       `json:"displayName"`
@@ -10180,14 +10354,23 @@ type UpdateSource struct {
 	Reason         string                        `json:"reason"`
 	Referrals      *ReferralPolicy               `json:"referrals,omitempty"`
 
+	// ResetSyncInterval Clear the override on a reviewed update. Mutually exclusive with syncInterval.
+	ResetSyncInterval *UpdateSourceResetSyncInterval `json:"resetSyncInterval,omitempty"`
+
 	// RetrievalMode Indexed sources contribute durable observations, live sources are queried during discovery, and hybrid sources do both.
 	RetrievalMode *RetrievalMode `json:"retrievalMode,omitempty"`
 	Scope         *SourceScope   `json:"scope,omitempty"`
+
+	// SyncInterval Go duration between 1m and 24h inclusive. Reads use canonical Go duration strings such as 1h0m0s.
+	SyncInterval *SourceSyncInterval `json:"syncInterval,omitempty"`
 
 	// TrustVerificationPolicy Named operator ANS policy; empty clears selection. Inert when verification is disabled.
 	TrustVerificationPolicy *string                 `json:"trustVerificationPolicy,omitempty"`
 	UpdateMode              *UpdateSourceUpdateMode `json:"updateMode,omitempty"`
 }
+
+// UpdateSourceResetSyncInterval Clear the override on a reviewed update. Mutually exclusive with syncInterval.
+type UpdateSourceResetSyncInterval bool
 
 // UpdateSourceUpdateMode defines model for UpdateSource.UpdateMode.
 type UpdateSourceUpdateMode string
@@ -10469,6 +10652,9 @@ type IfModifiedSince = string
 // IfNoneMatch defines model for IfNoneMatch.
 type IfNoneMatch = string
 
+// IncludeSyncInterval defines model for IncludeSyncInterval.
+type IncludeSyncInterval = bool
+
 // InspectionId defines model for InspectionId.
 type InspectionId = UUID
 
@@ -10583,8 +10769,8 @@ type FederationSnapshotResponse = FederationSnapshot
 // FederationSnapshotPageResponse defines model for FederationSnapshotPage.
 type FederationSnapshotPageResponse = FederationSnapshotPage
 
-// FederationSourceResponse defines model for FederationSource.
-type FederationSourceResponse = FederationSource
+// FederationSourceResponse Source detail or directory entry. Both interval fields are omitted for default reads. The expanded view always includes the effective interval and includes the override only when saved.
+type FederationSourceResponse = FederationSourceRead
 
 // FederationSourceCreated defines model for FederationSourceCreated.
 type FederationSourceCreated = FederationSource
@@ -11255,6 +11441,9 @@ type InspectFederationSourceParams struct {
 
 // ListFederationSourcesParams defines parameters for ListFederationSources.
 type ListFederationSourcesParams struct {
+	// IncludeSyncInterval Pass true to include the effective interval and any explicit override. Omit or pass false for the original representation. A directory cursor retains its selected view.
+	IncludeSyncInterval *IncludeSyncInterval `form:"includeSyncInterval,omitempty" json:"includeSyncInterval,omitempty"`
+
 	// Limit Maximum items in one page. Follow nextCursor with the same page size and filters to continue.
 	Limit *Limit `form:"limit,omitempty" json:"limit,omitempty"`
 
@@ -11281,6 +11470,12 @@ type ListFederationSourcesParamsStatus string
 type ConnectFederationSourceParams struct {
 	// IdempotencyKey Scopes one mutating command to its authenticated tenant, actor, route, request, and current authorization. An identical completed retry returns the retained response with Idempotency-Replayed, while an active or interrupted pending command fails closed with Retry-After. A response completed by the current command protocol has a fixed 24-hour replay window measured from the original reservation. After that window the key may be reclaimed or reused as a new command. Pending reservations do not become safe to discard merely because that window elapsed.
 	IdempotencyKey IdempotencyKey `json:"Idempotency-Key"`
+}
+
+// GetFederationSourceParams defines parameters for GetFederationSource.
+type GetFederationSourceParams struct {
+	// IncludeSyncInterval Pass true to include the effective interval and any explicit override. Omit or pass false for the original representation. A directory cursor retains its selected view.
+	IncludeSyncInterval *IncludeSyncInterval `form:"includeSyncInterval,omitempty" json:"includeSyncInterval,omitempty"`
 }
 
 // UpdateFederationSourceParams defines parameters for UpdateFederationSource.
@@ -18655,10 +18850,10 @@ type ClientInterface interface {
 
 	// GetFederationSource Get a federation source
 	//
-	// Returns the source's reviewed configuration and current ETag without exposing its credential values.
+	// Returns the reviewed configuration. The default response supplies the source revision ETag for updates. The expanded interval view omits that ETag because the tenant default can change independently.
 	//
 	// Corresponds with GET /api/v1/federation/sources/{sourceId} (the `GetFederationSource` operationId).
-	GetFederationSource(ctx context.Context, sourceId SourceId, reqEditors ...RequestEditorFn) (*http.Response, error)
+	GetFederationSource(ctx context.Context, sourceId SourceId, params *GetFederationSourceParams, reqEditors ...RequestEditorFn) (*http.Response, error)
 
 	// UpdateFederationSourceWithBody Update a federation source
 	//
@@ -22133,11 +22328,11 @@ func (c *Client) ConnectFederationSource(ctx context.Context, params *ConnectFed
 
 // GetFederationSource Get a federation source
 //
-// Returns the source's reviewed configuration and current ETag without exposing its credential values.
+// Returns the reviewed configuration. The default response supplies the source revision ETag for updates. The expanded interval view omits that ETag because the tenant default can change independently.
 //
 // Corresponds with GET /api/v1/federation/sources/{sourceId} (the `GetFederationSource` operationId).
-func (c *Client) GetFederationSource(ctx context.Context, sourceId SourceId, reqEditors ...RequestEditorFn) (*http.Response, error) {
-	req, err := NewGetFederationSourceRequest(c.Server, sourceId)
+func (c *Client) GetFederationSource(ctx context.Context, sourceId SourceId, params *GetFederationSourceParams, reqEditors ...RequestEditorFn) (*http.Response, error) {
+	req, err := NewGetFederationSourceRequest(c.Server, sourceId, params)
 	if err != nil {
 		return nil, safeError(err)
 	}
@@ -29809,6 +30004,18 @@ func NewListFederationSourcesRequest(server string, params *ListFederationSource
 		// per the OpenAPI spec (e.g. "color=blue,black,brown").
 		var rawQueryFragments []string
 
+		if params.IncludeSyncInterval != nil {
+
+			if queryFrag, err := runtime.StyleParamWithOptions("form", true, "includeSyncInterval", *params.IncludeSyncInterval, runtime.StyleParamOptions{ParamLocation: runtime.ParamLocationQuery, Type: "boolean", Format: ""}); err != nil {
+				return nil, safeError(err)
+			} else {
+				for _, qp := range strings.Split(queryFrag, "&") {
+					rawQueryFragments = append(rawQueryFragments, qp)
+				}
+			}
+
+		}
+
 		if params.Limit != nil {
 
 			if queryFrag, err := runtime.StyleParamWithOptions("form", true, "limit", *params.Limit, runtime.StyleParamOptions{ParamLocation: runtime.ParamLocationQuery, Type: "integer", Format: ""}); err != nil {
@@ -29937,7 +30144,7 @@ func NewConnectFederationSourceRequestWithBody(server string, params *ConnectFed
 }
 
 // NewGetFederationSourceRequest constructs an http.Request for the GetFederationSource method
-func NewGetFederationSourceRequest(server string, sourceId SourceId) (*http.Request, error) {
+func NewGetFederationSourceRequest(server string, sourceId SourceId, params *GetFederationSourceParams) (*http.Request, error) {
 	var err error
 
 	var pathParam0 string
@@ -29960,6 +30167,33 @@ func NewGetFederationSourceRequest(server string, sourceId SourceId) (*http.Requ
 	queryURL, err := serverURL.Parse(operationPath)
 	if err != nil {
 		return nil, safeError(err)
+	}
+
+	if params != nil {
+		// queryValues collects non-styled parameters (passthrough, JSON)
+		// that are safe to round-trip through url.Values.Encode().
+		queryValues := queryURL.Query()
+		// rawQueryFragments collects pre-encoded query fragments from
+		// styled parameters, preserving literal commas as delimiters
+		// per the OpenAPI spec (e.g. "color=blue,black,brown").
+		var rawQueryFragments []string
+
+		if params.IncludeSyncInterval != nil {
+
+			if queryFrag, err := runtime.StyleParamWithOptions("form", true, "includeSyncInterval", *params.IncludeSyncInterval, runtime.StyleParamOptions{ParamLocation: runtime.ParamLocationQuery, Type: "boolean", Format: ""}); err != nil {
+				return nil, safeError(err)
+			} else {
+				for _, qp := range strings.Split(queryFrag, "&") {
+					rawQueryFragments = append(rawQueryFragments, qp)
+				}
+			}
+
+		}
+
+		if encoded := queryValues.Encode(); encoded != "" {
+			rawQueryFragments = append(rawQueryFragments, encoded)
+		}
+		queryURL.RawQuery = strings.Join(rawQueryFragments, "&")
 	}
 
 	req, err := http.NewRequest(http.MethodGet, queryURL.String(), nil)
@@ -40044,12 +40278,12 @@ type ClientWithResponsesInterface interface {
 
 	// GetFederationSourceWithResponse Get a federation source
 	//
-	// Returns the source's reviewed configuration and current ETag without exposing its credential values.
+	// Returns the reviewed configuration. The default response supplies the source revision ETag for updates. The expanded interval view omits that ETag because the tenant default can change independently.
 	//
 	// Returns a wrapper object for the known response body format(s).
 	//
 	// Corresponds with GET /api/v1/federation/sources/{sourceId} (the `GetFederationSource` operationId).
-	GetFederationSourceWithResponse(ctx context.Context, sourceId SourceId, reqEditors ...RequestEditorFn) (*GetFederationSourceResponse, error)
+	GetFederationSourceWithResponse(ctx context.Context, sourceId SourceId, params *GetFederationSourceParams, reqEditors ...RequestEditorFn) (*GetFederationSourceResponse, error)
 
 	// UpdateFederationSourceWithBodyWithResponse Update a federation source
 	//
@@ -58651,13 +58885,13 @@ func (c *ClientWithResponses) ConnectFederationSourceWithResponse(ctx context.Co
 
 // GetFederationSourceWithResponse Get a federation source
 //
-// Returns the source's reviewed configuration and current ETag without exposing its credential values.
+// Returns the reviewed configuration. The default response supplies the source revision ETag for updates. The expanded interval view omits that ETag because the tenant default can change independently.
 //
 // Returns a wrapper object for the known response body format(s).
 //
 // Corresponds with GET /api/v1/federation/sources/{sourceId} (the `GetFederationSource` operationId).
-func (c *ClientWithResponses) GetFederationSourceWithResponse(ctx context.Context, sourceId SourceId, reqEditors ...RequestEditorFn) (*GetFederationSourceResponse, error) {
-	rsp, err := c.GetFederationSource(ctx, sourceId, reqEditors...)
+func (c *ClientWithResponses) GetFederationSourceWithResponse(ctx context.Context, sourceId SourceId, params *GetFederationSourceParams, reqEditors ...RequestEditorFn) (*GetFederationSourceResponse, error) {
+	rsp, err := c.GetFederationSource(ctx, sourceId, params, reqEditors...)
 	if err != nil {
 		return nil, safeError(err)
 	}

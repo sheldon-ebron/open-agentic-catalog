@@ -127,6 +127,16 @@ type Source struct {
 	// InspectionID identifies the inspection consumed by this revision write. It
 	// is transient persistence metadata, not current source state or API data.
 	InspectionID string `json:"-"`
+
+	SyncInterval catalog.SourceSyncInterval `json:"syncInterval,omitempty"`
+}
+
+// EffectiveSyncInterval resolves the reviewed source override against the tenant policy.
+func (s Source) EffectiveSyncInterval(inherited catalog.SourceSyncInterval) catalog.SourceSyncInterval {
+	if s.SyncInterval != 0 {
+		return s.SyncInterval
+	}
+	return inherited
 }
 
 type Inspection struct {
@@ -440,6 +450,8 @@ type ConnectInput struct {
 	CredentialBinding       string                `json:"credentialBinding,omitempty"`
 	NetworkProfile          string                `json:"networkProfile,omitempty"`
 	Reason                  string                `json:"reason"`
+
+	SyncInterval catalog.SourceSyncInterval `json:"syncInterval,omitempty"`
 }
 
 type ChangeIntent string
@@ -466,6 +478,9 @@ type PatchInput struct {
 	ChangePreviewDigest     string                 `json:"changePreviewDigest,omitempty"`
 	Intent                  ChangeIntent           `json:"intent,omitempty"`
 	Reason                  string                 `json:"reason,omitempty"`
+
+	SyncInterval      *catalog.SourceSyncInterval `json:"syncInterval,omitempty"`
+	ResetSyncInterval *bool                       `json:"resetSyncInterval,omitempty"`
 }
 
 type ChangePreview struct {

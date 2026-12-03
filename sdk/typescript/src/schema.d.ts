@@ -3129,7 +3129,7 @@ export interface paths {
         };
         /**
          * Get a federation source
-         * @description Returns the source's reviewed configuration and current ETag without exposing its credential values.
+         * @description Returns the reviewed configuration. The default response supplies the source revision ETag for updates. The expanded interval view omits that ETag because the tenant default can change independently.
          */
         get: operations["getFederationSource"];
         put?: never;
@@ -3946,6 +3946,8 @@ export interface paths {
 export type webhooks = Record<string, never>;
 export interface components {
     schemas: {
+        /** @description Go duration between 1m and 24h inclusive. Reads use canonical Go duration strings such as 1h0m0s. */
+        SourceSyncInterval: string;
         SharedCollection: {
             id: components["schemas"]["UUID"];
             namespaceId: components["schemas"]["UUID"];
@@ -6958,6 +6960,62 @@ export interface components {
             /** Format: date-time */
             updatedAt: string;
         };
+        /** @description Source detail or directory entry. Both interval fields are omitted for default reads. The expanded view always includes the effective interval and includes the override only when saved. */
+        FederationSourceRead: {
+            syncInterval?: components["schemas"]["SourceSyncInterval"];
+            effectiveSyncInterval?: components["schemas"]["SourceSyncInterval"];
+            /** @description Directory-only scalar projection of the latest completed current-revision indexed attempt. Absent for live-only or unsynchronized configurations. Not configuration, last complete membership or a freshness guarantee. */
+            readonly latestCompletedSync?: components["schemas"]["SourceSyncAttempt"];
+            /** @description Named operator ANS policy; empty clears selection. Inert when verification is disabled. */
+            trustVerificationPolicy?: string;
+            /** @description Explicit opt-in to source-provided artwork and native icons; image origin policy still applies. */
+            artworkEnabled?: boolean;
+            /**
+             * Format: int64
+             * @description Source presentation authority generation; replacement authority starts a new generation.
+             */
+            presentationGeneration?: number;
+            id: components["schemas"]["UUID"];
+            tenantId: components["schemas"]["UUID"];
+            displayName: string;
+            /** @enum {string} */
+            type: "ard_manifest" | "ai_catalog" | "ard_registry" | "hybrid";
+            /** Format: uri */
+            endpoint: string;
+            /** Format: uri */
+            registrySearchUrl?: string;
+            /** Format: uri */
+            registryListUrl?: string;
+            /** @enum {string} */
+            status: "active" | "paused" | "error" | "removed";
+            profileId: string;
+            retrievalMode: components["schemas"]["RetrievalMode"];
+            scope: components["schemas"]["SourceScope"];
+            /** @enum {string} */
+            updateMode: "manual_review" | "automatic";
+            live: components["schemas"]["LivePolicy"];
+            referrals: components["schemas"]["ReferralPolicy"];
+            discoveryAssignments?: components["schemas"]["DiscoveryAssignment"][];
+            nesting: components["schemas"]["NestingPolicy"];
+            credentialBinding?: components["schemas"]["CredentialBindingReference"];
+            networkProfile?: components["schemas"]["NetworkProfileReference"];
+            policyId: string;
+            /** Format: int64 */
+            policyRevision: number;
+            policyDigest: string;
+            credentialRevision?: string;
+            /** Format: int64 */
+            revision: number;
+            lastCompleteSnapshotId?: components["schemas"]["UUID"];
+            /** Format: date-time */
+            lastSyncAt?: string;
+            lastError?: string;
+            createdBy: string;
+            /** Format: date-time */
+            createdAt: string;
+            /** Format: date-time */
+            updatedAt: string;
+        };
         SourceSyncAttempt: {
             snapshotId: components["schemas"]["UUID"];
             /** Format: int64 */
@@ -6968,7 +7026,7 @@ export interface components {
             completedAt: string;
         };
         FederationSourcePage: {
-            items: components["schemas"]["FederationSource"][];
+            items: components["schemas"]["FederationSourceRead"][];
             nextCursor?: string;
         };
         FederationSnapshot: {
@@ -7264,6 +7322,7 @@ export interface components {
             allowedOrigins?: string[];
         };
         ConnectSource: {
+            syncInterval?: components["schemas"]["SourceSyncInterval"];
             /** @description Named operator ANS policy; empty clears selection. Inert when verification is disabled. */
             trustVerificationPolicy?: string;
             /** @description Explicit opt-in to source-provided artwork and native icons; image origin policy still applies. */
@@ -7283,6 +7342,12 @@ export interface components {
             reason: string;
         };
         PreviewSourceChange: {
+            syncInterval?: components["schemas"]["SourceSyncInterval"];
+            /**
+             * @description Clear the override on a reviewed update. Mutually exclusive with syncInterval.
+             * @enum {boolean}
+             */
+            resetSyncInterval?: true;
             /** @description Named operator ANS policy; empty clears selection. Inert when verification is disabled. */
             trustVerificationPolicy?: string;
             /** @description Explicit opt-in to source-provided artwork and native icons; image origin policy still applies. */
@@ -7303,6 +7368,12 @@ export interface components {
             networkProfile?: components["schemas"]["NetworkProfilePatchReference"];
         } & unknown;
         UpdateSource: {
+            syncInterval?: components["schemas"]["SourceSyncInterval"];
+            /**
+             * @description Clear the override on a reviewed update. Mutually exclusive with syncInterval.
+             * @enum {boolean}
+             */
+            resetSyncInterval?: true;
             /** @description Named operator ANS policy; empty clears selection. Inert when verification is disabled. */
             trustVerificationPolicy?: string;
             /** @description Explicit opt-in to source-provided artwork and native icons; image origin policy still applies. */
@@ -7986,7 +8057,7 @@ export interface components {
                 "application/json": components["schemas"]["FederationSource"];
             };
         };
-        /** @description Current administrator-owned federation source revision. */
+        /** @description Current reviewed source. The revision ETag is present only for the default representation. */
         FederationSource: {
             headers: {
                 ETag: components["headers"]["ETag"];
@@ -7994,7 +8065,7 @@ export interface components {
                 [name: string]: unknown;
             };
             content: {
-                "application/json": components["schemas"]["FederationSource"];
+                "application/json": components["schemas"]["FederationSourceRead"];
             };
         };
         /** @description Current federation sources visible to the tenant administrator. */
@@ -8617,6 +8688,8 @@ export interface components {
         };
     };
     parameters: {
+        /** @description Pass true to include the effective interval and any explicit override. Omit or pass false for the original representation. A directory cursor retains its selected view. */
+        IncludeSyncInterval: boolean;
         /** @description Scopes one mutating command to its authenticated tenant, actor, route, request, and current authorization. An identical completed retry returns the retained response with Idempotency-Replayed, while an active or interrupted pending command fails closed with Retry-After. A response completed by the current command protocol has a fixed 24-hour replay window measured from the original reservation. After that window the key may be reclaimed or reused as a new command. Pending reservations do not become safe to discard merely because that window elapsed. */
         IdempotencyKey: string;
         /** @description Exact revision ETag from the current target record; a stale or missing value prevents the command from changing it. */
@@ -13406,6 +13479,8 @@ export interface operations {
     listFederationSources: {
         parameters: {
             query?: {
+                /** @description Pass true to include the effective interval and any explicit override. Omit or pass false for the original representation. A directory cursor retains its selected view. */
+                includeSyncInterval?: components["parameters"]["IncludeSyncInterval"];
                 /** @description Maximum items in one page. Follow nextCursor with the same page size and filters to continue. */
                 limit?: components["parameters"]["Limit"];
                 /** @description Opaque, expiring cursor bound to the authenticated principal, current permissions, filters, ordering, parent resource, and page size. */
@@ -13445,7 +13520,10 @@ export interface operations {
     };
     getFederationSource: {
         parameters: {
-            query?: never;
+            query?: {
+                /** @description Pass true to include the effective interval and any explicit override. Omit or pass false for the original representation. A directory cursor retains its selected view. */
+                includeSyncInterval?: components["parameters"]["IncludeSyncInterval"];
+            };
             header?: never;
             path: {
                 /** @description Administrator-configured federation source identifier. */

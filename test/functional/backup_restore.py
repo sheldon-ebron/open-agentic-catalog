@@ -225,7 +225,7 @@ class BackupRestore(Journey):
         source, _ = mutate(self.api, "POST", "/api/v1/federation/sources", {
             "inspectionId": inspection["id"], "displayName": "Backup fixture source", "retrievalMode": "indexed",
             "scope": {"kinds": ["agent"]}, "updateMode": "manual_review", "networkProfile": "functional-fixture",
-            "reason": "Owned logical restore"}, 201)
+            "reason": "Owned logical restore", "syncInterval": "6h"}, 201)
         initial = sync(self.api, source["id"], source["revision"], "backup-initial")
         initial_job = wait_job(self.api, initial["job"]["id"], {"succeeded"})
         self.initial_job_id = initial_job["id"]
@@ -714,7 +714,8 @@ class BackupRestore(Journey):
         assert (result["type"], result["state"], result["sourceId"]) == ("source_snapshot", "complete", self.source_id)
         snapshot_id = result["snapshotId"]
         assert snapshot_id != self.initial_snapshot, "recovered Job points to the pre-backup snapshot"
-        source, _ = self.api.request("GET", "/api/v1/federation/sources/" + self.source_id)
+        source, _ = self.api.request("GET", "/api/v1/federation/sources/" + self.source_id + "?includeSyncInterval=true")
+        assert source["syncInterval"] == source["effectiveSyncInterval"] == "6h0m0s", "restore lost the saved source interval"
         assert source["lastCompleteSnapshotId"] == snapshot_id, "source did not advance to the recovered Job's snapshot"
         snapshot, _ = self.api.request("GET", "/api/v1/federation/snapshots/" + snapshot_id)
         assert (snapshot["id"], snapshot["sourceId"], snapshot["state"]) == (snapshot_id, self.source_id, "complete")

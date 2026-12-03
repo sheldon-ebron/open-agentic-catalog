@@ -11,7 +11,6 @@ import (
 	"math"
 	"sync"
 	"time"
-	"unicode/utf8"
 
 	"github.com/open-agentic-catalog/open-agentic-catalog/internal/audit"
 	"github.com/open-agentic-catalog/open-agentic-catalog/internal/catalog"
@@ -20,22 +19,8 @@ import (
 
 const Action = "tenant.settings.changed"
 
-// Duration uses the same units as deployment durations without importing their loader.
-type Duration time.Duration
-
-func (d Duration) MarshalJSON() ([]byte, error) { return json.Marshal(time.Duration(d).String()) }
-func (d *Duration) UnmarshalJSON(raw []byte) error {
-	var text string
-	if err := json.Unmarshal(raw, &text); err != nil || utf8.RuneCountInString(text) < 2 || utf8.RuneCountInString(text) > 64 {
-		return errors.New("interval must be a duration string")
-	}
-	value, err := time.ParseDuration(text)
-	if err != nil {
-		return errors.New("interval must be a duration string")
-	}
-	*d = Duration(value)
-	return nil
-}
+// Duration is the shared wire representation of an automatic source interval.
+type Duration = catalog.SourceSyncInterval
 
 type Overrides struct {
 	NewJobMaxAttempts           *int      `json:"newJobMaxAttempts,omitempty"`
@@ -63,7 +48,7 @@ func (o Overrides) Validate() error {
 	if o.NewJobMaxAttempts != nil && (*o.NewJobMaxAttempts < 1 || *o.NewJobMaxAttempts > 20) {
 		return catalog.E(catalog.CodeInvalidArgument, "new Job maximum attempts must be between one and twenty")
 	}
-	if o.AutomaticSourceSyncInterval != nil && (time.Duration(*o.AutomaticSourceSyncInterval) < time.Minute || time.Duration(*o.AutomaticSourceSyncInterval) > 24*time.Hour) {
+	if o.AutomaticSourceSyncInterval != nil && !o.AutomaticSourceSyncInterval.Valid() {
 		return catalog.E(catalog.CodeInvalidArgument, "automatic source interval must be between one minute and twenty-four hours")
 	}
 	return nil
@@ -120,6 +105,21 @@ func (s *Service) Get(ctx context.Context) (View, error) {
 	r, err := s.store.Get(ctx, actor.TenantID)
 	return s.view(r), err
 }
+
+// SourceSyncInterval returns only the inherited cadence to an authorized source reader.
+func (s *Service) SourceSyncInterval(ctx context.Context) (Duration, error) {
+	ctx = identity.WithPermissionContext(ctx)
+	actor, err := identity.RequirePermission(ctx, "source.read", "")
+	if err != nil {
+		return 0, catalog.PermissionError("source read is not permitted", err)
+	}
+	record, err := s.store.Get(ctx, actor.TenantID)
+	if err != nil {
+		return 0, err
+	}
+	return record.Overrides.Resolve(s.defaults).AutomaticSourceSyncInterval, nil
+}
+
 func (s *Service) view(r Record) View { return View{r, s.defaults, r.Overrides.Resolve(s.defaults)} }
 func (s *Service) Tag(v View) string  { return ETag(v.Record, s.defaults) }
 func (s *Service) Save(ctx context.Context, overrides Overrides, tag, reason string) (View, error) {

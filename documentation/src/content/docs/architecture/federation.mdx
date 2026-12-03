@@ -86,7 +86,9 @@ Manual and automatic synchronization use the same durable path. Per-document ret
 
 ### Automatic synchronization trigger
 
-The trigger uses one deployment minimum interval, deterministic source-derived spread, one bounded batch of due sources, and the existing `source.sync` Job. Automatic enqueue and its admission marker commit together. Manual and automatic requests share a source-revision deduplication key. Later scans enqueue missed work. Durable leases let another worker reclaim Jobs after a worker process stops.
+The worker resolves the minimum interval from the current source revision, then the tenant setting, then the deployment default. A revision with no complete enumeration or automatic admission of its own becomes due at its recorded time plus deterministic jitter. Subsequent admissions use the later of its last complete enumeration or admission, plus the effective interval and jitter. The worker selects a bounded batch and rechecks eligibility at admission. See [setting a source interval](../operations/federation.mdx#set-one-sources-automatic-sync-interval).
+
+Automatic enqueue and its admission marker commit together. Manual and automatic requests share a source-revision deduplication key. Later scans enqueue missed work. Durable leases let another worker reclaim Jobs after a worker process stops.
 
 ### Per-document reuse
 

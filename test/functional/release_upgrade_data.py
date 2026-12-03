@@ -190,6 +190,23 @@ def seed_sync(api, peer):
     return {"source": source, "before": before, "job": job_id, "tenant": source["tenantId"], "holdingJob": held["id"]}
 
 
+def verify_upgraded_interval(api, source):
+    path = SOURCE + "/" + source["id"]
+    legacy, headers = api.request("GET", path)
+    inherited, _ = api.request("GET", path + "?includeSyncInterval=true")
+    policy = api.request("GET", "/api/v1/tenant-settings")[0]
+    assert inherited["revision"] == legacy["revision"] == source["revision"] and inherited["id"] == source["id"]
+    assert "syncInterval" not in inherited and inherited["effectiveSyncInterval"] == policy["effective"]["automaticSourceSyncInterval"]
+    preview, _ = api.request("POST", path + "/change-previews", {"intent": "update", "syncInterval": "6h"},
+                             headers={"Idempotency-Key": key("interval-preview")})
+    changed, _ = api.request("PATCH", path, {"syncInterval": "360m", "changePreviewDigest": preview["digest"], "reason": "Set upgraded source interval"},
+                             headers={"Idempotency-Key": key("interval-patch"), "If-Match": header(headers, "ETag")})
+    assert changed["revision"] == source["revision"] + 1 and "syncInterval" not in changed
+    updated = api.request("GET", path + "?includeSyncInterval=true")[0]
+    assert updated["revision"] == changed["revision"] and updated["syncInterval"] == updated["effectiveSyncInterval"] == "6h0m0s"
+    return {"revision": updated["revision"], "effectiveSyncInterval": updated["effectiveSyncInterval"]}
+
+
 def finish_sync(api, peer, state, sql):
     done = wait_job(api, state["job"], {"succeeded"})
     assert (done["id"], done["tenantId"], done["kind"], done["attempt"]) == (state["job"], state["tenant"], "source.sync", 1)
@@ -206,5 +223,5 @@ def finish_sync(api, peer, state, sql):
     assert not indexed(api, "before-upgrade")
     assert sql("SELECT array_to_json(search_tags) FROM observations WHERE tenant_id=:'tenant' AND id=:'id';",
                tenant=state["tenant"], id=after["id"]) == '["after-upgrade"]'
-    return {"jobId": done["id"], "sourceId": current["id"], "sourceRevision": current["revision"], "snapshotId": snapshot,
+    return {"intervalAfterUpgrade": verify_upgraded_interval(api, current), "jobId": done["id"], "sourceId": current["id"], "sourceRevision": current["revision"], "snapshotId": snapshot,
             "originalSnapshotId": state["before"]["snapshot"], "normalizedEntryDigest": after["digest"], "attempt": done["attempt"]}

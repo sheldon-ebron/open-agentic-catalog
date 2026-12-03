@@ -283,6 +283,7 @@ from catalog_sdk.generated.models.federation_source_inspection import (
     FederationSourceInspection,
 )
 from catalog_sdk.generated.models.federation_source_page import FederationSourcePage
+from catalog_sdk.generated.models.federation_source_read import FederationSourceRead
 from catalog_sdk.generated.models.federation_test_result import FederationTestResult
 from catalog_sdk.generated.models.feedback import Feedback
 from catalog_sdk.generated.models.feedback_category import FeedbackCategory

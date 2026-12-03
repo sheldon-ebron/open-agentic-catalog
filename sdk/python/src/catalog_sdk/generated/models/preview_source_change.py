@@ -46,6 +46,18 @@ else:
         PreviewSourceChange
         """  # noqa: E501
 
+        sync_interval: Optional[
+            Annotated[str, Field(min_length=2, strict=True, max_length=64)]
+        ] = Field(
+            default=None,
+            description="Go duration between 1m and 24h inclusive. Reads use canonical Go duration strings such as 1h0m0s.",
+            alias="syncInterval",
+        )
+        reset_sync_interval: Optional[StrictBool] = Field(
+            default=None,
+            description="Clear the override on a reviewed update. Mutually exclusive with syncInterval.",
+            alias="resetSyncInterval",
+        )
         trust_verification_policy: Optional[
             Annotated[str, Field(strict=True, max_length=63)]
         ] = Field(
@@ -89,6 +101,8 @@ else:
             )
         )
         __properties: ClassVar[List[str]] = [
+            "syncInterval",
+            "resetSyncInterval",
             "trustVerificationPolicy",
             "artworkEnabled",
             "intent",
@@ -104,6 +118,16 @@ else:
             "credentialBinding",
             "networkProfile",
         ]
+
+        @field_validator("reset_sync_interval")
+        def reset_sync_interval_validate_enum(cls, value):
+            """Validates the enum"""
+            if value is None:
+                return value
+
+            if value not in set(["true"]):
+                raise ValueError("must be one of enum values ('true')")
+            return value
 
         @field_validator("trust_verification_policy", mode="before")
         def trust_verification_policy_validate_regular_expression(cls, value):
@@ -263,6 +287,8 @@ else:
 
             _obj = cls.model_validate(
                 {
+                    "syncInterval": obj.get("syncInterval"),
+                    "resetSyncInterval": obj.get("resetSyncInterval"),
                     "trustVerificationPolicy": obj.get("trustVerificationPolicy"),
                     "artworkEnabled": obj.get("artworkEnabled"),
                     "intent": obj.get("intent"),

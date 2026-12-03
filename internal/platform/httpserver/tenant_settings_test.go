@@ -17,10 +17,11 @@ import (
 
 type settingsHandlerStore struct {
 	readErr, saveErr error
-	writes           int
+	reads, writes    int
 }
 
 func (s *settingsHandlerStore) Get(_ context.Context, tenant string) (tenantsettings.Record, error) {
+	s.reads++
 	return tenantsettings.Record{TenantID: tenant}, s.readErr
 }
 func (s *settingsHandlerStore) Save(_ context.Context, r tenantsettings.Record, _ tenantsettings.Policy, _ string, _ audit.Record) (tenantsettings.Record, error) {

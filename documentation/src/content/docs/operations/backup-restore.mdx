@@ -287,6 +287,8 @@ A promoted replica cannot replace this drill. PostgreSQL startup does not author
 
 The verifier uses migration-role configuration and a connection that permits read-only verification. Use a bounded non-secret recovery-point label. Each invocation runs one repeatable-read, read-only transaction with explicit tenant context and a one-minute bound. Selected rows, decoded bytes, findings, output and cursors have finite limits.
 
+Restore check set 9 also verifies each federation source revision's saved synchronization interval against its typed scheduling column. Older revisions without an override inherit after restore. An invalid duration or a mismatch identifies the source and revision for investigation.
+
 Indexed keyset traversal binds continuation to the recovery label, tenant, roles, schema/check-set versions, page limit, stage and last position. The report separates traversal from page-local integrity: a continued page can contain invalid data. Collect findings from every page. The cursor rejects malformed or changed inputs but is neither an authorization token nor tamper evidence.
 
 A complete qualification starts without a cursor and ends at `traversal: complete`, with no missing page. Keep the database quiescent throughout. Separate invocations cannot share one repeatable-read snapshot.
@@ -376,16 +378,16 @@ Restore verification checks the indexed license/category projection against reta
 
 ## Private saved items
 
-Back up `personal_items` with the Catalog database. Restore check set 8 verifies bounded item shapes, human membership/realm ownership, revision chronology and the per-owner quota. It reports fixed findings and item IDs without labels or query text. Stale target access and source generations do not invalidate a saved preference. Restore verification never repairs or substitutes its target.
+Back up `personal_items` with the Catalog database. Restore check set 9 verifies bounded item shapes, human membership/realm ownership, revision chronology and the per-owner quota. It reports fixed findings and item IDs without labels or query text. Stale target access and source generations do not invalidate a saved preference. Restore verification never repairs or substitutes its target.
 
 Apply the [current migrations and exact grants](database-roles.mdx) through the schema-owner maintenance workflow before restarting runtimes. Saved-item removal deletes that selected row; ordinary audit, idempotency and backup retention remain separate. An older backup can restore previously removed preferences. This feature does not establish compliance retention or backup erasure guarantees.
 
 ## Restore Publisher verification evidence
 
-Include `publisher_domain_verifications` in the full database backup. Restore check set 8 checks exact Publisher/domain binding and challenge, proof and check timestamps. Reports contain record IDs and fixed findings. They do not contain challenge values or DNS responses. Restoration does not query DNS or renew proof. Use the normal drained, schema-owner migration procedure before verification.
+Include `publisher_domain_verifications` in the full database backup. Restore check set 9 checks exact Publisher/domain binding and challenge, proof and check timestamps. Reports contain record IDs and fixed findings. They do not contain challenge values or DNS responses. Restoration does not query DNS or renew proof. Use the normal drained, schema-owner migration procedure before verification.
 
 ## Shared collections after restore
 
-Back up `shared_collections` and `shared_collection_members` with the Catalog database. Restore check set 8 verifies owner namespaces, normalized text, revision chronology, same-tenant references and the 200/100/1,000 member, namespace and tenant limits. Findings identify collections without their authored text or target identities. Apply the matching owner-only migrations and exact API/worker grants before restarting runtimes.
+Back up `shared_collections` and `shared_collection_members` with the Catalog database. Restore check set 9 verifies owner namespaces, normalized text, revision chronology, same-tenant references and the 200/100/1,000 member, namespace and tenant limits. Findings identify collections without their authored text or target identities. Apply the matching owner-only migrations and exact API/worker grants before restarting runtimes.
 
 An unavailable target is valid retained membership. Verification does not require current release eligibility or reader access, make network requests or remove hidden references. Fresh authorized member reads determine what is visible after recovery. Deleting a collection later removes only its references, while ordinary audit and command receipts retain their normal history.

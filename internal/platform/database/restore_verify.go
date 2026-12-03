@@ -25,7 +25,7 @@ import (
 
 const (
 	RestoreVerificationFormatVersion   = 1
-	RestoreVerificationCheckSetVersion = 8
+	RestoreVerificationCheckSetVersion = 9
 	DefaultRestoreVerificationLimit    = 100
 	MaxRestoreVerificationLimit        = 1000
 	MaxRestoreVerificationCursorBytes  = 4096

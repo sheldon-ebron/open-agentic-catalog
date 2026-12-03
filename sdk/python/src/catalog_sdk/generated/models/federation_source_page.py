@@ -23,7 +23,7 @@ else:
     from pydantic import BaseModel, ConfigDict, Field
     from typing import Any, ClassVar, Dict, List, Optional
     from typing_extensions import Annotated
-    from catalog_sdk.generated.models.federation_source import FederationSource
+    from catalog_sdk.generated.models.federation_source_read import FederationSourceRead
     from typing import Optional, Set
     from typing_extensions import Self
     from pydantic_core import to_jsonable_python
@@ -33,7 +33,7 @@ else:
         FederationSourcePage
         """  # noqa: E501
 
-        items: Annotated[List[FederationSource], Field(max_length=100)]
+        items: Annotated[List[FederationSourceRead], Field(max_length=100)]
         next_cursor: Optional[Annotated[str, Field(strict=True, max_length=2048)]] = (
             Field(default=None, alias="nextCursor")
         )
@@ -98,7 +98,7 @@ else:
             _obj = cls.model_validate(
                 {
                     "items": [
-                        FederationSource.from_dict(_item) for _item in obj["items"]
+                        FederationSourceRead.from_dict(_item) for _item in obj["items"]
                     ]
                     if obj.get("items") is not None
                     else None,

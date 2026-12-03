@@ -77,7 +77,7 @@ func TestSourceAdministrationIdentifierFailuresDoNotMutate(t *testing.T) {
 
 func TestConnectRequiresSourceAdministratorAndExactConnectivity(t *testing.T) {
 	t.Parallel()
-	for _, mode := range []string{"anonymous", "network profile", "credential binding", "valid inherited connectivity"} {
+	for _, mode := range []string{"anonymous", "network profile", "credential binding", "invalid interval", "audit unavailable", "valid inherited connectivity"} {
 		t.Run(mode, func(t *testing.T) {
 			manager, store, c, evidence, source, _ := newChangePreviewTest(t)
 			inspection := Inspection{ID: "00000000-0000-7000-8000-000000000090", TenantID: source.TenantID, SourceType: source.Type, ResolvedURL: "https://another.remote.example/ard.json", ProfileID: source.ProfileID, PolicyID: source.PolicyID, PolicyRevision: source.PolicyRevision, PolicyDigest: source.PolicyDigest, NetworkProfile: "approved-network", CredentialBinding: "approved-binding", CreatedAt: c.Now(), ExpiresAt: c.Now().Add(time.Minute)}
@@ -91,6 +91,11 @@ func TestConnectRequiresSourceAdministratorAndExactConnectivity(t *testing.T) {
 			case "anonymous":
 				ctx = context.Background()
 				code = catalog.CodeForbidden
+			case "invalid interval":
+				input.SyncInterval = catalog.SourceSyncInterval(24*time.Hour + time.Nanosecond)
+				code = catalog.CodeInvalidArgument
+			case "audit unavailable":
+				evidence.err = errors.New("audit unavailable")
 			case "network profile":
 				input.NetworkProfile = "other"
 			case "credential binding":
@@ -102,7 +107,14 @@ func TestConnectRequiresSourceAdministratorAndExactConnectivity(t *testing.T) {
 					t.Fatalf("source=%+v error=%v", got, err)
 				}
 			} else {
-				if catalog.ErrorCodeOf(err) != code || got.ID != "" || len(store.sources) != 1 {
+				if mode == "audit unavailable" {
+					if !errors.Is(err, evidence.err) {
+						t.Fatalf("connect error=%v, want audit failure", err)
+					}
+				} else if catalog.ErrorCodeOf(err) != code {
+					t.Fatalf("connect error=%v, want %v", err, code)
+				}
+				if got.ID != "" || len(store.sources) != 1 || len(store.presentationGenerations) != 1 || len(store.revisionRecordedAt) != 1 {
 					t.Fatalf("source=%+v error=%v", got, err)
 				}
 				assertUnchangedPreviewSource(t, store, source, evidence, 0)

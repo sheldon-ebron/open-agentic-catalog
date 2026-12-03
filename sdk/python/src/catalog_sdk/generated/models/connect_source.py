@@ -46,6 +46,13 @@ else:
         ConnectSource
         """  # noqa: E501
 
+        sync_interval: Optional[
+            Annotated[str, Field(min_length=2, strict=True, max_length=64)]
+        ] = Field(
+            default=None,
+            description="Go duration between 1m and 24h inclusive. Reads use canonical Go duration strings such as 1h0m0s.",
+            alias="syncInterval",
+        )
         trust_verification_policy: Optional[
             Annotated[str, Field(strict=True, max_length=63)]
         ] = Field(
@@ -85,6 +92,7 @@ else:
         ] = Field(default=None, alias="networkProfile")
         reason: Annotated[str, Field(min_length=1, strict=True, max_length=2000)]
         __properties: ClassVar[List[str]] = [
+            "syncInterval",
             "trustVerificationPolicy",
             "artworkEnabled",
             "inspectionId",
@@ -254,6 +262,7 @@ else:
 
             _obj = cls.model_validate(
                 {
+                    "syncInterval": obj.get("syncInterval"),
                     "trustVerificationPolicy": obj.get("trustVerificationPolicy"),
                     "artworkEnabled": obj.get("artworkEnabled"),
                     "inspectionId": obj.get("inspectionId"),

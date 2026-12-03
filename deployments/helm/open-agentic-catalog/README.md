@@ -53,7 +53,7 @@ See the [deployment guide](../../../documentation/src/content/docs/operations/de
 
 For a fresh installation, the chart's pre-install Job creates the Catalog schema and configures runtime database permissions automatically. Supply the database, roles, Secrets and configuration listed above. No separate migration command or runtime drain is needed.
 
-The current schema runs through migration 000056 with exact privilege manifest v31. Documentation contract tests compare these values with embedded migrations and manifest code.
+The current schema runs through migration 000057 with exact privilege manifest v32. Documentation contract tests compare these values with embedded migrations and manifest code.
 
 For a fresh, single-tenant installation, start with a values file such as `catalog-values.yaml`. Replace the image repository and digest, public URL, issuer, access-token audience and tenant ID with your deployment's values. This example serves the authenticated Control API with no discovery hosts. The Secret references select existing keys in the release namespace.
 
