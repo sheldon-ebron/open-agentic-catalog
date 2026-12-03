@@ -209,18 +209,22 @@ def cargo(
     return run([toolchain(version) / "cargo", *arguments], env=env, capture=capture)
 
 
-def release_allowed(name, version, entry, *, cutoff=True):
-    if not entry.get("pubtime") or entry.get("yanked"):
-        return False
+def release_rejection(name, version, entry, *, cutoff=True):
+    if entry.get("yanked") is True:
+        return "yanked in the crates.io index"
+    if entry.get("yanked") is not False or not entry.get("pubtime"):
+        return "missing release time or yank status in the crates.io index"
     config = pins()
     if not cutoff or entry["pubtime"] <= config["dependencyCutoff"]:
-        return True
-    return any(
+        return None
+    if any(
         fix["name"] == name and fix["version"] == version
         and fix["checksum"] == entry.get("cksum")
         and fix["released"] == entry["pubtime"]
         for fix in config.get("securityFixes", [])
-    )
+    ):
+        return None
+    return f'released {entry["pubtime"]} after cutoff {config["dependencyCutoff"]} without an exact exception'
 
 
 def dependency_inventory(manifest, *, cutoff=True):
@@ -261,10 +265,9 @@ def dependency_inventory(manifest, *, cutoff=True):
             if x.startswith(b"{")
         ]
         entry = next((r for r in records if r["vers"] == version), {})
-        if not release_allowed(name, version, entry, cutoff=cutoff):
-            raise RuntimeError(
-                "Rust dependency release age/yank check failed: " + name + " " + version
-            )
+        rejection = release_rejection(name, version, entry, cutoff=cutoff)
+        if rejection:
+            raise RuntimeError(f"Rust dependency {name} {version}: {rejection}")
         manifest_path = Path(package["manifest_path"])
         license_files = {
             str(p.relative_to(manifest_path.parent)): digest(p)
