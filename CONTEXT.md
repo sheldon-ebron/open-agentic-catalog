@@ -700,7 +700,7 @@ Run isolated measurement targets as single Make goals. Compare serial trials wit
 
 Reports under ignored `coverage/performance/` distinguish workload failure, incomplete evidence and cleanup. Closed-loop achieved throughput is not offered-rate saturation capacity. Bucket data cannot yield exact sampled percentiles, and percentiles must not be averaged. PostgreSQL plan evidence must preserve actual role, RLS, parameters, snapshot and predicates; an owner plan can bypass the policy being diagnosed. `EXPLAIN ANALYZE` executes the query and has overhead. A sequential scan is not automatically a missing-index defect.
 
-Public conditional requests omit response-body bytes but still read and validate the complete retained snapshot before the ETag check. Smaller responses alone do not establish lower CPU use or latency. Measure those effects before selecting a cache.
+Public conditional requests still authorize access and read the active snapshot before evaluating the ETag. Each host's publication manager remembers the last pair of ARD and AI Catalog document hashes that passed standards validation. Every read hashes both documents and checks their retained identities, bounds, membership and host binding. A matching ETag saves the response body. The [public delivery workload](test/performance/README.md#public-snapshot-delivery) measures the caller-visible cost.
 
 Scale qualification applies only to the selected corpus, size, source, privileges and workload. Four-kind 1k/10k trials do not qualify a four-kind 100k workload. Do not infer production capacity from local trials or combine different source revisions into a growth curve.
 

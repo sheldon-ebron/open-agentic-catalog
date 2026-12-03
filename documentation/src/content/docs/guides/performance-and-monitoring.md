@@ -15,6 +15,7 @@ Choose a tool for the question you need to answer. Run measurements serially on 
 | Does a short Search workload remain correct? | `make test-load-smoke`. |
 | Do representative reads and concurrent publication remain correct? | `make test-load`. |
 | Does a one-hour mixed workload complete within its bounds? | `make test-soak`. |
+| What Search rate meets a latency objective with two or three Kubernetes replicas? | [Sustained Search sizing](../operations/plan-deployment.mdx#measured-search-configurations) covers the 50 and 100 searches/s deployments. [Reference deployment performance](#reference-deployment-performance) covers the smaller writer and a short spike. |
 | How do supported query cases behave at larger sizes? | `make test-scale`, starting at 1,000 items. |
 | Do collectors, stored metrics and dashboard queries work? | `make test-monitoring`. |
 | Do UI assets and requests meet the checked-in budgets? | `make ui-performance`. |
@@ -33,11 +34,99 @@ For production setup, see [Monitoring with Prometheus and Grafana](../operations
 
 Run these seed/load/reset workflows only in their owned local fixtures, never against shared infrastructure. For deployment-specific monitoring and sizing, use your own PostgreSQL and platform controls. See the [deployment guide](../operations/deployment.mdx#artifact-and-deployment-ownership).
 
+### Size for 50 sustained searches per second on Kubernetes
+
+For the measured 10, 20, 50 and 100 searches/s configurations and the capacity calculator, see [Plan your deployment](../operations/plan-deployment.mdx#measured-search-configurations). To reproduce the 30-minute benchmark, use the [Helm values and qualification command](../operations/deployment.mdx#apply-the-search-sizing-example).
+
+### Benchmark results at 100 searches per second
+
+The generator scheduled 101 workload searches/s, or 181,800 in each 30-minute run. The generator missed its launch time for 11 searches in the first run and three in the second. It skipped sending those requests. Every search it sent returned the expected page. The slowest minutes delivered 6,046 and 6,057 correct pages, respectively. The p99 latencies were 35.5 and 35.9 ms. Both runs exceeded the sizing target in every minute. Formal qualification also requires the generator to issue every scheduled search.
+
+### Reference deployment performance
+
+The [measured Search configurations](../operations/plan-deployment.mdx#measured-search-configurations) include five-minute measurements with two and three API replicas on a 1-vCPU, 1-GiB writer.
+
+**When demand exceeds these rates.** At 20 searches/s, two APIs sometimes missed the target of 99% of scheduled searches returning the correct page within one second. At 30 searches/s with three APIs, the writer exhausted its 1 GiB memory limit and restarted. Clients received HTTP 503 responses. Check PostgreSQL memory and restart events before adding API replicas.
+
+**Short bursts.** Both configurations handled a 30-second burst from 5 to 20 searches/s. Every search during the burst returned the expected page within 250 ms. Both met their latency objectives in the first ten seconds after demand returned to 5/s.
+
+For sizing, 600 clients making one search every 30 seconds average 20 requests/s. They can create a much larger peak if their requests coincide. The measured in-flight counts apply to evenly paced in-cluster HTTP traffic. Measure your own arrival pattern, query mix, database allocation and ingress/TLS path before estimating concurrent users or setting an objective.
+
+To reproduce the comparison, follow the [Minikube prerequisites](../operations/deployment.mdx#maintained-local-minikube-verification), then run these commands sequentially from the repository root. The first applies the measured ceilings, and the second runs the same burst at both replica counts. For a short check of the fixture and load generator, use `make test-minikube-search-capacity`.
+
+```sh
+make test-minikube-search-sustained MINIKUBE_SEARCH_MAX_RPS_2=10 MINIKUBE_SEARCH_MAX_RPS_3=20
+make test-minikube-search-spike
+```
+
+**Autoscaling workload.** Two API Pods served **about 80 successful local Catalog searches per second**. Eight concurrent readers requested up to 20 results per search and completed 14,392 searches in three minutes with zero failures. The load generator paced each reader at ten requests per second, capping the workload at 80 requests/s. This workload exercises the autoscaler during concurrent reads and worker Jobs.
+
+This test used a 50m CPU request per API Pod and two workers, which completed five synchronization Jobs. The API scaled from two ready Pods to three, held at three during metrics loss, and returned to two after recovery. The readers targeted the original two Pods throughout. To measure how a third replica affects throughput on your cluster, send the same workload through the Kubernetes Service at each replica count and verify which Pods serve it. To repeat the paced test, run `make test-minikube-autoscaling`. See [API autoscaling](../operations/deployment.mdx#use-an-external-api-autoscaler).
+
+**Three-Pod mixed workload.** A separate benchmark used a single Minikube node configured with 4 vCPUs and 6,144 MB of memory, running Kubernetes 1.37.1. It hosted three API, three worker and three UI Pods. The API and workers shared one PostgreSQL instance. The benchmark limited each API Pod to 0.5 vCPU and 256 MiB, each worker Pod to 0.75 vCPU and 384 MiB, and PostgreSQL to 1 vCPU and 1 GiB.
+
+| Direct requests to three API Pods | Requests per second | 95th-percentile latency |
+| --- | ---: | ---: |
+| Before replacing the Pods | 92.7 | 100.7 ms |
+| After replacing the Pods | 101.1 | 99.0 ms |
+
+Six concurrent clients issued 540 searches and 60 namespace creation requests in each batch. Timings include port-forwarding to the API Pods. The benchmark also checked that all three replicas could read and replay each write and that each creation produced one audit event. To repeat it, run `make test-minikube-replicas`. See [replica integrity and short load](../contributing/testing.md#replica-integrity-and-short-load).
+
+#### Compose development benchmark
+
+The benchmark sets limits on its disposable stack. It runs one API container with 1 vCPU and 256 MiB, one worker with 0.5 vCPU and 256 MiB, and one PostgreSQL instance with 1 vCPU and 512 MiB.
+
+| Workload | Concurrent readers | Mean response time | Throughput |
+| --- | ---: | ---: | ---: |
+| Fetch a full 1,001-entry public manifest | 2 | 59.0 to 59.2 ms | 28.7 to 28.8 reads/s |
+| Poll the same manifest with its current ETag (HTTP 304) | 2 | 53.8 to 54.2 ms | 31.0 to 31.2 reads/s |
+| Search three indexed resources | 2 | 28.4 ms | 51.7 reads/s |
+| Search the same resources | 4 | 67.6 ms | 51.2 reads/s |
+| Search a 1,000-item catalog, return 20 results | 2 | 30.7 ms | 48.6 reads/s |
+| Same search, return 100 results | 2 | 49.7 ms | 33.2 reads/s |
+
+With four Search readers, PostgreSQL used roughly its full CPU allowance. The API used at most four of its twelve pool connections in the samples, and no checkout was canceled. If you see latency rise while throughput stays flat and pool slots remain free, check database CPU and the query plan before increasing the pool or adding replicas.
+
+The manifest ranges cover two trials. Each invocation of `make test-public-delivery` measures both the full and conditional responses. See [public snapshot results](#public-snapshot-results) for the comparison with the original validation path. For Search, run `make test-load PERF_WORKERS=2` and `make test-load PERF_WORKERS=4` separately and compare the indexed Search phase.
+
+To reproduce the page-size comparison, run `make test-scale PERF_ITEMS=1000` and compare the `all` and `wide` scenarios. Both search the same 900 local releases and 100 indexed identifier/version groups for 30 seconds with two readers. Only the requested page size changes. See [scale trials](#scale-trials).
+
 ## Budget replicas before load
 
 Complete the [replica and dependency worksheet](../operations/database-roles.mdx#replica-and-dependency-budget) before selecting a load profile. It includes rollout and terminating-process overlap, PostgreSQL reserves, direct clients, pooler limits and independent work gates. Its direct and session-pool examples use explicit deployment allocations, not this host's capacity.
 
 Use measured pool waits, Job queue age, CPU/memory and latency to assess the chosen allocation. The connection calculation is a ceiling, not an optimal pool size or throughput target. Existing test request caps remain test settings. A separate pressure/recovery qualification must declare its workload and deadlines before execution.
+
+### Choose the next measurement
+
+For a running deployment, follow [Performance tuning](../operations/performance-tuning.md). Use the following checks when reproducing the symptom locally.
+
+| Symptom | Evidence to compare | Decision and readback |
+| --- | --- | --- |
+| Reader Search slows | Repeat the Search with the same tenant, filters and page. Compare API and PostgreSQL CPU over that interval. Check pool occupancy, waits and canceled checkouts on each serving API replica. Inspect SQL spans if the request was sampled. | If PostgreSQL reaches its CPU limit while pool slots remain free and checkouts do not wait, keep the pool size and follow the [worked SQL review](#work-through-an-indexed-search-plan). If API CPU dominates, profile the handler. Repeat the same reads and check results, errors and latency. |
+| Runnable Jobs grow older | Check worker readiness, snapshot freshness, completions, retries and downstream capacity. Use one fresh snapshot for database-wide queue counts. Summing snapshots across workers counts the same Jobs more than once. | Restore any failing dependency first. If workers still cannot keep up, change one concurrency limit or replica count within the database budget. Confirm new Jobs finish, older work drains and heartbeats stay healthy. |
+| A process approaches its memory limit | Compare live heap after GC, allocations, container working set and OOM or restart events across the same load interval. | Identify the growing component and repeat with the same workload. Verify the peak, recovery and useful responses. |
+| Pods stay Pending | Inspect scheduling events, requests, placement constraints and eligible nodes. | Resolve the reported scheduling constraint and check that the affected Pods become Ready. For APIs, verify a read through the Service. For workers, verify that a queued Job completes. |
+
+In the [direct PostgreSQL worksheet](../operations/database-roles.mdx#direct-postgresql-example), try raising the API maximum from three to four. Allow one surge Pod and four terminating API Pods. Nine live API pools at six connections need 54 slots. The worker pools need 30, other clients need 16, and fault headroom needs 22. That totals 122 ordinary slots against 110 available. Reject the increase before rollout. The chart shares `configEnv.CATALOG_DATABASE_MAX_CONNECTIONS` across API, worker and migration. Recalculate each affected allowance before reducing that setting. Then check checkout cancellations, reader latency and worker completions under load. A session pooler has separate [frontend and backend budgets](../operations/database-roles.mdx#session-pool-example).
+
+From the repository root, render the worksheet's two APIs, one worker, six connections per pool and two Job slots per worker.
+
+```sh
+helm template catalog deployments/helm/open-agentic-catalog --namespace catalog --kube-version 1.34.0 \
+  --set fullnameOverride=catalog --set api.replicas=2 --set worker.replicas=1 \
+  --set api.resources.requests.cpu=50m \
+  --set-string configEnv.CATALOG_DATABASE_MAX_CONNECTIONS=6 \
+  --set-string configEnv.CATALOG_WORKER_CONCURRENCY=2
+```
+
+Check that the API container in the `catalog-api` Deployment requests `50m` CPU. The [external Horizontal Pod Autoscaler (HPA) example](../operations/deployment.mdx#use-an-external-api-autoscaler) targets that Deployment and sets average CPU utilization to 50% of the request. For an existing release, render its own values and use its actual Deployment name in the HPA.
+
+From the checkout, follow "API autoscaling qualification" in [`test/minikube/README.md`](../../../../../test/minikube/README.md#api-autoscaling-qualification) to cache the pinned Metrics Server image. Run `make test-minikube-autoscaling` to exercise scale-up, metrics loss, recovery and scale-down. The fixture uses two workers and eight connections per runtime pool. Metrics Server supplies CPU measurements independently of Prometheus.
+
+Follow the [autoscaler handoff](../operations/maintenance.mdx#hand-off-an-external-autoscaler) before an upgrade. Keep its recreator paused until the upgraded service passes readback. The separate `make test-minikube-topology` checks Service routing to multiple backends. Throughput comparisons require the same workload at each replica count.
+
+Operators can use VPA recommendations to review requests. Changing CPU requests also changes the utilization used by a CPU HPA. Node scaling can supply eligible scheduling capacity. Event-driven worker scaling requires an independent wake-up signal, a single replica owner and a tested recovery policy. At zero workers there is no worker scrape to wake the deployment.
 
 ## Disposable tests
 
@@ -87,7 +176,9 @@ A restart, replacement, stopped process or OOM invalidates the trial even if rea
 
 The monitoring test additionally budgets each collector at 0.5 CPU/512 MiB and records its exact image pins. Concurrent host work can still affect results. Do not compare noisy or unlike trials as performance regressions.
 
-Read `coverage/performance/<run-id>/report.json` for source and build identity, seed, profile, phase durations and request and correctness counts. The report also records cumulative latency buckets and bounded numeric observations. The parent process measures phase start and end times with its monotonic clock. The private child `workload.json` uses closed schema version 2 and survives a nonzero child exit. Malformed, missing, oversized, duplicate-key or non-private evidence cannot pass. It distinguishes timeout, transport, HTTP status, body, correctness and cancellation failures.
+Read `coverage/performance/<run-id>/report.json` for source and build identity, seed, profile, phase durations and request and correctness counts. The report also records cumulative latency buckets and bounded numeric observations. The parent process measures phase start and end times with its monotonic clock. The private child `workload.json` uses closed schema version 3 and survives a nonzero child exit. Malformed, missing, oversized, duplicate-key or non-private evidence cannot pass. It distinguishes timeout, transport, HTTP status, body, correctness and cancellation failures.
+
+Use `make perf-compare PERF_BASELINE=<report> PERF_CANDIDATE=<report>` after two smoke or two public-delivery trials finish. Compare each measured phase separately. The [comparison guide](../../../../../test/performance/README.md#compare-completed-packaged-trials) explains the accepted reports, resource counters and timing limits.
 
 Warm-up and measurement each report issuance/end boundaries and quota completeness. Child timelines use monotonic durations anchored to wall time. A clock step explicitly disables wall-clock correlation. Parent `phaseWindows`, sample `startedElapsedSeconds` and completion `elapsed` still provide monotonic run alignment.
 
@@ -145,7 +236,7 @@ For a repeatability check, run `make bench-search` several times in sequence on 
 
 The reference reader is not a selectable production fallback. `make test-integration` separately enforces the [repository read counts](#count-search-sql-reads) and composed-policy assertions, without timing thresholds.
 
-Run `make bench-search-plans` for explicit opt-in selection/count investigation. It first seeds 45 governed records before explicit ANALYZE, then 100 and 1,000 with fixture-owner statistics refreshes, and inspects the actual runtime-selected count/page SQL as the exact tenant-scoped API role. Fixed empty, broad, missing and selective lexical queries run against forced custom and generic prepared plans, with a 21-row page selection and a ten-second context per case. It logs planning/execution time, root buffer totals and bounded scan-node summaries, not complete SQL/tenant data.
+Run `make bench-search-plans` to investigate page selection and counting. The fixture grows from 45 governed releases to 100 and then 1,000. The owner refreshes table statistics at 100 and 1,000. The API role explains the local page query and a separate diagnostic count. The local reader obtains the total and page in one query. Fixed inputs exercise forced custom and generic prepared plans, a 21-row page selection and a ten-second deadline per plan. The log includes planning and execution time, root buffer totals and selected scan nodes.
 
 Read the logged plan measurements, not the surrounding Go benchmark `ns/op`, which includes diagnostic setup. No planner-choice or timing assertion joins the normal suite. PostgreSQL documents that [EXPLAIN ANALYZE executes the statement and adds overhead](https://www.postgresql.org/docs/18/sql-explain.html). These are read-only synthetic fixtures, never useful deployment data.
 
@@ -170,6 +261,25 @@ Retain the source revision/diff and host/resource settings with logs when compar
 The subshell removes only its generated directory after you leave pprof. Benchmark allocation totals exclude setup, while the process profile includes fixture setup and other readers. Filter to the relevant call path when inspecting it.
 
 Profiles are local diagnostic artifacts, not committed evidence, and should be shared only after review. These fixed fixtures do not qualify larger payload/history distributions or sustained load.
+
+### Work through an indexed Search plan
+
+Run `make bench-search-plans` from the repository root and wait for it to finish successfully. The target creates and removes its own PostgreSQL fixture. The queries use the API database login, the reader's tenant policy and read-only repeatable-read transactions. For omitted array filters, the plan probes pass SQL `NULL` and the repository reader binds empty arrays. The selection predicates accept both as an empty filter.
+
+1. Find the five `reader text=` lines. The benchmark checks the identities and order of returned items before printing these results.
+
+   | Reader | Search term | Returned | Total | More |
+   | --- | --- | ---: | ---: | --- |
+   | Local | `Performance` | 20 | 1,000 | true |
+   | Local | `skill-099` | 1 | 1 | false |
+   | Local | `missingterm` | 0 | 0 | false |
+   | Indexed | `Performance` | 20 | 10,000 | true |
+   | Indexed | `missingterm` | 0 | 0 | false |
+
+2. Find `indexed=10000/text=Performance/force_custom_plan/page=true/jit-off`. Compare its summary with `page=false/jit-off` under the same prefix. The page selects 21 rows so the reader can return 20 and signal another page. The count query returns one SQL row containing the total. For `missingterm`, the benchmark explains an indexed page with zero SQL rows. The indexed reader skips that query once the count is zero. The empty local page returns one total-only row, which the reader excludes.
+3. Inspect the page's `relation=observations` lines. Compare `estimated_rows` with actual `rows` per loop. Use `loops` to see how often a node ran and `filtered_per_loop` to see how many rows its filter discarded per execution. In the reviewed run, seven index scans each ran 21 times to obtain conflict and source information. Find those lookups in `indexedCatalogSearchPageSQL` in `internal/platform/database/postgres_indexed_search.go`. Compare the `force_generic_plan` output with just-in-time compilation (JIT) still off, as on the indexed reader. Plan shape and timing can vary. [PostgreSQL 18 plan interpretation](https://www.postgresql.org/docs/18/using-explain.html#USING-EXPLAIN-ANALYZE)
+4. Read `hits`, `reads` and `temp_written` at the plan root. Hits count accesses served by PostgreSQL's shared buffers. The operating system cache can satisfy reads. Temp writes count blocks written to temporary files. Use `execution_ms` for the instrumented statement and timed HTTP reads for caller latency. [PostgreSQL I/O statistics](https://www.postgresql.org/docs/18/monitoring-stats.html#MONITORING-STATS-VIEWS)
+5. Test a proposed rewrite against reader permissions, totals, ordering and source attribution. Set the required improvement before timing matched packaged reads. In the 10,000-observation plan, grouping the lookups reduced executions of the observation index scans from 147 to 21. A separate `make test-load` experiment timed two HTTP readers, each receiving three indexed results per request. Mean indexed HTTP latency fell by 10.3% in one pair and 7.4% in reverse order. The second pair missed the 10% criterion, so Catalog retained the existing SQL. Revisit it if provenance lookups dominate a representative workload, such as pages with many contributing sources.
 
 ## Monitor the persistent development stack
 
@@ -398,9 +508,18 @@ Full responses contain 919,812 bytes in the baseline and 919,732 bytes in the re
 
 Conditional responses save body bandwidth, but still load and validate the full snapshot before the ETag check. Sampled API CPU remains around one core in both phases. These trials show no persistent connection-pool pressure. They do not establish production capacity or a reliable latency benefit from conditional requests.
 
-The comparison selected no delivery optimization. These results do not justify a cache. If public polling needs lower CPU use, profile snapshot loading and validation before selecting an optimization.
+Both November trials recorded backward wall-clock adjustments during measurement. Their latency means use the monotonic request timer. See [measurement interpretation](#interpretation-and-troubleshooting) for the limits of wall-clock correlation and histogram percentiles.
 
-The means are request-time averages; bucket histograms do not establish exact percentiles. Both trials record backward wall-clock adjustments of roughly two seconds during measurement, with unavailable parent/child correlation. Neither stable-clock behavior nor current-build performance is qualified by these historical results. See [measurement interpretation](#interpretation-and-troubleshooting) before comparing another workload.
+Those historical trials preceded the current active-read optimization. Each host's publication manager now remembers the SHA-256 digests of the last pair of ARD and AI Catalog documents that passed the pinned standards checks on an active read. Every request still selects the current row, hashes the freshly encoded documents and checks the retained digests, membership and host binding. A different document pair or a new process runs both standards checks again. Use the public-delivery workload to measure the effect on your build.
+
+On December 1, 2026, two matched comparisons on a shared development host repeated the 1,001-entry workload with the current test driver. Each pair compared the original validation path with the active-read implementation described above. The trials alternated which version ran first. Both versions used two readers and the same CPU and memory limits.
+
+| Phase | Original mean, ms | Optimized mean, ms |
+| --- | --- | --- |
+| Full 200 | 208.7 to 211.1 | 59.0 to 59.2 |
+| Conditional 304 | 204.4 to 204.8 | 53.8 to 54.2 |
+
+The ranges show the two trial means for each version. All 9,397 measured requests succeeded. Full reads returned the expected manifest bytes, conditional reads had empty bodies, and each trial verified publication lifecycle and access. Use `make perf-compare PERF_BASELINE=<report> PERF_CANDIDATE=<report>` with matching workload fingerprints to compare your own disposable trials.
 
 ## Configure trials and review fixed limits
 
@@ -467,7 +586,9 @@ Histogram quantiles are bucket estimates, not exact client latency percentiles. 
 
 Trial samples retain all seven emitted Job states (`queued`, `running`, `waiting`, `succeeded`, `failed`, `cancelled`, `dead_letter`) and exclude unknown or private-labelled samples. They require the worker snapshot-availability marker and both queue-age gauges. A missing or unavailable snapshot fails the trial rather than becoming zero backlog. Stored runtime and synthetic-traffic checks require finite positive Prometheus samples, rejecting missing series, NaN and infinity.
 
-Rising runnable Job or pending outbox age calls for checking worker readiness, snapshot availability, component state and retry failures before changing capacity or retention. Pool waits with sustained acquired connections near the maximum call for correlating SQL duration, request load and database capacity. A larger pool alone can increase database pressure. Missing or stale observations require checking the exact scrape target and snapshot/runtime availability before interpreting zeros.
+Compare pool counters over the same interval on one process. Opening the first connection can increment the empty-acquire counter. On a warm pool, check whether acquired connections stay near the maximum and whether callers time out waiting for checkout. Those cancellations increment `open_agentic_catalog_postgresql_pool_acquire_canceled_total`. A deadline after checkout can instead interrupt SQL waiting for a row lock. A database operator can use `pg_blocking_pids` to identify the blocking session. With PgBouncer enabled, also check its separate backend queue. Compare SQL duration, request load and available database capacity before raising pool limits.
+
+Rising runnable Job or pending outbox age calls for checking worker readiness, snapshot availability, component state and retry failures before changing capacity or retention. Missing or stale observations require checking the exact scrape target and snapshot/runtime availability before interpreting zeros.
 
 Database disk space, engine health and backup/recovery evidence require operator-owned infrastructure monitoring; Catalog metrics do not cover them. Choose capacity from the maintained load/soak/scale measurements and deployment workload, and use the [housekeeping runbook](../operations/housekeeping.md) for configured retention and bounded cleanup. No universal alert threshold or automatic purge is implied.
 

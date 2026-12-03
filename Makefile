@@ -193,7 +193,7 @@ $(error Embedding fixture targets must run alone)
 endif
 override CATALOG_ENV_FILE := /dev/null
 endif
-ISOLATED_MEASUREMENT_TARGETS := test-load-smoke test-load test-scale test-public-delivery test-soak test-monitoring perf-clean bench benchstat-tools-install bench-compare \
+ISOLATED_MEASUREMENT_TARGETS := test-load-smoke test-load test-scale test-public-delivery test-soak test-monitoring perf-clean perf-compare bench benchstat-tools-install bench-compare \
 	bench-search bench-search-dsn bench-search-plans bench-search-plans-dsn
 ifneq ($(filter $(ISOLATED_MEASUREMENT_TARGETS),$(MAKECMDGOALS)),)
 ifneq ($(words $(MAKECMDGOALS)),1)
@@ -511,7 +511,7 @@ KUBECONFORM_SCHEMA_LOCATION := https://raw.githubusercontent.com/yannh/kubernete
 KUBECONFORM_IMAGE := ghcr.io/yannh/kubeconform:$(KUBECONFORM_VERSION)@sha256:faffaf43f95aa6425306e1ab8d6fcad72acb9049158f38e574c085ea1ec0f64e
 HELM_CHART := deployments/helm/open-agentic-catalog
 HELM_KUBE_VERSION := 1.34.0
-HELM_CHECK_VALUES := $(HELM_CHART)/ci/shared-values.yaml $(HELM_CHART)/ci/optional-values.yaml $(HELM_CHART)/ci/ambiguous-values.yaml $(HELM_CHART)/ci/ui-values.yaml $(HELM_CHART)/ci/mcp-values.yaml $(HELM_CHART)/ci/ard-mcp-values.yaml $(HELM_CHART)/ci/semantic-values.yaml $(HELM_CHART)/ci/pgbouncer.yaml $(HELM_CHART)/ci/payload-values.yaml $(HELM_CHART)/examples/spire-values.yaml $(HELM_CHART)/examples/spire-source-values.yaml
+HELM_CHECK_VALUES := $(HELM_CHART)/ci/shared-values.yaml $(HELM_CHART)/ci/optional-values.yaml $(HELM_CHART)/ci/ambiguous-values.yaml $(HELM_CHART)/ci/ui-values.yaml $(HELM_CHART)/ci/mcp-values.yaml $(HELM_CHART)/ci/ard-mcp-values.yaml $(HELM_CHART)/ci/semantic-values.yaml $(HELM_CHART)/ci/pgbouncer.yaml $(HELM_CHART)/ci/payload-values.yaml $(HELM_CHART)/examples/spire-values.yaml $(HELM_CHART)/examples/spire-source-values.yaml $(HELM_CHART)/examples/search-50-rps-values.yaml
 MINIKUBE_VERSION := v1.39.0
 MINIKUBE_KUBERNETES_VERSION := v1.37.2
 MINIKUBE_DRIVER := docker
@@ -519,6 +519,15 @@ MINIKUBE_CONTAINER_RUNTIME := containerd
 MINIKUBE_BASE_IMAGE := gcr.io/k8s-minikube/kicbase:v0.0.51@sha256:4a1c825b61479e6c898851ea66f13c620aaeab6002746e95067fc2c4b38a0b24
 MINIKUBE_POSTGRES_IMAGE := pgvector/pgvector:pg18@sha256:38681dc6eaf55308e2a4c6de392d131652dcfac70e1263e35cd9b5ea3fe39782
 MINIKUBE_PRELOAD_ARCHIVE ?=
+MINIKUBE_SEARCH_MAX_RPS ?= 20
+MINIKUBE_SEARCH_MAX_RPS_2 ?= $(MINIKUBE_SEARCH_MAX_RPS)
+MINIKUBE_SEARCH_MAX_RPS_3 ?= $(MINIKUBE_SEARCH_MAX_RPS)
+MINIKUBE_SEARCH_DB_LIMITS ?= 1cpu-1gi
+MINIKUBE_SEARCH_DB_CONNECTIONS ?= 100
+MINIKUBE_SEARCH_RUNTIME ?= reference
+MINIKUBE_SEARCH_QUALIFY_REPLICAS ?= 2
+MINIKUBE_SEARCH_QUALIFY_RPS ?= 50
+search_fixture_args = --search-db-limits $(call shell-quote,$(MINIKUBE_SEARCH_DB_LIMITS)) --search-db-connections $(call shell-quote,$(MINIKUBE_SEARCH_DB_CONNECTIONS)) --search-runtime $(call shell-quote,$(MINIKUBE_SEARCH_RUNTIME))
 MINIKUBE_TIMEOUT ?=
 MONITORING_CONTEXT ?=
 MONITORING_NAMESPACE ?=
@@ -1915,7 +1924,7 @@ ui-visual-update: ## Explicitly regenerate visual baselines; review every change
 ##@ 📚 Documentation
 # ━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━
 
-.PHONY: docs-delivery docs-install docs-build docs-preview docs-site-check docs-check docs-pdf-browser-install docs-pdf test-docs-pdf
+.PHONY: docs-delivery docs-install docs-build docs-preview docs-site-check docs-check docs-pdf-browser-install docs-pdf test-docs-pdf test-docs-sizing
 
 # Documentation dependencies stay separate from API validation and service builds.
 # Install explicitly, then build/check. Preview serves existing output without rebuilding.
@@ -1943,13 +1952,15 @@ test-docs-pdf: ## Qualify PDF export with the installed browser and local PDF in
 	@test -f documentation/node_modules/playwright/package.json || { echo "Run make docs-install before test-docs-pdf." >&2; exit 1; }
 	cd documentation && node --test scripts/pdf.functional.mjs
 
+test-docs-sizing: ## Exercise the built deployment sizing worksheet with the installed documentation browser
+	cd documentation && ASTRO_TELEMETRY_DISABLED=1 node --test scripts/deployment-sizing.functional.mjs
+
 docs-site-check: ## Lint JS, check Astro, test root/base docs builds; leave root output ready to preview
 	cd documentation && ASTRO_TELEMETRY_DISABLED=1 npm run check
 
-# Exclude private GitHub issue drafts and copied upstream Markdown; local trackers and the corpus guide remain in this audit.
-# Adapter units own its checksum and complete-inventory checks.
+# Lint maintained documentation. Adapter units verify the excluded upstream corpus.
 docs-check: ## Lint Markdown and audit documentation plus tracked workflow defaults
-	"$(MARKDOWNLINT)" --dot --ignore .venv --ignore todo/epics --ignore schemas/upstream --ignore samples/upstream --ignore internal/adapter/testdata/upstream/openai --ignore internal/adapter/testdata/upstream/huggingface --ignore internal/adapter/testdata/upstream/context7/plugin --ignore specs --ignore documentation/node_modules --ignore documentation/.astro --ignore documentation/dist --ignore documentation/src/content/docs/generated --ignore catalog-ui/node_modules --ignore catalog-ui/dist --ignore test/validation/node_modules --ignore test/interoperability/mcp/node_modules --ignore test/validation/.tools --ignore test/apigenerated/.tools --ignore test/sdk/.tools --ignore examples/langgraph/.venv --ignore sdk/typescript/node_modules --ignore sdk/rust/target --ignore test/sdk/rust/consumer/target --ignore examples/rust-catalog-report/target --ignore extensions/vscode/node_modules --ignore extensions/vscode/.tools --ignore extensions/vscode/dist --ignore test/vscode/.tools --ignore .tools --ignore output '**/*.md' '**/*.mdx'
+	"$(MARKDOWNLINT)" --dot --ignore .venv --ignore todo --ignore schemas/upstream --ignore samples/upstream --ignore internal/adapter/testdata/upstream/openai --ignore internal/adapter/testdata/upstream/huggingface --ignore internal/adapter/testdata/upstream/context7/plugin --ignore specs --ignore documentation/node_modules --ignore documentation/.astro --ignore documentation/dist --ignore documentation/src/content/docs/generated --ignore catalog-ui/node_modules --ignore catalog-ui/dist --ignore test/validation/node_modules --ignore test/interoperability/mcp/node_modules --ignore test/validation/.tools --ignore test/apigenerated/.tools --ignore test/sdk/.tools --ignore examples/langgraph/.venv --ignore sdk/typescript/node_modules --ignore sdk/rust/target --ignore test/sdk/rust/consumer/target --ignore examples/rust-catalog-report/target --ignore extensions/vscode/node_modules --ignore extensions/vscode/.tools --ignore extensions/vscode/dist --ignore test/vscode/.tools --ignore .tools --ignore output '**/*.md' '**/*.mdx'
 	$(PYTHON) -B test/packaging/completion.py go --required TestDocumentationContracts -- $(GO) test ./internal/platform/runtime -run '^TestDocumentationContracts$$' -count=1 -json
 
 
@@ -2755,6 +2766,20 @@ cert-manager-tools-install: ## Cache exact test-only certificate controllers, ch
 test-minikube-cert-manager: helm-check test-minikube-contract ## Test external MCP ingress issuance, served renewal and issuer recovery in an owned cluster
 	$(call run_minikube_scenario,cert-manager)
 
+.PHONY: test-minikube-search-capacity
+test-minikube-search-capacity: helm-check test-minikube-contract ## Verify the Kubernetes Search fixture, calibrate the arrival driver and smoke-test Service traffic
+	$(call run_minikube_scenario,search-capacity,$(search_fixture_args))
+.PHONY: test-minikube-search-spike
+test-minikube-search-spike: helm-check test-minikube-contract ## Measure Kubernetes Search during a matched spike and recovery at two and three API replicas
+	$(call run_minikube_scenario,search-capacity,$(search_fixture_args) --search-spike)
+.PHONY: test-minikube-search-sustained
+test-minikube-search-sustained: helm-check test-minikube-contract ## Measure and confirm sustained authenticated Search rates through the Kubernetes Service
+	$(call run_minikube_scenario,search-capacity,$(search_fixture_args) --search-sustained --search-two-max-rps $(call shell-quote,$(MINIKUBE_SEARCH_MAX_RPS_2)) --search-three-max-rps $(call shell-quote,$(MINIKUBE_SEARCH_MAX_RPS_3)))
+
+.PHONY: test-minikube-search-qualification
+test-minikube-search-qualification: helm-check test-minikube-contract ## Qualify the selected delivered Search rate at a fixed replica count on one fresh installation
+	$(call run_minikube_scenario,search-capacity,$(search_fixture_args) --search-qualify-replicas $(call shell-quote,$(MINIKUBE_SEARCH_QUALIFY_REPLICAS)) --search-qualify-rps $(call shell-quote,$(MINIKUBE_SEARCH_QUALIFY_RPS)))
+
 test-minikube-replicas: helm-check test-minikube-contract ## Test three UI/API/worker replicas, concurrent integrity, recovery and bounded load
 	$(call run_minikube_scenario,replicas)
 
@@ -2817,7 +2842,7 @@ search-relevance-benchmark: ## Run the owned real API/agent campaign (BENCHMARK_
 # ━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━
 
 .PHONY: bench-search bench-search-dsn bench-search-plans bench-search-plans-dsn test-load-smoke test-load
-.PHONY: test-scale test-public-delivery test-soak bench test-monitoring perf-clean benchstat-tools-install bench-compare
+.PHONY: test-scale test-public-delivery test-soak bench test-monitoring perf-clean benchstat-tools-install bench-compare perf-compare
 
 bench-search: ## Compare bounded batch and point hydration using disposable PostgreSQL
 	$(call run_postgres_integration,bench-search-dsn)
@@ -2858,6 +2883,11 @@ bench-compare: export BENCH_BASELINE := $(BENCH_BASELINE)
 bench-compare: export BENCH_CANDIDATE := $(BENCH_CANDIDATE)
 bench-compare: ## Compare two compatible bench reports; requires BENCH_BASELINE and BENCH_CANDIDATE
 	$(PYTHON) -B test/performance/benchmarks.py compare
+
+perf-compare: export PERF_BASELINE := $(value PERF_BASELINE)
+perf-compare: export PERF_CANDIDATE := $(value PERF_CANDIDATE)
+perf-compare: ## Compare two completed packaged smoke or public-delivery report files offline
+	@$(PYTHON) -B test/performance/compare.py
 
 MONITORING_BROWSER ?= off
 test-monitoring: export CATALOG_MONITORING_BROWSER := $(MONITORING_BROWSER)

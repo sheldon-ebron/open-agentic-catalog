@@ -73,6 +73,7 @@ export default defineConfig({
       ] },
       { label: 'Deploy and operate', collapsed: true, items: [
         { label: 'Operations overview', slug: 'operations/overview', attrs: { 'data-nav-icon': 'information' } },
+        { label: 'Plan your deployment', slug: 'operations/plan-deployment', attrs: { 'data-nav-icon': 'map' } },
         { label: 'Two-Catalog federation tutorial', slug: 'guides/two-catalog-federation', attrs: { 'data-nav-icon': 'code-branch' } },
         { label: 'Connect and manage federation sources', slug: 'operations/federation', attrs: { 'data-nav-icon': 'code-branch' } },
         { label: 'Install and configure', collapsed: true, items: [
@@ -100,6 +101,11 @@ export default defineConfig({
           { label: 'Okta', slug: 'operations/oidc-okta', attrs: { 'data-nav-icon': 'padlock' } },
           { label: 'IBM Security Verify', slug: 'operations/oidc-ibm-security-verify', attrs: { 'data-nav-icon': 'padlock' } },
           { label: 'Amazon Cognito', slug: 'operations/oidc-cognito', attrs: { 'data-nav-icon': 'padlock' } },
+        ] },
+        { label: 'Performance tuning', collapsed: true, items: [
+          { label: 'Overview', slug: 'operations/performance-tuning', attrs: { 'data-nav-icon': 'analytics' } },
+          { label: 'PostgreSQL and connection pools', slug: 'operations/performance-tuning/postgresql', attrs: { 'data-nav-icon': 'database' } },
+          { label: 'Containers and Kubernetes', slug: 'operations/performance-tuning/containers-and-kubernetes', attrs: { 'data-nav-icon': 'map' } },
         ] },
         { label: 'Monitor and troubleshoot', collapsed: true, items: [
           { label: 'Logs, metrics, traces and worker health', slug: 'operations/observability', attrs: { 'data-nav-icon': 'analytics' } },

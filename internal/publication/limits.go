@@ -13,6 +13,7 @@ import (
 	"net/url"
 	"slices"
 	"strings"
+	"sync/atomic"
 
 	"github.com/open-agentic-catalog/open-agentic-catalog/internal/catalog"
 	"github.com/open-agentic-catalog/open-agentic-catalog/internal/standards"
@@ -126,31 +127,38 @@ func (budget *constructionBudget) addEntries(ctx context.Context, ard *Entry, ai
 // validation or persistence allocates maps proportional to attacker-controlled
 // entry collections.
 func ValidateSnapshotBounds(snapshot Snapshot) error {
+	_, _, err := encodeBoundedSnapshot(snapshot)
+	return err
+}
+
+// encodeBoundedSnapshot returns the same document bytes that passed the byte
+// limits so integrity checks can validate and hash them without encoding again.
+func encodeBoundedSnapshot(snapshot Snapshot) ([]byte, []byte, error) {
 	if len(snapshot.ARD.Entries) > MaxPublicationARDEntries || len(snapshot.AICatalog.Entries) > MaxPublicationAICatalogEntries || len(snapshot.Exclusions) > MaxPublicationExclusions || len(snapshot.ArtifactIDs) > MaxPublicationArtifactReferences {
-		return catalog.E(catalog.CodeWorkLimitExceeded, "publication snapshot exceeds the supported entry limit")
+		return nil, nil, catalog.E(catalog.CodeWorkLimitExceeded, "publication snapshot exceeds the supported entry limit")
 	}
 	ardRaw, err := json.Marshal(snapshot.ARD)
 	if err != nil {
-		return catalog.Wrap(catalog.CodePublicationNotReady, "encode ARD publication document", err)
+		return nil, nil, catalog.Wrap(catalog.CodePublicationNotReady, "encode ARD publication document", err)
 	}
 	if len(ardRaw) > MaxPublicationDocumentBytes {
-		return catalog.E(catalog.CodeWorkLimitExceeded, "ARD publication document exceeds the supported encoded-byte limit")
+		return nil, nil, catalog.E(catalog.CodeWorkLimitExceeded, "ARD publication document exceeds the supported encoded-byte limit")
 	}
 	aiRaw, err := json.Marshal(snapshot.AICatalog)
 	if err != nil {
-		return catalog.Wrap(catalog.CodePublicationNotReady, "encode AI Catalog publication document", err)
+		return nil, nil, catalog.Wrap(catalog.CodePublicationNotReady, "encode AI Catalog publication document", err)
 	}
 	if len(aiRaw) > MaxPublicationDocumentBytes {
-		return catalog.E(catalog.CodeWorkLimitExceeded, "AI Catalog publication document exceeds the supported encoded-byte limit")
+		return nil, nil, catalog.E(catalog.CodeWorkLimitExceeded, "AI Catalog publication document exceeds the supported encoded-byte limit")
 	}
 	raw, err := json.Marshal(snapshot)
 	if err != nil {
-		return catalog.Wrap(catalog.CodePublicationNotReady, "encode publication snapshot", err)
+		return nil, nil, catalog.Wrap(catalog.CodePublicationNotReady, "encode publication snapshot", err)
 	}
 	if len(raw) > MaxPublicationSnapshotBytes {
-		return catalog.E(catalog.CodeWorkLimitExceeded, "publication snapshot exceeds the supported retained-byte limit")
+		return nil, nil, catalog.E(catalog.CodeWorkLimitExceeded, "publication snapshot exceeds the supported retained-byte limit")
 	}
-	return nil
+	return ardRaw, aiRaw, nil
 }
 
 // ValidateEncodedSnapshotBounds protects corrupt retained rows before JSON decoding.
@@ -166,7 +174,18 @@ func ValidateEncodedSnapshotBounds(raw []byte) error {
 // Restore qualification uses this narrower contract so valid history is not
 // rejected merely because deployment configuration has since changed.
 func ValidateSnapshotIntegrity(snapshot Snapshot) error {
-	if err := ValidateSnapshotBounds(snapshot); err != nil {
+	return validateSnapshotIntegrity(snapshot, nil)
+}
+
+// A host manager remembers one pair of document digests that passed both pinned
+// standards validators. Neither document bytes nor authority are retained.
+type publicationDocumentDigests struct {
+	ard, ai [sha256.Size]byte
+}
+
+func validateSnapshotIntegrity(snapshot Snapshot, validated *atomic.Pointer[publicationDocumentDigests]) error {
+	ardRaw, aiRaw, err := encodeBoundedSnapshot(snapshot)
+	if err != nil {
 		return err
 	}
 	if snapshot.ID == "" || snapshot.TenantID == "" || snapshot.Host == "" || snapshot.Generation < 1 || snapshot.ARDProfile == "" || snapshot.AICatalogProfile == "" || snapshot.CreatedAt.IsZero() || snapshot.Audience != AudienceAnonymous && snapshot.Audience != AudienceAuthenticated {
@@ -184,21 +203,8 @@ func ValidateSnapshotIntegrity(snapshot Snapshot) error {
 	default:
 		return catalog.E(catalog.CodePublicationNotReady, "publication snapshot state is invalid")
 	}
-	ardRaw, err := standards.MarshalAndValidateARDManifest(snapshot.ARD)
-	if err != nil {
-		return catalog.E(catalog.CodePublicationNotReady, "publication snapshot is not a conforming ARD manifest")
-	}
-	ardSum := sha256.Sum256(ardRaw)
-	if snapshot.ETag != `"`+hex.EncodeToString(ardSum[:])+`"` || snapshot.ARDContentDigest != "sha-256=:"+base64.StdEncoding.EncodeToString(ardSum[:])+":" {
-		return catalog.E(catalog.CodePublicationNotReady, "publication snapshot ARD digest metadata is inconsistent")
-	}
-	aiRaw, err := json.Marshal(snapshot.AICatalog)
-	if err != nil || standards.ValidateAICatalogLevel2(aiRaw) != nil {
-		return catalog.E(catalog.CodePublicationNotReady, "publication snapshot is not a conforming AI Catalog Level 2 document")
-	}
-	aiSum := sha256.Sum256(aiRaw)
-	if snapshot.AICatalogETag != `"`+hex.EncodeToString(aiSum[:])+`"` || snapshot.AIContentDigest != "sha-256=:"+base64.StdEncoding.EncodeToString(aiSum[:])+":" {
-		return catalog.E(catalog.CodePublicationNotReady, "publication snapshot AI Catalog digest metadata is inconsistent")
+	if err := validateSnapshotDocuments(snapshot, ardRaw, aiRaw, validated); err != nil {
+		return err
 	}
 	aiEntries := make(map[string]AICatalogEntry, len(snapshot.AICatalog.Entries))
 	artifactIDs := make([]string, 0, len(snapshot.ArtifactIDs))
@@ -251,6 +257,33 @@ func ValidateSnapshotIntegrity(snapshot Snapshot) error {
 	// valid AI Catalog snapshot may deliberately contain additional releases.
 	if registryCount != 1 || !slices.Equal(snapshot.ArtifactIDs, sortedUniqueStrings(snapshot.ArtifactIDs)) || !slices.Equal(snapshot.ArtifactIDs, sortedUniqueStrings(artifactIDs)) {
 		return catalog.E(catalog.CodePublicationNotReady, "publication snapshot membership metadata is inconsistent")
+	}
+	return nil
+}
+
+// validateSnapshotDocuments always hashes the freshly encoded documents and
+// verifies their retained validators. Only the pure standards checks can be reused.
+func validateSnapshotDocuments(snapshot Snapshot, ardRaw, aiRaw []byte, validated *atomic.Pointer[publicationDocumentDigests]) error {
+	digests := publicationDocumentDigests{ard: sha256.Sum256(ardRaw), ai: sha256.Sum256(aiRaw)}
+	var previous *publicationDocumentDigests
+	if validated != nil {
+		previous = validated.Load()
+	}
+	known := previous != nil && *previous == digests
+	if !known && standards.ValidateARDPublicationManifest(ardRaw) != nil {
+		return catalog.E(catalog.CodePublicationNotReady, "publication snapshot is not a conforming ARD manifest")
+	}
+	if snapshot.ETag != `"`+hex.EncodeToString(digests.ard[:])+`"` || snapshot.ARDContentDigest != "sha-256=:"+base64.StdEncoding.EncodeToString(digests.ard[:])+":" {
+		return catalog.E(catalog.CodePublicationNotReady, "publication snapshot ARD digest metadata is inconsistent")
+	}
+	if !known && standards.ValidateAICatalogLevel2(aiRaw) != nil {
+		return catalog.E(catalog.CodePublicationNotReady, "publication snapshot is not a conforming AI Catalog Level 2 document")
+	}
+	if snapshot.AICatalogETag != `"`+hex.EncodeToString(digests.ai[:])+`"` || snapshot.AIContentDigest != "sha-256=:"+base64.StdEncoding.EncodeToString(digests.ai[:])+":" {
+		return catalog.E(catalog.CodePublicationNotReady, "publication snapshot AI Catalog digest metadata is inconsistent")
+	}
+	if validated != nil && !known {
+		validated.Store(&digests)
 	}
 	return nil
 }

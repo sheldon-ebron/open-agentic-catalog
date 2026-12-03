@@ -263,13 +263,17 @@ class RustRunnerUnits(unittest.TestCase):
         with patch.object(rust, "pins", return_value=config):
             self.assertEqual(
                 {(fix["name"], fix["version"]) for fix in config["securityFixes"]},
-                {("rustls", "0.23.46"), ("rustls-webpki", "0.103.16"), ("webpki-root-certs", "1.0.10"), ("webpki-roots", "1.0.10"), ("tokio", "1.53.3"),
-                 ("zstd", "0.13.4"), ("zstd-safe", "7.4.0"), ("zstd-sys", "2.1.2+zstd.1.5.7")},
+                {
+                    ("pin-project-lite", "0.2.19"), ("url", "2.5.9"), ("form_urlencoded", "1.2.3"),
+                    ("rustls", "0.23.46"), ("rustls-webpki", "0.103.16"), ("webpki-root-certs", "1.0.10"),
+                    ("webpki-roots", "1.0.10"), ("tokio", "1.53.3"), ("zstd", "0.13.4"),
+                    ("zstd-safe", "7.4.0"), ("zstd-sys", "2.1.2+zstd.1.5.7"),
+                },
             )
             for fix in config["securityFixes"]:
                 valid = {"pubtime": fix["released"], "cksum": fix["checksum"], "yanked": False}
                 with self.subTest(accepted=(fix["name"], fix["version"])):
-                    self.assertTrue(rust.release_allowed(fix["name"], fix["version"], valid))
+                    self.assertIsNone(rust.release_rejection(fix["name"], fix["version"], valid))
                 for name, version, entry in (
                     ("other", fix["version"], valid),
                     (fix["name"], "999.0.0", valid),
@@ -279,10 +283,12 @@ class RustRunnerUnits(unittest.TestCase):
                     (fix["name"], fix["version"], dict(valid, pubtime=None)),
                 ):
                     with self.subTest(name=name, version=version, entry=entry):
-                        self.assertFalse(rust.release_allowed(name, version, entry))
+                        self.assertIsNotNone(rust.release_rejection(name, version, entry))
             older = {"pubtime": config["dependencyCutoff"], "cksum": "unrelated", "yanked": False}
-            self.assertTrue(rust.release_allowed("other", "1.0.0", older))
-            self.assertFalse(rust.release_allowed("other", "1.0.0", dict(older, yanked=True)))
+            self.assertIsNone(rust.release_rejection("other", "1.0.0", older))
+            self.assertIn("yanked", rust.release_rejection("other", "1.0.0", dict(older, yanked=True), cutoff=False))
+            self.assertIn("missing", rust.release_rejection("other", "1.0.0", {"pubtime": older["pubtime"]}))
+            self.assertIn("after cutoff", rust.release_rejection("other", "1.0.0", dict(older, pubtime="2026-12-01T00:00:00Z")))
 
     def test_environment_rejects_ambient_tool_and_registry_redirectors(self):
         poison = {

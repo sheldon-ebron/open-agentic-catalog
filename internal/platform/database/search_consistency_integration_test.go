@@ -552,6 +552,73 @@ func TestPostgresIndexedDuplicateSourcesAndCurrentScopes(t *testing.T) {
 	}
 }
 
+// A losing digest still establishes a conflict. Only sources carrying the
+// selected digest count toward the bounded attribution and presentation.
+func TestPostgresIndexedSearchContributorLimit(t *testing.T) {
+	db, repository, _, _ := newSearchCostFixture(t)
+	const identifier = "urn:air:remote.example:finance:shared"
+	const otherEndpoint = "https://other.example/.well-known/ard.json"
+	doc := catalog.SearchDocument{Identifier: identifier, DisplayName: "Unrelated", Tags: []string{}, RepresentativeQueries: []string{}}
+	manager := seedLexicalSourceEndpoint(t, db, repository, []catalog.SearchDocument{doc}, false, otherEndpoint)
+	doc.DisplayName = "Qualifying result"
+	for i := range 17 {
+		seedLexicalSourceEndpoint(t, db, repository, []catalog.SearchDocument{doc}, false, fmt.Sprintf("https://peer-%02d.example/.well-known/ard.json", i))
+	}
+	admin := postgresFixtureContext(t, db, t.Context(), identity.Actor{TenantID: housekeepingTenantA, Subject: "evidence-admin", Roles: []identity.Role{identity.RoleSourceAdmin}})
+	sources, err := manager.ListSourcePage(admin, federation.SourceListRequest{Limit: 20})
+	if err != nil || len(sources) != 18 {
+		t.Fatalf("seeded sources: count=%d error=%v", len(sources), err)
+	}
+	var expected []string
+	for _, source := range sources {
+		if source.Endpoint != otherEndpoint {
+			expected = append(expected, source.ID)
+		}
+	}
+	slices.Sort(expected)
+	if len(expected) != 17 {
+		t.Fatalf("matching sources: %d", len(expected))
+	}
+	// Give the presenting source a distinct revision. A join to any other
+	// contributor can return the same digest but the wrong presentation.
+	presenting, err := manager.GetSource(admin, expected[0])
+	if err != nil {
+		t.Fatal(err)
+	}
+	name := "Updated presenting source"
+	patch := federation.PatchInput{DisplayName: &name, Intent: federation.ChangeUpdate, Reason: "qualify presentation attribution"}
+	preview, err := manager.PreviewChange(admin, presenting.ID, patch)
+	if err != nil {
+		t.Fatal(err)
+	}
+	patch.ChangePreviewDigest = preview.Digest
+	updated, err := manager.UpdateSource(admin, presenting.ID, patch, presenting.Revision)
+	if err != nil || updated.Revision <= presenting.Revision {
+		t.Fatalf("update presenting source: revision=%d error=%v", updated.Revision, err)
+	}
+	store, err := NewPostgresFederationStore(repository)
+	if err != nil {
+		t.Fatal(err)
+	}
+	reader := postgresFixtureContext(t, db, t.Context(), identity.Actor{TenantID: housekeepingTenantA, Subject: "attribution-reader", Roles: []identity.Role{identity.RoleReader}})
+	reader, _, err = identity.WithCollectionContext(reader)
+	if err != nil {
+		t.Fatal(err)
+	}
+	page, err := store.SearchIndexedCatalog(reader, housekeepingTenantA,
+		catalog.FederatedCatalogSearchRequest{Query: catalog.SearchQuery{Text: "Qualifying"}, Limit: 1})
+	if err != nil || page.IndexedTotal != 1 || len(page.Indexed) != 1 || page.HasMore {
+		t.Fatalf("indexed page: total=%d returned=%d more=%t error=%v", page.IndexedTotal, len(page.Indexed), page.HasMore, err)
+	}
+	item := page.Indexed[0]
+	e := item.Indexed
+	if item.Identifier != identifier || item.DisplayName != doc.DisplayName || e == nil || !e.Conflict || e.SameSourceConflict ||
+		e.SourceCount != len(expected) || !e.SourcesTruncated || !slices.Equal(e.SourceIDs, expected[:16]) || e.PresentationSourceID != updated.ID ||
+		e.PresentationGeneration != updated.PresentationGeneration || e.PresentationSourceRevision != updated.Revision {
+		t.Fatalf("wrong indexed attribution: %+v", e)
+	}
+}
+
 func TestPostgresIndexedSharedLexicalCorpus(t *testing.T) {
 	corpus := loadLexicalCorpus(t)
 	for index := range corpus.Documents {

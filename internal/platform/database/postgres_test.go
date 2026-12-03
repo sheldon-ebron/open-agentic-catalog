@@ -169,6 +169,8 @@ func TestQueryTracerReportsBoundedSpansAndDurations(t *testing.T) {
 		elapsed                       time.Duration
 	}{
 		{name: "success", sql: " UPDATE private_table SET token=$1", operation: "update", outcome: "ok", elapsed: 10 * time.Millisecond},
+		{name: "unicode separators", sql: "\u2003wItH\u00a0private_cte AS (SELECT $1)", operation: "with", outcome: "ok", elapsed: time.Millisecond},
+		{name: "unknown first word", sql: "/*private*/ SELECT $1", operation: "other", outcome: "ok", elapsed: time.Millisecond},
 		{name: "failure", sql: "ALTER private_table ADD secret text", operation: "other", outcome: "error", err: providerErr, elapsed: time.Millisecond},
 		{name: "empty and backward clock", sql: " \n\t", operation: "other", outcome: "ok", elapsed: -time.Second},
 	} {

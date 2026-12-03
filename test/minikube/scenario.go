@@ -61,6 +61,14 @@ func (h *harness) execute() error {
 	if err := h.startCluster(); err != nil {
 		return err
 	}
+	if h.options.scenario == "search-capacity" {
+		// The Docker driver can accept --cpus at startup without applying a
+		// cgroup quota. Fix the budget on this invocation's verified node.
+		cpus, _ := h.options.searchSettings.nodeBudget()
+		if _, err := h.run("set owned Search node CPU quota", h.options.docker, "update", fmt.Sprintf("--cpus=%d", cpus), h.profile); err != nil {
+			return err
+		}
+	}
 	if err := h.interopProgress("cluster-ready", nil, nil); err != nil {
 		return err
 	}
@@ -129,6 +137,9 @@ func (h *harness) execute() error {
 	}
 	if h.options.scenario == "flux" {
 		return h.verifyFlux(runID, initialSmoke)
+	}
+	if h.options.scenario == "search-capacity" {
+		return h.verifySearchReference()
 	}
 	if h.options.scenario == "autoscaling" {
 		return h.verifyAutoscaling(runID, initialSmoke)
@@ -272,6 +283,10 @@ func (h *harness) installCatalog() error {
 	}
 	command := "install"
 	arguments := []string{releaseName, h.options.repositoryRoot + "/deployments/helm/open-agentic-catalog", "--namespace", h.catalogNamespace(), "--values", values, "--wait", "--wait-for-jobs", "--timeout=4m"}
+	if h.options.scenario == "search-capacity" && h.options.searchSettings.Runtime == "chart-pool-8" {
+		example := filepath.Join(h.options.repositoryRoot, "deployments/helm/open-agentic-catalog/examples/search-50-rps-values.yaml")
+		arguments = append(arguments, "--values", example)
+	}
 	if h.options.scenario == "basic" {
 		command = "upgrade"
 		arguments = append([]string{"--install"}, arguments...)
@@ -450,6 +465,9 @@ func (h *harness) verifyInstalledWorkloads() error {
 			return err
 		}
 		want := h.options.runtimeReplicas()
+		if role == "api" && h.options.searchSettings.QualifyReplicas != 0 {
+			want = h.options.searchSettings.QualifyReplicas
+		}
 		if len(pods) != want {
 			return fmt.Errorf("%s has %d pods, want %d", role, len(pods), want)
 		}

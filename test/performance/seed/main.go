@@ -3,11 +3,14 @@
 package main
 
 import (
+	"bytes"
 	"context"
 	"crypto/sha256"
 	"encoding/json"
 	"errors"
 	"fmt"
+	"io"
+	"net/url"
 	"os"
 	"os/signal"
 	"runtime"
@@ -25,6 +28,7 @@ import (
 	"github.com/open-agentic-catalog/open-agentic-catalog/internal/federation"
 	"github.com/open-agentic-catalog/open-agentic-catalog/internal/identity"
 	"github.com/open-agentic-catalog/open-agentic-catalog/internal/jobs"
+	"github.com/open-agentic-catalog/open-agentic-catalog/internal/jsondoc"
 	"github.com/open-agentic-catalog/open-agentic-catalog/internal/platform/authn"
 	"github.com/open-agentic-catalog/open-agentic-catalog/internal/platform/clock"
 	"github.com/open-agentic-catalog/open-agentic-catalog/internal/platform/database"
@@ -128,24 +132,30 @@ type seedInventory struct {
 // seed populates the owned loopback database through domain and exact-role paths,
 // including local governance and synthetic indexed observations. It retains stage
 // evidence on failure; the supervising harness owns database teardown.
-func seed(ctx context.Context, port, items int, progress *seedProgress, localOnly, publicOnly bool) error {
+func seed(ctx context.Context, port, items int, progress *seedProgress, mode string, credentials seedCredentials) error {
+	publicOnly := mode == "public"
+	localOnly := publicOnly || mode == "local"
 	progress.Stage = "connect"
 	queries := &seedQueries{costs: make(map[string]seedQueryCost)}
 	defer func() { progress.SQL = queries.snapshot() }()
 	open := func(user, password string) (*pgxpool.Pool, error) {
-		return database.OpenRuntimeObserved(ctx, fmt.Sprintf("postgres://%s:%s@127.0.0.1:%d/catalog?sslmode=disable", user, password, port), database.PoolConfig{MaxConnections: 2, MaxConnLifetime: 30 * time.Minute, MaxConnIdleTime: 5 * time.Minute, HealthCheckPeriod: 30 * time.Second}, queries)
+		return database.OpenRuntimeObserved(ctx, fmt.Sprintf("postgres://%s@127.0.0.1:%d/catalog?sslmode=disable", url.UserPassword(user, password), port), database.PoolConfig{MaxConnections: 2, MaxConnLifetime: 30 * time.Minute, MaxConnIdleTime: 5 * time.Minute, HealthCheckPeriod: 30 * time.Second}, queries)
 	}
-	owner, err := open("catalog", "catalog")
+	ownerRole := "catalog"
+	if mode == "minikube" {
+		ownerRole = "catalog_owner"
+	}
+	owner, err := open(ownerRole, credentials.Owner)
 	if err != nil {
 		return err
 	}
 	defer owner.Close()
-	api, err := open("catalog_api", "catalog-api")
+	api, err := open("catalog_api", credentials.API)
 	if err != nil {
 		return err
 	}
 	defer api.Close()
-	worker, err := open("catalog_worker", "catalog-worker")
+	worker, err := open("catalog_worker", credentials.Worker)
 	if err != nil {
 		return err
 	}
@@ -178,7 +188,7 @@ func seed(ctx context.Context, port, items int, progress *seedProgress, localOnl
 		namespaces[i] = n.ID
 	}
 	sparseNamespace := ""
-	if !localOnly {
+	if !localOnly && mode != "minikube" {
 		progress.Stage = "sparse-reader"
 		sparseNamespace, err = seedSparseReader(ctx, owner, api, service, author, progress)
 		if err != nil {
@@ -221,9 +231,21 @@ func seed(ctx context.Context, port, items int, progress *seedProgress, localOnl
 	var body []byte
 	if !localOnly {
 		progress.Stage = "indexed-inspect"
-		entries = make([]map[string]any, fixture.Count(items, true))
-		for i := range entries {
-			entries[i] = fixture.Entry(i)
+		commonEntries := fixture.Count(items, true)
+		entries = make([]map[string]any, 0, commonEntries)
+		for i := range commonEntries {
+			entries = append(entries, fixture.Entry(i))
+		}
+		if mode == "minikube" {
+			// Compose starts with three indexed peers from its second publication.
+			// Helm smoke creates only the three local releases. Supply the three
+			// searchable, non-common entries through the same static source.
+			for i := range 3 {
+				entry := fixture.Entry(len(entries))
+				entry["description"] = "Reference discovery metadata."
+				entry["displayName"] = fmt.Sprintf("Reference discovery %d", i+1)
+				entries = append(entries, entry)
+			}
 		}
 		body, err = json.Marshal(map[string]any{"entries": entries})
 		if err != nil {
@@ -480,16 +502,36 @@ func publishSeedRecord(author context.Context, s *catalog.Service, record prepar
 	return err
 }
 
+type seedCredentials struct {
+	Owner  string `json:"owner"`
+	API    string `json:"api"`
+	Worker string `json:"worker"`
+}
+
+func readSeedCredentials(input io.Reader) (seedCredentials, error) {
+	var credentials seedCredentials
+	raw, err := io.ReadAll(io.LimitReader(input, 4097))
+	if err != nil || len(raw) > 4096 || jsondoc.Validate(raw) != nil {
+		return seedCredentials{}, errors.New("invalid owned database credentials")
+	}
+	decoder := json.NewDecoder(bytes.NewReader(raw))
+	decoder.DisallowUnknownFields()
+	if decoder.Decode(&credentials) != nil || decoder.Decode(new(any)) != io.EOF || credentials.Owner == "" || credentials.API == "" || credentials.Worker == "" {
+		return seedCredentials{}, errors.New("invalid owned database credentials")
+	}
+	return credentials, nil
+}
+
 // run validates fixture controls, enforces cancellation/setup time and exclusively
 // creates a private progress report, including bounded failure classification.
 func run(args []string) (resultErr error) {
-	if len(args) != 4 && (len(args) != 5 || args[4] != "local" && args[4] != "public") {
+	if len(args) != 4 && (len(args) != 5 || args[4] != "local" && args[4] != "public" && args[4] != "minikube") {
 		return errors.New("expected owned port, size and setup seconds")
 	}
 	port, e1 := strconv.Atoi(args[0])
 	n, e2 := strconv.Atoi(args[1])
 	seconds, e3 := strconv.Atoi(args[2])
-	if e1 != nil || e2 != nil || e3 != nil || port < 1 || port > 65535 || !fixture.ValidSize(n) || seconds < 1 || seconds > 7200 || len(args) == 5 && args[4] == "public" && n != 1000 {
+	if e1 != nil || e2 != nil || e3 != nil || port < 1 || port > 65535 || !fixture.ValidSize(n) || seconds < 1 || seconds > 7200 || len(args) == 5 && (args[4] == "public" || args[4] == "minikube") && n != 1000 {
 		return errors.New("invalid seed controls")
 	}
 	ctx, stop := signal.NotifyContext(context.Background(), os.Interrupt, syscall.SIGTERM)
@@ -508,7 +550,18 @@ func run(args []string) (resultErr error) {
 		}
 	}()
 	progress := seedProgress{Status: "incomplete"}
-	resultErr = seed(ctx, port, n, &progress, len(args) == 5, len(args) == 5 && args[4] == "public")
+	var mode string
+	if len(args) == 5 {
+		mode = args[4]
+	}
+	credentials := seedCredentials{Owner: "catalog", API: "catalog-api", Worker: "catalog-worker"}
+	if mode == "minikube" {
+		credentials, err = readSeedCredentials(os.Stdin)
+		if err != nil {
+			return err
+		}
+	}
+	resultErr = seed(ctx, port, n, &progress, mode, credentials)
 	if resultErr == nil {
 		progress.Status = "passed"
 	} else {

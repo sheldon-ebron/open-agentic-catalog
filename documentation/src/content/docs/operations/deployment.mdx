@@ -116,9 +116,48 @@ Choose API, worker and UI capacity separately. More application replicas do not 
 | Runtime termination grace | 40 seconds for API and worker. | Keep the grace above the configured shutdown budget and allow time for endpoint changes. |
 | Backend shutdown budget | `CATALOG_HTTP_SHUTDOWN_TIMEOUT: 20s`. | API requests drain within this bound. Worker cancellation stops new claims and begins component shutdown. |
 
+For a sizing example with two and three serving API Pods, see [measured Search throughput, latency and spike recovery](../guides/performance-and-monitoring.md#reference-deployment-performance). The example gives the database budget and workload used at each rate.
+
 The chart has no UI PDB or UI-specific topology-spread setting. Shared node selection, affinity and tolerations also affect the UI. Review actual placement when the UI needs node-level redundancy.
 
 API and worker Deployments use Kubernetes' default rolling-update strategy. It allows 25% surge and 25% unavailability. At two desired replicas, percentage rounding allows one surge Pod and zero unavailable Pods. Terminating processes can add further overlap. This strategy does not replace the [coordinated release procedure](maintenance.mdx#coordinated-release-deployment).
+
+#### Apply the Search sizing example
+
+The [measured Search configurations](plan-deployment.mdx#measured-search-configurations) used two API replicas at 50 searches/s and three at 100 searches/s. Both used two workers with autoscaling off. Each API and worker Pod requested 100m CPU and 128 MiB of memory. Each API had a limit of 1 vCPU and 512 MiB. Each worker had a limit of 2 vCPUs and 1 GiB.
+
+**Set the pool cap.** In your complete Helm values, set `CATALOG_DATABASE_MAX_CONNECTIONS` to `"8"` inside the existing top-level `configEnv` map. The [Search values example](../../../../../deployments/helm/open-agentic-catalog/examples/search-50-rps-values.yaml) shows the required nesting. This reduces the chart default of 20 connections per process to eight. Each worker still has 16 Job slots. Check pool waits and Job completion under mixed traffic before adopting this setting.
+
+```yaml
+configEnv:
+  CATALOG_DATABASE_MAX_CONNECTIONS: "8"
+```
+
+**Budget PostgreSQL connections.** Provide a direct PostgreSQL 18 writer. The 50 searches/s writer used 2 vCPUs and 2 GiB of memory. The 100 searches/s writer used 6 vCPUs and 4 GiB. A 4-vCPU writer cleared 100 searches/s in two five-minute runs, but delivered only 5,919 searches in its slowest minute of a 30-minute run. Both sizing examples used `shared_buffers=128MB` and `work_mem=4MB`. The table budgets connections for the two-API example. With `max_connections=200` and three reserved slots, 197 ordinary connections were available.
+
+| Connection budget | Calculation | Ordinary slots |
+| --- | --- | ---: |
+| API and worker pools at steady state | 4 processes at 8 connections each | 32 |
+| Steady state with other clients and headroom | 32 runtime connections + 4 other clients + 10 spare slots | 46 |
+| With rollout overlap | 46 + 4 extra processes at 8 connections each | 78 |
+
+The overlap example allows one surge Pod and one still-connected terminating Pod for each role. Use your own client counts, reserved slots and rollout overlap in the [database connection worksheet](database-roles.mdx#replica-and-dependency-budget).
+
+**Deploy.** For the 100 searches/s example, also set `api.replicas` to `3` and provision the 6-vCPU, 4-GiB writer separately. Three API pools and two worker pools allow 40 steady runtime connections. Apply your complete values with the [coordinated installation or upgrade procedure](maintenance.mdx#coordinated-release-deployment).
+
+**Optional verification on Minikube.** To reproduce the benchmark, follow the [local prerequisites](#maintained-local-minikube-verification) and run the command below from the repository root. Allow time for setup, 40 minutes of measured traffic and cleanup. The command creates and removes its own profile.
+
+```sh
+make test-minikube-search-qualification MINIKUBE_SEARCH_DB_LIMITS=2cpu-2gi MINIKUBE_SEARCH_DB_CONNECTIONS=200 MINIKUBE_SEARCH_RUNTIME=chart-pool-8 MINIKUBE_SEARCH_QUALIFY_REPLICAS=2
+```
+
+To reproduce the 100 searches/s observation on Minikube, use the command below instead. The harness provisions its own writer and applies the replica and pool settings in its disposable profile.
+
+```sh
+make test-minikube-search-qualification MINIKUBE_SEARCH_DB_LIMITS=6cpu-4gi MINIKUBE_SEARCH_DB_CONNECTIONS=200 MINIKUBE_SEARCH_RUNTIME=chart-pool-8 MINIKUBE_SEARCH_QUALIFY_REPLICAS=3 MINIKUBE_SEARCH_QUALIFY_RPS=100
+```
+
+The command requires every scheduled search and independent probe to start and return the expected page. It can exit unsuccessfully even when every minute delivers at least 6,000 correct workload pages. Inspect the failed stage's `qualificationFailure` and per-minute `wallCompletions` in the JSON report. The post-hold readback runs only after the hold passes.
 
 ### Record the operator decisions
 

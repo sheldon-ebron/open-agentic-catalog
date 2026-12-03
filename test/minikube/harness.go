@@ -90,6 +90,7 @@ type fixtureSecrets struct {
 }
 
 type runReport struct {
+	SearchReference   *searchReferenceReport          `json:"searchReference,omitempty"`
 	ArgoCD            json.RawMessage                 `json:"argoCD,omitempty"`
 	Flux              json.RawMessage                 `json:"flux,omitempty"`
 	Vault             *vaultReport                    `json:"vault,omitempty"`
@@ -377,6 +378,10 @@ func (h *harness) preflight() error {
 		return fmt.Errorf("decode Docker capacity: %w", err)
 	}
 	minimumCPUs, minimumMemory := 4, int64(6<<30)
+	if h.options.scenario == "search-capacity" {
+		cpus, gib := h.options.searchSettings.nodeBudget()
+		minimumCPUs, minimumMemory = cpus, gib<<30
+	}
 	minimumDisk := uint64(8 << 30)
 	if h.options.scenario == "topology" || h.options.scenario == "semantic" || h.options.scenario == "pgbouncer" || h.options.scenario == "agntcy" || h.options.scenario == "gateway" || h.options.scenario == "ans" || h.options.scenario == "peers" || h.options.scenario == "vault" || h.options.scenario == "argocd" {
 		minimumCPUs, minimumMemory, minimumDisk = 8, 12<<30, 12<<30
@@ -578,6 +583,10 @@ func (h *harness) startCluster() error {
 	h.networkPending = false
 	h.networkReady = true
 	nodes, cpus, memory, cni := "1", "4", "6144mb", h.options.clusterCNI()
+	if h.options.scenario == "search-capacity" {
+		cores, gib := h.options.searchSettings.nodeBudget()
+		cpus, memory = fmt.Sprint(cores), fmt.Sprintf("%dmb", gib*1024)
+	}
 	if h.options.scenario == "topology" {
 		nodes, cpus, memory, cni = "3", "2", "3072mb", "calico"
 	}

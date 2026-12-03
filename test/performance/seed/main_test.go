@@ -6,6 +6,7 @@ import (
 	"crypto/sha256"
 	"errors"
 	"fmt"
+	"strings"
 	"testing"
 
 	"github.com/open-agentic-catalog/open-agentic-catalog/internal/catalog"
@@ -50,6 +51,19 @@ func TestInvalidSeedArgumentsDoNotConnect(t *testing.T) {
 	for _, args := range [][]string{nil, {"1", "1001", "60", "unused"}, {"0", "1000", "60", "unused"}, {"1", "1000", "7201", "unused"}, {"1", "1000", "60", "unused", "unknown"}, {"0", "1000", "60", "unused", "local"}, {"1", "10000", "60", "unused", "public"}} {
 		if run(args) == nil {
 			t.Fatalf("accepted %v", args)
+		}
+	}
+}
+
+func TestMinikubeSeedCredentialsRequireThreeExactInputs(t *testing.T) {
+	const valid = `{"owner":"owner","api":"A?@","worker":"W:/"}`
+	c, err := readSeedCredentials(strings.NewReader(valid))
+	if err != nil || c.Owner != "owner" || c.API != "A?@" || c.Worker != "W:/" {
+		t.Fatalf("invalid pass result: %v", err)
+	}
+	for _, raw := range []string{`{"owner":"owner","api":"api"}`, valid + "{}", `{"owner":"o","api":"a","worker":"w","dsn":"elsewhere"}`, valid + strings.Repeat(" ", 4100)} {
+		if _, err := readSeedCredentials(strings.NewReader(raw)); err == nil {
+			t.Fatal("accepted incomplete or excessive seed inputs")
 		}
 	}
 }

@@ -5,6 +5,7 @@ import (
 	"crypto/sha256"
 	"encoding/json"
 	"errors"
+	"strings"
 	"testing"
 	"time"
 
@@ -161,6 +162,10 @@ func TestActiveSnapshotIsSelfContainedAndFailsClosedOnTampering(t *testing.T) {
 		if err != nil {
 			t.Fatal(err)
 		}
+		// Exercise every corruption check after a successful read of the same active ID.
+		if _, err := manager.Active(t.Context(), active.TenantID); err != nil {
+			t.Fatal(err)
+		}
 		return manager, store, source, active
 	}
 
@@ -195,6 +200,35 @@ func TestActiveSnapshotIsSelfContainedAndFailsClosedOnTampering(t *testing.T) {
 			}
 			if _, err := manager.Active(context.Background(), "tenant-1"); catalog.ErrorCodeOf(err) != catalog.CodeNotFound {
 				t.Fatalf("withdrawn corrupt snapshot remained active: %v", err)
+			}
+		})
+	}
+
+	// New bytes with valid checksums must still satisfy each pinned standard,
+	// even if the other document and every database identifier match the last read.
+	for _, tc := range []struct {
+		name, want string
+		mutate     func(*Snapshot)
+	}{
+		{"ARD", "publication snapshot is not a conforming ARD manifest", func(s *Snapshot) { s.ARD.Entries[0].Context = 42 }},
+		{"AI Catalog", "publication snapshot is not a conforming AI Catalog Level 2 document", func(s *Snapshot) { s.AICatalog.SpecVersion = "1.1" }},
+	} {
+		t.Run("changed "+tc.name+" with matching digest", func(t *testing.T) {
+			manager, store, _, active := newFixture(t)
+			corrupt := cloneSnapshot(active)
+			tc.mutate(&corrupt)
+			rehashSnapshotDocuments(t, &corrupt)
+			key := memorySnapshotKey(active.TenantID, active.ID)
+			store.snapshots[key] = corrupt
+			for range 2 {
+				loaded, err := manager.Active(t.Context(), active.TenantID)
+				if catalog.ErrorCodeOf(err) != catalog.CodePublicationNotReady || !strings.Contains(err.Error(), tc.want) || loaded.ID != "" {
+					t.Fatalf("changed %s returned snapshot %q, err=%v", tc.name, loaded.ID, err)
+				}
+			}
+			store.snapshots[key] = active
+			if recovered, err := manager.Active(t.Context(), active.TenantID); err != nil || recovered.ETag != active.ETag || recovered.AICatalogETag != active.AICatalogETag {
+				t.Fatalf("restored snapshot unreadable: %v", err)
 			}
 		})
 	}

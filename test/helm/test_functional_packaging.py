@@ -143,13 +143,19 @@ class ChartPackagingTests(unittest.TestCase):
             def render(*args, values=None):
                 return subprocess.run(HELM + ["template", "--kube-version", "1.34.0", "test", str(outputs[0]), *args], input=values, check=True, capture_output=True, text=True, timeout=30).stdout
             with tarfile.open(outputs[0]) as archive:
-                for filename, reference in (("spire-values.yaml", "spire-issuer-ca"), ("spire-source-values.yaml", "catalog-a-reader")):
+                examples = (
+                    ("spire-values.yaml", "spire-issuer-ca"),
+                    ("spire-source-values.yaml", "catalog-a-reader"),
+                    ("search-50-rps-values.yaml", 'CATALOG_DATABASE_MAX_CONNECTIONS: "8"'),
+                )
+                for filename, reference in examples:
                     with self.subTest(example=filename):
                         member = "open-agentic-catalog/examples/" + filename
                         contents = archive.extractfile(member).read()
                         self.assertEqual(contents, (charts.ROOT / "deployments/helm" / member).read_bytes())
                         self.assertIn(reference, render("--values", "-", values=contents.decode()))
             rendered = render()
+            self.assertIn('CATALOG_DATABASE_MAX_CONNECTIONS: "20"', rendered)
             self.assertIn('app.kubernetes.io/version: "2.0.0-rc.2_build"', rendered)
             self.assertIn("open-agentic-catalog:2.0.0-rc.2_build", rendered)
             self.assertIn("open-agentic-catalog:explicit", render("--set", "image.tag=explicit"))

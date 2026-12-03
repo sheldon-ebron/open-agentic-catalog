@@ -21,7 +21,10 @@ import (
 type searchPlanNode struct {
 	Type     string           `json:"Node Type"`
 	Relation string           `json:"Relation Name"`
+	Index    string           `json:"Index Name"`
 	Rows     float64          `json:"Actual Rows"`
+	Estimate float64          `json:"Plan Rows"`
+	Filtered float64          `json:"Rows Removed by Filter"`
 	Loops    float64          `json:"Actual Loops"`
 	Hits     int              `json:"Shared Hit Blocks"`
 	Reads    int              `json:"Shared Read Blocks"`
@@ -205,16 +208,7 @@ func BenchmarkPostgresSearchPlans(b *testing.B) {
 								}
 							}
 							b.Logf("planning_ms=%.3f execution_ms=%.3f rows=%.0f hits=%d reads=%d temp_written=%d", plan.Planning, plan.Execution, plan.Plan.Rows, plan.Plan.Hits, plan.Plan.Reads, plan.Plan.Temp)
-							var logScans func(searchPlanNode)
-							logScans = func(node searchPlanNode) {
-								if node.Relation != "" {
-									b.Logf("node=%s relation=%s rows=%.0f loops=%.0f", node.Type, node.Relation, node.Rows, node.Loops)
-								}
-								for _, child := range node.Plans {
-									logScans(child)
-								}
-							}
-							logScans(plan.Plan)
+							logSearchPlanScans(b, plan.Plan)
 							return 0, nil
 						})
 						if err != nil {
@@ -224,6 +218,27 @@ func BenchmarkPostgresSearchPlans(b *testing.B) {
 				}
 			}
 		}
+	}
+	// EXPLAIN reports one outer-join row even for an empty local page.
+	// Verify the caller's exact identities and page boundary on this same seed.
+	ctx := searchDiagnosticReader(b, reader)
+	for _, probe := range []struct {
+		text         string
+		total, first int
+	}{{"Performance", 1000, 0}, {"skill-099", 1, 99}, {"missingterm", 0, 0}} {
+		page, err := repository.SearchCatalog(ctx, housekeepingTenantA, catalog.CatalogSearchRepositoryRequest{
+			Query: catalog.SearchQuery{Text: probe.text}, Limit: 20,
+		})
+		if err != nil || page.Total != probe.total || len(page.Items) != min(20, probe.total) || page.HasMore != (probe.total > 20) {
+			b.Fatalf("reader Search %q: total=%d returned=%d more=%t error=%v", probe.text, page.Total, len(page.Items), page.HasMore, err)
+		}
+		for i, item := range page.Items {
+			want := fmt.Sprintf("urn:air:catalog.example.com:performance:skill-%03d", probe.first+i)
+			if item.Resource.CanonicalIdentifier != want || item.Resource.TenantID != housekeepingTenantA {
+				b.Fatalf("reader Search %q: wrong result at position %d", probe.text, i)
+			}
+		}
+		b.Logf("reader text=%s total=%d returned=%d more=%t", probe.text, page.Total, len(page.Items), page.HasMore)
 	}
 	benchmarkIndexedSearchPlans(b, db, repository, reader)
 	benchmarkSearchRequestPlanning(b, db, reader)
@@ -240,6 +255,17 @@ func BenchmarkPostgresSearchPlans(b *testing.B) {
 		}
 		b.ReportMetric(float64(b.Elapsed().Nanoseconds())/float64(b.N*20), "ns/explore")
 	})
+}
+
+// Include the chosen index and per-loop row counts without logging SQL or predicates.
+func logSearchPlanScans(b *testing.B, node searchPlanNode) {
+	b.Helper()
+	if node.Relation != "" {
+		b.Logf("node=%s relation=%s estimated_rows=%.0f rows=%.0f loops=%.0f filtered_per_loop=%.0f index=%q", node.Type, node.Relation, node.Estimate, node.Rows, node.Loops, node.Filtered, node.Index)
+	}
+	for _, child := range node.Plans {
+		logSearchPlanScans(b, child)
+	}
 }
 
 // The adapter changes only the execution protocol of the real local selection;
@@ -340,6 +366,7 @@ func benchmarkIndexedSearchPlans(b *testing.B, db *housekeepingDatabase, reposit
 							}
 							var plans []struct {
 								Plan      searchPlanNode `json:"Plan"`
+								Planning  float64        `json:"Planning Time"`
 								Execution float64        `json:"Execution Time"`
 								JIT       struct {
 									Functions int `json:"Functions"`
@@ -357,7 +384,11 @@ func benchmarkIndexedSearchPlans(b *testing.B, db *housekeepingDatabase, reposit
 									return 0, fmt.Errorf("indexed plan population differs: got %.0f want %d", plans[0].Plan.Rows, expected)
 								}
 							}
-							b.Logf("execution_ms=%.3f hits=%d reads=%d temp_written=%d jit_functions=%d", plans[0].Execution, plans[0].Plan.Hits, plans[0].Plan.Reads, plans[0].Plan.Temp, plans[0].JIT.Functions)
+							plan := plans[0]
+							b.Logf("planning_ms=%.3f execution_ms=%.3f rows=%.0f hits=%d reads=%d temp_written=%d jit_functions=%d", plan.Planning, plan.Execution, plan.Plan.Rows, plan.Plan.Hits, plan.Plan.Reads, plan.Plan.Temp, plan.JIT.Functions)
+							if disableJIT && text == "Performance" && page {
+								logSearchPlanScans(b, plan.Plan)
+							}
 							return 0, nil
 						})
 						if err != nil {
@@ -367,5 +398,27 @@ func benchmarkIndexedSearchPlans(b *testing.B, db *housekeepingDatabase, reposit
 				}
 			}
 		}
+	}
+	// A count query emits one SQL row regardless of its value. Read the
+	// repository page to verify the count and the actual winning identities.
+	store, err := NewPostgresFederationStore(repository)
+	if err != nil {
+		b.Fatal(err)
+	}
+	for _, probe := range []struct {
+		text  string
+		total int
+	}{{"Performance", len(documents)}, {"missingterm", 0}} {
+		page, err := store.SearchIndexedCatalog(searchDiagnosticReader(b, reader), housekeepingTenantA,
+			catalog.FederatedCatalogSearchRequest{Query: catalog.SearchQuery{Text: probe.text}, Limit: 20})
+		if err != nil || page.IndexedTotal != probe.total || len(page.Indexed) != min(20, probe.total) || page.HasMore != (probe.total > 20) {
+			b.Fatalf("indexed reader %q: total=%d returned=%d more=%t error=%v", probe.text, page.IndexedTotal, len(page.Indexed), page.HasMore, err)
+		}
+		for i, item := range page.Indexed {
+			if item.Identifier != documents[i].Identifier || item.DisplayName != documents[i].DisplayName {
+				b.Fatalf("indexed reader %q: wrong result at position %d: %s (%s)", probe.text, i, item.Identifier, item.DisplayName)
+			}
+		}
+		b.Logf("indexed reader text=%s total=%d returned=%d more=%t", probe.text, page.IndexedTotal, len(page.Indexed), page.HasMore)
 	}
 }

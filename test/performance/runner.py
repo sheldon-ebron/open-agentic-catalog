@@ -5,6 +5,7 @@ import base64
 import fcntl
 import hashlib
 import importlib.util
+import json
 import math
 import os
 from pathlib import Path
@@ -43,6 +44,7 @@ spec_public.loader.exec_module(public_delivery)
 Failure = local.Failure
 RUN_ID = re.compile(r"[a-f0-9]{24}\Z")
 OWNER_LABEL = "com.open.agentic.catalog.performance.owner"
+MAX_SAMPLE_GAP_SECONDS = 45
 
 
 def address(raw):
@@ -123,30 +125,50 @@ def engine_identity(environment):
     return value
 
 
+def packaged_driver_input(name):
+    """Inputs owned by the packaged workload, fixture, build and resource limits."""
+    if name in {b"Containerfile", b".dockerignore", b"Makefile", b"compose.yaml", b"go.mod", b"go.sum"}:
+        return True
+    if name.startswith((b"config/", b"samples/", b"deployments/postgres/")):
+        return True
+    owners = (b"test/performance/", b"cmd/catalogctl/", b"test/functional/", b"test/monitoring/", b"test/demo/")
+    leaf = name.rsplit(b"/", 1)[-1]
+    return (name.startswith(owners) and name.endswith((b".go", b".py", b".yaml", b".json"))
+            and not leaf.endswith(b"_test.go") and not leaf.startswith(b"test_")
+            and name != b"test/performance/compare.py")
+
+
 def source_identity(environment):
     commit = local.command(["git", "rev-parse", "HEAD"], environment, 5, True).decode().strip()
     paths = local.command(["git", "ls-files", "--cached", "--others", "--exclude-standard", "-z"], environment, 5, True)
     digest = hashlib.sha256()
+    drivers = hashlib.sha256()
     total = 0
     for name in sorted(set(paths.split(b"\0")) - {b""}):
         path = ROOT / os.fsdecode(name)
         if path.is_symlink():
             raise Failure("unsafe-source-input")
-        digest.update(len(name).to_bytes(8, "big") + name)
+        framed_name = len(name).to_bytes(8, "big") + name
+        digest.update(framed_name)
         if not path.exists():
             digest.update(b"deleted")
             continue
         if not path.is_file():
             raise Failure("unsafe-source-input")
         digest.update(b"file" + path.stat().st_size.to_bytes(8, "big"))
+        driver_file = hashlib.sha256() if packaged_driver_input(name) else None
         with path.open("rb") as source:
             while block := source.read(65536):
                 total += len(block)
                 if total > 128 << 20:
                     raise Failure("source-input-limit")
                 digest.update(block)
+                if driver_file is not None:
+                    driver_file.update(block)
+        if driver_file is not None:
+            drivers.update(framed_name + driver_file.digest())
         digest.update(b"\0" + name + b"\0")
-    return {"commit": commit, "sourceDigest": "sha256:" + digest.hexdigest()}
+    return {"commit": commit, "sourceDigest": "sha256:" + digest.hexdigest(), "workloadDigest": "sha256:" + drivers.hexdigest()}
 
 
 def model(nonce, monitored, project):
@@ -648,6 +670,26 @@ def workload_settings(mode, environment):
             "maxRequests": max(50000, workers * duration * 100)}
 
 
+def validate_latency_total(phase, bounds, workers):
+    """Reconcile the sum with the cumulative histogram and closed-loop client time."""
+    minimum = maximum = 0.0
+    lower = previous_count = 0
+    for upper, cumulative in zip(bounds, phase["latencyBuckets"], strict=True):
+        requests = cumulative - previous_count
+        minimum += lower * requests
+        maximum += upper * requests
+        lower, previous_count = upper, cumulative
+    overflow = phase["latencyOverflow"]
+    minimum += lower * overflow
+    budget = phase["elapsedSeconds"] * workers
+    maximum = budget if overflow else min(maximum, budget)
+    # The Go client sums floating-point seconds, one observation at a time.
+    total = phase["latencySecondsTotal"]
+    if ((total < minimum and not math.isclose(total, minimum))
+            or (total > maximum and not math.isclose(total, maximum))):
+        raise Failure("inconsistent-workload-latency")
+
+
 def validate_workload(value, profile):
     """Accept only the exact bounded aggregate, never arbitrary child output."""
     def require(condition):
@@ -711,6 +753,7 @@ def validate_workload(value, profile):
         buckets = phase["latencyBuckets"]
         require(type(buckets) is list and len(buckets) == 12 and all(integer(v, phase["count"]) for v in buckets))
         require(buckets == sorted(buckets) and buckets[-1] + phase["latencyOverflow"] == phase["count"])
+        validate_latency_total(phase, value["bucketUpperSeconds"], profile["workers"])
         times = [phase[key] for key in ("startedAtUnixMillis", "issuanceEndedAtUnixMillis", "finishedAtUnixMillis")]
         require(all(integer(v) for v in times) and times == sorted(times))
         if times[0]:
@@ -784,6 +827,8 @@ def run(mode):
     signal.alarm(scale.BUDGETS[scale_items][0] + 1800 if scale_items else 4800 if mode == "soak" else 1800 if mode == "load" else 900)
     try:
         report["source"] = source_identity(environment)
+        if mode in {"smoke", "public-delivery"}:
+            report["measurementEnvironment"] = benchmarks.host_metadata(local.command, environment)
         if scale_items:
             report["scaleWorkload"] = os.environ.get("PERF_SCALE_WORKLOAD", "standard")
             stage = "scale-capacity"
@@ -1057,7 +1102,7 @@ def run(mode):
             report["dataset"]["postMixedSearchableItems"] = expected
             if set(report.get("readScenarios", {})) != set(scale_cases):
                 raise Failure("scale-case-coverage-incomplete")
-        report["observation"] = {"intervalSeconds": 60 if mode == "soak" else 10, "maximumGapSeconds": 95 if mode == "soak" else 45, "containerMemory": "Docker working set, not RSS", "cpuThrottling": "unavailable", "hostContention": "uncontrolled-development-runner"}
+        report["observation"] = {"intervalSeconds": 60 if mode == "soak" else 10, "maximumGapSeconds": 95 if mode == "soak" else MAX_SAMPLE_GAP_SECONDS, "containerMemory": "Docker working set, not RSS", "cpuThrottling": "unavailable", "hostContention": "uncontrolled-development-runner"}
         report["final"]["elapsed"] = round(time.monotonic() - began, 3)
         validate_observation_window(report["samples"], report["final"], observation_started, report["observation"]["maximumGapSeconds"])
         if any(report["final"]["database"][key] != sample["database"][key] for sample in report["samples"] for key in ("databaseStatsReset", "walStatsReset")):
@@ -1285,7 +1330,10 @@ def check_models():
 
 if __name__ == "__main__":
     try:
-        if len(sys.argv) == 2 and sys.argv[1] == "clean":
+        if sys.argv[1:] == ["source"]:
+            identity = source_identity(os.environ.copy())
+            print(json.dumps({key: identity[key] for key in ("commit", "sourceDigest")}))
+        elif len(sys.argv) == 2 and sys.argv[1] == "clean":
             clean(os.environ.get("PERF_RUN_ID", ""))
         elif len(sys.argv) == 2 and sys.argv[1] == "check":
             check_models()

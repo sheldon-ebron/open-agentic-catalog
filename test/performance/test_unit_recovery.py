@@ -151,6 +151,26 @@ class SupervisorRecovery(helpers.SupervisorRecoveryFixture, unittest.TestCase):
             with patch.object(runner.local, "command", side_effect=[b"commit\n", name]):
                 with self.assertRaisesRegex(runner.Failure, "unsafe-source-input"):
                     runner.source_identity({})
+    def test_packaged_fingerprint_separates_driver_changes_from_application_changes(self):
+        names = b"test/performance/main.go\0internal/search.go\0"
+        driver = self.root / "test/performance/main.go"
+        app = self.root / "internal/search.go"
+        for path in (driver, app):
+            path.parent.mkdir(parents=True)
+            path.write_text("before")
+        def fingerprint():
+            with patch.object(runner.local, "command", side_effect=[b"commit", names]):
+                return runner.source_identity({})
+        baseline = fingerprint()
+        app.write_text("new query")
+        changed = fingerprint()
+        self.assertNotEqual(baseline["sourceDigest"], changed["sourceDigest"])
+        self.assertEqual(baseline["workloadDigest"], changed["workloadDigest"])
+        driver.write_text("new fixture")
+        self.assertNotEqual(changed["workloadDigest"], fingerprint()["workloadDigest"])
+        driver.unlink()
+        self.assertNotEqual(baseline["workloadDigest"], fingerprint()["workloadDigest"])
+
     def test_source_identity_records_deletions_and_detects_reappearance(self):
         with patch.object(runner.local, "command", side_effect=[b"commit\n", b"deleted\0"]):
             deleted = runner.source_identity({})

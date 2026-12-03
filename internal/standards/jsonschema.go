@@ -317,21 +317,30 @@ func MarshalAndValidateARDManifest(value any) ([]byte, error) {
 	if err != nil {
 		return nil, err
 	}
-	if err := ValidateARDManifest(raw); err != nil {
+	if err := ValidateARDPublicationManifest(raw); err != nil {
 		return nil, err
+	}
+	return raw, nil
+}
+
+// ValidateARDPublicationManifest checks the hosted manifest and every complete
+// entry in the exact encoded document produced by the publisher.
+func ValidateARDPublicationManifest(raw []byte) error {
+	if err := ValidateARDManifest(raw); err != nil {
+		return err
 	}
 	var manifest struct {
 		Entries []json.RawMessage `json:"entries"`
 	}
 	if err := jsonv2.Unmarshal(raw, &manifest); err != nil {
-		return nil, err
+		return err
 	}
 	for index, entry := range manifest.Entries {
 		if err := ValidateARDEntry(entry); err != nil {
-			return nil, fmt.Errorf("ARD entry %d: %w", index, err)
+			return fmt.Errorf("ARD entry %d: %w", index, err)
 		}
 	}
-	return raw, nil
+	return nil
 }
 
 // validateARDSemantics checks AIR identity, media type and trust-domain

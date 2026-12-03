@@ -120,8 +120,12 @@ class MutationBoundaryTests(unittest.TestCase):
                     pid, group = json.loads(marker.read_text())
                     deadline = time.monotonic() + 2
                     while time.monotonic() < deadline:
-                        stat = Path(f"/proc/{pid}/stat")
-                        if not stat.exists() or stat.read_text().split(") ", 1)[1].startswith("Z"):
+                        try:
+                            stat = Path(f"/proc/{pid}/stat").read_text()
+                        except (FileNotFoundError, ProcessLookupError):
+                            # The grandchild can disappear during open or read.
+                            break
+                        if stat.rsplit(") ", 1)[1].startswith("Z"):
                             break
                         time.sleep(.02)
                     else:

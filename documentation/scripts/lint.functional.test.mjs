@@ -27,19 +27,33 @@ function lint(root) {
   });
 }
 
-test('lint checks new MJS, ignores generated output and preserves source', t => {
+test('lint checks authored JavaScript and TypeScript, skips generated files and preserves source', t => {
   const root = fixture(t);
   const source = path.join(root, 'new.mjs');
   const valid = 'export const directory = process.cwd();\n';
   fs.writeFileSync(source, valid);
+  const component = path.join(root, 'src', 'components', 'new.ts');
+  fs.mkdirSync(path.dirname(component), { recursive: true });
+  const typed = 'export const limit: number = 8;\n';
+  fs.writeFileSync(component, typed);
   // node_modules is symlinked to real dependencies: never write inside it.
   for (const directory of ['.astro', 'dist', 'public/generated', 'src/content/docs/generated']) {
     const target = path.join(root, directory);
     fs.mkdirSync(target, { recursive: true });
     fs.writeFileSync(path.join(target, 'invalid.mjs'), 'invalid syntax !');
+    fs.writeFileSync(path.join(target, 'invalid.ts'), 'invalid syntax !');
   }
   let result = lint(root);
   assert.equal(result.status, 0, result.stderr || result.stdout);
+  assert(JSON.parse(result.stdout).some(entry => entry.filePath === component));
+  const violation = 'export const limit: any = 8;\n';
+  fs.writeFileSync(component, violation);
+  result = lint(root);
+  assert.equal(result.status, 1, result.stderr || result.stdout);
+  const typedReport = JSON.parse(result.stdout).find(entry => entry.filePath === component);
+  assert(typedReport.messages.some(message => message.ruleId === '@typescript-eslint/no-explicit-any'));
+  assert.equal(fs.readFileSync(component, 'utf8'), violation);
+  fs.writeFileSync(component, typed);
   assert.equal(fs.readFileSync(source, 'utf8'), valid);
   for (const [text, rule] of [
     ['export const broken = missingName;\n', 'no-undef'],

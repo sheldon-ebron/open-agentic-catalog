@@ -5,6 +5,30 @@
   "dependencyCutoff": "2026-11-09T12:11:09Z",
   "securityFixes": [
     {
+      "name": "pin-project-lite",
+      "version": "0.2.19",
+      "checksum": "f120c8d5021b34abd2f2ffd7ee96687cbcd6c54a3e68d86b6169f4a5cd480ffe",
+      "released": "2026-12-02T16:29:14Z",
+      "upstream": "https://github.com/taiki-e/pin-project-lite/releases/tag/v0.2.19",
+      "reason": "Replaces yanked 0.2.17 with the upstream soundness fix for the pinning drop guarantee."
+    },
+    {
+      "name": "url",
+      "version": "2.5.9",
+      "checksum": "f00cd2407bb42c0ef17be88d4cf020f5cceffd121665bac9b8b9493a369b3b1a",
+      "released": "2026-11-20T23:03:07Z",
+      "advisories": ["RUSTSEC-2026-0592"],
+      "reason": "Patched URL origin handling. Raise the SDK dependency floor so downstream resolution also requires the fix."
+    },
+    {
+      "name": "form_urlencoded",
+      "version": "1.2.3",
+      "checksum": "afa489199eaffb1211795df1c6236ce1ad0d41a6fa45250add73e3b02420f06e",
+      "released": "2026-11-20T23:02:49Z",
+      "advisories": ["RUSTSEC-2026-0592"],
+      "reason": "Required companion dependency of url 2.5.9 for the URL origin fix."
+    },
+    {
       "name": "rustls",
       "version": "0.23.46",
       "checksum": "48e13bd8c0e9365c43cfa5c9e8f9ad49d3c8444926c9aac819e0e4dc503c8fdf",

@@ -198,8 +198,9 @@ type queryTracer struct {
 // timing state; raw SQL does not enter the stored context.
 func (t queryTracer) TraceQueryStart(ctx context.Context, _ *pgx.Conn, data pgx.TraceQueryStartData) context.Context {
 	operation := "other"
-	if fields := strings.Fields(data.SQL); len(fields) > 0 {
-		operation = databaseStatementClass(fields[0])
+	for field := range strings.FieldsSeq(data.SQL) {
+		operation = databaseStatementClass(field)
+		break
 	}
 	ctx, end := catalog.StartTrace(ctx, "SQL "+operation, catalog.TraceClient, "")
 	return context.WithValue(ctx, queryTraceKey{}, queryTrace{operation: operation, startedAt: t.now(), end: end})

@@ -13,10 +13,12 @@ import (
 	"net"
 	"net/http"
 	"os"
+	"os/signal"
 	"runtime"
 	"strconv"
 	"strings"
 	"sync"
+	"syscall"
 	"time"
 
 	"github.com/open-agentic-catalog/open-agentic-catalog/internal/catalog"
@@ -168,10 +170,18 @@ func (p profile) validate() error {
 // newClient bounds transport resources and rejects redirects and environment proxies.
 // workloadRequest alone chooses the invocation-owned loopback destination.
 func newClient() *http.Client {
+	return boundedHTTPClient(3*time.Second, 2*time.Second)
+}
+
+func boundedHTTPClient(timeout, headers time.Duration) *http.Client {
+	return boundedHTTPPool(timeout, headers, 8)
+}
+
+func boundedHTTPPool(timeout, headers time.Duration, connections int) *http.Client {
 	return &http.Client{
-		Timeout:       3 * time.Second,
+		Timeout:       timeout,
 		CheckRedirect: func(*http.Request, []*http.Request) error { return errors.New("redirect-refused") },
-		Transport:     &http.Transport{Proxy: nil, DialContext: (&net.Dialer{Timeout: time.Second}).DialContext, ResponseHeaderTimeout: 2 * time.Second, MaxResponseHeaderBytes: 64 << 10, MaxConnsPerHost: 8, MaxIdleConns: 8, MaxIdleConnsPerHost: 8, IdleConnTimeout: 30 * time.Second, DisableCompression: true},
+		Transport:     &http.Transport{Proxy: nil, DialContext: (&net.Dialer{Timeout: time.Second}).DialContext, ResponseHeaderTimeout: headers, MaxResponseHeaderBytes: 64 << 10, MaxConnsPerHost: connections, MaxIdleConns: connections, MaxIdleConnsPerHost: connections, IdleConnTimeout: 30 * time.Second, DisableCompression: true},
 	}
 }
 
@@ -468,6 +478,28 @@ func run(ctx context.Context, p profile) (output report, runErr error) {
 
 // main forwards the test driver's exit status after execute completes its cleanup.
 func main() {
+	if len(os.Args) == 2 && (os.Args[1] == "minikube-load" || os.Args[1] == "minikube-steady") {
+		ctx, stop := signal.NotifyContext(context.Background(), os.Interrupt, syscall.SIGTERM)
+		var err error
+		if os.Args[1] == "minikube-steady" {
+			err = runSteadyClient(ctx, os.Stdin, os.Stdout)
+		} else {
+			err = runSearchLoad(ctx, os.Stdin, os.Stdout)
+		}
+		stop()
+		if err != nil {
+			fmt.Fprintln(os.Stderr, err)
+			os.Exit(1)
+		}
+		return
+	}
+	if len(os.Args) == 2 && os.Args[1] == "minikube-reference" {
+		if err := runSearchReference(os.Stdin, os.Stdout); err != nil {
+			fmt.Fprintln(os.Stderr, err)
+			os.Exit(1)
+		}
+		return
+	}
 	os.Exit(execute(os.Args[1:], os.Stdout, os.Stderr))
 }
 

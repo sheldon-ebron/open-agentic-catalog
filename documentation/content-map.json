@@ -167,6 +167,22 @@
     "route": "operations/overview"
   },
   {
+    "source": "documentation/src/content/docs/operations/plan-deployment.mdx",
+    "route": "operations/plan-deployment"
+  },
+  {
+    "source": "documentation/src/content/docs/operations/performance-tuning.md",
+    "route": "operations/performance-tuning"
+  },
+  {
+    "source": "documentation/src/content/docs/operations/performance-tuning/postgresql.md",
+    "route": "operations/performance-tuning/postgresql"
+  },
+  {
+    "source": "documentation/src/content/docs/operations/performance-tuning/containers-and-kubernetes.md",
+    "route": "operations/performance-tuning/containers-and-kubernetes"
+  },
+  {
     "source": "documentation/src/content/docs/guides/local-development.mdx",
     "route": "guides/local-development"
   },

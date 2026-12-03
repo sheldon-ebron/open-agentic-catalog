@@ -1,6 +1,6 @@
 # Packaged performance workloads
 
-This directory measures the application through owned local Compose fixtures. It is not a generic PostgreSQL benchmark, production sizing tool or load generator for arbitrary external endpoints. The [performance guide](../../documentation/src/content/docs/guides/performance-and-monitoring.md) defines settings, phases, measurements and cleanup.
+This directory contains the workloads for owned local Compose fixtures and the Search client used by the Minikube harness. The [performance guide](../../documentation/src/content/docs/guides/performance-and-monitoring.md) defines settings, phases, measurements and cleanup.
 
 | Files | Responsibility |
 | --- | --- |
@@ -20,13 +20,17 @@ Use these Make entry points from the repository root:
 | `make test-load` | Local/indexed/public read phases and bounded mixed mutations. |
 | `make test-public-delivery` | Separate 1,001-entry full/conditional public delivery trial with fixed settings. |
 | `make test-scale PERF_ITEMS=1000` | Fresh 1k, 10k or 100k searchable-item fixture; 16 timed read cases, three Plugin preflight checks and mixed writes. Default size is 1k. |
+| `make test-minikube-search-capacity` | [Kubernetes Search reference deployment](../minikube/README.md#search-capacity-reference-deployment) with the 1k fixture, authenticated Service reads and [fixed-arrival driver qualification](../minikube/README.md#search-load-generator-qualification) at two and three API replicas. |
+| `make test-minikube-search-sustained` | [Sustained Search throughput](../minikube/README.md#sustained-search-throughput) with scheduled arrivals and repeated five-minute confirmations of both latency objectives at each replica count. |
+| `make test-minikube-search-spike` | [Kubernetes spike and recovery](../minikube/README.md#search-spike-and-recovery) with continuous authenticated Search, a separate probe and per-Pod observations through each rate change. |
 | `make test-soak` | Finite one-hour mixed profile with bounded writes and two readers. |
 | `make test-monitoring` | Owned collector/provisioning qualification using the same workload infrastructure. |
+| `make perf-compare PERF_BASELINE=<report> PERF_CANDIDATE=<report>` | Compare two completed smoke or two public-delivery reports offline. |
 | `make perf-clean PERF_RUN_ID=<id>` | Explicit recovery of a validated abandoned run, not general Docker cleanup. |
 
 The separately selected [PgBouncer qualification](../pgbouncer/README.md) reuses this directory's workload client for three short matched direct/pooled public-local Search pairs. Its fixed bounds and aggressive connection-churn settings, exact response equality, error checks, source/image identity and cleanup belong to `make test-pgbouncer`; results remain under `output/pgbouncer/`, separate from the packaged performance reports. Ordinary load/scale targets retain their direct PostgreSQL fixtures.
 
-`go test -tags=functional ./test/performance/... -shuffle=on -count=1` runs service-free regressions, not a measured container trial. Run public load targets as single Make goals; they ignore developer env files and accept only their documented inputs. Reports under ignored `coverage/performance/` retain identity, measured phases, failures and cleanup; incomplete work must not become passing evidence.
+`go test -tags=functional ./test/performance/... -shuffle=on -count=1` runs service-free regressions. Run each load target as a single Make goal. The Compose workloads ignore developer env files and accept only their documented inputs. The supervisor writes reports under ignored `coverage/performance/`. The Minikube harness prints its JSON report after cleanup. For the sustained and spike targets, check the Make exit status and the selected campaign's `verifiedAfterCleanup` field.
 
 Job polling allows 30 seconds on a monotonic clock. All polls for one Job share this allowance. Only `queued`, `running` and `waiting` continue polling. A `succeeded` response must complete before the deadline. The `failed`, `cancelled` and `dead_letter` states stop the workflow immediately. Malformed or unknown states fail explicitly; request errors retain their original classification.
 
@@ -44,7 +48,7 @@ The fixture oracle remains outside timed request sampling; existing digest check
 
 Compare timing with serial matched runs and the same source, fixtures and resource limits. Query-count regressions and exact-role SQL plans live in [the database package](../../internal/platform/database/README.md), exposed through `make test-integration`, `make bench-search` and `make bench-search-plans`. The plan benchmark uses 45/100/1,000 local records and a separate 10,000-observation indexed fixture; it also compares warmed local reads with cached versus request-planned execution, including parameter encoding and hydration.
 
-The plan benchmark uses a retained reader fixture and initializes current collection permissions before each probe. It reuses the scale collector's argument lists and validates their arity against PostgreSQL. Failed probes release their owned prepared statements after rollback, before the connection returns to its pool. A real PostgreSQL regression verifies failure followed by a successful different statement on the same connection.
+The plan benchmark uses a retained reader fixture and initializes current collection permissions before each probe. On the 1,000-release seed it also reads the common, selective and absent terms through the repository and checks exact ordered identities, totals and the first page's continuation flag. On the 10,000-observation indexed seed it checks the first 20 identities in order, the exact total and the empty result for an absent term. Compare the common-term page scans with transaction-local JIT disabled. The output shows the relation and chosen index, estimated and actual rows, rows removed by the filter per loop, and loop counts. Root buffer totals include child nodes. It reuses the scale collector's argument lists and validates their arity against PostgreSQL. Failed probes release their owned prepared statements after rollback, before the connection returns to its pool. A real PostgreSQL regression verifies failure followed by a successful different statement on the same connection.
 
 It is not a full HTTP scale trial. `make bench` separately measures Go runtime metric collection/exposition. Constant round trips, successful short trials and profiler samples answer different questions and are not capacity promises.
 
@@ -79,6 +83,16 @@ If collection fails, inspect `sqlPlans.failure`. Fixed codes distinguish helper 
 The binary is removed by normal and abandoned-run cleanup.
 
 Scale checks reject empty or repeated Source IDs before measurement. Only seven exact fixture identifiers expect two distinct contributors. Isolated tests check all four kind populations at each supported size. The 100k population test does not qualify a deployed 100k Catalog.
+
+## Compare completed packaged trials
+
+Pass two explicit local `report.json` paths to `make perf-compare`. It prints JSON after verifying successful cleanup, workload completion and compatible recorded controls. The baseline and candidate must come from distinct runs. Public trials compare full responses with full responses and conditional responses with conditional responses. Each trial's expected body size and digest come from its own manifest. Fresh fixture identities, ports and image ownership labels can differ.
+
+The comparator checks that the API, worker and PostgreSQL kept their identities throughout each trial. For public delivery it verifies that the seed added 997 records to the initial four-entry manifest, that the resulting inventory contains 1,000 releases, and that both worker drains completed. Paired trials must use the same fixture version. The reported latency sum must fit the counts in each bucket and the elapsed time available to the concurrent clients. Contradictory evidence causes the command to exit with an error before it prints a comparison.
+
+Read the request count, mean, achieved rate, cumulative buckets and p95 interval for each measured phase. An open upper bound means p95 exceeded the last bucket. The separate sampler interval includes only observations collected wholly inside the parent's phase, which also includes warm-up. Null counters indicate missing observations. Fewer than two samples cannot establish a counter delta. Clock steps disable wall-clock correlation. Client durations and the parent phase windows use monotonic time.
+
+Record the intended code change, host contention and minimum useful effect before comparing timings. New smoke and public reports record host and Go settings and a fingerprint of workload drivers, fixture inputs and build configuration. Different source digests require matching workload fingerprints. If either fingerprint is missing, repeat the baseline and candidate with the same measurement harness. Older reports with identical source inputs can be compared together; qualify their host settings separately. The output describes the observed difference. To attribute it to a change, repeat matched trials and review correctness and resource costs.
 
 ## Matched Go benchmark comparison
 
@@ -141,4 +155,4 @@ The full `200` phase is `workload`; the empty-body `304` phase is `readScenarios
 
 Use the existing resource, monitoring, source-identity and cleanup checks. Public response reads remain bounded by the selected encoded size and the 16 MiB publication limit. Timings have no new latency threshold and do not establish offered-load capacity or a production SLA. Raw reports remain under ignored `coverage/performance/<run-id>/`.
 
-The recorded matched 1,001-entry comparison selects no product change. Full-response means are 213-217 ms; conditional means are 207-213 ms. All four phases have zero request failures. Conditional requests save body bytes, but still load and validate the complete retained snapshot before the ETag check. Sampled API CPU remains around one core in both modes. This does not establish a reliable latency improvement, production capacity or a cache requirement.
+The [November 2 comparison](../../documentation/src/content/docs/guides/performance-and-monitoring.md#public-snapshot-results) predates reuse of standards validation on active reads. On the current path, both phases select the active row and check the freshly computed hashes of both documents against their retained identities. A matching pair lets the host's publication manager reuse the standards checks. Measure full against full and conditional against conditional when comparing builds.

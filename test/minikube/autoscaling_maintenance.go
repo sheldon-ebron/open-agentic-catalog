@@ -291,6 +291,12 @@ func (h *harness) verifyHPAMaintenance(runID string, initial []byte, evidence re
 	if err := h.requireHPANeighbor(neighbor, decoys[0], neighborAddress, client); err != nil {
 		return err
 	}
+	// The coordinator reapplies the baseline Helm values after its recovery checks.
+	// Read the original governed state through that final rollout before handback.
+	if err := h.verifyUpgradeReadback(runID, initial); err != nil {
+		return fmt.Errorf("retained-state read before HPA handback: %w", err)
+	}
+	h.report.Checks = append(h.report.Checks, "retained-state-read-through-final-service-before-hpa-reinstatement")
 	if err := h.applyObject("reinstate HPA after target readiness", hpaObject()); err != nil {
 		return err
 	}

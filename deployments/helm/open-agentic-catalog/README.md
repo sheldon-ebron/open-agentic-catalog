@@ -332,6 +332,7 @@ Select a gate for the change. Run cluster scenarios separately, after their [hos
 | `make test-minikube-ui` | Optional UI, subpaths and sessions across replicas. |
 | `make test-minikube-peers` | Federation between two independent releases and PostgreSQL instances. |
 | `make test-minikube-replicas` | Three replicas per role, command integrity, replacement and short load. |
+| `make test-minikube-autoscaling` | External API HPA, Metrics Server outage and recovery, reader access, worker progress and maintenance handoff. |
 | `make test-minikube-monitoring` | Independent monitoring chart, dashboards and retained storage. |
 | `make test-minikube-tracing` | Optional trace export, causality and collector outages. |
 | `make test-minikube-semantic` | Hybrid search with the selected model and multiple replicas. |
@@ -356,6 +357,7 @@ The chart supports CNCF-certified Kubernetes 1.34+ distributions meeting its API
 | `test-minikube-spire` | Select an external SPIRE issuer, verify scoped SDK reads with native JWT-SVIDs, then restore the previous issuer and verify refusal. |
 | `test-minikube-ui` | Default-off UI, two-replica shared sessions and authenticated API requests, synthetic mounted-key staging/promotion and emergency retirement with process replacement, subpath routing/probes and disabling UI without removing the backend. HTTP/session checks, not browser JavaScript or human OIDC login. |
 | `test-minikube-replicas` | Three UI/API/worker replicas, concurrent duplicate commands and optimistic updates, exact readback/audit/replay, shared sessions after process replacement, bounded mixed traffic and resource observations. Single-node fixture; topology/node loss remain the separate scenario above. |
+| `test-minikube-autoscaling` | Verify ready API replicas change from two to three and back to two under an external CPU HPA. Check recovery and the maintenance handoff. |
 | `test-minikube-monitoring` | Separate optional companion, scoped Pod discovery, dashboard queries, replacement-Pod metrics, missing-Secret isolation and external-PVC history across disable/re-enable and uninstall/reinstall. |
 | `test-minikube-tracing` | Two-API parent propagation/replay, linked worker takeover, export credentials/private trust, collector failure isolation, new process identities after rollout and disablement. |
 
@@ -440,6 +442,12 @@ For a workflow admitting larger Cards, `33554432` request bytes and `67108864` U
 The repository's [payload values overlay](ci/payload-values.yaml) combines those transport budgets with 256 findings and 128 KiB of compact diagnostic JSON per new array. It is a render-tested example, excluded from packaged chart archives, not a complete production profile: merge only the required values into deployment-owned settings and provide the UI's separate enablement, identity and Secret inputs. Backend values are quoted strings under `configEnv`; UI byte budgets are integers under `ui.config`. Backend ConfigMap changes roll API and worker Pods; independent UI configuration changes roll UI Pods.
 
 `make helm-check` renders the overlay together with the existing UI fixture, validates backend settings through the typed runtime loader and checks delivered UI JSON. Job results remain compact references, observation groups retain the fixed 100-contribution preview, and occurrence histories use their existing paged endpoint. These read-projection contracts do not introduce new chart settings or change access to retained evidence.
+
+## Search sizing example
+
+The packaged [Search values example](examples/search-50-rps-values.yaml) sets `configEnv.CATALOG_DATABASE_MAX_CONNECTIONS` to `"8"`. Merge that key into your complete deployment values before running the coordinator. The chart default is 20. Both API and worker pools use the setting.
+
+Two APIs and two workers with these values sustained 50 authenticated lexical searches/s on a 1,000-item catalog. The test used the default Pod resources and a separately provisioned PostgreSQL writer limited to 2 vCPUs and 2 GiB. See the [installation and connection budget](../../../documentation/src/content/docs/operations/deployment.mdx#apply-the-search-sizing-example) and the [measured throughput and latency](../../../documentation/src/content/docs/guides/performance-and-monitoring.md#size-for-50-sustained-searches-per-second-on-kubernetes).
 
 ## PostgreSQL pool timing
 

@@ -5,6 +5,7 @@ import (
 	"crypto/sha256"
 	"encoding/json"
 	"errors"
+	"runtime/debug"
 	"strings"
 	"testing"
 	"time"
@@ -256,13 +257,28 @@ func TestSharedConstructionLimiterStopsASecondManagerBeforeItSelectsRecords(t *t
 	}
 	first := newManager(blockingPublicationRecordSource{entered: entered, release: release}, "one.example.com")
 	second := newManager(recordingPublicationRecordSource{called: called}, "two.example.com")
-	firstResult := make(chan error, 1)
+	// Join the builder even when the contender fails. Report any panic in
+	// the builder goroutine against this test, preserving the original stack.
+	finished := make(chan struct{})
 	go func() {
-		_, err := first.BuildCandidate(publicationContext(context.Background(), "tenant"), "tenant")
-		firstResult <- err
+		defer close(finished)
+		defer func() {
+			if cause := recover(); cause != nil {
+				t.Errorf("first construction panicked: %v\n%s", cause, debug.Stack())
+			}
+		}()
+		if _, err := first.BuildCandidate(publicationContext(context.Background(), "tenant"), "tenant"); err != nil {
+			t.Errorf("first construction failed: %v", err)
+		}
+	}()
+	defer func() {
+		close(release)
+		<-finished
 	}()
 	select {
 	case <-entered:
+	case <-finished:
+		t.Fatal("first construction finished before record selection")
 	case <-time.After(time.Second):
 		t.Fatal("first construction did not reach record selection")
 	}
@@ -275,10 +291,6 @@ func TestSharedConstructionLimiterStopsASecondManagerBeforeItSelectsRecords(t *t
 	case <-called:
 		t.Fatal("second manager selected records before acquiring the shared construction slot")
 	default:
-	}
-	close(release)
-	if err := <-firstResult; err != nil {
-		t.Fatalf("first construction failed: %v", err)
 	}
 }
 

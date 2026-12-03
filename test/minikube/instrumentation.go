@@ -140,27 +140,33 @@ func validateInstrumentation(result httpResult, worker bool) error {
 	return nil
 }
 
-// Only fixed reviewed keys are requested; never retain the raw metrics body.
-func fixedMetric(body []byte, key string) (float64, error) {
-	var value float64
-	found := false
-	for _, line := range strings.Split(string(body), "\n") {
+// Return the single sample text so callers can preserve the metric's numeric type.
+func fixedMetricValue(body []byte, key string) (string, error) {
+	var value string
+	for line := range strings.SplitSeq(string(body), "\n") {
 		fields := strings.Fields(line)
 		if len(fields) == 0 || fields[0] != key {
 			continue
 		}
-		if found || len(fields) != 2 {
-			return 0, errors.New("duplicate or malformed metric")
+		if value != "" || len(fields) != 2 {
+			return "", errors.New("duplicate or malformed metric")
 		}
-		var err error
-		value, err = strconv.ParseFloat(fields[1], 64)
-		if err != nil || math.IsNaN(value) || math.IsInf(value, 0) || value < 0 {
-			return 0, errors.New("non-finite or negative metric")
-		}
-		found = true
+		value = fields[1]
 	}
-	if !found {
-		return 0, errors.New("missing required metric")
+	if value == "" {
+		return "", errors.New("missing required metric")
+	}
+	return value, nil
+}
+
+func fixedMetric(body []byte, key string) (float64, error) {
+	raw, err := fixedMetricValue(body, key)
+	if err != nil {
+		return 0, err
+	}
+	value, err := strconv.ParseFloat(raw, 64)
+	if err != nil || math.IsNaN(value) || math.IsInf(value, 0) || value < 0 {
+		return 0, errors.New("non-finite or negative metric")
 	}
 	return value, nil
 }

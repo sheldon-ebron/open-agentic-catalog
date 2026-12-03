@@ -1,0 +1,150 @@
+---
+import { searchProfiles } from './deployment-sizing';
+const roleInputs = [
+  ['desired', 'Desired replicas', 2], ['maximum', 'Maximum replicas', 2],
+  ['pool', 'Effective connections per process', 8], ['surge', 'Maximum surge Pods', 1],
+  ['terminating', 'Overlapping terminating Pods', 1],
+] as const;
+const writerInputs = [
+  ['connections', 'PostgreSQL connection limit', 200], ['superuser', 'Superuser reserved slots', 3],
+  ['reserved', 'Additional reserved slots', 0], ['clients', 'Other direct connections', 4],
+  ['headroom', 'Spare ordinary slots', 10],
+] as const;
+---
+<table>
+  <caption>Measured sustained authenticated lexical Search through the Kubernetes Service</caption>
+  <thead><tr><th>Searches/s</th><th>API replicas</th><th>Writer limit</th><th>Shared node limit</th><th>Duration</th><th>p99 latency</th><th>Peak searches in flight</th></tr></thead>
+  <tbody>{searchProfiles.map(p => <tr>
+    <th scope="row">{p.rate}{'observation' in p && ' (observed)'}</th><td>{p.apis}</td><td>{p.cpu} vCPU / {p.gib} GiB</td>
+    <td>{p.nodeCPU} vCPU / {p.nodeGiB} GiB</td><td>{p.minutes} min</td><td>{p.p99} ms</td><td>{p.peakInFlight}</td>
+  </tr>)}</tbody>
+</table>
+
+<catalog-deployment-sizing data-pagefind-ignore>
+  <template>
+    <fieldset>
+      <legend>Estimate Search traffic</legend>
+      <label>Demand input
+        <select name="mode"><option value="rate">Known sustained rate</option><option value="clients">Active clients and search interval</option></select>
+      </label>
+      <label data-known>Target sustained searches/s <input name="rate" type="number" step="any" min="0" value="50" /></label>
+      <div data-clients hidden>
+        <label>Active clients <input name="active" type="number" min="0" value="600" /></label>
+        <label>Average seconds between searches per client <input name="interval" type="number" step="any" min="0" value="30" /></label>
+      </div>
+      <label>Peak searches/s (optional) <input name="peak" type="number" step="any" min="0" /></label>
+      <label>Expected workload
+        <select name="workload"><option value="reference">Comparable to the measured lexical query above</option><option value="other">Different or unknown</option></select>
+      </label>
+      <p role="status" data-demand></p>
+    </fieldset>
+    <fieldset>
+      <legend>Budget direct PostgreSQL connections</legend>
+      <p>Use your effective pool caps. If the configured cap is zero, look up the limit supplied by the DSN or driver.</p>
+      <p>For each role, enter the autoscaler maximum or the fixed replica count. Convert surge percentages to Pods, rounding up at that maximum. Leave terminating overlap blank if its upper bound is unknown.</p>
+      <div class="role-grid">
+        {['API', 'Worker'].map(role => <fieldset>
+          <legend>{role} pools</legend>
+          {roleInputs.map(([key, label, value]) => <label>{label}
+            <input name={role + key} type="number" min={key === 'pool' ? 1 : 0} value={value} />
+          </label>)}
+        </fieldset>)}
+      </div>
+      <fieldset>
+        <legend>Writer and other clients</legend>
+        {writerInputs.map(([key, label, value]) => <label>{label}
+          <input name={key} type="number" min={key === 'connections' ? 1 : 0} value={value} />
+        </label>)}
+      </fieldset>
+      <p role="status" data-budget></p>
+    </fieldset>
+  </template>
+</catalog-deployment-sizing>
+
+<script>
+  import { averageRate, searchSizing, connectionBudget } from './deployment-sizing';
+  class DeploymentSizing extends HTMLElement {
+    connectedCallback() {
+      const template = this.querySelector('template');
+      if (!template) return;
+      template.replaceWith(template.content.cloneNode(true));
+      const input = (name: string) => this.querySelector<HTMLInputElement>(`input[name="${name}"]`)!;
+      const selection = (name: string) => this.querySelector<HTMLSelectElement>(`select[name="${name}"]`)!.value;
+      const number = (name: string) => input(name).valueAsNumber;
+      const optional = (name: string) => {
+        const field = input(name);
+        return field.value === '' && !field.validity.badInput ? null : field.valueAsNumber;
+      };
+      const message = (selector: string, value: string) => {
+        const output = this.querySelector<HTMLElement>(selector)!;
+        if (output.textContent !== value) output.textContent = value;
+      };
+      const role = (prefix: string) => ({
+        desired: number(prefix + 'desired'), maximum: number(prefix + 'maximum'), pool: number(prefix + 'pool'),
+        surge: number(prefix + 'surge'), terminating: optional(prefix + 'terminating'),
+      });
+      const balance = (available: number, needed: number) => {
+        const difference = available - needed;
+        if (difference < 0) return `short by ${-difference} ${difference === -1 ? 'slot' : 'slots'}`;
+        if (difference === 0) return 'exact fit, zero slots left';
+        return `${difference} ${difference === 1 ? 'slot' : 'slots'} left`;
+      };
+      const update = () => {
+        const fromClients = selection('mode') === 'clients';
+        this.querySelector<HTMLElement>('[data-known]')!.hidden = fromClients;
+        this.querySelector<HTMLElement>('[data-clients]')!.hidden = !fromClients;
+        const rate = fromClients ? averageRate(number('active'), number('interval')) : number('rate');
+        const peak = optional('peak');
+        if (!Number.isFinite(rate) || rate < 0) {
+          message('[data-demand]', 'Enter a finite nonnegative rate, or a whole client count and a positive search interval.');
+        } else if (rate > Number.MAX_SAFE_INTEGER) {
+          message('[data-demand]', 'Demand exceeds the range for a whole-replica estimate. Check the rate and its units.');
+        } else if (peak !== null && (!Number.isFinite(peak) || peak < rate)) {
+          message('[data-demand]', 'Peak demand must equal or exceed the sustained rate. Leave it blank if unknown.');
+        } else {
+          const sizing = searchSizing(rate, selection('workload') === 'reference');
+          let comparison = 'Benchmark your query mix to size this workload.';
+          if (rate === 0) comparison = 'Zero sustained demand.';
+          if (sizing?.kind === 'measured') {
+            const p = sizing.profile;
+            comparison = 'observation' in p
+              ? `For ${p.rate} searches/s, start with ${p.apis} API replicas and a PostgreSQL writer with ${p.cpu} vCPUs and ${p.gib} GiB of memory. ${p.observation}`
+              : `Measured reference: ${p.rate} searches/s with ${p.apis} APIs and a ${p.cpu}-vCPU, ${p.gib}-GiB writer.`;
+          } else if (sizing?.kind === 'estimate') {
+            comparison = `Unverified estimate above ${sizing.profile.rate} observed searches/s: try ${sizing.apis} API replicas and ${sizing.cpu} writer vCPUs in a load test. This assumes linear scaling. Size memory for your data and verify latency and throughput before deployment.`;
+          }
+          const burst = peak === null ? '' : ` Peak demand: ${peak} searches/s. Verify bursts at their expected duration.`;
+          message('[data-demand]', `Sustained demand: ${rate} searches/s. ${comparison}${burst}`);
+        }
+        try {
+          const {runtime, steady, rollout, overlapKnown, ordinary} = connectionBudget([role('API'), role('Worker')], {
+            connections: number('connections'), superuser: number('superuser'), reserved: number('reserved'),
+            clients: number('clients'), headroom: number('headroom'),
+          });
+          let overlap = `Rollout: ${rollout} slots (${balance(ordinary, rollout)}).`;
+          if (!overlapKnown) {
+            const shortfall = rollout > ordinary ? ` (already ${balance(ordinary, rollout)})` : '';
+            overlap = `Rollout budget: at least ${rollout} slots${shortfall}. The upper bound is unknown until both roles have a terminating overlap limit.`;
+          }
+          message('[data-budget]', `Ordinary slots: ${ordinary}. Steady runtime pools: ${runtime}. Steady budget: ${steady} slots (${balance(ordinary, steady)}). ${overlap}`);
+        } catch (error) {
+          message('[data-budget]', error instanceof Error ? error.message : 'Check the connection counts.');
+        }
+      };
+      this.addEventListener('input', update);
+      update();
+    }
+  }
+  if (!customElements.get('catalog-deployment-sizing')) customElements.define('catalog-deployment-sizing', DeploymentSizing);
+</script>
+<style>
+  catalog-deployment-sizing {display: block;}
+  fieldset {min-inline-size: 0; margin: 1rem 0; padding: 1rem; border: 1px solid var(--sl-color-gray-4); border-radius: .4rem;}
+  legend {font-weight: 600; padding-inline: .35rem;}
+  label {display: grid; gap: .25rem; margin-block: .6rem;}
+  input, select {font: inherit; color: var(--sl-color-white); background: var(--sl-color-bg); padding: .35rem .5rem; border: 1px solid var(--sl-color-gray-3); border-radius: .25rem; max-width: 100%; min-width: 0;}
+  input {width: 9em;}
+  [hidden] {display: none;}
+  .role-grid {display: grid; grid-template-columns: repeat(auto-fit, minmax(min(13rem, 100%), 1fr)); gap: .75rem;}
+  [role="status"] {font-weight: 600;}
+</style>

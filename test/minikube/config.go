@@ -59,6 +59,10 @@ var versionPattern = regexp.MustCompile(`^v?([0-9]+)\.([0-9]+)\.([0-9]+)`) // To
 type options struct {
 	scenario         string
 	vaultCleanupTest string
+	searchSpike      bool
+	searchSustained  bool
+	searchMaxRPS     [2]int
+	searchSettings   searchSettings
 	upgradeOnly      bool
 	ansCapture       bool
 	ansTrust         bool
@@ -103,12 +107,12 @@ func loadOptions(scenario string) (options, error) {
 	switch scenario {
 	case "basic":
 		configured.overallTimeout = 25 * time.Minute
-	case "release-upgrade", "monitoring", "tracing", "ui", "replicas", "semantic", "pgbouncer", "agntcy", "gateway", "ans", "peers", "backup-restore", "autoscaling", "cert-manager", "vault", "spire", "flux", "argocd":
+	case "release-upgrade", "monitoring", "tracing", "ui", "replicas", "semantic", "pgbouncer", "agntcy", "gateway", "ans", "peers", "backup-restore", "search-capacity", "autoscaling", "cert-manager", "vault", "spire", "flux", "argocd":
 		configured.overallTimeout = 40 * time.Minute
 	case "topology":
 		configured.overallTimeout = 40 * time.Minute
 	default:
-		return options{}, errors.New("scenario must be basic, release-upgrade, topology, monitoring, tracing, ui, replicas, semantic, pgbouncer, agntcy, gateway, ans, peers, backup-restore, autoscaling, cert-manager, vault, spire, flux or argocd")
+		return options{}, errors.New("scenario must be basic, release-upgrade, topology, monitoring, tracing, ui, replicas, semantic, pgbouncer, agntcy, gateway, ans, peers, backup-restore, search-capacity, autoscaling, cert-manager, vault, spire, flux or argocd")
 	}
 	if scenario == "gateway" || scenario == "agntcy" {
 		value, present := os.LookupEnv("INTEROPERABILITY_TRUST_VERIFICATION")
@@ -159,7 +163,7 @@ func (o options) runtimeReplicas() int {
 	switch o.scenario {
 	case "replicas", "semantic":
 		return 3
-	case "topology", "tracing", "pgbouncer", "autoscaling", "flux", "argocd":
+	case "topology", "tracing", "pgbouncer", "search-capacity", "autoscaling", "flux", "argocd":
 		return 2
 	default:
 		return 1

@@ -3,6 +3,8 @@ title: "Operations overview"
 description: "Find the right runbook for installation, routine operation, diagnosis and recovery."
 ---
 
+Start with [Plan your deployment](plan-deployment.mdx) for deployment options, Search sizing and connection budgets. For an existing installation, use [Performance tuning](performance-tuning.md) to investigate slow requests or delayed Jobs.
+
 Choose a [setup](../index.mdx#choose-a-setup), then follow the [deployment guide](deployment.mdx) for PostgreSQL, authentication and network access. The [configuration reference](../reference/configuration.mdx) lists supported settings and prerequisites for optional features.
 
 ## Find the procedure for your task
