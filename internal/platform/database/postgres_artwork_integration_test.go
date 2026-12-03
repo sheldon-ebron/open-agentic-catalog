@@ -281,9 +281,9 @@ func qualifyArtworkOverlayPostgres(t *testing.T, manager *federation.Manager, st
 	if err = upgrade.QueryRow(rawCtx, `SELECT current_schema()`).Scan(&schema); err != nil {
 		t.Fatal(err)
 	}
-	// The current-schema inventory includes private follows (000055);
+	// The current-schema inventory includes source sync intervals (000057);
 	// only the artwork constraint is replaced with its former definition.
-	if err = verifyRestoreConstraints(rawCtx, upgrade, schema); err == nil || !strings.Contains(err.Error(), "observed digest 63133fee0e4b9e232a0e78db70c98d0b51ff78972af7de3703a6e08667bf3a4b") {
+	if err = verifyRestoreConstraints(rawCtx, upgrade, schema); err == nil || !strings.Contains(err.Error(), "observed digest 68834b9d521705382721588e5ae09e0ab7a172a13dc601cd512a43c261e36900") {
 		t.Fatalf("former artwork constraint did not reproduce its qualified current-schema inventory: %v", err)
 	}
 	migration, err := migrations.Files.ReadFile("000040_unicode_version_limits.sql")

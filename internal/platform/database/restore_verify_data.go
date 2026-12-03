@@ -705,6 +705,7 @@ SELECT source_id::text,revision,
 		var sourceID, retrievalMode, updateMode, registryListURL, policyID, policyDigest, credentialRevision string
 		var revision, policyRevision int64
 		var digestValid bool
+		var savedInterval *int64
 		var raw, assignmentsRaw, referralsRaw []byte
 		if err := tx.QueryRow(ctx, `
 SELECT source_id::text,revision,configuration_digest='sha256:' || encode(digest(configuration::text,'sha256'),'hex'),configuration,
@@ -718,9 +719,9 @@ SELECT source_id::text,revision,configuration_digest='sha256:' || encode(digest(
 	                   FROM (SELECT referral.target_source_id
 	                           FROM federation_source_referrals referral
 	                          WHERE referral.tenant_id=revision_record.tenant_id AND referral.source_id=revision_record.source_id AND referral.source_revision=revision_record.revision
-	                          ORDER BY referral.target_source_id LIMIT 13) bounded_referral),'[]'::jsonb)
+	                          ORDER BY referral.target_source_id LIMIT 13) bounded_referral),'[]'::jsonb),sync_interval_ns
   FROM federation_source_revisions revision_record
- WHERE tenant_id=$1 AND source_id=$2 AND revision=$3`, tenantID, position.sourceID, position.revision).Scan(&sourceID, &revision, &digestValid, &raw, &retrievalMode, &updateMode, &registryListURL, &policyID, &policyRevision, &policyDigest, &credentialRevision, &assignmentsRaw, &referralsRaw); err != nil {
+ WHERE tenant_id=$1 AND source_id=$2 AND revision=$3`, tenantID, position.sourceID, position.revision).Scan(&sourceID, &revision, &digestValid, &raw, &retrievalMode, &updateMode, &registryListURL, &policyID, &policyRevision, &policyDigest, &credentialRevision, &assignmentsRaw, &referralsRaw, &savedInterval); err != nil {
 			return nil, false, err
 		}
 		var source federation.Source
@@ -728,7 +729,7 @@ SELECT source_id::text,revision,configuration_digest='sha256:' || encode(digest(
 		switch {
 		case !digestValid || jsondoc.Validate(raw) != nil || json.Unmarshal(raw, &source) != nil || source.ID != sourceID || source.TenantID != tenantID || source.Revision != revision || len(source.DiscoveryAssignments) > 16 || len(source.Referrals.ApprovedSourceIDs) > federation.MaxFederatedSources:
 			record.finding = integrityFinding("RESTORE_SOURCE_REVISION_INVALID", "source_revision", key, "pause the source and investigate its immutable configuration and digest")
-		case incomplete || (string(source.RetrievalMode) != retrievalMode || string(source.UpdateMode) != updateMode || source.RegistryListURL != registryListURL || source.PolicyID != policyID || source.PolicyRevision != policyRevision || source.PolicyDigest != policyDigest || source.CredentialRevision != credentialRevision || !sameSourceRevisionTopology(source, assignmentsRaw, referralsRaw)):
+		case incomplete || (savedInterval == nil) != (source.SyncInterval == 0) || (savedInterval != nil && *savedInterval != int64(source.SyncInterval)) || (string(source.RetrievalMode) != retrievalMode || string(source.UpdateMode) != updateMode || source.RegistryListURL != registryListURL || source.PolicyID != policyID || source.PolicyRevision != policyRevision || source.PolicyDigest != policyDigest || source.CredentialRevision != credentialRevision || !sameSourceRevisionTopology(source, assignmentsRaw, referralsRaw)):
 			record.finding = integrityFinding("RESTORE_SOURCE_REVISION_PROJECTION_INVALID", "source_revision", key, "pause the source and investigate its typed configuration projections")
 		}
 		records = append(records, record)

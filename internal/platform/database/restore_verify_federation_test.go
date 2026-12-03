@@ -137,13 +137,34 @@ func TestRestoreSourceRevisionChecksTypedProjections(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	for _, mode := range []string{"valid", "digest", "JSON", "duplicate key", "identity", "revision", "retrieval mode", "update mode", "list endpoint", "policy", "policy revision", "policy digest", "credential revision", "audiences", "referrals"} {
+	for _, mode := range []string{"valid", "digest", "JSON", "duplicate key", "identity", "revision", "retrieval mode", "update mode", "list endpoint", "policy", "policy revision", "policy digest", "credential revision", "audiences", "referrals", "saved", "different interval", "column only", "document only", "null interval", "out of range"} {
 		t.Run(mode, func(t *testing.T) {
-			row := []any{source.ID, source.Revision, true, raw, string(source.RetrievalMode), string(source.UpdateMode), source.RegistryListURL, source.PolicyID, source.PolicyRevision, source.PolicyDigest, source.CredentialRevision, assignments, referrals}
+			row := []any{source.ID, source.Revision, true, raw, string(source.RetrievalMode), string(source.UpdateMode), source.RegistryListURL, source.PolicyID, source.PolicyRevision, source.PolicyDigest, source.CredentialRevision, assignments, referrals, (*int64)(nil)}
 			code := "RESTORE_SOURCE_REVISION_PROJECTION_INVALID"
 			switch mode {
 			case "valid":
 				code = ""
+			case "saved", "different interval", "column only", "document only", "null interval", "out of range":
+				duration := int64(time.Hour)
+				rawInterval := `"1h0m0s"`
+				switch mode {
+				case "saved":
+					code = ""
+				case "different interval":
+					duration *= 2
+				case "null interval":
+					rawInterval = "null"
+					code = "RESTORE_SOURCE_REVISION_INVALID"
+				case "out of range":
+					rawInterval = `"59s"`
+					code = "RESTORE_SOURCE_REVISION_INVALID"
+				}
+				if mode != "document only" {
+					row[13] = &duration
+				}
+				if mode != "column only" {
+					row[3] = []byte(strings.TrimSuffix(string(raw), "}") + `,"syncInterval":` + rawInterval + "}")
+				}
 			case "digest":
 				row[2] = false
 				code = "RESTORE_SOURCE_REVISION_INVALID"

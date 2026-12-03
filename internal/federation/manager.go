@@ -1238,7 +1238,7 @@ func (m *Manager) Connect(ctx context.Context, input ConnectInput) (Source, erro
 	if err != nil {
 		return Source{}, err
 	}
-	source := Source{TrustVerificationPolicy: input.TrustVerificationPolicy, ArtworkEnabled: input.ArtworkEnabled, PresentationGeneration: 1, ID: idValue, TenantID: actor.TenantID, DisplayName: input.DisplayName, Type: inspection.SourceType, Endpoint: inspection.ResolvedURL, RegistrySearchURL: inspection.RegistrySearchURL, RegistryListURL: inspection.RegistryListURL, Status: SourceActive, ProfileID: inspection.ProfileID, RetrievalMode: input.RetrievalMode, Scope: input.Scope, UpdateMode: input.UpdateMode, Live: input.Live, Referrals: input.Referrals, DiscoveryAssignments: input.DiscoveryAssignments, Nesting: input.Nesting, CredentialBinding: input.CredentialBinding, NetworkProfile: input.NetworkProfile, PolicyID: inspection.PolicyID, PolicyRevision: inspection.PolicyRevision, PolicyDigest: inspection.PolicyDigest, CredentialRevision: inspection.CredentialRevision, Revision: 1, CreatedBy: actor.Subject, CreatedAt: now, UpdatedAt: now, InspectionID: inspection.ID}
+	source := Source{SyncInterval: input.SyncInterval, TrustVerificationPolicy: input.TrustVerificationPolicy, ArtworkEnabled: input.ArtworkEnabled, PresentationGeneration: 1, ID: idValue, TenantID: actor.TenantID, DisplayName: input.DisplayName, Type: inspection.SourceType, Endpoint: inspection.ResolvedURL, RegistrySearchURL: inspection.RegistrySearchURL, RegistryListURL: inspection.RegistryListURL, Status: SourceActive, ProfileID: inspection.ProfileID, RetrievalMode: input.RetrievalMode, Scope: input.Scope, UpdateMode: input.UpdateMode, Live: input.Live, Referrals: input.Referrals, DiscoveryAssignments: input.DiscoveryAssignments, Nesting: input.Nesting, CredentialBinding: input.CredentialBinding, NetworkProfile: input.NetworkProfile, PolicyID: inspection.PolicyID, PolicyRevision: inspection.PolicyRevision, PolicyDigest: inspection.PolicyDigest, CredentialRevision: inspection.CredentialRevision, Revision: 1, CreatedBy: actor.Subject, CreatedAt: now, UpdatedAt: now, InspectionID: inspection.ID}
 	source, err = m.normalizeAndValidateSource(ctx, source)
 	if err != nil {
 		return Source{}, err
@@ -1569,6 +1569,7 @@ func (m *Manager) UpdateSource(ctx context.Context, sourceID string, input Patch
 	if err != nil {
 		return Source{}, err
 	}
+	evidence.ExpectedStatus = source.Status
 	evidence.ExpectedObservationSet = &currentSet
 	return m.store.UpdateSource(ctx, proposed, expectedRevision, evidence)
 }
@@ -1576,7 +1577,7 @@ func (m *Manager) UpdateSource(ctx context.Context, sourceID string, input Patch
 // hasSourcePatch reports whether at least one supported source configuration
 // field was supplied.
 func hasSourcePatch(input PatchInput) bool {
-	return input.TrustVerificationPolicy != nil || input.InspectionID != "" || input.DisplayName != nil || input.RetrievalMode != nil || input.Scope != nil || input.UpdateMode != nil || input.Live != nil || input.Referrals != nil || input.DiscoveryAssignments != nil || input.Nesting != nil || input.CredentialBinding != nil || input.NetworkProfile != nil || input.ArtworkEnabled != nil
+	return input.SyncInterval != nil || input.ResetSyncInterval != nil || input.TrustVerificationPolicy != nil || input.InspectionID != "" || input.DisplayName != nil || input.RetrievalMode != nil || input.Scope != nil || input.UpdateMode != nil || input.Live != nil || input.Referrals != nil || input.DiscoveryAssignments != nil || input.Nesting != nil || input.CredentialBinding != nil || input.NetworkProfile != nil || input.ArtworkEnabled != nil
 }
 
 // TestSource checks the current source configuration through the administrator
@@ -1696,6 +1697,7 @@ func (m *Manager) TestSourceAtRevision(ctx context.Context, sourceID string, exp
 	if err != nil {
 		return TestResult{}, err
 	}
+	evidence.ExpectedStatus = before.Status
 	if _, err := m.store.UpdateSource(ctx, source, expectedRevision, evidence); err != nil {
 		if catalog.ErrorCodeOf(err) == catalog.CodePreconditionFailed {
 			if auditErr := m.retainSourceTest(ctx, actor, before, test, outboundOutcomeNegative); auditErr != nil {
@@ -1901,6 +1903,7 @@ func (m *Manager) SetStatus(ctx context.Context, sourceID string, status SourceS
 	if err != nil {
 		return Source{}, err
 	}
+	evidence.ExpectedStatus = before.Status
 	evidence.ExpectedObservationSet = observationSet
 	return m.store.UpdateSource(ctx, source, expectedRevision, evidence)
 }
@@ -1909,6 +1912,9 @@ func (m *Manager) SetStatus(ctx context.Context, sourceID string, status SourceS
 // inspection: retrieval mode, scope, topology, credentials, and policy evidence
 // must describe one coherent administrator-approved source.
 func (m *Manager) normalizeAndValidateSource(ctx context.Context, source Source) (Source, error) {
+	if source.SyncInterval != 0 && !source.SyncInterval.Valid() {
+		return Source{}, catalog.E(catalog.CodeInvalidArgument, "syncInterval must be between one minute and twenty-four hours")
+	}
 	if source.TrustVerificationPolicy != "" {
 		if !validProfileReference(source.TrustVerificationPolicy) {
 			return Source{}, catalog.E(catalog.CodeInvalidArgument, "source trust policy reference is invalid")
@@ -2219,8 +2225,20 @@ func (m *Manager) applyConnectivityInspection(ctx context.Context, tenantID stri
 // applySourcePatch constructs a candidate revision without granting it new
 // connectivity authority; inspection binding is checked separately.
 func applySourcePatch(source Source, input PatchInput) (Source, error) {
-	if input.TrustVerificationPolicy == nil && input.InspectionID == "" && input.DisplayName == nil && input.RetrievalMode == nil && input.Scope == nil && input.UpdateMode == nil && input.Live == nil && input.Referrals == nil && input.DiscoveryAssignments == nil && input.Nesting == nil && input.CredentialBinding == nil && input.NetworkProfile == nil && input.ArtworkEnabled == nil {
+	if !hasSourcePatch(input) {
 		return Source{}, catalog.E(catalog.CodeInvalidArgument, "source patch contains no changes")
+	}
+	if input.ResetSyncInterval != nil {
+		if !*input.ResetSyncInterval || input.SyncInterval != nil {
+			return Source{}, catalog.E(catalog.CodeInvalidArgument, "resetSyncInterval must be true and cannot accompany syncInterval")
+		}
+		source.SyncInterval = 0
+	}
+	if input.SyncInterval != nil {
+		if !input.SyncInterval.Valid() {
+			return Source{}, catalog.E(catalog.CodeInvalidArgument, "syncInterval must be between one minute and twenty-four hours")
+		}
+		source.SyncInterval = *input.SyncInterval
 	}
 	if input.TrustVerificationPolicy != nil {
 		source.TrustVerificationPolicy = *input.TrustVerificationPolicy
@@ -2309,7 +2327,10 @@ func sourceConfigurationDigest(source Source) (string, error) {
 		Nesting                 NestingPolicy         `json:"nesting"`
 		CredentialBinding       string                `json:"credentialBinding"`
 		NetworkProfile          string                `json:"networkProfile"`
+
+		SyncInterval catalog.SourceSyncInterval `json:"syncInterval,omitempty"`
 	}{
+		SyncInterval:            source.SyncInterval,
 		TrustVerificationPolicy: source.TrustVerificationPolicy,
 		ArtworkEnabled:          source.ArtworkEnabled,
 		PresentationGeneration:  EffectivePresentationGeneration(source),

@@ -184,7 +184,7 @@ class BackupTests(unittest.TestCase):
         restored = copy.deepcopy(original)
         comparison = {"sourceId": "source", "before": {"id": "original"}, "after": {"id": "restored"},
                       "items": [{"change": "unchanged", "before": original, "after": restored}]}
-        reads = [({"lastCompleteSnapshotId": "restored"}, {}),
+        reads = [({"lastCompleteSnapshotId": "restored", "syncInterval": "6h0m0s", "effectiveSyncInterval": "6h0m0s"}, {}),
                  ({"id": "restored", "sourceId": "source", "state": "complete"}, {}), (comparison, {})]
         recovery.api.request.side_effect = reads
         with self.assertRaisesRegex(AssertionError, "occurrence"):
@@ -391,7 +391,7 @@ class BackupTests(unittest.TestCase):
         self.assertEqual(chain(reader), (2, {warning["code"]}))
         self.assertEqual(reader.call_args_list, [mock.call(""), mock.call("next")])
     def test_current_check_set_is_required_on_every_page(self):
-        for version in (7, 9):
+        for version in (8, 10):
             for position in (0, 1):
                 pages = [page(), page(traversal="complete", continuation="")]
                 pages[position]["checkSetVersion"] = version

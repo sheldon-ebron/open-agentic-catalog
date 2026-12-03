@@ -753,6 +753,7 @@ class Peers:
             self.b.request("POST", "/api/v1/federation/source-inspections", access, expected=(400,), headers={"Idempotency-Key": key("peer-denied")})
         # Qualify the actual source credential in inspection and worker sync.
         authenticated = self.connect(PRIVATE_A, "peer-reader")
+        assert "syncInterval" not in self.b.request("GET", "/api/v1/federation/sources/" + authenticated["id"] + "?includeSyncInterval=true")[0]
         private_index = self.synchronize(authenticated)
         assert private["resource"]["canonicalIdentifier"] in {x["identifier"] for x in private_index}, "authenticated peer credential not used by worker"
         assert draft["resource"]["canonicalIdentifier"] not in {x["identifier"] for x in private_index}, "authenticated sync imported draft"
@@ -789,6 +790,7 @@ class Peers:
         source = self.automatic(source, items[0], adopted)
         # Keep the bound complete snapshot fixed during the human confirmation journey.
         source = self.change_source(source, {"updateMode": "manual_review"})
+        self.check_interval_inheritance(authenticated)
         self.adopt_next_versions(source, [items[0], fresh[1], fresh[2], fresh[3]], adopted)
         source = self.change_source(source, {"updateMode": "automatic"})
         self.passed("automatic")
@@ -1224,7 +1226,24 @@ class Peers:
         path = "/api/v1/federation/sources/" + source["id"]
         effective = json.loads(self.compose("exec", "-T", "worker", "/usr/local/bin/catalogctl", "config", "validate", "--config", "/config/config.json", "--role", "worker", capture=True))
         assert effective["configuration"]["worker"]["sourceMaintenanceInterval"] == "1m0s", "worker cadence differs from fixture policy"
-        source = self.change_source(source, {"updateMode": "automatic"})
+        source = self.change_source(source, {"updateMode": "automatic", "syncInterval": "65s"})
+        assert "syncInterval" not in source and "effectiveSyncInterval" not in source
+        detail, headers = self.b.request("GET", path + "?includeSyncInterval=true")
+        assert detail["syncInterval"] == detail["effectiveSyncInterval"] == "1m5s" and not header(headers, "ETag")
+        page, _ = self.b.request("GET", "/api/v1/federation/sources?includeSyncInterval=true&limit=100")
+        current, = [row for row in page["items"] if row["id"] == source["id"]]
+        assert current["syncInterval"] == current["effectiveSyncInterval"] == "1m5s"
+        assert any(row["id"] != source["id"] and "syncInterval" not in row and row["effectiveSyncInterval"] == "1m0s" for row in page["items"])
+        directory = "/api/v1/federation/sources?limit=1"
+        legacy_page, _ = self.b.request("GET", directory)
+        legacy_cursor = "&cursor=" + urllib.parse.quote(legacy_page["nextCursor"], safe="")
+        self.b.request("GET", directory + "&includeSyncInterval=false" + legacy_cursor)
+        self.b.request("GET", directory + "&includeSyncInterval=true" + legacy_cursor, expected=(400,))
+        expanded_page, _ = self.b.request("GET", directory + "&includeSyncInterval=true")
+        expanded_cursor = "&cursor=" + urllib.parse.quote(expanded_page["nextCursor"], safe="")
+        self.b.request("GET", directory + expanded_cursor, expected=(400,))
+        following, _ = self.b.request("GET", directory + "&includeSyncInterval=true" + expanded_cursor)
+        assert following["items"][0]["id"] != expanded_page["items"][0]["id"] and "effectiveSyncInterval" in following["items"][0]
         previous = source.get("lastCompleteSnapshotId")
         first = self.wait_automatic(source, previous)
         preview = mutate(self.b, path + "/change-previews", {"intent": "remove"})[0]
@@ -1242,6 +1261,36 @@ class Peers:
         assert self.b.request("GET", "/api/v1/observations/" + observation["id"] + "/raw")[0] == entry, "automatic refresh did not converge on exact updated entry"
         self.check_adopted(adopted)
         return current
+
+    def check_interval_inheritance(self, source):
+        """A reviewed reset follows the current tenant policy, even across a command replay."""
+        settings = "/api/v1/tenant-settings"
+        path = "/api/v1/federation/sources/" + source["id"]
+        expanded = path + "?includeSyncInterval=true"
+        policy, policy_headers = self.b.request("GET", settings)
+        original = policy["effective"]["automaticSourceSyncInterval"]
+        source = self.change_source(source, {"syncInterval": original})
+        _, headers = self.b.request("GET", path)
+        reset = {"resetSyncInterval": True}
+        preview, _ = mutate(self.b, path + "/change-previews", {"intent": "update", **reset})
+        _, policy_headers = mutate(self.b, settings, {"overrides": {**policy["overrides"], "automaticSourceSyncInterval": "90.5s"},
+            "reason": "Exercise a change to the inherited cadence"}, etag=header(policy_headers, "ETag"))
+        pinned, _ = self.b.request("GET", expanded)
+        assert pinned["syncInterval"] == pinned["effectiveSyncInterval"] == original, "equal explicit override lost its value"
+        body = {**reset, "changePreviewDigest": preview["digest"], "reason": "Use the tenant cadence"}
+        command = {"If-Match": header(headers, "ETag"), "Idempotency-Key": key("reset-cadence")}
+        changed, receipt = self.b.request("PATCH", path, body, headers=command)
+        assert changed["revision"] == source["revision"] + 1 and "syncInterval" not in changed and "effectiveSyncInterval" not in changed
+        inherited, headers = self.b.request("GET", expanded)
+        assert "syncInterval" not in inherited and inherited["effectiveSyncInterval"] == "1m30.5s"
+        assert not header(headers, "ETag") and header(headers, "Cache-Control") == "no-store"
+        mutate(self.b, settings, {"overrides": policy["overrides"], "reason": "Restore the peer fixture cadence"}, etag=header(policy_headers, "ETag"))
+        replay, headers = self.b.request("PATCH", path, body, headers=command)
+        assert replay == changed and header(headers, "Idempotency-Replayed") == "true"
+        current, headers = self.b.request("GET", path)
+        assert current["revision"] == changed["revision"] and header(headers, "ETag") == header(receipt, "ETag"), "replay changed the source revision"
+        inherited, _ = self.b.request("GET", expanded)
+        assert "syncInterval" not in inherited and inherited["effectiveSyncInterval"] == original
 
     def adopt_next_versions(self, source, upstream, adopted):
         """Explicit draft append through API and browser; synchronization alone stays inert."""
@@ -1356,7 +1405,7 @@ class Peers:
             if current.get("lastCompleteSnapshotId") == previous:
                 return None
             snapshot = next((x for x in snapshot_items(self.b, source["id"]) if x["id"] == current.get("lastCompleteSnapshotId")), None)
-            if not snapshot or snapshot["state"] != "complete" or not snapshot["enumerationComplete"]:
+            if not snapshot or snapshot["state"] != "complete" or not snapshot["enumerationComplete"] or snapshot["sourceRevision"] != source["revision"]:
                 return None
             audit = self.b.request("GET", "/api/v1/audit-events?" + urllib.parse.urlencode({"action": "source.sync.completed", "targetType": "source_snapshot", "targetId": snapshot["id"]}))[0]["items"]
             assert len(audit) == 1 and audit[0]["details"]["facts"]["trigger"] == "automatic", "refresh was not worker-admitted"
@@ -1395,6 +1444,8 @@ class Peers:
         self.wait(still_paused, timeout=100, interval=2)
         source = mutate(self.b, path + ":resume", {"reason": "Owned resume"}, etag='"rev-' + str(source["revision"]) + '"')[0]
         self.wait_automatic(source, source.get("lastCompleteSnapshotId"))
+        resumed, _ = self.b.request("GET", path + "?includeSyncInterval=true")
+        assert resumed["syncInterval"] == resumed["effectiveSyncInterval"] == "1m5s", "resume lost the stored interval"
         before = self.stats()
         live = self.b_private.request("POST", "/ard/v1/search", {"query": {"text": "freshpeer"}, "federation": "auto", "pageSize": 20})[0]
         assert {x["identifier"] for x in live["results"]} == fresh_ids, "resumed source failed live recovery"

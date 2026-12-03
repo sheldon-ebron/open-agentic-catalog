@@ -30,26 +30,27 @@ func NewPostgresSourceMaintenanceStore(repository *PostgresRepository) (*Postgre
 }
 
 const automaticSourceDueCTE = `
-WITH policy_sources AS (
-SELECT source.tenant_id,source.id,source.revision,source.status,source.source_type,coalesce(settings.automatic_source_sync_interval_ns/1000000000.0,extract(epoch FROM $1::interval)) AS interval_seconds
-FROM federation_sources source LEFT JOIN tenant_settings settings ON settings.tenant_id=source.tenant_id
-WHERE coalesce(settings.automatic_source_sync_enabled,true)
-), eligible AS (
+WITH eligible AS (
   SELECT source.tenant_id,source.id AS source_id,source.revision,revision.recorded_at,
          (SELECT max(snapshot.completed_at) FROM source_snapshots snapshot
            WHERE snapshot.tenant_id=source.tenant_id AND snapshot.source_id=source.id
              AND snapshot.source_revision=source.revision AND snapshot.state='complete' AND snapshot.enumeration_complete) AS last_success_at,
-         maintenance.last_admitted_at,make_interval(secs=>source.interval_seconds::double precision) AS effective_interval,
+         maintenance.last_admitted_at,make_interval(secs=>cadence.seconds::double precision) AS effective_interval,
          make_interval(secs => (
            (('x' || substr(md5(source.id::text || ':' || source.revision::text),1,8))::bit(32)::bigint
-             % greatest(1,floor(source.interval_seconds*100)::bigint)) / 1000.0
+             % greatest(1,floor(cadence.seconds*100)::bigint)) / 1000.0
          )) AS jitter
-    FROM policy_sources source
+    FROM federation_sources source
     JOIN federation_source_revisions revision
       ON revision.tenant_id=source.tenant_id AND revision.source_id=source.id AND revision.revision=source.revision
+    LEFT JOIN tenant_settings settings ON settings.tenant_id=source.tenant_id
+    CROSS JOIN LATERAL (
+      SELECT coalesce(coalesce(revision.sync_interval_ns,settings.automatic_source_sync_interval_ns)/1000000000.0,
+                      extract(epoch FROM $1::interval)) AS seconds
+    ) cadence
     LEFT JOIN source_maintenance_state maintenance
       ON maintenance.tenant_id=source.tenant_id AND maintenance.source_id=source.id AND maintenance.source_revision=source.revision
-   WHERE source.status IN ('active','error') AND revision.update_mode='automatic'
+   WHERE coalesce(settings.automatic_source_sync_enabled,true) AND source.status IN ('active','error') AND revision.update_mode='automatic'
      AND revision.retrieval_mode IN ('indexed','hybrid') AND revision.policy_digest=$2
      AND (source.source_type<>'ard_registry' OR revision.registry_list_url<>'')
 ), due AS (

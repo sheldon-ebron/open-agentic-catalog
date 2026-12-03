@@ -4441,6 +4441,7 @@ paths:
         Pages reflect current metadata, not an immutable inventory; outcomes can change between pages. Refresh without a cursor to reread current matches.
         No peer is contacted, Job started or raw evidence read; credential values are never returned.
       parameters:
+        - {$ref: '#/components/parameters/IncludeSyncInterval'}
         - {$ref: '#/components/parameters/Limit'}
         - {$ref: '#/components/parameters/Cursor'}
         - name: displayName
@@ -4474,7 +4475,9 @@ paths:
       tags: [Federation]
       summary: Get a federation source
       operationId: getFederationSource
-      description: Returns the source's reviewed configuration and current ETag without exposing its credential values.
+      description: Returns the reviewed configuration. The default response supplies the source revision ETag for updates. The expanded interval view omits that ETag because the tenant default can change independently.
+      parameters:
+        - {$ref: '#/components/parameters/IncludeSyncInterval'}
       responses:
         '200': {$ref: '#/components/responses/FederationSource'}
         default: {$ref: '#/components/responses/Problem'}
@@ -5190,6 +5193,11 @@ components:
       scheme: bearer
       bearerFormat: JWT
   parameters:
+    IncludeSyncInterval:
+      name: includeSyncInterval
+      in: query
+      description: Pass true to include the effective interval and any explicit override. Omit or pass false for the original representation. A directory cursor retains its selected view.
+      schema: {type: boolean, default: false}
     IdempotencyKey:
       name: Idempotency-Key
       in: header
@@ -5821,13 +5829,13 @@ components:
         application/json:
           schema: {$ref: '#/components/schemas/FederationSource'}
     FederationSource:
-      description: Current administrator-owned federation source revision.
+      description: Current reviewed source. The revision ETag is present only for the default representation.
       headers:
         ETag: {$ref: '#/components/headers/ETag'}
         X-Request-ID: {$ref: '#/components/headers/RequestId'}
       content:
         application/json:
-          schema: {$ref: '#/components/schemas/FederationSource'}
+          schema: {$ref: '#/components/schemas/FederationSourceRead'}
     FederationSourcePage:
       description: Current federation sources visible to the tenant administrator.
       headers:
@@ -6196,6 +6204,11 @@ components:
         application/ai-catalog+json:
           schema: {$ref: '#/components/schemas/AICatalog'}
   schemas:
+    SourceSyncInterval:
+      type: string
+      minLength: 2
+      maxLength: 64
+      description: Go duration between 1m and 24h inclusive. Reads use canonical Go duration strings such as 1h0m0s.
     SharedCollection:
       type: object
       additionalProperties: false
@@ -12033,6 +12046,54 @@ components:
         createdBy: {type: string, minLength: 1}
         createdAt: {type: string, format: date-time}
         updatedAt: {type: string, format: date-time}
+    FederationSourceRead:
+      type: object
+      additionalProperties: false
+      required: [id, tenantId, displayName, type, endpoint, status, profileId, retrievalMode, scope, updateMode, live, referrals, nesting, policyId, policyRevision, policyDigest, revision, createdBy, createdAt, updatedAt]
+      description: Source detail or directory entry. Both interval fields are omitted for default reads. The expanded view always includes the effective interval and includes the override only when saved.
+      properties:
+        syncInterval: {$ref: '#/components/schemas/SourceSyncInterval'}
+        effectiveSyncInterval: {$ref: '#/components/schemas/SourceSyncInterval'}
+        latestCompletedSync:
+          allOf: [{$ref: '#/components/schemas/SourceSyncAttempt'}]
+          readOnly: true
+          description: Directory-only scalar projection of the latest completed current-revision indexed attempt. Absent for live-only or unsynchronized configurations. Not configuration, last complete membership or a freshness guarantee.
+        trustVerificationPolicy: {type: string, maxLength: 63, pattern: "^(?:|[a-z0-9](?:[a-z0-9-]{0,61}[a-z0-9])?)$", description: Named operator ANS policy; empty clears selection. Inert when verification is disabled.}
+        artworkEnabled: {type: boolean, description: Explicit opt-in to source-provided artwork and native icons; image origin policy still applies.}
+        presentationGeneration: {type: integer, format: int64, minimum: 1, description: Source presentation authority generation; replacement authority starts a new generation.}
+        id: {$ref: '#/components/schemas/UUID'}
+        tenantId: {$ref: '#/components/schemas/UUID'}
+        displayName: {type: string, minLength: 1, maxLength: 160, pattern: '^[^\x00]*$'}
+        type: {type: string, enum: [ard_manifest, ai_catalog, ard_registry, hybrid]}
+        endpoint: {type: string, format: uri}
+        registrySearchUrl: {type: string, format: uri}
+        registryListUrl: {type: string, format: uri}
+        status: {type: string, enum: [active, paused, error, removed]}
+        profileId: {type: string}
+        retrievalMode: {$ref: '#/components/schemas/RetrievalMode'}
+        scope: {$ref: '#/components/schemas/SourceScope'}
+        updateMode: {type: string, enum: [manual_review, automatic]}
+        live: {$ref: '#/components/schemas/LivePolicy'}
+        referrals: {$ref: '#/components/schemas/ReferralPolicy'}
+        discoveryAssignments:
+          type: array
+          maxItems: 16
+          uniqueItems: true
+          items: {$ref: '#/components/schemas/DiscoveryAssignment'}
+        nesting: {$ref: '#/components/schemas/NestingPolicy'}
+        credentialBinding: {$ref: '#/components/schemas/CredentialBindingReference'}
+        networkProfile: {$ref: '#/components/schemas/NetworkProfileReference'}
+        policyId: {type: string, maxLength: 63, pattern: '^(?:|[a-z0-9]+(?:-[a-z0-9]+)*)$'}
+        policyRevision: {type: integer, format: int64, minimum: 0}
+        policyDigest: {type: string, pattern: '^(?:|sha256:[a-f0-9]{64})$'}
+        credentialRevision: {type: string, minLength: 1, maxLength: 128}
+        revision: {type: integer, format: int64, minimum: 1}
+        lastCompleteSnapshotId: {$ref: '#/components/schemas/UUID'}
+        lastSyncAt: {type: string, format: date-time}
+        lastError: {type: string}
+        createdBy: {type: string, minLength: 1}
+        createdAt: {type: string, format: date-time}
+        updatedAt: {type: string, format: date-time}
     SourceSyncAttempt:
       type: object
       additionalProperties: false
@@ -12047,7 +12108,7 @@ components:
       additionalProperties: false
       required: [items]
       properties:
-        items: {type: array, maxItems: 100, items: {$ref: '#/components/schemas/FederationSource'}}
+        items: {type: array, maxItems: 100, items: {$ref: '#/components/schemas/FederationSourceRead'}}
         nextCursor: {type: string, maxLength: 2048}
     FederationSnapshot:
       type: object
@@ -12387,6 +12448,7 @@ components:
       additionalProperties: false
       required: [inspectionId, displayName, scope, reason]
       properties:
+        syncInterval: {$ref: '#/components/schemas/SourceSyncInterval'}
         trustVerificationPolicy: {type: string, maxLength: 63, pattern: "^(?:|[a-z0-9](?:[a-z0-9-]{0,61}[a-z0-9])?)$", description: Named operator ANS policy; empty clears selection. Inert when verification is disabled.}
         artworkEnabled: {type: boolean, description: Explicit opt-in to source-provided artwork and native icons; image origin policy still applies.}
         inspectionId: {$ref: '#/components/schemas/UUID'}
@@ -12410,6 +12472,8 @@ components:
       additionalProperties: false
       required: [intent]
       properties:
+        syncInterval: {$ref: '#/components/schemas/SourceSyncInterval'}
+        resetSyncInterval: {type: boolean, enum: [true], description: Clear the override on a reviewed update. Mutually exclusive with syncInterval.}
         trustVerificationPolicy: {type: string, maxLength: 63, pattern: "^(?:|[a-z0-9](?:[a-z0-9-]{0,61}[a-z0-9])?)$", description: Named operator ANS policy; empty clears selection. Inert when verification is disabled.}
         artworkEnabled: {type: boolean, description: Explicit opt-in to source-provided artwork and native icons; image origin policy still applies.}
         intent: {type: string, enum: [update, remove]}
@@ -12438,6 +12502,8 @@ components:
       required: [changePreviewDigest, reason]
       minProperties: 3
       properties:
+        syncInterval: {$ref: '#/components/schemas/SourceSyncInterval'}
+        resetSyncInterval: {type: boolean, enum: [true], description: Clear the override on a reviewed update. Mutually exclusive with syncInterval.}
         trustVerificationPolicy: {type: string, maxLength: 63, pattern: "^(?:|[a-z0-9](?:[a-z0-9-]{0,61}[a-z0-9])?)$", description: Named operator ANS policy; empty clears selection. Inert when verification is disabled.}
         artworkEnabled: {type: boolean, description: Explicit opt-in to source-provided artwork and native icons; image origin policy still applies.}
         inspectionId: {$ref: '#/components/schemas/UUID'}

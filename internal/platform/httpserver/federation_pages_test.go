@@ -15,6 +15,9 @@ import (
 	"github.com/open-agentic-catalog/open-agentic-catalog/internal/catalog"
 	"github.com/open-agentic-catalog/open-agentic-catalog/internal/federation"
 	"github.com/open-agentic-catalog/open-agentic-catalog/internal/identity"
+	"github.com/open-agentic-catalog/open-agentic-catalog/internal/platform/clock"
+	"github.com/open-agentic-catalog/open-agentic-catalog/internal/platform/id"
+	"github.com/open-agentic-catalog/open-agentic-catalog/internal/tenantsettings"
 )
 
 func TestFederationPageProjection(t *testing.T) {
@@ -249,5 +252,106 @@ func TestFederationPageProjection(t *testing.T) {
 				}
 			})
 		}
+	}
+}
+
+// TestSourceDirectoryIntervalPolicy checks the cost and failure boundary for a
+// mixed directory page. All inherited rows must see the same policy decision.
+func TestSourceDirectoryIntervalPolicy(t *testing.T) {
+	ctx := identityfixture.WithActor(t.Context(), projectionActor(identity.RoleSourceAdmin))
+	pinned := federationFixtureSource()
+	pinned.SyncInterval = catalog.SourceSyncInterval(time.Hour)
+	inherited := federationFixtureSource()
+	inherited.ID, inherited.DisplayName = projectionNext, "Next source"
+	sourceReads := 0
+	s := federationProjectionServer(t, federationProjectionStore{
+		sources: func(context.Context, string, federation.SourceListRequest) ([]federation.Source, error) {
+			sourceReads++
+			return []federation.Source{pinned, inherited}, nil
+		},
+	}, nil)
+	request := func(selector string) *httptest.ResponseRecorder {
+		r := httptest.NewRequestWithContext(ctx, http.MethodGet, "/api/v1/federation/sources?includeSyncInterval="+selector, nil)
+		w := httptest.NewRecorder()
+		s.handleSourcesList(w, r)
+		return w
+	}
+	requireProjectionProblem(t, request("sometimes"), http.StatusBadRequest, catalog.CodeInvalidArgument)
+	if sourceReads != 0 {
+		t.Fatal("invalid selector read the source directory")
+	}
+	requireProjectionProblem(t, request("true"), http.StatusServiceUnavailable, catalog.CodeDependencyUnavailable)
+	policy := &settingsHandlerStore{}
+	var err error
+	s.tenantSettings, err = tenantsettings.New(policy, 15*time.Minute, 5, clock.NewFake(projectionTime), id.Generator{})
+	if err != nil {
+		t.Fatal(err)
+	}
+	page := func(selector string) []map[string]any {
+		t.Helper()
+		w := request(selector)
+		var rows cursorPage[map[string]any]
+		if err := json.Unmarshal(w.Body.Bytes(), &rows); err != nil || w.Code != http.StatusOK || len(rows.Items) != 2 || rows.Items[0]["id"] != pinned.ID || rows.Items[1]["id"] != inherited.ID {
+			t.Fatalf("source directory: status %d, body %s, error %v", w.Code, w.Body, err)
+		}
+		return rows.Items
+	}
+	rows := page("true")
+	if _, saved := rows[1]["syncInterval"]; saved || rows[1]["effectiveSyncInterval"] != "15m0s" || rows[0]["syncInterval"] != "1h0m0s" || rows[0]["effectiveSyncInterval"] != "1h0m0s" || policy.reads != 1 {
+		t.Fatalf("expanded page: %v, %d policy reads", rows, policy.reads)
+	}
+	policy.readErr = catalog.E(catalog.CodeDependencyUnavailable, "private-fixture-policy")
+	requireProjectionProblem(t, request("true"), http.StatusServiceUnavailable, catalog.CodeDependencyUnavailable)
+	for _, row := range page("false") {
+		_, hasSaved := row["syncInterval"]
+		_, hasEffective := row["effectiveSyncInterval"]
+		if hasSaved || hasEffective || policy.reads != 2 {
+			t.Fatalf("legacy page during policy outage: %v, %d policy reads", row, policy.reads)
+		}
+	}
+}
+
+func TestSourceDetailIntervalPolicyOutage(t *testing.T) {
+	source := federationFixtureSource()
+	source.SyncInterval = catalog.SourceSyncInterval(time.Hour)
+	sourceReads := 0
+	s := federationProjectionServer(t, federationProjectionStore{
+		getSource: func(_ context.Context, tenant, id string) (federation.Source, error) {
+			sourceReads++
+			if tenant != source.TenantID || id != source.ID {
+				t.Fatalf("unexpected source lookup: %q, %q", tenant, id)
+			}
+			return source, nil
+		},
+	}, nil)
+	policy := &settingsHandlerStore{readErr: catalog.E(catalog.CodeDependencyUnavailable, "private-fixture-policy")}
+	var err error
+	s.tenantSettings, err = tenantsettings.New(policy, 15*time.Minute, 5, clock.NewFake(projectionTime), id.Generator{})
+	if err != nil {
+		t.Fatal(err)
+	}
+	ctx := identityfixture.WithActor(t.Context(), projectionActor(identity.RoleSourceAdmin))
+	get := func(query string) *httptest.ResponseRecorder {
+		r := httptest.NewRequestWithContext(ctx, http.MethodGet, "/api/v1/federation/sources/"+source.ID+query, nil)
+		r.SetPathValue("sourceId", source.ID)
+		w := httptest.NewRecorder()
+		s.handleSourceGet(w, r)
+		return w
+	}
+	requireProjectionProblem(t, get("?includeSyncInterval="), http.StatusBadRequest, catalog.CodeInvalidArgument)
+	if sourceReads != 0 || policy.reads != 0 {
+		t.Fatal("invalid selector reached a store")
+	}
+	w := get("?includeSyncInterval=true")
+	requireProjectionProblem(t, w, http.StatusServiceUnavailable, catalog.CodeDependencyUnavailable)
+	if w.Header().Get("ETag") != "" || strings.Contains(w.Body.String(), source.DisplayName) || strings.Contains(w.Body.String(), `"syncInterval"`) || strings.Contains(w.Body.String(), `"effectiveSyncInterval"`) {
+		t.Fatalf("policy failure disclosed a partial source: %s, %v", w.Body, w.Header())
+	}
+	legacy := source
+	legacy.SyncInterval = 0
+	w = get("")
+	requireFederationJSON(t, w, http.StatusOK, legacy)
+	if policy.reads != 1 || w.Header().Get("ETag") != `"rev-3"` {
+		t.Fatalf("legacy read during outage: settings reads=%d ETag=%q", policy.reads, w.Header().Get("ETag"))
 	}
 }

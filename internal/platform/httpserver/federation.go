@@ -6,6 +6,7 @@ package httpserver
 import (
 	"encoding/json"
 	"net/http"
+	"net/url"
 	"strconv"
 	"strings"
 	"time"
@@ -18,6 +19,9 @@ import (
 )
 
 type sourceConfigurationPatch struct {
+	SyncInterval      *catalog.SourceSyncInterval `json:"syncInterval,omitempty"`
+	ResetSyncInterval *bool                       `json:"resetSyncInterval,omitempty"`
+
 	TrustVerificationPolicy *string                           `json:"trustVerificationPolicy,omitempty"`
 	ArtworkEnabled          *bool                             `json:"artworkEnabled,omitempty"`
 	InspectionID            string                            `json:"inspectionId,omitempty"`
@@ -35,7 +39,7 @@ type sourceConfigurationPatch struct {
 
 // domainInput copies optional configuration fields while preserving omission for domain patch semantics.
 func (p sourceConfigurationPatch) domainInput() federation.PatchInput {
-	return federation.PatchInput{TrustVerificationPolicy: p.TrustVerificationPolicy, ArtworkEnabled: p.ArtworkEnabled, InspectionID: p.InspectionID, DisplayName: p.DisplayName, RetrievalMode: p.RetrievalMode, Scope: p.Scope, UpdateMode: p.UpdateMode, Live: p.Live, Referrals: p.Referrals, DiscoveryAssignments: p.DiscoveryAssignments, Nesting: p.Nesting, CredentialBinding: p.CredentialBinding, NetworkProfile: p.NetworkProfile}
+	return federation.PatchInput{SyncInterval: p.SyncInterval, ResetSyncInterval: p.ResetSyncInterval, TrustVerificationPolicy: p.TrustVerificationPolicy, ArtworkEnabled: p.ArtworkEnabled, InspectionID: p.InspectionID, DisplayName: p.DisplayName, RetrievalMode: p.RetrievalMode, Scope: p.Scope, UpdateMode: p.UpdateMode, Live: p.Live, Referrals: p.Referrals, DiscoveryAssignments: p.DiscoveryAssignments, Nesting: p.Nesting, CredentialBinding: p.CredentialBinding, NetworkProfile: p.NetworkProfile}
 }
 
 type sourceChangePreviewRequest struct {
@@ -74,6 +78,41 @@ func (s *Server) handleSourceInspect(writer http.ResponseWriter, request *http.R
 	s.respondJSON(writer, request, http.StatusCreated, inspection)
 }
 
+// readSourceIntervalSelector accepts only the two documented query spellings.
+func readSourceIntervalSelector(query url.Values) (bool, error) {
+	values, present := query["includeSyncInterval"]
+	if !present {
+		return false, nil
+	}
+	if len(values) != 1 || (values[0] != "true" && values[0] != "false") {
+		return false, catalog.E(catalog.CodeInvalidArgument, "includeSyncInterval must be true or false")
+	}
+	return values[0] == "true", nil
+}
+
+type sourceReadView struct {
+	federation.Source
+	EffectiveSyncInterval catalog.SourceSyncInterval `json:"effectiveSyncInterval,omitempty"`
+}
+
+// projectSource omits both interval fields for callers using the original v1 representation.
+func projectSource(src federation.Source, inherited catalog.SourceSyncInterval) sourceReadView {
+	if inherited == 0 {
+		src.SyncInterval = 0
+	}
+	return sourceReadView{Source: src, EffectiveSyncInterval: src.EffectiveSyncInterval(inherited)}
+}
+
+func (s *Server) sourceIntervalFallback(request *http.Request, expanded bool) (catalog.SourceSyncInterval, error) {
+	if !expanded {
+		return 0, nil
+	}
+	if s.tenantSettings == nil {
+		return 0, catalog.E(catalog.CodeDependencyUnavailable, "tenant source settings are unavailable")
+	}
+	return s.tenantSettings.SourceSyncInterval(request.Context())
+}
+
 // handleSourcesList pages source configurations by display name/ID using signed continuation.
 func (s *Server) handleSourcesList(writer http.ResponseWriter, request *http.Request) {
 	query, err := parseQueryParameters(request)
@@ -91,7 +130,18 @@ func (s *Server) handleSourcesList(writer http.ResponseWriter, request *http.Req
 			filters[name] = values[0]
 		}
 	}
-	pageRequest, err := s.parseAdminPage(request, "federation-sources", "", "displayName,id", filters)
+	expanded, err := readSourceIntervalSelector(query)
+	if err != nil {
+		s.fail(writer, request, err)
+		return
+	}
+	// Only the opt-in projection changes the signed continuation binding.
+	if expanded {
+		filters["includeSyncInterval"] = "true"
+	} else {
+		query.Del("includeSyncInterval")
+	}
+	pageRequest, err := s.parseAdminValues(request.Context(), query, "federation-sources", "", "displayName,id", filters)
 	if err != nil {
 		s.fail(writer, request, err)
 		return
@@ -114,7 +164,16 @@ func (s *Server) handleSourcesList(writer http.ResponseWriter, request *http.Req
 		s.fail(writer, request, err)
 		return
 	}
-	s.respondJSON(writer, request, http.StatusOK, page)
+	fallback, err := s.sourceIntervalFallback(request, expanded)
+	if err != nil {
+		s.fail(writer, request, err)
+		return
+	}
+	rows := make([]sourceReadView, len(page.Items))
+	for i, src := range page.Items {
+		rows[i] = projectSource(src, fallback)
+	}
+	s.respondJSON(writer, request, http.StatusOK, cursorPage[sourceReadView]{Items: rows, NextCursor: page.NextCursor})
 }
 
 // handleSourceInspectionGet returns the exact retained inspection through source-administration authorization.
@@ -151,18 +210,30 @@ func (s *Server) handleSourceConnect(writer http.ResponseWriter, request *http.R
 	}
 	setETag(writer, source.Revision)
 	writer.Header().Set("Location", "/api/v1/federation/sources/"+source.ID)
-	s.respondJSON(writer, request, http.StatusCreated, source)
+	s.respondJSON(writer, request, http.StatusCreated, projectSource(source, 0))
 }
 
 // handleSourceGet reads one authorized source configuration and its current ETag.
 func (s *Server) handleSourceGet(writer http.ResponseWriter, request *http.Request) {
+	expanded, err := readSourceIntervalSelector(request.URL.Query())
+	if err != nil {
+		s.fail(writer, request, err)
+		return
+	}
 	source, err := s.federation.GetSource(request.Context(), request.PathValue("sourceId"))
 	if err != nil {
 		s.fail(writer, request, err)
 		return
 	}
-	setETag(writer, source.Revision)
-	s.respondJSON(writer, request, http.StatusOK, source)
+	fallback, err := s.sourceIntervalFallback(request, expanded)
+	if err != nil {
+		s.fail(writer, request, err)
+		return
+	}
+	if !expanded {
+		setETag(writer, source.Revision)
+	}
+	s.respondJSON(writer, request, http.StatusOK, projectSource(source, fallback))
 }
 
 // handleSourceChangePreview projects proposed configuration and intent into an explicit change-impact preview.
@@ -203,7 +274,7 @@ func (s *Server) handleSourcePatch(writer http.ResponseWriter, request *http.Req
 		return
 	}
 	setETag(writer, source.Revision)
-	s.respondJSON(writer, request, http.StatusOK, source)
+	s.respondJSON(writer, request, http.StatusOK, projectSource(source, 0))
 }
 
 // handleSourceTest tests the selected approved source revision after decoding an optional empty command body.
@@ -349,7 +420,7 @@ func (s *Server) handleSourceStatus(writer http.ResponseWriter, request *http.Re
 		return
 	}
 	setETag(writer, source.Revision)
-	s.respondJSON(writer, request, http.StatusOK, source)
+	s.respondJSON(writer, request, http.StatusOK, projectSource(source, 0))
 }
 
 // handleObservations pages provenance with source/freshness filters and explicit version-presence ordering.

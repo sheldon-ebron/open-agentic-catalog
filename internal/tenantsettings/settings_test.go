@@ -113,6 +113,44 @@ func TestSettingsInheritanceSaveResetAndAuditRollback(t *testing.T) {
 		t.Fatal(err)
 	}
 }
+
+type failingPolicyReader struct {
+	Store
+	tenantIDs []string
+	failure   error
+}
+
+func (r *failingPolicyReader) Get(_ context.Context, tenantID string) (Record, error) {
+	r.tenantIDs = append(r.tenantIDs, tenantID)
+	return Record{}, r.failure
+}
+
+func TestSourceSyncIntervalUsesCurrentAuthorizedPolicy(t *testing.T) {
+	service, store, _, ctx := settingsFixture(t)
+	initial, err := service.Get(ctx)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if got, err := service.SourceSyncInterval(ctx); err != nil || got != Duration(15*time.Minute) {
+		t.Fatalf("inherited cadence: %v, %v", got, err)
+	}
+	interval := Duration(time.Hour)
+	if _, err := service.Save(ctx, Overrides{AutomaticSourceSyncInterval: &interval}, service.Tag(initial), "Set tenant cadence"); err != nil {
+		t.Fatal(err)
+	}
+	if got, err := service.SourceSyncInterval(ctx); err != nil || got != interval {
+		t.Fatalf("saved cadence: %v, %v", got, err)
+	}
+	reader := &failingPolicyReader{Store: store, failure: errors.New("policy read failed")}
+	service.store = reader
+	if got, err := service.SourceSyncInterval(t.Context()); got != 0 || catalog.ErrorCodeOf(err) != catalog.CodeForbidden || len(reader.tenantIDs) != 0 {
+		t.Fatalf("unauthorized policy lookup: %v, %v, %v", got, err, reader.tenantIDs)
+	}
+	if got, err := service.SourceSyncInterval(ctx); got != 0 || !errors.Is(err, reader.failure) || !reflect.DeepEqual(reader.tenantIDs, []string{tenant}) {
+		t.Fatalf("unavailable tenant policy: %v, %v, %v", got, err, reader.tenantIDs)
+	}
+}
+
 func TestSettingsStrictValuesAndBounds(t *testing.T) {
 	for _, tc := range []struct {
 		raw   string

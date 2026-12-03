@@ -529,11 +529,30 @@ Select **Clear excluded identifiers** to clear the list. Preview and confirm the
 
 Existing local adoptions and administrative evidence remain available. See [source exclusions](../operations/federation.mdx#exclude-entries-from-one-source) for limits and referral behavior.
 
+## Set one source's automatic sync interval
+
+To check a partner catalog every six hours, include `"syncInterval": "6h"` when connecting its inspected source. Other sources keep their own cadence. Use a Go duration from `1m` through `24h`, including fractions such as `90.5s`. A saved interval takes effect only while the source qualifies for automatic indexed synchronization. The tenant-wide pause still applies.
+
+Reading the interval requires tenant-wide `source.read`. Connecting, previewing and updating a source require `source.manage` and its prerequisite permissions. When OAuth scopes are enforced, reads also require `sources.read` and commands require `sources.manage`.
+
+For an existing source, use these authenticated Control requests. Supply a separate `Idempotency-Key` for each mutation and `Content-Type: application/json` for its body.
+
+| Step | Request | What to use |
+| --- | --- | --- |
+| Read the revision | `GET /api/v1/federation/sources/{sourceId}` | Save the response ETag for the update. |
+| Preview | `POST /api/v1/federation/sources/{sourceId}/change-previews` | Send `{"intent":"update","syncInterval":"6h"}`. Review the returned consequences and save the digest. |
+| Apply | `PATCH /api/v1/federation/sources/{sourceId}` | Send `{"syncInterval":"6h","changePreviewDigest":"<digest>","reason":"Partner updates twice daily"}` with the saved ETag in `If-Match`. |
+| Verify | `GET /api/v1/federation/sources/{sourceId}?includeSyncInterval=true` | Both `syncInterval` and `effectiveSyncInterval` read `6h0m0s`. |
+
+If the apply step returns `412 Precondition Failed`, read the source again. A sync may have changed its status or observations while you were editing. Review a fresh preview and submit the update with the current ETag and a new idempotency key.
+
+To restore inheritance, substitute `"resetSyncInterval": true` for the interval in both the preview and PATCH. Setting an explicit interval equal to today's tenant default pins that value across later tenant changes. Omission during an unrelated edit preserves the saved choice. An inheriting source omits `syncInterval` and returns the tenant's effective default in `effectiveSyncInterval`. The expanded detail response omits the revision ETag because the default can change independently. The source directory accepts the same selector. Keep it consistent across pages.
+
 ## Maintain publication and synchronization
 
 When A publishes replacement content, activate a new snapshot for the same upstream host and audience. On B, request another manual sync or wait for automatic admission. Confirm a new complete source snapshot and read the changed observation occurrence. An unchanged `304` can create new retrieval evidence; it does not mean a child document cannot change.
 
-Automatic admission uses the tenant interval override or `worker.sourceMaintenanceInterval`, which defaults to `15m`, plus deterministic source spread and bounded scans. It is not an exact per-source schedule or freshness guarantee. Configure the worker cadence through the [configuration reference](../reference/configuration.mdx#automatic-source-maintenance). Source policy changes take effect through reviewed API updates. [Tenant operational overrides](../reference/configuration.mdx#live-tenant-settings) apply without restart. Worker deployment changes require the normal rollout.
+Automatic admission uses the source override, then the tenant override, then `worker.sourceMaintenanceInterval`, which defaults to `15m`, plus deterministic source spread and bounded scans. It is not an exact per-source schedule or freshness guarantee. Configure the worker cadence through the [configuration reference](../reference/configuration.mdx#automatic-source-maintenance). Source policy changes take effect through reviewed API updates. [Tenant operational overrides](../reference/configuration.mdx#live-tenant-settings) apply without restart. Worker deployment changes require the normal rollout.
 
 | Result | Interpretation and next check |
 | --- | --- |

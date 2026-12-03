@@ -6757,13 +6757,14 @@ impl Client {
     }
     /// Get a federation source
     ///
-    /// Returns the source's reviewed configuration and current ETag without exposing its credential values.
+    /// Returns the reviewed configuration. The default response supplies the source revision ETag for updates. The expanded interval view omits that ETag because the tenant default can change independently.
     ///
     /// `GET /api/v1/federation/sources/{sourceId}`
     pub async fn get_federation_source(
         &self,
         source_id: impl AsRef<str>,
-    ) -> Result<Response<FederationSource>, ApiOpError<GetFederationSourceApiError>> {
+        include_sync_interval: Option<bool>,
+    ) -> Result<Response<FederationSourceRead>, ApiOpError<GetFederationSourceApiError>> {
         let request_url = format!(
             "{}{}",
             self.base_url,
@@ -6773,6 +6774,15 @@ impl Client {
             )
         );
         let mut req = self.http_client.get(request_url);
+        {
+            let mut query_params: Vec<(String, String)> = Vec::new();
+            if let Some(v) = include_sync_interval {
+                query_params.push(("includeSyncInterval".to_string(), v.to_string()));
+            }
+            if !query_params.is_empty() {
+                req = req.query(&query_params);
+            }
+        }
         req = req.header(reqwest::header::ACCEPT, "application/json");
         let response = self.send(req).await?;
         let status = response.status();
@@ -12143,6 +12153,7 @@ impl Client {
     /// `GET /api/v1/federation/sources`
     pub async fn list_federation_sources(
         &self,
+        include_sync_interval: Option<bool>,
         limit: Option<i64>,
         cursor: Option<impl AsRef<str>>,
         display_name: Option<impl AsRef<str>>,
@@ -12153,6 +12164,9 @@ impl Client {
         let mut req = self.http_client.get(request_url);
         {
             let mut query_params: Vec<(String, String)> = Vec::new();
+            if let Some(v) = include_sync_interval {
+                query_params.push(("includeSyncInterval".to_string(), v.to_string()));
+            }
             if let Some(v) = limit {
                 query_params.push(("limit".to_string(), v.to_string()));
             }

@@ -158,7 +158,7 @@ func TestFederationSourceAdapterWrites(t *testing.T) {
 
 func TestFederationSourceUpdatePreparationGuards(t *testing.T) {
 	t.Parallel()
-	for _, mode := range []string{"read error", "stale revision", "nonconsecutive revision", "observation read error", "observation overflow", "changed observations", "unchanged observations"} {
+	for _, mode := range []string{"read error", "stale revision", "nonconsecutive revision", "concurrent sync failure", "observation read error", "observation overflow", "changed observations", "unchanged observations"} {
 		t.Run(mode, func(t *testing.T) {
 			store, tx, ctx, current := federationAdapterFixture(t)
 			current.InspectionID = ""
@@ -177,6 +177,10 @@ func TestFederationSourceUpdatePreparationGuards(t *testing.T) {
 				tx.queryRows[0] = federationSourceRow(t, current)
 			case "nonconsecutive revision":
 				proposed.Revision = 3
+			case "concurrent sync failure":
+				evidence = []federation.MutationEvidence{{ExpectedStatus: current.Status}}
+				current.Status = federation.SourceError
+				tx.queryRows[0] = federationSourceRow(t, current)
 			default:
 				expected := federation.ObservationSet{Count: 2, Digest: "sha256:" + strings.Repeat("c", 64)}
 				evidence = []federation.MutationEvidence{{ExpectedObservationSet: &expected}}
@@ -203,9 +207,9 @@ func TestFederationSourceUpdatePreparationGuards(t *testing.T) {
 			if catalog.ErrorCodeOf(err) != want || got.ID != "" || len(tx.statements) != 0 {
 				t.Fatalf("source guard=%+v, %v writes=%d", got, err, len(tx.statements))
 			}
-			// These two preconditions deliberately leave the ambient transaction
+			// These preconditions deliberately leave the ambient transaction
 			// usable so the caller can retain safe source-test attempt evidence.
-			if (mode == "stale revision" || mode == "nonconsecutive revision") && tx.rollbacks != 0 {
+			if (mode == "stale revision" || mode == "nonconsecutive revision" || mode == "concurrent sync failure") && tx.rollbacks != 0 {
 				t.Fatal("no-write revision guard poisoned the command transaction")
 			}
 		})
@@ -256,7 +260,7 @@ func TestFederationSourceRevisionParticipation(t *testing.T) {
 			} else if err != nil {
 				t.Fatal(err)
 			}
-			if len(tx.statements) != writes || !reflect.DeepEqual(tx.arguments[0], []any{source.TenantID, source.ID, source.Revision, wantMode, federation.UpdateManual, source.RegistryListURL, source.PolicyID, source.PolicyRevision, source.PolicyDigest, source.CredentialRevision, raw, source.CreatedAt, source.InspectionID}) {
+			if len(tx.statements) != writes || !reflect.DeepEqual(tx.arguments[0], []any{source.TenantID, source.ID, source.Revision, wantMode, federation.UpdateManual, source.RegistryListURL, source.PolicyID, source.PolicyRevision, source.PolicyDigest, source.CredentialRevision, raw, source.CreatedAt, source.InspectionID, int64(source.SyncInterval)}) {
 				t.Fatalf("revision args=%v", tx.arguments)
 			}
 			if !reflect.DeepEqual(tx.arguments[1], []any{source.TenantID, source.ID, source.Revision, "catalog.example.com", federation.AudienceAuthenticated}) {

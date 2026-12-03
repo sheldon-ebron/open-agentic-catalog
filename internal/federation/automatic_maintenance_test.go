@@ -1038,7 +1038,7 @@ func TestMemoryAutomaticMaintenanceEligibilityAndScheduleAnchors(t *testing.T) {
 	completed := now
 	add("recent-snapshot", func(source *Source) { source.LastCompleteSnapshotID = "snapshot" })
 	sourceStore.mu.Lock()
-	sourceStore.snapshots["snapshot"] = Snapshot{ID: "snapshot", CompletedAt: &completed}
+	sourceStore.snapshots["snapshot"] = Snapshot{ID: "snapshot", TenantID: base.TenantID, SourceID: "recent-snapshot", SourceRevision: base.Revision, State: SnapshotComplete, EnumerationComplete: true, CompletedAt: &completed}
 	sourceStore.mu.Unlock()
 	if _, err := maintenanceStore.ListDueAutomaticSources(context.Background(), now, time.Minute, federationTestPolicyDigest, 0); catalog.ErrorCodeOf(err) != catalog.CodeInvalidArgument {
 		t.Fatalf("invalid automatic-source limit = %v", err)

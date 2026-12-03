@@ -17,6 +17,9 @@ import (
 	"time"
 
 	"github.com/open-agentic-catalog/open-agentic-catalog/api"
+	"github.com/open-agentic-catalog/open-agentic-catalog/internal/catalog"
+	"github.com/open-agentic-catalog/open-agentic-catalog/internal/federation"
+	"github.com/open-agentic-catalog/open-agentic-catalog/internal/identity"
 	sdk "github.com/open-agentic-catalog/open-agentic-catalog/sdk/go"
 	"go.yaml.in/yaml/v3"
 )
@@ -610,4 +613,71 @@ func TestManagedSDKValidationMaintenance(t *testing.T) {
 	if invalid.StatusCode() != 400 || invalid.ApplicationproblemJSONDefault == nil || invalid.ApplicationproblemJSONDefault.Code != "INVALID_ARGUMENT" {
 		t.Fatal("invalid horizon", invalid.StatusCode())
 	}
+}
+
+// TestManagedSDKSourceInterval exercises a reviewed write and independent directory readback.
+func TestManagedSDKSourceInterval(t *testing.T) {
+	peer := &adoptionSource{body: []byte(`{"entries":[]}`)}
+	fixture := newFixtureWithFederation(t, nil, peer, false)
+	peer.now = fixture.clock.Now
+	admin := fixture.actor("admin")
+	inspection, err := fixture.federation.Inspect(admin, "https://source.example/ard.json")
+	must(t, err)
+	source, err := fixture.federation.Connect(admin, federation.ConnectInput{InspectionID: inspection.ID, DisplayName: "SDK interval source", Scope: federation.Scope{Kinds: []catalog.Kind{catalog.KindAgent}}, RetrievalMode: federation.RetrievalIndexed, Reason: "Owned SDK interval fixture"})
+	must(t, err)
+	grant, err := fixture.identity.GrantRole(admin, identity.GrantRoleInput{Subject: "reader", ActorType: identity.ActorHuman, Role: identity.RoleSourceAdmin, Reason: "Manage the owned SDK source"}, "sdk-interval-grant")
+	must(t, err)
+	client, err := sdk.New(sdk.Config{Origin: fixture.server.URL, AllowLoopbackHTTP: true, Token: "reader"})
+	must(t, err)
+	defer client.Close()
+	sourceID := decode[sdk.SourceId](t, []byte(strconv.Quote(source.ID)))
+	before, err := client.GetFederationSourceWithResponse(t.Context(), sourceID, nil)
+	must(t, err)
+	if before.JSON200 == nil || before.JSON200.SyncInterval != nil || before.JSON200.EffectiveSyncInterval != nil {
+		t.Fatalf("default source view: HTTP %d", before.StatusCode())
+	}
+	interval := "60m"
+	preview, err := client.PreviewFederationSourceChangeWithResponse(t.Context(), sourceID, &sdk.PreviewFederationSourceChangeParams{IdempotencyKey: "sdk-interval-preview"}, sdk.PreviewSourceChange{Intent: "update", SyncInterval: &interval})
+	must(t, err)
+	if preview.JSON200 == nil {
+		t.Fatal("preview", preview.StatusCode())
+	}
+	interval = "1h"
+	params := &sdk.UpdateFederationSourceParams{IdempotencyKey: "sdk-interval-update", IfMatch: before.HTTPResponse.Header.Get("ETag")}
+	body := sdk.UpdateSource{SyncInterval: &interval, ChangePreviewDigest: preview.JSON200.Digest, Reason: "Set reviewed source interval"}
+	changed, err := client.UpdateFederationSourceWithResponse(t.Context(), sourceID, params, body)
+	must(t, err)
+	if changed.JSON200 == nil || changed.JSON200.Revision != before.JSON200.Revision+1 {
+		t.Fatal("update", changed.StatusCode())
+	}
+	replay, err := client.UpdateFederationSourceWithResponse(t.Context(), sourceID, params, body)
+	must(t, err)
+	if replay.JSON200 == nil || replay.JSON200.Revision != changed.JSON200.Revision || replay.HTTPResponse.Header.Get("Idempotency-Replayed") != "true" {
+		t.Fatal("replay", replay.StatusCode())
+	}
+	interval = "60m"
+	conflict, err := client.UpdateFederationSourceWithResponse(t.Context(), sourceID, params, body)
+	must(t, err)
+	if conflict.StatusCode() != http.StatusConflict {
+		t.Fatal("same key with different bytes", conflict.StatusCode())
+	}
+	expanded := true
+	page, err := client.ListFederationSourcesWithResponse(t.Context(), &sdk.ListFederationSourcesParams{IncludeSyncInterval: &expanded})
+	must(t, err)
+	if page.JSON200 == nil || len(page.JSON200.Items) != 1 {
+		t.Fatal("source directory", page.StatusCode())
+	}
+	row := page.JSON200.Items[0]
+	if row.Id != sourceID || row.SyncInterval == nil || *row.SyncInterval != "1h0m0s" || row.EffectiveSyncInterval == nil || *row.EffectiveSyncInterval != *row.SyncInterval {
+		t.Fatal("expanded source policy", row)
+	}
+	_, err = fixture.identity.RevokeRole(admin, grant.ID, "End source management", "sdk-interval-revoke", grant.Revision)
+	must(t, err)
+	interval = "1h"
+	denied, err := client.UpdateFederationSourceWithResponse(t.Context(), sourceID, params, body)
+	must(t, err)
+	if denied.StatusCode() != http.StatusForbidden || denied.HTTPResponse.Header.Get("Idempotency-Replayed") != "" {
+		t.Fatal("revoked replay", denied.StatusCode())
+	}
+
 }

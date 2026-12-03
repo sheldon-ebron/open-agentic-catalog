@@ -36,6 +36,7 @@ from catalog_sdk.generated.models.federation_source_inspection import (
     FederationSourceInspection,
 )
 from catalog_sdk.generated.models.federation_source_page import FederationSourcePage
+from catalog_sdk.generated.models.federation_source_read import FederationSourceRead
 from catalog_sdk.generated.models.federation_test_result import FederationTestResult
 from catalog_sdk.generated.models.inspect_source import InspectSource
 from catalog_sdk.generated.models.job import Job
@@ -2450,6 +2451,12 @@ class FederationApi:
             UUID,
             Field(description="Administrator-configured federation source identifier."),
         ],
+        include_sync_interval: Annotated[
+            Optional[StrictBool],
+            Field(
+                description="Pass true to include the effective interval and any explicit override. Omit or pass false for the original representation. A directory cursor retains its selected view."
+            ),
+        ] = None,
         _request_timeout: Union[
             None,
             Annotated[StrictFloat, Field(gt=0)],
@@ -2461,13 +2468,15 @@ class FederationApi:
         _content_type: Optional[StrictStr] = None,
         _headers: Optional[Dict[StrictStr, Any]] = None,
         _host_index: Annotated[StrictInt, Field(ge=0, le=0)] = 0,
-    ) -> FederationSource:
+    ) -> FederationSourceRead:
         """Get a federation source
 
-        Returns the source's reviewed configuration and current ETag without exposing its credential values.
+        Returns the reviewed configuration. The default response supplies the source revision ETag for updates. The expanded interval view omits that ETag because the tenant default can change independently.
 
         :param source_id: Administrator-configured federation source identifier. (required)
         :type source_id: UUID
+        :param include_sync_interval: Pass true to include the effective interval and any explicit override. Omit or pass false for the original representation. A directory cursor retains its selected view.
+        :type include_sync_interval: bool
         :param _request_timeout: Optional whole-call deadline in seconds, capped by Config.timeout.
         :type _request_timeout: float, optional
         :param _request_auth: Ignored by the managed credential boundary; configure Client explicitly.
@@ -2485,6 +2494,7 @@ class FederationApi:
 
         _param = self._get_federation_source_serialize(
             source_id=source_id,
+            include_sync_interval=include_sync_interval,
             _request_auth=_request_auth,
             _content_type=_content_type,
             _headers=_headers,
@@ -2492,7 +2502,7 @@ class FederationApi:
         )
 
         _response_types_map: Dict[str, Optional[str]] = {
-            "200": "FederationSource",
+            "200": "FederationSourceRead",
             "default": "Problem",
         }
         response_data = await self.api_client.call_api(
@@ -2511,6 +2521,12 @@ class FederationApi:
             UUID,
             Field(description="Administrator-configured federation source identifier."),
         ],
+        include_sync_interval: Annotated[
+            Optional[StrictBool],
+            Field(
+                description="Pass true to include the effective interval and any explicit override. Omit or pass false for the original representation. A directory cursor retains its selected view."
+            ),
+        ] = None,
         _request_timeout: Union[
             None,
             Annotated[StrictFloat, Field(gt=0)],
@@ -2522,13 +2538,15 @@ class FederationApi:
         _content_type: Optional[StrictStr] = None,
         _headers: Optional[Dict[StrictStr, Any]] = None,
         _host_index: Annotated[StrictInt, Field(ge=0, le=0)] = 0,
-    ) -> ApiResponse[FederationSource]:
+    ) -> ApiResponse[FederationSourceRead]:
         """Get a federation source
 
-        Returns the source's reviewed configuration and current ETag without exposing its credential values.
+        Returns the reviewed configuration. The default response supplies the source revision ETag for updates. The expanded interval view omits that ETag because the tenant default can change independently.
 
         :param source_id: Administrator-configured federation source identifier. (required)
         :type source_id: UUID
+        :param include_sync_interval: Pass true to include the effective interval and any explicit override. Omit or pass false for the original representation. A directory cursor retains its selected view.
+        :type include_sync_interval: bool
         :param _request_timeout: Optional whole-call deadline in seconds, capped by Config.timeout.
         :type _request_timeout: float, optional
         :param _request_auth: Ignored by the managed credential boundary; configure Client explicitly.
@@ -2546,6 +2564,7 @@ class FederationApi:
 
         _param = self._get_federation_source_serialize(
             source_id=source_id,
+            include_sync_interval=include_sync_interval,
             _request_auth=_request_auth,
             _content_type=_content_type,
             _headers=_headers,
@@ -2553,7 +2572,7 @@ class FederationApi:
         )
 
         _response_types_map: Dict[str, Optional[str]] = {
-            "200": "FederationSource",
+            "200": "FederationSourceRead",
             "default": "Problem",
         }
         response_data = await self.api_client.call_api(
@@ -2572,6 +2591,12 @@ class FederationApi:
             UUID,
             Field(description="Administrator-configured federation source identifier."),
         ],
+        include_sync_interval: Annotated[
+            Optional[StrictBool],
+            Field(
+                description="Pass true to include the effective interval and any explicit override. Omit or pass false for the original representation. A directory cursor retains its selected view."
+            ),
+        ] = None,
         _request_timeout: Union[
             None,
             Annotated[StrictFloat, Field(gt=0)],
@@ -2586,10 +2611,12 @@ class FederationApi:
     ) -> RESTResponseType:
         """Get a federation source
 
-        Returns the source's reviewed configuration and current ETag without exposing its credential values.
+        Returns the reviewed configuration. The default response supplies the source revision ETag for updates. The expanded interval view omits that ETag because the tenant default can change independently.
 
         :param source_id: Administrator-configured federation source identifier. (required)
         :type source_id: UUID
+        :param include_sync_interval: Pass true to include the effective interval and any explicit override. Omit or pass false for the original representation. A directory cursor retains its selected view.
+        :type include_sync_interval: bool
         :param _request_timeout: Optional whole-call deadline in seconds, capped by Config.timeout.
         :type _request_timeout: float, optional
         :param _request_auth: Ignored by the managed credential boundary; configure Client explicitly.
@@ -2607,6 +2634,7 @@ class FederationApi:
 
         _param = self._get_federation_source_serialize(
             source_id=source_id,
+            include_sync_interval=include_sync_interval,
             _request_auth=_request_auth,
             _content_type=_content_type,
             _headers=_headers,
@@ -2614,7 +2642,7 @@ class FederationApi:
         )
 
         _response_types_map: Dict[str, Optional[str]] = {
-            "200": "FederationSource",
+            "200": "FederationSourceRead",
             "default": "Problem",
         }
         response_data = await self.api_client.call_api(
@@ -2629,6 +2657,12 @@ class FederationApi:
             UUID,
             Field(description="Administrator-configured federation source identifier."),
         ],
+        include_sync_interval: Annotated[
+            Optional[StrictBool],
+            Field(
+                description="Pass true to include the effective interval and any explicit override. Omit or pass false for the original representation. A directory cursor retains its selected view."
+            ),
+        ] = None,
         _request_timeout: Union[
             None,
             Annotated[StrictFloat, Field(gt=0)],
@@ -2640,7 +2674,7 @@ class FederationApi:
         _content_type: Optional[StrictStr] = None,
         _headers: Optional[Dict[StrictStr, Any]] = None,
         _host_index: Annotated[StrictInt, Field(ge=0, le=0)] = 0,
-    ) -> FederationSource:
+    ) -> FederationSourceRead:
         """Get a federation source (synchronous)
 
         Synchronous variant of :meth:`get_federation_source`. It calls the asynchronous
@@ -2649,6 +2683,7 @@ class FederationApi:
         return run_sync(
             self.get_federation_source(
                 source_id=source_id,
+                include_sync_interval=include_sync_interval,
                 _request_timeout=_request_timeout,
                 _request_auth=_request_auth,
                 _content_type=_content_type,
@@ -2664,6 +2699,12 @@ class FederationApi:
             UUID,
             Field(description="Administrator-configured federation source identifier."),
         ],
+        include_sync_interval: Annotated[
+            Optional[StrictBool],
+            Field(
+                description="Pass true to include the effective interval and any explicit override. Omit or pass false for the original representation. A directory cursor retains its selected view."
+            ),
+        ] = None,
         _request_timeout: Union[
             None,
             Annotated[StrictFloat, Field(gt=0)],
@@ -2675,7 +2716,7 @@ class FederationApi:
         _content_type: Optional[StrictStr] = None,
         _headers: Optional[Dict[StrictStr, Any]] = None,
         _host_index: Annotated[StrictInt, Field(ge=0, le=0)] = 0,
-    ) -> ApiResponse[FederationSource]:
+    ) -> ApiResponse[FederationSourceRead]:
         """Get a federation source (synchronous)
 
         Synchronous variant of :meth:`get_federation_source_with_http_info`. It calls the
@@ -2684,6 +2725,7 @@ class FederationApi:
         return run_sync(
             self.get_federation_source_with_http_info(
                 source_id=source_id,
+                include_sync_interval=include_sync_interval,
                 _request_timeout=_request_timeout,
                 _request_auth=_request_auth,
                 _content_type=_content_type,
@@ -2699,6 +2741,12 @@ class FederationApi:
             UUID,
             Field(description="Administrator-configured federation source identifier."),
         ],
+        include_sync_interval: Annotated[
+            Optional[StrictBool],
+            Field(
+                description="Pass true to include the effective interval and any explicit override. Omit or pass false for the original representation. A directory cursor retains its selected view."
+            ),
+        ] = None,
         _request_timeout: Union[
             None,
             Annotated[StrictFloat, Field(gt=0)],
@@ -2719,6 +2767,7 @@ class FederationApi:
         return run_sync(
             self.get_federation_source_without_preload_content(
                 source_id=source_id,
+                include_sync_interval=include_sync_interval,
                 _request_timeout=_request_timeout,
                 _request_auth=_request_auth,
                 _content_type=_content_type,
@@ -2730,6 +2779,7 @@ class FederationApi:
     def _get_federation_source_serialize(
         self,
         source_id,
+        include_sync_interval,
         _request_auth,
         _content_type,
         _headers,
@@ -2753,6 +2803,9 @@ class FederationApi:
         if source_id is not None:
             _path_params["sourceId"] = source_id
         # process the query parameters
+        if include_sync_interval is not None:
+            _query_params.append(("includeSyncInterval", include_sync_interval))
+
         # process the header parameters
         # process the form parameters
         # process the body parameter
@@ -6425,6 +6478,12 @@ class FederationApi:
     @validate_call(config={"hide_input_in_errors": True})
     async def list_federation_sources(
         self,
+        include_sync_interval: Annotated[
+            Optional[StrictBool],
+            Field(
+                description="Pass true to include the effective interval and any explicit override. Omit or pass false for the original representation. A directory cursor retains its selected view."
+            ),
+        ] = None,
         limit: Annotated[
             Optional[Annotated[int, Field(le=100, strict=True, ge=1)]],
             Field(
@@ -6471,6 +6530,8 @@ class FederationApi:
 
         Returns nonremoved configured sources in the authenticated tenant, ordered by exact display name then ID. Optional exact displayName, status and syncState filters apply before pagination. Duplicate names retain distinct IDs. Continuation binds filters, ordering, page size, tenant and current authority. Removed sources are unavailable here and through exact Source reads; exact retained evidence follows its separate admission. syncState selects failed or incomplete latest completed indexed attempts for the current Source revision. A running retry does not hide a completed failure; newer completion replaces the outcome and old-revision evidence does not match. Live-only Sources have no indexed outcome. Each row can include one bounded latestCompletedSync reference without loading snapshot documents. Pages reflect current metadata, not an immutable inventory; outcomes can change between pages. Refresh without a cursor to reread current matches. No peer is contacted, Job started or raw evidence read; credential values are never returned.
 
+        :param include_sync_interval: Pass true to include the effective interval and any explicit override. Omit or pass false for the original representation. A directory cursor retains its selected view.
+        :type include_sync_interval: bool
         :param limit: Maximum items in one page. Follow nextCursor with the same page size and filters to continue.
         :type limit: int
         :param cursor: Opaque, expiring cursor bound to the authenticated principal, current permissions, filters, ordering, parent resource, and page size.
@@ -6497,6 +6558,7 @@ class FederationApi:
         """  # noqa: E501
 
         _param = self._list_federation_sources_serialize(
+            include_sync_interval=include_sync_interval,
             limit=limit,
             cursor=cursor,
             display_name=display_name,
@@ -6524,6 +6586,12 @@ class FederationApi:
     @validate_call(config={"hide_input_in_errors": True})
     async def list_federation_sources_with_http_info(
         self,
+        include_sync_interval: Annotated[
+            Optional[StrictBool],
+            Field(
+                description="Pass true to include the effective interval and any explicit override. Omit or pass false for the original representation. A directory cursor retains its selected view."
+            ),
+        ] = None,
         limit: Annotated[
             Optional[Annotated[int, Field(le=100, strict=True, ge=1)]],
             Field(
@@ -6570,6 +6638,8 @@ class FederationApi:
 
         Returns nonremoved configured sources in the authenticated tenant, ordered by exact display name then ID. Optional exact displayName, status and syncState filters apply before pagination. Duplicate names retain distinct IDs. Continuation binds filters, ordering, page size, tenant and current authority. Removed sources are unavailable here and through exact Source reads; exact retained evidence follows its separate admission. syncState selects failed or incomplete latest completed indexed attempts for the current Source revision. A running retry does not hide a completed failure; newer completion replaces the outcome and old-revision evidence does not match. Live-only Sources have no indexed outcome. Each row can include one bounded latestCompletedSync reference without loading snapshot documents. Pages reflect current metadata, not an immutable inventory; outcomes can change between pages. Refresh without a cursor to reread current matches. No peer is contacted, Job started or raw evidence read; credential values are never returned.
 
+        :param include_sync_interval: Pass true to include the effective interval and any explicit override. Omit or pass false for the original representation. A directory cursor retains its selected view.
+        :type include_sync_interval: bool
         :param limit: Maximum items in one page. Follow nextCursor with the same page size and filters to continue.
         :type limit: int
         :param cursor: Opaque, expiring cursor bound to the authenticated principal, current permissions, filters, ordering, parent resource, and page size.
@@ -6596,6 +6666,7 @@ class FederationApi:
         """  # noqa: E501
 
         _param = self._list_federation_sources_serialize(
+            include_sync_interval=include_sync_interval,
             limit=limit,
             cursor=cursor,
             display_name=display_name,
@@ -6623,6 +6694,12 @@ class FederationApi:
     @validate_call(config={"hide_input_in_errors": True})
     async def list_federation_sources_without_preload_content(
         self,
+        include_sync_interval: Annotated[
+            Optional[StrictBool],
+            Field(
+                description="Pass true to include the effective interval and any explicit override. Omit or pass false for the original representation. A directory cursor retains its selected view."
+            ),
+        ] = None,
         limit: Annotated[
             Optional[Annotated[int, Field(le=100, strict=True, ge=1)]],
             Field(
@@ -6669,6 +6746,8 @@ class FederationApi:
 
         Returns nonremoved configured sources in the authenticated tenant, ordered by exact display name then ID. Optional exact displayName, status and syncState filters apply before pagination. Duplicate names retain distinct IDs. Continuation binds filters, ordering, page size, tenant and current authority. Removed sources are unavailable here and through exact Source reads; exact retained evidence follows its separate admission. syncState selects failed or incomplete latest completed indexed attempts for the current Source revision. A running retry does not hide a completed failure; newer completion replaces the outcome and old-revision evidence does not match. Live-only Sources have no indexed outcome. Each row can include one bounded latestCompletedSync reference without loading snapshot documents. Pages reflect current metadata, not an immutable inventory; outcomes can change between pages. Refresh without a cursor to reread current matches. No peer is contacted, Job started or raw evidence read; credential values are never returned.
 
+        :param include_sync_interval: Pass true to include the effective interval and any explicit override. Omit or pass false for the original representation. A directory cursor retains its selected view.
+        :type include_sync_interval: bool
         :param limit: Maximum items in one page. Follow nextCursor with the same page size and filters to continue.
         :type limit: int
         :param cursor: Opaque, expiring cursor bound to the authenticated principal, current permissions, filters, ordering, parent resource, and page size.
@@ -6695,6 +6774,7 @@ class FederationApi:
         """  # noqa: E501
 
         _param = self._list_federation_sources_serialize(
+            include_sync_interval=include_sync_interval,
             limit=limit,
             cursor=cursor,
             display_name=display_name,
@@ -6718,6 +6798,12 @@ class FederationApi:
     @validate_call(config={"hide_input_in_errors": True})
     def list_federation_sources_sync(
         self,
+        include_sync_interval: Annotated[
+            Optional[StrictBool],
+            Field(
+                description="Pass true to include the effective interval and any explicit override. Omit or pass false for the original representation. A directory cursor retains its selected view."
+            ),
+        ] = None,
         limit: Annotated[
             Optional[Annotated[int, Field(le=100, strict=True, ge=1)]],
             Field(
@@ -6767,6 +6853,7 @@ class FederationApi:
         """  # noqa: E501
         return run_sync(
             self.list_federation_sources(
+                include_sync_interval=include_sync_interval,
                 limit=limit,
                 cursor=cursor,
                 display_name=display_name,
@@ -6783,6 +6870,12 @@ class FederationApi:
     @validate_call(config={"hide_input_in_errors": True})
     def list_federation_sources_sync_with_http_info(
         self,
+        include_sync_interval: Annotated[
+            Optional[StrictBool],
+            Field(
+                description="Pass true to include the effective interval and any explicit override. Omit or pass false for the original representation. A directory cursor retains its selected view."
+            ),
+        ] = None,
         limit: Annotated[
             Optional[Annotated[int, Field(le=100, strict=True, ge=1)]],
             Field(
@@ -6832,6 +6925,7 @@ class FederationApi:
         """  # noqa: E501
         return run_sync(
             self.list_federation_sources_with_http_info(
+                include_sync_interval=include_sync_interval,
                 limit=limit,
                 cursor=cursor,
                 display_name=display_name,
@@ -6848,6 +6942,12 @@ class FederationApi:
     @validate_call(config={"hide_input_in_errors": True})
     def list_federation_sources_sync_without_preload_content(
         self,
+        include_sync_interval: Annotated[
+            Optional[StrictBool],
+            Field(
+                description="Pass true to include the effective interval and any explicit override. Omit or pass false for the original representation. A directory cursor retains its selected view."
+            ),
+        ] = None,
         limit: Annotated[
             Optional[Annotated[int, Field(le=100, strict=True, ge=1)]],
             Field(
@@ -6897,6 +6997,7 @@ class FederationApi:
         """  # noqa: E501
         return run_sync(
             self.list_federation_sources_without_preload_content(
+                include_sync_interval=include_sync_interval,
                 limit=limit,
                 cursor=cursor,
                 display_name=display_name,
@@ -6912,6 +7013,7 @@ class FederationApi:
 
     def _list_federation_sources_serialize(
         self,
+        include_sync_interval,
         limit,
         cursor,
         display_name,
@@ -6938,6 +7040,9 @@ class FederationApi:
 
         # process the path parameters
         # process the query parameters
+        if include_sync_interval is not None:
+            _query_params.append(("includeSyncInterval", include_sync_interval))
+
         if limit is not None:
             _query_params.append(("limit", limit))
 

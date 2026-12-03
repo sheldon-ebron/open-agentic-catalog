@@ -12,7 +12,7 @@ def evidence():
             "runtimeRoleWrites": True}
 
 def page(**changes):
-    value = {"formatVersion": 1, "checkSetVersion": 8, "recoveryPoint": "fixture-point", "tenantId": backup.TENANT,
+    value = {"formatVersion": 1, "checkSetVersion": 9, "recoveryPoint": "fixture-point", "tenantId": backup.TENANT,
              "schemaVersion": 27, "privilegeManifestVersion": 12, "traversal": "continued", "integrity": "valid",
              "processed": 7, "decodedBytes": 100, "findings": [], "assuranceBoundary": "fixture", "continuation": "next"}
     value.update(changes)

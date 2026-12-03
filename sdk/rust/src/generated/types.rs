@@ -644,10 +644,15 @@ pub struct UpdateSource {
     pub reason: String,
     #[serde(skip_serializing_if = "Option::is_none")]
     pub referrals: Option<ReferralPolicy>,
+    ///Clear the override on a reviewed update. Mutually exclusive with syncInterval.
+    #[serde(rename = "resetSyncInterval", skip_serializing_if = "Option::is_none")]
+    pub reset_sync_interval: Option<bool>,
     #[serde(rename = "retrievalMode", skip_serializing_if = "Option::is_none")]
     pub retrieval_mode: Option<RetrievalMode>,
     #[serde(skip_serializing_if = "Option::is_none")]
     pub scope: Option<SourceScope>,
+    #[serde(rename = "syncInterval", skip_serializing_if = "Option::is_none")]
+    pub sync_interval: Option<SourceSyncInterval>,
     ///Named operator ANS policy; empty clears selection. Inert when verification is disabled.
     ///Constraint: maxLength=63, pattern=`^(?:|[a-z0-9](?:[a-z0-9-]{0,61}[a-z0-9])?)$`
     #[serde(
@@ -673,8 +678,10 @@ impl UpdateSource {
             nesting: None,
             network_profile: None,
             referrals: None,
+            reset_sync_interval: None,
             retrieval_mode: None,
             scope: None,
+            sync_interval: None,
             trust_verification_policy: None,
             update_mode: None,
         }
@@ -757,6 +764,12 @@ impl UpdateSourceBuilder {
         self.value.referrals = Some(referrals);
         self
     }
+    #[doc = concat!("Set the optional `", "resetSyncInterval", "` request field.")]
+    #[must_use]
+    pub fn reset_sync_interval(mut self, reset_sync_interval: bool) -> Self {
+        self.value.reset_sync_interval = Some(reset_sync_interval);
+        self
+    }
     #[doc = concat!("Set the optional `", "retrievalMode", "` request field.")]
     #[must_use]
     pub fn retrieval_mode(mut self, retrieval_mode: RetrievalMode) -> Self {
@@ -767,6 +780,12 @@ impl UpdateSourceBuilder {
     #[must_use]
     pub fn scope(mut self, scope: SourceScope) -> Self {
         self.value.scope = Some(scope);
+        self
+    }
+    #[doc = concat!("Set the optional `", "syncInterval", "` request field.")]
+    #[must_use]
+    pub fn sync_interval(mut self, sync_interval: SourceSyncInterval) -> Self {
+        self.value.sync_interval = Some(sync_interval);
         self
     }
     #[doc = concat!("Set the optional `", "trustVerificationPolicy", "` request field.")]
@@ -6524,10 +6543,198 @@ pub struct FederationTestResultCapabilities {
 #[serde(deny_unknown_fields)]
 pub struct FederationSourcePage {
     ///Constraint: maxItems=100
-    pub items: Vec<FederationSource>,
+    pub items: Vec<FederationSourceRead>,
     ///Constraint: maxLength=2048
     #[serde(rename = "nextCursor", skip_serializing_if = "Option::is_none")]
     pub next_cursor: Option<String>,
+}
+///Source detail or directory entry. Both interval fields are omitted for default reads. The expanded view always includes the effective interval and includes the override only when saved.
+#[derive(Debug, Clone, Deserialize, Serialize)]
+#[serde(deny_unknown_fields)]
+pub struct FederationSourceRead {
+    ///Explicit opt-in to source-provided artwork and native icons; image origin policy still applies.
+    #[serde(rename = "artworkEnabled", skip_serializing_if = "Option::is_none")]
+    pub artwork_enabled: Option<bool>,
+    #[serde(rename = "createdAt")]
+    pub created_at: chrono::DateTime<chrono::Utc>,
+    ///Constraint: minLength=1
+    #[serde(rename = "createdBy")]
+    pub created_by: String,
+    #[serde(rename = "credentialBinding", skip_serializing_if = "Option::is_none")]
+    pub credential_binding: Option<CredentialBindingReference>,
+    ///Constraint: minLength=1, maxLength=128
+    #[serde(rename = "credentialRevision", skip_serializing_if = "Option::is_none")]
+    pub credential_revision: Option<String>,
+    ///Constraint: maxItems=16, uniqueItems=true
+    #[serde(
+        rename = "discoveryAssignments",
+        skip_serializing_if = "Option::is_none"
+    )]
+    pub discovery_assignments: Option<Vec<DiscoveryAssignment>>,
+    ///Constraint: minLength=1, maxLength=160, pattern=`^[^\x00]*$`
+    #[serde(rename = "displayName")]
+    pub display_name: String,
+    #[serde(
+        rename = "effectiveSyncInterval",
+        skip_serializing_if = "Option::is_none"
+    )]
+    pub effective_sync_interval: Option<SourceSyncInterval>,
+    pub endpoint: url::Url,
+    pub id: UUID,
+    #[serde(
+        rename = "lastCompleteSnapshotId",
+        skip_serializing_if = "Option::is_none"
+    )]
+    pub last_complete_snapshot_id: Option<UUID>,
+    #[serde(rename = "lastError", skip_serializing_if = "Option::is_none")]
+    pub last_error: Option<String>,
+    #[serde(rename = "lastSyncAt", skip_serializing_if = "Option::is_none")]
+    pub last_sync_at: Option<chrono::DateTime<chrono::Utc>>,
+    ///Directory-only scalar projection of the latest completed current-revision indexed attempt. Absent for live-only or unsynchronized configurations. Not configuration, last complete membership or a freshness guarantee.
+    #[serde(
+        rename = "latestCompletedSync",
+        skip_serializing_if = "Option::is_none"
+    )]
+    pub latest_completed_sync: Option<SourceSyncAttempt>,
+    pub live: LivePolicy,
+    pub nesting: NestingPolicy,
+    #[serde(rename = "networkProfile", skip_serializing_if = "Option::is_none")]
+    pub network_profile: Option<NetworkProfileReference>,
+    ///Constraint: pattern=`^(?:|sha256:[a-f0-9]{64})$`
+    #[serde(rename = "policyDigest")]
+    pub policy_digest: String,
+    ///Constraint: maxLength=63, pattern=`^(?:|[a-z0-9]+(?:-[a-z0-9]+)*)$`
+    #[serde(rename = "policyId")]
+    pub policy_id: String,
+    ///Constraint: minimum=0
+    #[serde(rename = "policyRevision")]
+    pub policy_revision: i64,
+    ///Source presentation authority generation; replacement authority starts a new generation.
+    ///Constraint: minimum=1
+    #[serde(
+        rename = "presentationGeneration",
+        skip_serializing_if = "Option::is_none"
+    )]
+    pub presentation_generation: Option<i64>,
+    #[serde(rename = "profileId")]
+    pub profile_id: String,
+    pub referrals: ReferralPolicy,
+    #[serde(rename = "registryListUrl", skip_serializing_if = "Option::is_none")]
+    pub registry_list_url: Option<url::Url>,
+    #[serde(rename = "registrySearchUrl", skip_serializing_if = "Option::is_none")]
+    pub registry_search_url: Option<url::Url>,
+    #[serde(rename = "retrievalMode")]
+    pub retrieval_mode: RetrievalMode,
+    ///Constraint: minimum=1
+    pub revision: i64,
+    pub scope: SourceScope,
+    pub status: FederationSourceReadStatus,
+    #[serde(rename = "syncInterval", skip_serializing_if = "Option::is_none")]
+    pub sync_interval: Option<SourceSyncInterval>,
+    #[serde(rename = "tenantId")]
+    pub tenant_id: UUID,
+    ///Named operator ANS policy; empty clears selection. Inert when verification is disabled.
+    ///Constraint: maxLength=63, pattern=`^(?:|[a-z0-9](?:[a-z0-9-]{0,61}[a-z0-9])?)$`
+    #[serde(
+        rename = "trustVerificationPolicy",
+        skip_serializing_if = "Option::is_none"
+    )]
+    pub trust_verification_policy: Option<String>,
+    pub r#type: FederationSourceReadType,
+    #[serde(rename = "updateMode")]
+    pub update_mode: FederationSourceReadUpdateMode,
+    #[serde(rename = "updatedAt")]
+    pub updated_at: chrono::DateTime<chrono::Utc>,
+}
+#[derive(Debug, Clone, PartialEq, Eq, Deserialize, Serialize, Default)]
+pub enum FederationSourceReadUpdateMode {
+    #[default]
+    #[serde(rename = "manual_review")]
+    ManualReview,
+    #[serde(rename = "automatic")]
+    Automatic,
+}
+impl FederationSourceReadUpdateMode {
+    pub fn as_str(&self) -> &'static str {
+        match self {
+            Self::ManualReview => "manual_review",
+            Self::Automatic => "automatic",
+        }
+    }
+}
+impl ::std::fmt::Display for FederationSourceReadUpdateMode {
+    fn fmt(&self, f: &mut ::std::fmt::Formatter<'_>) -> ::std::fmt::Result {
+        f.write_str(self.as_str())
+    }
+}
+impl AsRef<str> for FederationSourceReadUpdateMode {
+    fn as_ref(&self) -> &str {
+        self.as_str()
+    }
+}
+#[derive(Debug, Clone, PartialEq, Eq, Deserialize, Serialize, Default)]
+pub enum FederationSourceReadType {
+    #[default]
+    #[serde(rename = "ard_manifest")]
+    ArdManifest,
+    #[serde(rename = "ai_catalog")]
+    AiCatalog,
+    #[serde(rename = "ard_registry")]
+    ArdRegistry,
+    #[serde(rename = "hybrid")]
+    Hybrid,
+}
+impl FederationSourceReadType {
+    pub fn as_str(&self) -> &'static str {
+        match self {
+            Self::ArdManifest => "ard_manifest",
+            Self::AiCatalog => "ai_catalog",
+            Self::ArdRegistry => "ard_registry",
+            Self::Hybrid => "hybrid",
+        }
+    }
+}
+impl ::std::fmt::Display for FederationSourceReadType {
+    fn fmt(&self, f: &mut ::std::fmt::Formatter<'_>) -> ::std::fmt::Result {
+        f.write_str(self.as_str())
+    }
+}
+impl AsRef<str> for FederationSourceReadType {
+    fn as_ref(&self) -> &str {
+        self.as_str()
+    }
+}
+#[derive(Debug, Clone, PartialEq, Eq, Deserialize, Serialize, Default)]
+pub enum FederationSourceReadStatus {
+    #[default]
+    #[serde(rename = "active")]
+    Active,
+    #[serde(rename = "paused")]
+    Paused,
+    #[serde(rename = "error")]
+    Error,
+    #[serde(rename = "removed")]
+    Removed,
+}
+impl FederationSourceReadStatus {
+    pub fn as_str(&self) -> &'static str {
+        match self {
+            Self::Active => "active",
+            Self::Paused => "paused",
+            Self::Error => "error",
+            Self::Removed => "removed",
+        }
+    }
+}
+impl ::std::fmt::Display for FederationSourceReadStatus {
+    fn fmt(&self, f: &mut ::std::fmt::Formatter<'_>) -> ::std::fmt::Result {
+        f.write_str(self.as_str())
+    }
+}
+impl AsRef<str> for FederationSourceReadStatus {
+    fn as_ref(&self) -> &str {
+        self.as_str()
+    }
 }
 #[derive(Debug, Clone, Deserialize, Serialize)]
 #[serde(deny_unknown_fields)]
@@ -8415,6 +8622,8 @@ pub struct ConnectSource {
     #[serde(rename = "retrievalMode", skip_serializing_if = "Option::is_none")]
     pub retrieval_mode: Option<RetrievalMode>,
     pub scope: SourceScope,
+    #[serde(rename = "syncInterval", skip_serializing_if = "Option::is_none")]
+    pub sync_interval: Option<SourceSyncInterval>,
     ///Named operator ANS policy; empty clears selection. Inert when verification is disabled.
     ///Constraint: maxLength=63, pattern=`^(?:|[a-z0-9](?:[a-z0-9-]{0,61}[a-z0-9])?)$`
     #[serde(
@@ -8446,6 +8655,7 @@ impl ConnectSource {
             network_profile: None,
             referrals: None,
             retrieval_mode: None,
+            sync_interval: None,
             trust_verification_policy: None,
             update_mode: None,
         }
@@ -8529,6 +8739,12 @@ impl ConnectSourceBuilder {
         self.value.retrieval_mode = Some(retrieval_mode);
         self
     }
+    #[doc = concat!("Set the optional `", "syncInterval", "` request field.")]
+    #[must_use]
+    pub fn sync_interval(mut self, sync_interval: SourceSyncInterval) -> Self {
+        self.value.sync_interval = Some(sync_interval);
+        self
+    }
     #[doc = concat!("Set the optional `", "trustVerificationPolicy", "` request field.")]
     #[must_use]
     pub fn trust_verification_policy(mut self, trust_verification_policy: String) -> Self {
@@ -8546,6 +8762,8 @@ impl ConnectSourceBuilder {
         self.value
     }
 }
+///Go duration between 1m and 24h inclusive. Reads use canonical Go duration strings such as 1h0m0s.
+pub type SourceSyncInterval = String;
 #[derive(Debug, Clone, Deserialize, Serialize, Default)]
 pub struct SourceScope {
     ///Local source exclusions for all versions. Deny takes precedence. Omitted or empty means no exclusions. At least one positive filter remains required. Values have a 512 Unicode code point limit; valid AIRs normalize publisher case while other identifiers match exactly.

@@ -177,17 +177,9 @@ func (m *memoryMaintenanceStore) ListDueAutomaticSources(ctx context.Context, no
 	// must not invert the admission order (settings, maintenance, sources, Jobs).
 	m.mu.Lock()
 	m.sources.mu.RLock()
-	type selected struct {
-		source              Source
-		completed, admitted time.Time
-	}
-	snapshot := make([]selected, 0, len(m.sources.sources))
+	snapshot := make([]sourceSchedule, 0, len(m.sources.sources))
 	for _, source := range m.sources.sources {
-		item := selected{source: source, admitted: m.last[source.TenantID+"/"+source.ID+"/"+strconv.FormatInt(source.Revision, 10)]}
-		if saved, ok := m.sources.snapshots[source.LastCompleteSnapshotID]; ok && saved.CompletedAt != nil {
-			item.completed = *saved.CompletedAt
-		}
-		snapshot = append(snapshot, item)
+		snapshot = append(snapshot, m.scheduleLocked(source))
 	}
 	m.sources.mu.RUnlock()
 	m.mu.Unlock()
@@ -204,7 +196,7 @@ func (m *memoryMaintenanceStore) ListDueAutomaticSources(ctx context.Context, no
 			if !enabled {
 				return nil
 			}
-			due := memoryAutomaticDue(source, item.completed, item.admitted, effective)
+			due := item.due(effective)
 			if !due.After(now) {
 				items = append(items, MaintenanceCandidate{TenantID: source.TenantID, SourceID: source.ID, SourceRevision: source.Revision, DueAt: due})
 			}
@@ -257,23 +249,36 @@ func (m *memoryMaintenanceStore) withPolicy(ctx context.Context, tenant string, 
 	}
 	return m.settings.WithAutomaticSourcePolicy(ctx, tenant, fallback, attempts, read)
 }
-func memoryAutomaticDue(source Source, completed, admitted time.Time, interval time.Duration) time.Time {
-	anchor := source.UpdatedAt
-	initial := true
-	if !completed.IsZero() {
-		anchor = completed
-		initial = false
-	}
-	if admitted.After(anchor) {
-		anchor = admitted
-		initial = false
-	}
-	due := anchor.Add(maintenanceJitter(source.ID, source.Revision, interval))
-	if !initial {
-		due = due.Add(interval)
-	}
-	return due
+
+type sourceSchedule struct {
+	source                        Source
+	recorded, completed, admitted time.Time
 }
+
+// scheduleLocked takes a consistent snapshot while holding the maintenance and source locks.
+func (m *memoryMaintenanceStore) scheduleLocked(source Source) sourceSchedule {
+	key := source.TenantID + "/" + source.ID + "/" + strconv.FormatInt(source.Revision, 10)
+	state := sourceSchedule{source: source, recorded: m.sources.revisionRecordedAt[source.ID], admitted: m.last[key]}
+	snapshot, ok := m.sources.snapshots[source.LastCompleteSnapshotID]
+	if ok && snapshot.TenantID == source.TenantID && snapshot.SourceID == source.ID && snapshot.SourceRevision == source.Revision && snapshot.State == SnapshotComplete && snapshot.EnumerationComplete && snapshot.CompletedAt != nil {
+		state.completed = *snapshot.CompletedAt
+	}
+	return state
+}
+
+func (s sourceSchedule) due(inherited time.Duration) time.Time {
+	interval := time.Duration(s.source.EffectiveSyncInterval(catalog.SourceSyncInterval(inherited)))
+	jitter := maintenanceJitter(s.source.ID, s.source.Revision, interval)
+	anchor := s.completed
+	if s.admitted.After(anchor) {
+		anchor = s.admitted
+	}
+	if anchor.IsZero() {
+		return s.recorded.Add(jitter)
+	}
+	return anchor.Add(interval).Add(jitter)
+}
+
 func (m *memoryMaintenanceStore) admit(ctx context.Context, candidate MaintenanceCandidate, job jobs.Job, interval time.Duration, policy string, maxLive int) (jobs.Job, bool, error) {
 	m.mu.Lock()
 	defer m.mu.Unlock()
@@ -283,12 +288,7 @@ func (m *memoryMaintenanceStore) admit(ctx context.Context, candidate Maintenanc
 	if !ok || source.TenantID != candidate.TenantID || source.Revision != candidate.SourceRevision || !automaticSourceEligible(source, policy) {
 		return jobs.Job{}, false, catalog.E(catalog.CodePreconditionFailed, "automatic source is no longer eligible")
 	}
-	var completed time.Time
-	if snapshot, found := m.sources.snapshots[source.LastCompleteSnapshotID]; found && snapshot.CompletedAt != nil {
-		completed = *snapshot.CompletedAt
-	}
-	key := source.TenantID + "/" + source.ID + "/" + strconv.FormatInt(source.Revision, 10)
-	if memoryAutomaticDue(source, completed, m.last[key], interval).After(job.CreatedAt) {
+	if m.scheduleLocked(source).due(interval).After(job.CreatedAt) {
 		return jobs.Job{}, false, catalog.E(catalog.CodePreconditionFailed, "automatic source is no longer due")
 	}
 	listed, err := m.jobs.List(ctx, candidate.TenantID, jobs.ListRequest{Limit: maxLive + 1})

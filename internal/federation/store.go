@@ -29,11 +29,25 @@ type EvidenceSink interface {
 }
 
 // MutationEvidence carries atomic audit/outbox facts and, when needed, the
-// observation membership checked during preparation outside the write lock.
+// status and observation membership used to prepare a source revision.
 type MutationEvidence struct {
 	Audit                  audit.Record
 	Outbox                 *catalog.OutboxEvent
 	ExpectedObservationSet *ObservationSet
+	ExpectedStatus         SourceStatus
+}
+
+// PreserveSyncState carries the latest worker evidence into a prepared revision
+// under the source lock. For a reviewed revision, a status change invalidates
+// the prepared audit digests and a newer worker timestamp makes the edit stale.
+func PreserveSyncState(proposed *Source, current Source, evidence []MutationEvidence) bool {
+	if len(evidence) == 1 && evidence[0].ExpectedStatus != "" && (evidence[0].ExpectedStatus != current.Status || proposed.UpdatedAt.Before(current.UpdatedAt)) {
+		return false
+	}
+	proposed.LastCompleteSnapshotID = current.LastCompleteSnapshotID
+	proposed.LastSyncAt = current.LastSyncAt
+	proposed.LastError = current.LastError
+	return true
 }
 
 // ObservationSet fingerprints current membership, not all retained history.
@@ -86,6 +100,7 @@ type Store interface {
 }
 
 type MemoryStore struct {
+	revisionRecordedAt      map[string]time.Time
 	presentationGenerations map[string]map[int64]int64
 	artworkHeads            map[string]ArtworkOverride
 	artworkRevisions        map[string]ArtworkOverride
@@ -106,7 +121,7 @@ type MemoryStore struct {
 // NewMemoryStore creates empty source, snapshot, observation and retrieval
 // indexes with an optional single evidence sink.
 func NewMemoryStore(evidence ...EvidenceSink) *MemoryStore {
-	store := &MemoryStore{inspections: make(map[string]Inspection), previews: make(map[string]ChangePreview), sources: make(map[string]Source), snapshots: make(map[string]Snapshot), observations: make(map[string]Observation), occurrences: make(map[string]ObservationOccurrence), retrievals: make(map[string]RetrievalState)}
+	store := &MemoryStore{presentationGenerations: make(map[string]map[int64]int64), revisionRecordedAt: make(map[string]time.Time), inspections: make(map[string]Inspection), previews: make(map[string]ChangePreview), sources: make(map[string]Source), snapshots: make(map[string]Snapshot), observations: make(map[string]Observation), occurrences: make(map[string]ObservationOccurrence), retrievals: make(map[string]RetrievalState)}
 	if len(evidence) == 1 {
 		store.evidence = evidence[0]
 	}
@@ -219,18 +234,12 @@ func (m *MemoryStore) CreateSource(ctx context.Context, source Source, evidence 
 	}
 	stored := source
 	stored.InspectionID = ""
-	if m.presentationGenerations == nil {
-		m.presentationGenerations = map[string]map[int64]int64{}
-	}
-	if m.presentationGenerations[source.ID] == nil {
-		m.presentationGenerations[source.ID] = map[int64]int64{}
-	}
-	m.presentationGenerations[source.ID][source.Revision] = EffectivePresentationGeneration(source)
 	m.sources[source.ID] = stored
 	if err := m.appendEvidence(ctx, source.TenantID, source.ID, evidence, audit.ActionSourceConnected); err != nil {
 		delete(m.sources, source.ID)
 		return Source{}, err
 	}
+	m.recordSourceRevision(source)
 	return source, nil
 }
 
@@ -260,6 +269,9 @@ func (m *MemoryStore) UpdateSource(ctx context.Context, source Source, expectedR
 	if source.Revision != current.Revision+1 {
 		return Source{}, catalog.E(catalog.CodePreconditionFailed, "source update must create the next immutable revision")
 	}
+	if !PreserveSyncState(&source, current, evidence) {
+		return Source{}, catalog.E(catalog.CodePreconditionFailed, "source synchronization state changed during the update")
+	}
 	if source.InspectionID != "" {
 		inspection, exists := m.inspections[source.InspectionID]
 		if !exists || inspection.TenantID != source.TenantID || !inspection.ExpiresAt.After(source.UpdatedAt) {
@@ -281,13 +293,6 @@ func (m *MemoryStore) UpdateSource(ctx context.Context, source Source, expectedR
 	}
 	stored := source
 	stored.InspectionID = ""
-	if m.presentationGenerations == nil {
-		m.presentationGenerations = map[string]map[int64]int64{}
-	}
-	if m.presentationGenerations[source.ID] == nil {
-		m.presentationGenerations[source.ID] = map[int64]int64{}
-	}
-	m.presentationGenerations[source.ID][source.Revision] = EffectivePresentationGeneration(source)
 	m.sources[source.ID] = stored
 	if source.Status == SourceRemoved {
 		for key, observation := range m.observations {
@@ -302,7 +307,18 @@ func (m *MemoryStore) UpdateSource(ctx context.Context, source Source, expectedR
 		m.observations = previousObservations
 		return Source{}, err
 	}
+	m.recordSourceRevision(source)
 	return source, nil
+}
+
+// recordSourceRevision records the scheduling anchor and presentation history
+// after the revision and its evidence have succeeded, under the write lock.
+func (m *MemoryStore) recordSourceRevision(source Source) {
+	if m.presentationGenerations[source.ID] == nil {
+		m.presentationGenerations[source.ID] = make(map[int64]int64)
+	}
+	m.presentationGenerations[source.ID][source.Revision] = EffectivePresentationGeneration(source)
+	m.revisionRecordedAt[source.ID] = source.UpdatedAt
 }
 
 // GetSource returns source state only within the explicit tenant.

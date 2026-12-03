@@ -74,6 +74,7 @@ async fn source_sync_outcome_retains_exact_filters_and_explicit_continuation() {
     let client = client(transport.clone());
     let first = client
         .list_federation_sources(
+            Some(true),
             Some(1),
             None::<&str>,
             Some("Exact Source"),
@@ -88,6 +89,7 @@ async fn source_sync_outcome_retains_exact_filters_and_explicit_continuation() {
     assert_eq!(transport.requests.lock().unwrap().len(), 1);
     let last = client
         .list_federation_sources(
+            Some(true),
             Some(1),
             first.next_cursor.as_deref(),
             Some("Exact Source"),
@@ -106,6 +108,7 @@ async fn source_sync_outcome_retains_exact_filters_and_explicit_continuation() {
         assert_eq!(request.url().path(), "/api/v1/federation/sources");
         assert!(request.headers().get("Idempotency-Key").is_none());
         let mut expected = std::collections::BTreeMap::from([
+            ("includeSyncInterval".to_string(), "true".to_string()),
             ("displayName".to_string(), "Exact Source".to_string()),
             ("syncState".to_string(), "failed".to_string()),
             ("status".to_string(), "active".to_string()),

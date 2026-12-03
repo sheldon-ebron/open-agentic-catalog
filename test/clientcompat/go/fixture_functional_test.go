@@ -36,6 +36,7 @@ import (
 	"github.com/open-agentic-catalog/open-agentic-catalog/internal/platform/id"
 	"github.com/open-agentic-catalog/open-agentic-catalog/internal/platform/idempotency"
 	"github.com/open-agentic-catalog/open-agentic-catalog/internal/ratings"
+	"github.com/open-agentic-catalog/open-agentic-catalog/internal/tenantsettings"
 	client "github.com/open-agentic-catalog/open-agentic-catalog/test/clientcompat/go/generated"
 )
 
@@ -130,7 +131,9 @@ func newFixtureWithFederation(t *testing.T, external catalog.ExternalRepresentat
 	must(t, err)
 	feedbackService, err := feedback.NewService(feedback.NewMemoryStore(repo, repo), repo, c, id.Generator{})
 	must(t, err)
-	h, err := httpserver.New(httpserver.Dependencies{PersonalStore: personal.NewMemoryStore(repo), CollectionStore: collections.NewMemoryStore(repo), RatingsStore: ratings.NewMemoryStore(repo), Feedback: feedbackService, Catalog: service, Identity: ids, Federation: federationService, Jobs: jobService, Authenticator: auth, Idempotency: idempotency.NewMemoryStore(), Logger: slog.New(slog.DiscardHandler), MaxBodyBytes: responseLimit, RequestTimeout: time.Second, CursorKey: key[:], Now: c.Now})
+	settings, err := tenantsettings.New(tenantsettings.NewMemoryStore(repo), 15*time.Minute, 5, c, id.Generator{})
+	must(t, err)
+	h, err := httpserver.New(httpserver.Dependencies{TenantSettings: settings, PersonalStore: personal.NewMemoryStore(repo), CollectionStore: collections.NewMemoryStore(repo), RatingsStore: ratings.NewMemoryStore(repo), Feedback: feedbackService, Catalog: service, Identity: ids, Federation: federationService, Jobs: jobService, Authenticator: auth, Idempotency: idempotency.NewMemoryStore(), Logger: slog.New(slog.DiscardHandler), MaxBodyBytes: responseLimit, RequestTimeout: time.Second, CursorKey: key[:], Now: c.Now})
 	must(t, err)
 	server := newUnstartedFetchServer(t, h.Handler())
 	server.Start()
