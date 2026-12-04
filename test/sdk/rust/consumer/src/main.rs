@@ -2,7 +2,8 @@ use open_agentic_catalog::*;
 use reqwest::header::{HeaderMap, HeaderValue};
 use serde::{Serialize, de::DeserializeOwned};
 use serde_json::{Value, json};
-use std::{env, fs, time::Duration};
+use std::{env, fs, io::Write as _, time::Duration};
+use time::{OffsetDateTime, format_description::well_known::Rfc3339};
 
 fn typed<T: DeserializeOwned>(value: Value) -> T {
     serde_json::from_value(value).unwrap()
@@ -1463,6 +1464,9 @@ fn codec(schema: &str, wire: &str) {
         println!("{}", serde_json::to_string(&decoded).unwrap());
     }
     match schema {
+        "AuditExportRequest" => roundtrip::<AuditExportRequest>(wire),
+        "ReleaseTransition" => roundtrip::<ReleaseTransition>(wire),
+        "ReviewDay" => roundtrip::<ReviewDay>(wire),
         "CreateNamespace" => roundtrip::<CreateNamespace>(wire),
         "CurrentAccess" => roundtrip::<CurrentAccess>(wire),
         "PersonalInput" => roundtrip::<PersonalInput>(wire),
@@ -1475,11 +1479,27 @@ fn codec(schema: &str, wire: &str) {
     }
 }
 
+async fn audit_replay(origin: &str, key: &str, event_id: &str) {
+    let client = Client::new(config(origin, Some("admin"))).unwrap();
+    let before = OffsetDateTime::parse("2024-02-29T23:45:00.123400Z", &Rfc3339).unwrap();
+    let from = OffsetDateTime::parse("2024-03-01T00:15:00.120+01:00", &Rfc3339).unwrap();
+    let request =
+        AuditExportRequest::builder(before, from, "Compare reviewed receipts".into()).build();
+    let reply = client.export_audit_events(key, request).await.unwrap();
+    assert_eq!(reply.status, 200);
+    assert_eq!(reply.headers.get("Idempotency-Replayed").unwrap(), "true");
+    let export = reply.data.unwrap();
+    assert_eq!(export.events.len(), 1);
+    assert_eq!(export.events[0].id.to_string(), event_id);
+    std::io::stdout().write_all(&reply.raw_body).unwrap();
+}
+
 #[tokio::main]
 async fn main() {
     let args: Vec<_> = env::args().collect();
     match args.get(1).map(String::as_str) {
         Some("workflow") => workflow(&args[2]).await,
+        Some("audit-replay") => audit_replay(&args[2], &args[3], &args[4]).await,
         Some("codec") => codec(&args[2], &args[3]),
         Some("transport") => transport(&args[2], &args[3]).await,
         _ => panic!("Expected an owned fixture mode"),

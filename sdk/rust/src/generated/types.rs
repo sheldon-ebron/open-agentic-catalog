@@ -49,6 +49,7 @@ mod base64_serde {
         }
     }
 }
+time::serde::format_description!(time_date_format, Date, "[year]-[month]-[day]");
 #[derive(Debug, Clone, Deserialize, Serialize)]
 #[serde(deny_unknown_fields)]
 pub struct WebhookSecretResult {
@@ -56,9 +57,11 @@ pub struct WebhookSecretResult {
     ///End of routine signing-key overlap; absent on creation and emergency rotation.
     #[serde(
         rename = "previousSecretExpiresAt",
-        skip_serializing_if = "Option::is_none"
+        skip_serializing_if = "Option::is_none",
+        with = "crate::timestamp::option",
+        default
     )]
-    pub previous_secret_expires_at: Option<chrono::DateTime<chrono::Utc>>,
+    pub previous_secret_expires_at: Option<time::OffsetDateTime>,
     ///Constraint: pattern=`^whsec_[A-Za-z0-9_-]{43}$`
     pub secret: String,
 }
@@ -74,8 +77,8 @@ pub struct WebhookPage {
 #[derive(Debug, Clone, Deserialize, Serialize)]
 #[serde(deny_unknown_fields)]
 pub struct WebhookEndpointOverview {
-    #[serde(rename = "observedAt")]
-    pub observed_at: chrono::DateTime<chrono::Utc>,
+    #[serde(rename = "observedAt", with = "crate::timestamp")]
+    pub observed_at: time::OffsetDateTime,
     pub scope: WebhookEndpointOverviewScope,
     ///Constraint: minimum=10000, maximum=10000
     #[serde(rename = "selectionLimit")]
@@ -157,8 +160,8 @@ pub struct WebhookDeliveryOverview {
     ///Constraint: maxItems=5
     #[serde(rename = "failedEndpoints")]
     pub failed_endpoints: Vec<WebhookDeliveryOverviewFailedEndpointsItem>,
-    #[serde(rename = "observedAt")]
-    pub observed_at: chrono::DateTime<chrono::Utc>,
+    #[serde(rename = "observedAt", with = "crate::timestamp")]
+    pub observed_at: time::OffsetDateTime,
     pub scope: WebhookDeliveryOverviewScope,
     ///Constraint: minimum=10000, maximum=10000
     #[serde(rename = "selectionLimit")]
@@ -233,8 +236,8 @@ impl AsRef<str> for WebhookDeliveryOverviewScope {
 }
 #[derive(Debug, Clone, Deserialize, Serialize)]
 pub struct WebhookDeliveryOverviewFailedEndpointsItem {
-    #[serde(rename = "attemptedAt")]
-    pub attempted_at: chrono::DateTime<chrono::Utc>,
+    #[serde(rename = "attemptedAt", with = "crate::timestamp")]
+    pub attempted_at: time::OffsetDateTime,
     #[serde(rename = "deliveryId")]
     pub delivery_id: UUID,
     #[serde(rename = "endpointId")]
@@ -274,8 +277,8 @@ impl AsRef<str> for WebhookDeliveryOverviewFailedEndpointsItemState {
 pub struct WebhookDelivery {
     ///Constraint: minimum=0
     pub attempt: i64,
-    #[serde(rename = "createdAt")]
-    pub created_at: chrono::DateTime<chrono::Utc>,
+    #[serde(rename = "createdAt", with = "crate::timestamp")]
+    pub created_at: time::OffsetDateTime,
     #[serde(rename = "endpointId")]
     pub endpoint_id: UUID,
     #[serde(rename = "eventId")]
@@ -283,8 +286,13 @@ pub struct WebhookDelivery {
     #[serde(rename = "eventType")]
     pub event_type: WebhookEventType,
     pub id: UUID,
-    #[serde(rename = "nextAttemptAt", skip_serializing_if = "Option::is_none")]
-    pub next_attempt_at: Option<chrono::DateTime<chrono::Utc>>,
+    #[serde(
+        rename = "nextAttemptAt",
+        skip_serializing_if = "Option::is_none",
+        with = "crate::timestamp::option",
+        default
+    )]
+    pub next_attempt_at: Option<time::OffsetDateTime>,
     ///Constraint: minimum=100, maximum=599
     #[serde(rename = "responseStatus", skip_serializing_if = "Option::is_none")]
     pub response_status: Option<i64>,
@@ -294,8 +302,8 @@ pub struct WebhookDelivery {
     pub state: WebhookDeliveryState,
     #[serde(rename = "tenantId")]
     pub tenant_id: UUID,
-    #[serde(rename = "updatedAt")]
-    pub updated_at: chrono::DateTime<chrono::Utc>,
+    #[serde(rename = "updatedAt", with = "crate::timestamp")]
+    pub updated_at: time::OffsetDateTime,
 }
 #[derive(Debug, Clone, PartialEq, Eq, Deserialize, Serialize, Default)]
 pub enum WebhookDeliveryState {
@@ -332,8 +340,8 @@ impl AsRef<str> for WebhookDeliveryState {
 #[derive(Debug, Clone, Deserialize, Serialize)]
 #[serde(deny_unknown_fields)]
 pub struct Webhook {
-    #[serde(rename = "createdAt")]
-    pub created_at: chrono::DateTime<chrono::Utc>,
+    #[serde(rename = "createdAt", with = "crate::timestamp")]
+    pub created_at: time::OffsetDateTime,
     ///Constraint: minLength=1, maxLength=512
     #[serde(rename = "createdBy")]
     pub created_by: String,
@@ -351,8 +359,8 @@ pub struct Webhook {
     pub status: WebhookStatus,
     #[serde(rename = "tenantId")]
     pub tenant_id: UUID,
-    #[serde(rename = "updatedAt")]
-    pub updated_at: chrono::DateTime<chrono::Utc>,
+    #[serde(rename = "updatedAt", with = "crate::timestamp")]
+    pub updated_at: time::OffsetDateTime,
     ///Constraint: maxLength=2048, pattern=`^https://`
     pub url: url::Url,
 }
@@ -400,8 +408,8 @@ pub struct ValidationMaintenancePage {
     ///Constraint: maxLength=2048
     #[serde(rename = "nextCursor", skip_serializing_if = "Option::is_none")]
     pub next_cursor: Option<String>,
-    #[serde(rename = "observedAt")]
-    pub observed_at: chrono::DateTime<chrono::Utc>,
+    #[serde(rename = "observedAt", with = "crate::timestamp")]
+    pub observed_at: time::OffsetDateTime,
 }
 #[derive(Debug, Clone, Deserialize, Serialize)]
 #[serde(deny_unknown_fields)]
@@ -417,8 +425,13 @@ pub struct ValidationMaintenanceItem {
     pub evidence_id: UUID,
     #[serde(rename = "evidenceState")]
     pub evidence_state: ValidationMaintenanceItemEvidenceState,
-    #[serde(rename = "expiresAt", skip_serializing_if = "Option::is_none")]
-    pub expires_at: Option<chrono::DateTime<chrono::Utc>>,
+    #[serde(
+        rename = "expiresAt",
+        skip_serializing_if = "Option::is_none",
+        with = "crate::timestamp::option",
+        default
+    )]
+    pub expires_at: Option<time::OffsetDateTime>,
     pub kind: ResourceKind,
     #[serde(rename = "namespaceId")]
     pub namespace_id: UUID,
@@ -432,8 +445,8 @@ pub struct ValidationMaintenanceItem {
     ///Constraint: minimum=1
     #[serde(rename = "revisionNumber")]
     pub revision_number: i64,
-    #[serde(rename = "validatedAt")]
-    pub validated_at: chrono::DateTime<chrono::Utc>,
+    #[serde(rename = "validatedAt", with = "crate::timestamp")]
+    pub validated_at: time::OffsetDateTime,
     ///Constraint: minLength=1
     #[serde(rename = "validationProfile")]
     pub validation_profile: String,
@@ -527,8 +540,8 @@ pub struct UpstreamChange {
     pub prior_digest: String,
     #[serde(rename = "priorProfile")]
     pub prior_profile: String,
-    #[serde(rename = "snapshotCompletedAt")]
-    pub snapshot_completed_at: chrono::DateTime<chrono::Utc>,
+    #[serde(rename = "snapshotCompletedAt", with = "crate::timestamp")]
+    pub snapshot_completed_at: time::OffsetDateTime,
     pub target: VersionAdoptionTarget,
 }
 #[derive(Debug, Clone, Deserialize, Serialize)]
@@ -598,8 +611,8 @@ pub struct UpstreamChangeOccurrence {
     pub normalized_entry_digest: String,
     #[serde(rename = "observationId")]
     pub observation_id: UUID,
-    #[serde(rename = "observedAt")]
-    pub observed_at: chrono::DateTime<chrono::Utc>,
+    #[serde(rename = "observedAt", with = "crate::timestamp")]
+    pub observed_at: time::OffsetDateTime,
     ///Constraint: pattern=`^sha256:[a-f0-9]{64}$`
     #[serde(rename = "retrievalDigest")]
     pub retrieval_digest: String,
@@ -949,8 +962,8 @@ impl AsRef<str> for TrustEvidenceBundleProfile {
 #[derive(Debug, Clone, Deserialize, Serialize)]
 #[serde(deny_unknown_fields)]
 pub struct TrustCryptographicResult {
-    #[serde(rename = "checkedAt")]
-    pub checked_at: chrono::DateTime<chrono::Utc>,
+    #[serde(rename = "checkedAt", with = "crate::timestamp")]
+    pub checked_at: time::OffsetDateTime,
     pub checkpoint: TrustCheck,
     #[serde(rename = "currentRegistration")]
     pub current_registration: bool,
@@ -994,8 +1007,13 @@ pub struct TrustCryptographicResult {
     #[serde(skip_serializing_if = "Option::is_none")]
     pub subject: Option<String>,
     pub target: TrustCheck,
-    #[serde(rename = "validUntil", skip_serializing_if = "Option::is_none")]
-    pub valid_until: Option<chrono::DateTime<chrono::Utc>>,
+    #[serde(
+        rename = "validUntil",
+        skip_serializing_if = "Option::is_none",
+        with = "crate::timestamp::option",
+        default
+    )]
+    pub valid_until: Option<time::OffsetDateTime>,
 }
 #[derive(Debug, Clone, PartialEq, Eq, Deserialize, Serialize, Default)]
 pub enum TrustCryptographicResultProfile {
@@ -1168,8 +1186,13 @@ pub struct TenantSettings {
     pub revision: i64,
     #[serde(rename = "tenantId")]
     pub tenant_id: UUID,
-    #[serde(rename = "updatedAt", skip_serializing_if = "Option::is_none")]
-    pub updated_at: Option<chrono::DateTime<chrono::Utc>>,
+    #[serde(
+        rename = "updatedAt",
+        skip_serializing_if = "Option::is_none",
+        with = "crate::timestamp::option",
+        default
+    )]
+    pub updated_at: Option<time::OffsetDateTime>,
 }
 #[derive(Debug, Clone, Deserialize, Serialize)]
 #[serde(deny_unknown_fields)]
@@ -1195,8 +1218,8 @@ pub struct SourceOverview {
     ///Constraint: minimum=0, maximum=10000
     #[serde(rename = "historicalComplete", skip_serializing_if = "Option::is_none")]
     pub historical_complete: Option<i64>,
-    #[serde(rename = "observedAt")]
-    pub observed_at: chrono::DateTime<chrono::Utc>,
+    #[serde(rename = "observedAt", with = "crate::timestamp")]
+    pub observed_at: time::OffsetDateTime,
     ///Constraint: maxItems=5
     pub problems: Vec<SourceSyncProblem>,
     pub scope: SourceOverviewScope,
@@ -1230,8 +1253,8 @@ pub struct SourceSyncProblem {
 #[derive(Debug, Clone, Deserialize, Serialize)]
 #[serde(deny_unknown_fields)]
 pub struct SyncSummary {
-    #[serde(rename = "completedAt")]
-    pub completed_at: chrono::DateTime<chrono::Utc>,
+    #[serde(rename = "completedAt", with = "crate::timestamp")]
+    pub completed_at: time::OffsetDateTime,
     ///Constraint: minimum=1
     pub revision: i64,
     pub state: SyncSummaryState,
@@ -1351,8 +1374,8 @@ pub struct SharedCollectionPage {
 #[derive(Debug, Clone, Deserialize, Serialize)]
 #[serde(deny_unknown_fields)]
 pub struct SharedCollection {
-    #[serde(rename = "createdAt")]
-    pub created_at: chrono::DateTime<chrono::Utc>,
+    #[serde(rename = "createdAt", with = "crate::timestamp")]
+    pub created_at: time::OffsetDateTime,
     ///Plain text with outer whitespace trimmed. Only CR, LF and tab control characters are allowed.
     ///Constraint: maxLength=2000
     pub description: String,
@@ -1364,8 +1387,8 @@ pub struct SharedCollection {
     pub namespace_id: UUID,
     ///Constraint: minimum=1
     pub revision: i64,
-    #[serde(rename = "updatedAt")]
-    pub updated_at: chrono::DateTime<chrono::Utc>,
+    #[serde(rename = "updatedAt", with = "crate::timestamp")]
+    pub updated_at: time::OffsetDateTime,
 }
 #[derive(Debug, Clone, Deserialize, Serialize)]
 pub struct SetTenantSettingsRequest {
@@ -1547,15 +1570,15 @@ pub struct ServiceInformation {
     #[serde(rename = "instanceId")]
     pub instance_id: UUID,
     ///UTC time when this response was sampled.
-    #[serde(rename = "observedAt")]
-    pub observed_at: chrono::DateTime<chrono::Utc>,
+    #[serde(rename = "observedAt", with = "crate::timestamp")]
+    pub observed_at: time::OffsetDateTime,
     pub role: ServiceInformationRole,
     pub service: ServiceInformationService,
     #[serde(rename = "sourceState")]
     pub source_state: ServiceInformationSourceState,
     ///UTC time at process initialization; not deployment time.
-    #[serde(rename = "startedAt")]
-    pub started_at: chrono::DateTime<chrono::Utc>,
+    #[serde(rename = "startedAt", with = "crate::timestamp")]
+    pub started_at: time::OffsetDateTime,
     ///Whole elapsed seconds since initialization; independent of wall-clock corrections.
     ///Constraint: minimum=0
     #[serde(rename = "uptimeSeconds")]
@@ -1654,15 +1677,15 @@ pub struct ServiceActivity {
     #[serde(rename = "instanceId")]
     pub instance_id: uuid::Uuid,
     pub mcp: ServiceActivityMcp,
-    #[serde(rename = "observedAt")]
-    pub observed_at: chrono::DateTime<chrono::Utc>,
+    #[serde(rename = "observedAt", with = "crate::timestamp")]
+    pub observed_at: time::OffsetDateTime,
     pub population: ServiceActivityPopulation,
     pub role: ServiceActivityRole,
     pub schema: ServiceActivitySchema,
     pub scope: ServiceActivityScope,
     pub source: ServiceActivitySource,
-    #[serde(rename = "startedAt")]
-    pub started_at: chrono::DateTime<chrono::Utc>,
+    #[serde(rename = "startedAt", with = "crate::timestamp")]
+    pub started_at: time::OffsetDateTime,
 }
 #[derive(Debug, Clone, PartialEq, Eq, Deserialize, Serialize, Default)]
 pub enum ServiceActivitySource {
@@ -1888,17 +1911,22 @@ pub struct ReviewOverview {
     ///Constraint: minItems=30, maxItems=30
     pub days: Vec<ReviewDay>,
     pub decisions: OverviewBoundedCount,
-    #[serde(rename = "endAt")]
-    pub end_at: chrono::DateTime<chrono::Utc>,
+    #[serde(rename = "endAt", with = "crate::timestamp")]
+    pub end_at: time::OffsetDateTime,
     ///Constraint: minimum=0
     #[serde(rename = "medianSeconds", skip_serializing_if = "Option::is_none")]
     pub median_seconds: Option<f64>,
     #[serde(rename = "medianUnavailable", skip_serializing_if = "Option::is_none")]
     pub median_unavailable: Option<ReviewOverviewMedianUnavailable>,
-    #[serde(rename = "observedAt")]
-    pub observed_at: chrono::DateTime<chrono::Utc>,
-    #[serde(rename = "oldestPendingAt", skip_serializing_if = "Option::is_none")]
-    pub oldest_pending_at: Option<chrono::DateTime<chrono::Utc>>,
+    #[serde(rename = "observedAt", with = "crate::timestamp")]
+    pub observed_at: time::OffsetDateTime,
+    #[serde(
+        rename = "oldestPendingAt",
+        skip_serializing_if = "Option::is_none",
+        with = "crate::timestamp::option",
+        default
+    )]
+    pub oldest_pending_at: Option<time::OffsetDateTime>,
     pub pending: OverviewBoundedCount,
     #[serde(rename = "pendingAge", skip_serializing_if = "Option::is_none")]
     pub pending_age: Option<ReviewAgeCounts>,
@@ -1911,8 +1939,8 @@ pub struct ReviewOverview {
     ///Constraint: minimum=10000, maximum=10000
     #[serde(rename = "selectionLimit")]
     pub selection_limit: i64,
-    #[serde(rename = "startAt")]
-    pub start_at: chrono::DateTime<chrono::Utc>,
+    #[serde(rename = "startAt", with = "crate::timestamp")]
+    pub start_at: time::OffsetDateTime,
     pub submissions: OverviewBoundedCount,
     #[serde(rename = "tenantId")]
     pub tenant_id: UUID,
@@ -2001,7 +2029,8 @@ pub struct ReviewDay {
     ///Constraint: minimum=0, maximum=10000
     #[serde(rename = "changesRequired", skip_serializing_if = "Option::is_none")]
     pub changes_required: Option<i64>,
-    pub date: chrono::NaiveDate,
+    #[serde(with = "time_date_format")]
+    pub date: time::Date,
     pub partial: bool,
     ///Constraint: minimum=0, maximum=10000
     #[serde(skip_serializing_if = "Option::is_none")]
@@ -2055,8 +2084,8 @@ pub struct ResourceOverview {
     ///Constraint: minItems=4, maxItems=4
     #[serde(skip_serializing_if = "Option::is_none")]
     pub kinds: Option<Vec<OverviewKindCount>>,
-    #[serde(rename = "observedAt")]
-    pub observed_at: chrono::DateTime<chrono::Utc>,
+    #[serde(rename = "observedAt", with = "crate::timestamp")]
+    pub observed_at: time::OffsetDateTime,
     pub scope: ResourceOverviewScope,
     ///Constraint: minimum=10000, maximum=10000
     #[serde(rename = "selectionLimit")]
@@ -2091,8 +2120,8 @@ impl AsRef<str> for ResourceOverviewScope {
 #[derive(Debug, Clone, Deserialize, Serialize)]
 #[serde(deny_unknown_fields)]
 pub struct ReleaseWithdrawalPreview {
-    #[serde(rename = "observedAt")]
-    pub observed_at: chrono::DateTime<chrono::Utc>,
+    #[serde(rename = "observedAt", with = "crate::timestamp")]
+    pub observed_at: time::OffsetDateTime,
     #[serde(rename = "releaseId")]
     pub release_id: UUID,
     ///Constraint: minimum=1
@@ -2179,8 +2208,13 @@ pub struct ReleaseTransition {
     #[serde(rename = "replacementId", skip_serializing_if = "Option::is_none")]
     pub replacement_id: Option<UUID>,
     ///Optional deprecation sunset guidance later than the transition time. Retirement, supersession and revocation reject this field.
-    #[serde(rename = "sunsetAt", skip_serializing_if = "Option::is_none")]
-    pub sunset_at: Option<chrono::DateTime<chrono::Utc>>,
+    #[serde(
+        rename = "sunsetAt",
+        skip_serializing_if = "Option::is_none",
+        with = "crate::timestamp::option",
+        default
+    )]
+    pub sunset_at: Option<time::OffsetDateTime>,
 }
 impl ReleaseTransition {
     /// Construct this request with every required wire field.
@@ -2217,7 +2251,7 @@ impl ReleaseTransitionBuilder {
     }
     #[doc = concat!("Set the optional `", "sunsetAt", "` request field.")]
     #[must_use]
-    pub fn sunset_at(mut self, sunset_at: chrono::DateTime<chrono::Utc>) -> Self {
+    pub fn sunset_at(mut self, sunset_at: time::OffsetDateTime) -> Self {
         self.value.sunset_at = Some(sunset_at);
         self
     }
@@ -2248,8 +2282,8 @@ pub struct ReleasedRelationship {
 #[serde(deny_unknown_fields)]
 pub struct ReleaseOverview {
     pub deprecated: OverviewBoundedCount,
-    #[serde(rename = "observedAt")]
-    pub observed_at: chrono::DateTime<chrono::Utc>,
+    #[serde(rename = "observedAt", with = "crate::timestamp")]
+    pub observed_at: time::OffsetDateTime,
     pub published: OverviewBoundedCount,
     pub scope: ReleaseOverviewScope,
     ///Constraint: minimum=10000, maximum=10000
@@ -2466,8 +2500,8 @@ pub struct RatingSharing {
     pub revision: i64,
     #[serde(rename = "tenantId")]
     pub tenant_id: UUID,
-    #[serde(rename = "updatedAt")]
-    pub updated_at: chrono::DateTime<chrono::Utc>,
+    #[serde(rename = "updatedAt", with = "crate::timestamp")]
+    pub updated_at: time::OffsetDateTime,
 }
 #[derive(Debug, Clone, PartialEq, Eq, Deserialize, Serialize, Default)]
 pub enum RatingSharingAudience {
@@ -2568,8 +2602,8 @@ pub struct RatingPage {
 #[derive(Debug, Clone, Deserialize, Serialize)]
 #[serde(deny_unknown_fields)]
 pub struct RatingOverview {
-    #[serde(rename = "observedAt")]
-    pub observed_at: chrono::DateTime<chrono::Utc>,
+    #[serde(rename = "observedAt", with = "crate::timestamp")]
+    pub observed_at: time::OffsetDateTime,
     pub scope: RatingOverviewScope,
     ///Constraint: minimum=10000, maximum=10000
     #[serde(rename = "selectionLimit")]
@@ -2643,8 +2677,8 @@ impl AsRef<str> for RatingOverviewScope {
 #[serde(deny_unknown_fields)]
 pub struct Rating {
     pub consent: bool,
-    #[serde(rename = "createdAt")]
-    pub created_at: chrono::DateTime<chrono::Utc>,
+    #[serde(rename = "createdAt", with = "crate::timestamp")]
+    pub created_at: time::OffsetDateTime,
     #[serde(rename = "entryDigest", skip_serializing_if = "Option::is_none")]
     pub entry_digest: Option<String>,
     pub id: UUID,
@@ -2658,8 +2692,8 @@ pub struct Rating {
     pub target: RatingTarget,
     #[serde(rename = "tenantId")]
     pub tenant_id: UUID,
-    #[serde(rename = "updatedAt")]
-    pub updated_at: chrono::DateTime<chrono::Utc>,
+    #[serde(rename = "updatedAt", with = "crate::timestamp")]
+    pub updated_at: time::OffsetDateTime,
 }
 #[derive(Debug, Clone, Deserialize, Serialize)]
 #[serde(deny_unknown_fields)]
@@ -2756,8 +2790,13 @@ pub struct PublisherPage {
 pub struct PublisherDomainChallenge {
     #[serde(rename = "challengeId", skip_serializing_if = "Option::is_none")]
     pub challenge_id: Option<uuid::Uuid>,
-    #[serde(rename = "expiresAt", skip_serializing_if = "Option::is_none")]
-    pub expires_at: Option<chrono::DateTime<chrono::Utc>>,
+    #[serde(
+        rename = "expiresAt",
+        skip_serializing_if = "Option::is_none",
+        with = "crate::timestamp::option",
+        default
+    )]
+    pub expires_at: Option<time::OffsetDateTime>,
     ///Absolute TXT record name with a final root dot.
     ///Constraint: minLength=1, maxLength=254
     #[serde(skip_serializing_if = "Option::is_none")]
@@ -2771,21 +2810,41 @@ pub struct PublisherDomainChallenge {
 #[derive(Debug, Clone, Deserialize, Serialize)]
 #[serde(deny_unknown_fields)]
 pub struct PublisherDomainVerification {
-    #[serde(rename = "challengeExpiresAt", skip_serializing_if = "Option::is_none")]
-    pub challenge_expires_at: Option<chrono::DateTime<chrono::Utc>>,
+    #[serde(
+        rename = "challengeExpiresAt",
+        skip_serializing_if = "Option::is_none",
+        with = "crate::timestamp::option",
+        default
+    )]
+    pub challenge_expires_at: Option<time::OffsetDateTime>,
     #[serde(rename = "challengeId", skip_serializing_if = "Option::is_none")]
     pub challenge_id: Option<uuid::Uuid>,
-    #[serde(rename = "challengeIssuedAt", skip_serializing_if = "Option::is_none")]
-    pub challenge_issued_at: Option<chrono::DateTime<chrono::Utc>>,
+    #[serde(
+        rename = "challengeIssuedAt",
+        skip_serializing_if = "Option::is_none",
+        with = "crate::timestamp::option",
+        default
+    )]
+    pub challenge_issued_at: Option<time::OffsetDateTime>,
     #[serde(rename = "challengeState")]
     pub challenge_state: PublisherDomainVerificationChallengeState,
     ///Constraint: minLength=1, maxLength=221
     pub domain: String,
     ///Earlier of recorded proof expiry and the current proof-age limit.
-    #[serde(rename = "expiresAt", skip_serializing_if = "Option::is_none")]
-    pub expires_at: Option<chrono::DateTime<chrono::Utc>>,
-    #[serde(rename = "lastCheckAt", skip_serializing_if = "Option::is_none")]
-    pub last_check_at: Option<chrono::DateTime<chrono::Utc>>,
+    #[serde(
+        rename = "expiresAt",
+        skip_serializing_if = "Option::is_none",
+        with = "crate::timestamp::option",
+        default
+    )]
+    pub expires_at: Option<time::OffsetDateTime>,
+    #[serde(
+        rename = "lastCheckAt",
+        skip_serializing_if = "Option::is_none",
+        with = "crate::timestamp::option",
+        default
+    )]
+    pub last_check_at: Option<time::OffsetDateTime>,
     #[serde(
         rename = "lastCheckChallengeId",
         skip_serializing_if = "Option::is_none"
@@ -2797,8 +2856,13 @@ pub struct PublisherDomainVerification {
     pub mode: PublisherDomainVerificationMode,
     ///Current proof freshness under the deployment policy, independent of publication approval.
     pub state: PublisherDomainVerificationState,
-    #[serde(rename = "verifiedAt", skip_serializing_if = "Option::is_none")]
-    pub verified_at: Option<chrono::DateTime<chrono::Utc>>,
+    #[serde(
+        rename = "verifiedAt",
+        skip_serializing_if = "Option::is_none",
+        with = "crate::timestamp::option",
+        default
+    )]
+    pub verified_at: Option<time::OffsetDateTime>,
 }
 ///Current proof freshness under the deployment policy, independent of publication approval.
 #[derive(Debug, Clone, PartialEq, Eq, Deserialize, Serialize, Default)]
@@ -3020,8 +3084,13 @@ pub struct PublicationSnapshotPage {
 #[derive(Debug, Clone, Deserialize, Serialize)]
 #[serde(deny_unknown_fields)]
 pub struct PublicationSnapshot {
-    #[serde(rename = "activatedAt", skip_serializing_if = "Option::is_none")]
-    pub activated_at: Option<chrono::DateTime<chrono::Utc>>,
+    #[serde(
+        rename = "activatedAt",
+        skip_serializing_if = "Option::is_none",
+        with = "crate::timestamp::option",
+        default
+    )]
+    pub activated_at: Option<time::OffsetDateTime>,
     #[serde(rename = "aiCatalog")]
     pub ai_catalog: AICatalog,
     #[serde(rename = "aiCatalogContentDigest")]
@@ -3042,8 +3111,8 @@ pub struct PublicationSnapshot {
     #[serde(rename = "artifactIds")]
     pub artifact_ids: Vec<String>,
     pub audience: PublicationSnapshotAudience,
-    #[serde(rename = "createdAt")]
-    pub created_at: chrono::DateTime<chrono::Utc>,
+    #[serde(rename = "createdAt", with = "crate::timestamp")]
+    pub created_at: time::OffsetDateTime,
     ///Constraint: pattern=`^"[a-f0-9]{64}"$`
     pub etag: String,
     ///Constraint: maxItems=10000
@@ -3119,8 +3188,8 @@ pub type HTTPContentDigest = String;
 pub struct PublicationOverview {
     ///Constraint: maxItems=64
     pub hosts: Vec<PublicationHostOverview>,
-    #[serde(rename = "observedAt")]
-    pub observed_at: chrono::DateTime<chrono::Utc>,
+    #[serde(rename = "observedAt", with = "crate::timestamp")]
+    pub observed_at: time::OffsetDateTime,
     pub scope: PublicationOverviewScope,
     ///Constraint: minimum=64, maximum=64
     #[serde(rename = "selectionLimit")]
@@ -3166,8 +3235,13 @@ pub struct PublicationHostOverview {
 #[derive(Debug, Clone, Deserialize, Serialize)]
 #[serde(deny_unknown_fields)]
 pub struct PublicationSnapshotSummary {
-    #[serde(rename = "activatedAt", skip_serializing_if = "Option::is_none")]
-    pub activated_at: Option<chrono::DateTime<chrono::Utc>>,
+    #[serde(
+        rename = "activatedAt",
+        skip_serializing_if = "Option::is_none",
+        with = "crate::timestamp::option",
+        default
+    )]
+    pub activated_at: Option<time::OffsetDateTime>,
     ///Constraint: minLength=1, maxLength=128
     #[serde(rename = "aiCatalogProfile")]
     pub ai_catalog_profile: String,
@@ -3175,8 +3249,8 @@ pub struct PublicationSnapshotSummary {
     #[serde(rename = "ardProfile")]
     pub ard_profile: String,
     pub audience: PublicationSnapshotSummaryAudience,
-    #[serde(rename = "createdAt")]
-    pub created_at: chrono::DateTime<chrono::Utc>,
+    #[serde(rename = "createdAt", with = "crate::timestamp")]
+    pub created_at: time::OffsetDateTime,
     ///Constraint: pattern=`^"[a-f0-9]{64}"$`
     pub etag: String,
     ///Constraint: minimum=1
@@ -3401,8 +3475,8 @@ pub struct Publisher {
     ///Constraint: maxItems=64, uniqueItems=true
     #[serde(rename = "approvedPublicationDomains")]
     pub approved_publication_domains: Vec<String>,
-    #[serde(rename = "createdAt")]
-    pub created_at: chrono::DateTime<chrono::Utc>,
+    #[serde(rename = "createdAt", with = "crate::timestamp")]
+    pub created_at: time::OffsetDateTime,
     ///Constraint: minLength=1, maxLength=160, pattern=`^[^\x00]*$`
     #[serde(rename = "displayName")]
     pub display_name: String,
@@ -3413,8 +3487,8 @@ pub struct Publisher {
     pub revision: i64,
     #[serde(rename = "tenantId")]
     pub tenant_id: UUID,
-    #[serde(rename = "updatedAt")]
-    pub updated_at: chrono::DateTime<chrono::Utc>,
+    #[serde(rename = "updatedAt", with = "crate::timestamp")]
+    pub updated_at: time::OffsetDateTime,
 }
 #[derive(Debug, Clone, Deserialize, Serialize)]
 #[serde(deny_unknown_fields)]
@@ -3650,8 +3724,8 @@ pub struct PersonalPage {
 }
 #[derive(Debug, Clone, Deserialize, Serialize)]
 pub struct PersonalItem {
-    #[serde(rename = "createdAt")]
-    pub created_at: chrono::DateTime<chrono::Utc>,
+    #[serde(rename = "createdAt", with = "crate::timestamp")]
+    pub created_at: time::OffsetDateTime,
     pub id: UUID,
     pub label: PersonalLabel,
     #[serde(rename = "listingId", skip_serializing_if = "Option::is_none")]
@@ -3663,8 +3737,8 @@ pub struct PersonalItem {
     #[serde(skip_serializing_if = "Option::is_none")]
     pub search: Option<PersonalCriteria>,
     pub r#type: PersonalItemType,
-    #[serde(rename = "updatedAt")]
-    pub updated_at: chrono::DateTime<chrono::Utc>,
+    #[serde(rename = "updatedAt", with = "crate::timestamp")]
+    pub updated_at: time::OffsetDateTime,
 }
 #[derive(Debug, Clone, PartialEq, Eq, Deserialize, Serialize, Default)]
 pub enum PersonalItemType {
@@ -4232,8 +4306,8 @@ pub struct Observation {
     ///Constraint: pattern=`^sha256:[a-f0-9]{64}$`
     #[serde(rename = "exactEntryDigest")]
     pub exact_entry_digest: String,
-    #[serde(rename = "firstSeenAt")]
-    pub first_seen_at: chrono::DateTime<chrono::Utc>,
+    #[serde(rename = "firstSeenAt", with = "crate::timestamp")]
+    pub first_seen_at: time::OffsetDateTime,
     pub freshness: ObservationFreshness,
     pub id: UUID,
     ///Constraint: maxLength=512, pattern=`^urn:air:`
@@ -4244,8 +4318,8 @@ pub struct Observation {
     pub identity_digest: String,
     #[serde(skip_serializing_if = "Option::is_none")]
     pub kind: Option<ResourceKind>,
-    #[serde(rename = "lastSeenAt")]
-    pub last_seen_at: chrono::DateTime<chrono::Utc>,
+    #[serde(rename = "lastSeenAt", with = "crate::timestamp")]
+    pub last_seen_at: time::OffsetDateTime,
     ///Constraint: maxLength=255
     #[serde(rename = "mediaType", skip_serializing_if = "Option::is_none")]
     pub media_type: Option<String>,
@@ -4434,8 +4508,8 @@ pub struct NamespacePage {
 #[derive(Debug, Clone, Deserialize, Serialize)]
 #[serde(deny_unknown_fields)]
 pub struct Namespace {
-    #[serde(rename = "createdAt")]
-    pub created_at: chrono::DateTime<chrono::Utc>,
+    #[serde(rename = "createdAt", with = "crate::timestamp")]
+    pub created_at: time::OffsetDateTime,
     ///Constraint: maxLength=2000, pattern=`^[^\x00]*$`
     #[serde(skip_serializing_if = "Option::is_none")]
     pub description: Option<String>,
@@ -4449,8 +4523,8 @@ pub struct Namespace {
     pub slug: String,
     #[serde(rename = "tenantId")]
     pub tenant_id: UUID,
-    #[serde(rename = "updatedAt")]
-    pub updated_at: chrono::DateTime<chrono::Utc>,
+    #[serde(rename = "updatedAt", with = "crate::timestamp")]
+    pub updated_at: time::OffsetDateTime,
 }
 #[derive(Debug, Clone, Deserialize, Serialize)]
 #[serde(deny_unknown_fields)]
@@ -4498,8 +4572,8 @@ pub struct MemberAccessPage {
 pub struct Membership {
     #[serde(rename = "actorType")]
     pub actor_type: ActorType,
-    #[serde(rename = "createdAt")]
-    pub created_at: chrono::DateTime<chrono::Utc>,
+    #[serde(rename = "createdAt", with = "crate::timestamp")]
+    pub created_at: time::OffsetDateTime,
     pub id: UUID,
     #[serde(rename = "realmId")]
     pub realm_id: UUID,
@@ -4510,8 +4584,8 @@ pub struct Membership {
     pub subject: String,
     #[serde(rename = "tenantId")]
     pub tenant_id: UUID,
-    #[serde(rename = "updatedAt")]
-    pub updated_at: chrono::DateTime<chrono::Utc>,
+    #[serde(rename = "updatedAt", with = "crate::timestamp")]
+    pub updated_at: time::OffsetDateTime,
 }
 #[derive(Debug, Clone, PartialEq, Eq, Deserialize, Serialize, Default)]
 pub enum MembershipState {
@@ -5113,8 +5187,8 @@ pub struct RoleAssignment {
     ///Constraint: minLength=1, maxLength=2000
     #[serde(rename = "grantReason")]
     pub grant_reason: String,
-    #[serde(rename = "grantedAt")]
-    pub granted_at: chrono::DateTime<chrono::Utc>,
+    #[serde(rename = "grantedAt", with = "crate::timestamp")]
+    pub granted_at: time::OffsetDateTime,
     ///Constraint: minLength=1
     #[serde(rename = "grantedBy")]
     pub granted_by: String,
@@ -5128,8 +5202,13 @@ pub struct RoleAssignment {
     ///Constraint: minLength=1, maxLength=2000
     #[serde(rename = "revokeReason", skip_serializing_if = "Option::is_none")]
     pub revoke_reason: Option<String>,
-    #[serde(rename = "revokedAt", skip_serializing_if = "Option::is_none")]
-    pub revoked_at: Option<chrono::DateTime<chrono::Utc>>,
+    #[serde(
+        rename = "revokedAt",
+        skip_serializing_if = "Option::is_none",
+        with = "crate::timestamp::option",
+        default
+    )]
+    pub revoked_at: Option<time::OffsetDateTime>,
     ///Constraint: minLength=1
     #[serde(rename = "revokedBy", skip_serializing_if = "Option::is_none")]
     pub revoked_by: Option<String>,
@@ -5184,8 +5263,13 @@ pub struct ReviewSubmission {
         skip_serializing_if = "Option::is_none"
     )]
     pub canonical_identifier: Option<String>,
-    #[serde(rename = "decidedAt", skip_serializing_if = "Option::is_none")]
-    pub decided_at: Option<chrono::DateTime<chrono::Utc>>,
+    #[serde(
+        rename = "decidedAt",
+        skip_serializing_if = "Option::is_none",
+        with = "crate::timestamp::option",
+        default
+    )]
+    pub decided_at: Option<time::OffsetDateTime>,
     ///Constraint: maxItems=100
     #[serde(skip_serializing_if = "Option::is_none")]
     pub decisions: Option<Vec<ReviewDecisionRecord>>,
@@ -5215,8 +5299,8 @@ pub struct ReviewSubmission {
     ///Constraint: minimum=1
     pub revision: i64,
     pub state: ReviewSubmissionState,
-    #[serde(rename = "submittedAt")]
-    pub submitted_at: chrono::DateTime<chrono::Utc>,
+    #[serde(rename = "submittedAt", with = "crate::timestamp")]
+    pub submitted_at: time::OffsetDateTime,
     ///Constraint: minLength=1, maxLength=512
     #[serde(rename = "submittedBy")]
     pub submitted_by: String,
@@ -5270,7 +5354,8 @@ pub struct ReviewDecisionRecord {
     pub action: ReviewDecisionRecordAction,
     ///Constraint: minLength=1, maxLength=512
     pub actor: String,
-    pub at: chrono::DateTime<chrono::Utc>,
+    #[serde(with = "crate::timestamp")]
+    pub at: time::OffsetDateTime,
     ///Constraint: maxLength=2000
     #[serde(skip_serializing_if = "Option::is_none")]
     pub reason: Option<String>,
@@ -5342,8 +5427,8 @@ pub struct ListListingRevisionsResponse {
 #[derive(Debug, Clone, Deserialize, Serialize)]
 #[serde(deny_unknown_fields)]
 pub struct RevisionSummary {
-    #[serde(rename = "createdAt")]
-    pub created_at: chrono::DateTime<chrono::Utc>,
+    #[serde(rename = "createdAt", with = "crate::timestamp")]
+    pub created_at: time::OffsetDateTime,
     #[serde(rename = "createdBy")]
     pub created_by: String,
     ///Constraint: pattern=`^sha256:[a-f0-9]{64}$`
@@ -5377,10 +5462,15 @@ pub struct JobOverview {
     ///Constraint: maxItems=4
     #[serde(skip_serializing_if = "Option::is_none")]
     pub kinds: Option<Vec<JobOverviewKind>>,
-    #[serde(rename = "observedAt")]
-    pub observed_at: chrono::DateTime<chrono::Utc>,
-    #[serde(rename = "oldestDueAt", skip_serializing_if = "Option::is_none")]
-    pub oldest_due_at: Option<chrono::DateTime<chrono::Utc>>,
+    #[serde(rename = "observedAt", with = "crate::timestamp")]
+    pub observed_at: time::OffsetDateTime,
+    #[serde(
+        rename = "oldestDueAt",
+        skip_serializing_if = "Option::is_none",
+        with = "crate::timestamp::option",
+        default
+    )]
+    pub oldest_due_at: Option<time::OffsetDateTime>,
     pub scope: JobOverviewScope,
     ///Constraint: minimum=10000, maximum=10000
     #[serde(rename = "selectionLimit")]
@@ -5509,15 +5599,15 @@ pub struct Job {
     pub attempt_limit: i64,
     #[serde(rename = "cancellationRequested")]
     pub cancellation_requested: bool,
-    #[serde(rename = "createdAt")]
-    pub created_at: chrono::DateTime<chrono::Utc>,
+    #[serde(rename = "createdAt", with = "crate::timestamp")]
+    pub created_at: time::OffsetDateTime,
     #[serde(rename = "failureClass", skip_serializing_if = "Option::is_none")]
     pub failure_class: Option<JobFailureClass>,
     pub id: UUID,
     ///Constraint: minLength=1, maxLength=100
     pub kind: String,
-    #[serde(rename = "notBefore")]
-    pub not_before: chrono::DateTime<chrono::Utc>,
+    #[serde(rename = "notBefore", with = "crate::timestamp")]
+    pub not_before: time::OffsetDateTime,
     #[serde(rename = "parentJobId", skip_serializing_if = "Option::is_none")]
     pub parent_job_id: Option<UUID>,
     ///Constraint: minimum=-100, maximum=100
@@ -5532,8 +5622,8 @@ pub struct Job {
     pub state: JobState,
     #[serde(rename = "tenantId")]
     pub tenant_id: UUID,
-    #[serde(rename = "updatedAt")]
-    pub updated_at: chrono::DateTime<chrono::Utc>,
+    #[serde(rename = "updatedAt", with = "crate::timestamp")]
+    pub updated_at: time::OffsetDateTime,
 }
 #[derive(Debug, Clone, PartialEq, Eq, Deserialize, Serialize, Default)]
 pub enum JobState {
@@ -6042,8 +6132,8 @@ pub struct IndexedOverview {
     #[serde(skip_serializing_if = "Option::is_none")]
     pub count: Option<i64>,
     pub limited: bool,
-    #[serde(rename = "observedAt")]
-    pub observed_at: chrono::DateTime<chrono::Utc>,
+    #[serde(rename = "observedAt", with = "crate::timestamp")]
+    pub observed_at: time::OffsetDateTime,
     pub scope: IndexedOverviewScope,
     ///Constraint: minimum=10000, maximum=10000
     #[serde(rename = "selectionLimit")]
@@ -6224,10 +6314,15 @@ pub struct FeedbackOverview {
     ///Constraint: minItems=5, maxItems=5
     #[serde(skip_serializing_if = "Option::is_none")]
     pub categories: Option<Vec<FeedbackOverviewCategoriesItem>>,
-    #[serde(rename = "observedAt")]
-    pub observed_at: chrono::DateTime<chrono::Utc>,
-    #[serde(rename = "oldestOpenAt", skip_serializing_if = "Option::is_none")]
-    pub oldest_open_at: Option<chrono::DateTime<chrono::Utc>>,
+    #[serde(rename = "observedAt", with = "crate::timestamp")]
+    pub observed_at: time::OffsetDateTime,
+    #[serde(
+        rename = "oldestOpenAt",
+        skip_serializing_if = "Option::is_none",
+        with = "crate::timestamp::option",
+        default
+    )]
+    pub oldest_open_at: Option<time::OffsetDateTime>,
     pub open: OverviewBoundedCount,
     pub scope: FeedbackOverviewScope,
     ///Constraint: minimum=10000, maximum=10000
@@ -6377,8 +6472,8 @@ pub struct Feedback {
     ///Constraint: minLength=1, maxLength=4000
     #[serde(skip_serializing_if = "Option::is_none")]
     pub comment: Option<String>,
-    #[serde(rename = "createdAt")]
-    pub created_at: chrono::DateTime<chrono::Utc>,
+    #[serde(rename = "createdAt", with = "crate::timestamp")]
+    pub created_at: time::OffsetDateTime,
     pub id: UUID,
     #[serde(rename = "membershipId")]
     pub membership_id: UUID,
@@ -6394,8 +6489,8 @@ pub struct Feedback {
     pub state: FeedbackState,
     #[serde(rename = "tenantId")]
     pub tenant_id: UUID,
-    #[serde(rename = "updatedAt")]
-    pub updated_at: chrono::DateTime<chrono::Utc>,
+    #[serde(rename = "updatedAt", with = "crate::timestamp")]
+    pub updated_at: time::OffsetDateTime,
     #[serde(rename = "versionRevisionId", skip_serializing_if = "Option::is_none")]
     pub version_revision_id: Option<UUID>,
 }
@@ -6503,8 +6598,8 @@ pub struct FederationTestResult {
     #[serde(rename = "sourceRevision")]
     pub source_revision: i64,
     pub status: FederationTestResultStatus,
-    #[serde(rename = "testedAt")]
-    pub tested_at: chrono::DateTime<chrono::Utc>,
+    #[serde(rename = "testedAt", with = "crate::timestamp")]
+    pub tested_at: time::OffsetDateTime,
 }
 #[derive(Debug, Clone, PartialEq, Eq, Deserialize, Serialize, Default)]
 pub enum FederationTestResultStatus {
@@ -6555,8 +6650,8 @@ pub struct FederationSourceRead {
     ///Explicit opt-in to source-provided artwork and native icons; image origin policy still applies.
     #[serde(rename = "artworkEnabled", skip_serializing_if = "Option::is_none")]
     pub artwork_enabled: Option<bool>,
-    #[serde(rename = "createdAt")]
-    pub created_at: chrono::DateTime<chrono::Utc>,
+    #[serde(rename = "createdAt", with = "crate::timestamp")]
+    pub created_at: time::OffsetDateTime,
     ///Constraint: minLength=1
     #[serde(rename = "createdBy")]
     pub created_by: String,
@@ -6588,8 +6683,13 @@ pub struct FederationSourceRead {
     pub last_complete_snapshot_id: Option<UUID>,
     #[serde(rename = "lastError", skip_serializing_if = "Option::is_none")]
     pub last_error: Option<String>,
-    #[serde(rename = "lastSyncAt", skip_serializing_if = "Option::is_none")]
-    pub last_sync_at: Option<chrono::DateTime<chrono::Utc>>,
+    #[serde(
+        rename = "lastSyncAt",
+        skip_serializing_if = "Option::is_none",
+        with = "crate::timestamp::option",
+        default
+    )]
+    pub last_sync_at: Option<time::OffsetDateTime>,
     ///Directory-only scalar projection of the latest completed current-revision indexed attempt. Absent for live-only or unsynchronized configurations. Not configuration, last complete membership or a freshness guarantee.
     #[serde(
         rename = "latestCompletedSync",
@@ -6643,8 +6743,8 @@ pub struct FederationSourceRead {
     pub r#type: FederationSourceReadType,
     #[serde(rename = "updateMode")]
     pub update_mode: FederationSourceReadUpdateMode,
-    #[serde(rename = "updatedAt")]
-    pub updated_at: chrono::DateTime<chrono::Utc>,
+    #[serde(rename = "updatedAt", with = "crate::timestamp")]
+    pub updated_at: time::OffsetDateTime,
 }
 #[derive(Debug, Clone, PartialEq, Eq, Deserialize, Serialize, Default)]
 pub enum FederationSourceReadUpdateMode {
@@ -6743,8 +6843,8 @@ pub struct FederationSourceInspection {
     #[serde(rename = "bodyDigest")]
     pub body_digest: String,
     pub capabilities: FederationSourceInspectionCapabilities,
-    #[serde(rename = "createdAt")]
-    pub created_at: chrono::DateTime<chrono::Utc>,
+    #[serde(rename = "createdAt", with = "crate::timestamp")]
+    pub created_at: time::OffsetDateTime,
     #[serde(rename = "credentialBinding", skip_serializing_if = "Option::is_none")]
     pub credential_binding: Option<CredentialBindingReference>,
     ///Constraint: minLength=1, maxLength=128
@@ -6753,8 +6853,8 @@ pub struct FederationSourceInspection {
     ///Constraint: minimum=0
     #[serde(rename = "entryCount")]
     pub entry_count: i64,
-    #[serde(rename = "expiresAt")]
-    pub expires_at: chrono::DateTime<chrono::Utc>,
+    #[serde(rename = "expiresAt", with = "crate::timestamp")]
+    pub expires_at: time::OffsetDateTime,
     pub id: UUID,
     #[serde(rename = "kindCounts")]
     pub kind_counts: FederationSourceInspectionKindCounts,
@@ -6843,8 +6943,8 @@ pub struct FederationSource {
     ///Explicit opt-in to source-provided artwork and native icons; image origin policy still applies.
     #[serde(rename = "artworkEnabled", skip_serializing_if = "Option::is_none")]
     pub artwork_enabled: Option<bool>,
-    #[serde(rename = "createdAt")]
-    pub created_at: chrono::DateTime<chrono::Utc>,
+    #[serde(rename = "createdAt", with = "crate::timestamp")]
+    pub created_at: time::OffsetDateTime,
     ///Constraint: minLength=1
     #[serde(rename = "createdBy")]
     pub created_by: String,
@@ -6871,8 +6971,13 @@ pub struct FederationSource {
     pub last_complete_snapshot_id: Option<UUID>,
     #[serde(rename = "lastError", skip_serializing_if = "Option::is_none")]
     pub last_error: Option<String>,
-    #[serde(rename = "lastSyncAt", skip_serializing_if = "Option::is_none")]
-    pub last_sync_at: Option<chrono::DateTime<chrono::Utc>>,
+    #[serde(
+        rename = "lastSyncAt",
+        skip_serializing_if = "Option::is_none",
+        with = "crate::timestamp::option",
+        default
+    )]
+    pub last_sync_at: Option<time::OffsetDateTime>,
     ///Directory-only scalar projection of the latest completed current-revision indexed attempt. Absent for live-only or unsynchronized configurations. Not configuration, last complete membership or a freshness guarantee.
     #[serde(
         rename = "latestCompletedSync",
@@ -6924,14 +7029,14 @@ pub struct FederationSource {
     pub r#type: FederationSourceType,
     #[serde(rename = "updateMode")]
     pub update_mode: FederationSourceUpdateMode,
-    #[serde(rename = "updatedAt")]
-    pub updated_at: chrono::DateTime<chrono::Utc>,
+    #[serde(rename = "updatedAt", with = "crate::timestamp")]
+    pub updated_at: time::OffsetDateTime,
 }
 #[derive(Debug, Clone, Deserialize, Serialize)]
 #[serde(deny_unknown_fields)]
 pub struct SourceSyncAttempt {
-    #[serde(rename = "completedAt")]
-    pub completed_at: chrono::DateTime<chrono::Utc>,
+    #[serde(rename = "completedAt", with = "crate::timestamp")]
+    pub completed_at: time::OffsetDateTime,
     ///Constraint: minimum=1
     pub revision: i64,
     #[serde(rename = "snapshotId")]
@@ -7147,8 +7252,8 @@ pub struct FederationSnapshotComparisonSummary {
     ///Constraint: minimum=0, maximum=10000
     #[serde(rename = "memberCount")]
     pub member_count: i64,
-    #[serde(rename = "startedAt")]
-    pub started_at: chrono::DateTime<chrono::Utc>,
+    #[serde(rename = "startedAt", with = "crate::timestamp")]
+    pub started_at: time::OffsetDateTime,
     #[serde(rename = "withdrawalAuthority")]
     pub withdrawal_authority: bool,
 }
@@ -7197,8 +7302,8 @@ pub struct ObservationOccurrence {
     pub normalized_entry_digest: Option<String>,
     #[serde(rename = "observationId")]
     pub observation_id: UUID,
-    #[serde(rename = "observedAt")]
-    pub observed_at: chrono::DateTime<chrono::Utc>,
+    #[serde(rename = "observedAt", with = "crate::timestamp")]
+    pub observed_at: time::OffsetDateTime,
     ///Constraint: pattern=`^sha256:[a-f0-9]{64}$`
     #[serde(rename = "retrievalDigest")]
     pub retrieval_digest: String,
@@ -7218,8 +7323,13 @@ pub struct FederationSnapshot {
     pub added: i64,
     #[serde(rename = "bodyDigest")]
     pub body_digest: String,
-    #[serde(rename = "completedAt", skip_serializing_if = "Option::is_none")]
-    pub completed_at: Option<chrono::DateTime<chrono::Utc>>,
+    #[serde(
+        rename = "completedAt",
+        skip_serializing_if = "Option::is_none",
+        with = "crate::timestamp::option",
+        default
+    )]
+    pub completed_at: Option<time::OffsetDateTime>,
     ///Constraint: minLength=1, maxLength=128
     #[serde(rename = "credentialRevision", skip_serializing_if = "Option::is_none")]
     pub credential_revision: Option<String>,
@@ -7255,8 +7365,8 @@ pub struct FederationSnapshot {
     ///Constraint: minimum=1
     #[serde(rename = "sourceRevision")]
     pub source_revision: i64,
-    #[serde(rename = "startedAt")]
-    pub started_at: chrono::DateTime<chrono::Utc>,
+    #[serde(rename = "startedAt", with = "crate::timestamp")]
+    pub started_at: time::OffsetDateTime,
     pub state: FederationSnapshotState,
     #[serde(rename = "tenantId")]
     pub tenant_id: UUID,
@@ -7305,8 +7415,8 @@ pub struct FederationRetrievalEvidence {
     ///Constraint: pattern=`^sha256:[a-f0-9]{64}$`
     #[serde(rename = "etagDigest", skip_serializing_if = "Option::is_none")]
     pub etag_digest: Option<String>,
-    #[serde(rename = "fetchedAt")]
-    pub fetched_at: chrono::DateTime<chrono::Utc>,
+    #[serde(rename = "fetchedAt", with = "crate::timestamp")]
+    pub fetched_at: time::OffsetDateTime,
     ///Constraint: pattern=`^sha256:[a-f0-9]{64}$`
     #[serde(rename = "finalUrlDigest")]
     pub final_url_digest: String,
@@ -7345,8 +7455,8 @@ pub struct FederationChangePreview {
     ///Constraint: pattern=`^sha256:[a-f0-9]{64}$`
     #[serde(rename = "configurationDigest")]
     pub configuration_digest: String,
-    #[serde(rename = "createdAt")]
-    pub created_at: chrono::DateTime<chrono::Utc>,
+    #[serde(rename = "createdAt", with = "crate::timestamp")]
+    pub created_at: time::OffsetDateTime,
     ///Constraint: minimum=0
     #[serde(rename = "currentMatched")]
     pub current_matched: i64,
@@ -7355,8 +7465,8 @@ pub struct FederationChangePreview {
     ///Constraint: minimum=0
     #[serde(rename = "excludedObservations")]
     pub excluded_observations: i64,
-    #[serde(rename = "expiresAt")]
-    pub expires_at: chrono::DateTime<chrono::Utc>,
+    #[serde(rename = "expiresAt", with = "crate::timestamp")]
+    pub expires_at: time::OffsetDateTime,
     pub id: UUID,
     pub intent: FederationChangePreviewIntent,
     ///Constraint: pattern=`^sha256:[a-f0-9]{64}$`
@@ -7427,8 +7537,8 @@ pub struct EffectiveAccessAssignment {
 #[serde(deny_unknown_fields)]
 pub struct RoleDefinition {
     pub builtin: bool,
-    #[serde(rename = "createdAt")]
-    pub created_at: chrono::DateTime<chrono::Utc>,
+    #[serde(rename = "createdAt", with = "crate::timestamp")]
+    pub created_at: time::OffsetDateTime,
     ///Constraint: maxLength=2000
     pub description: String,
     pub id: UUID,
@@ -7445,8 +7555,8 @@ pub struct RoleDefinition {
     pub state: RoleDefinitionState,
     #[serde(rename = "tenantId")]
     pub tenant_id: UUID,
-    #[serde(rename = "updatedAt")]
-    pub updated_at: chrono::DateTime<chrono::Utc>,
+    #[serde(rename = "updatedAt", with = "crate::timestamp")]
+    pub updated_at: time::OffsetDateTime,
 }
 #[derive(Debug, Clone, PartialEq, Eq, Deserialize, Serialize, Default)]
 pub enum RoleDefinitionState {
@@ -7541,8 +7651,8 @@ impl AsRef<str> for RoleDefinitionKey {
 #[serde(deny_unknown_fields)]
 pub struct DirectoryOverview {
     pub count: OverviewBoundedCount,
-    #[serde(rename = "observedAt")]
-    pub observed_at: chrono::DateTime<chrono::Utc>,
+    #[serde(rename = "observedAt", with = "crate::timestamp")]
+    pub observed_at: time::OffsetDateTime,
     pub scope: DirectoryOverviewScope,
     ///Constraint: minimum=10000, maximum=10000
     #[serde(rename = "selectionLimit")]
@@ -9513,8 +9623,8 @@ pub struct CatalogSearchResultPeerRatings {
     pub average: f64,
     ///Constraint: minimum=1
     pub count: i64,
-    #[serde(rename = "measuredAt")]
-    pub measured_at: chrono::DateTime<chrono::Utc>,
+    #[serde(rename = "measuredAt", with = "crate::timestamp")]
+    pub measured_at: time::OffsetDateTime,
     ///Constraint: maxLength=2048
     pub reporter: url::Url,
 }
@@ -10092,8 +10202,8 @@ pub struct CatalogResourceSummary {
 #[derive(Debug, Clone, Deserialize, Serialize)]
 #[serde(deny_unknown_fields)]
 pub struct CatalogReleaseSummary {
-    #[serde(rename = "activatedAt")]
-    pub activated_at: chrono::DateTime<chrono::Utc>,
+    #[serde(rename = "activatedAt", with = "crate::timestamp")]
+    pub activated_at: time::OffsetDateTime,
     pub id: UUID,
     #[serde(rename = "listingRevisionId")]
     pub listing_revision_id: UUID,
@@ -10227,8 +10337,8 @@ pub struct VersionRevision {
     ///Constraint: pattern=`^sha256:[a-f0-9]{64}$`
     #[serde(rename = "contentSetDigest")]
     pub content_set_digest: String,
-    #[serde(rename = "createdAt")]
-    pub created_at: chrono::DateTime<chrono::Utc>,
+    #[serde(rename = "createdAt", with = "crate::timestamp")]
+    pub created_at: time::OffsetDateTime,
     ///Constraint: minLength=1
     #[serde(rename = "createdBy")]
     pub created_by: String,
@@ -10842,8 +10952,8 @@ pub struct ResourceVersion {
         skip_serializing_if = "Option::is_none"
     )]
     pub candidate_revision_id: Option<UUID>,
-    #[serde(rename = "createdAt")]
-    pub created_at: chrono::DateTime<chrono::Utc>,
+    #[serde(rename = "createdAt", with = "crate::timestamp")]
+    pub created_at: time::OffsetDateTime,
     pub id: UUID,
     #[serde(rename = "resourceId")]
     pub resource_id: UUID,
@@ -10853,8 +10963,8 @@ pub struct ResourceVersion {
     pub sealed_revision_id: Option<UUID>,
     #[serde(rename = "tenantId")]
     pub tenant_id: UUID,
-    #[serde(rename = "updatedAt")]
-    pub updated_at: chrono::DateTime<chrono::Utc>,
+    #[serde(rename = "updatedAt", with = "crate::timestamp")]
+    pub updated_at: time::OffsetDateTime,
     ///Constraint: minLength=1, maxLength=128
     pub version: String,
 }
@@ -10865,8 +10975,8 @@ pub struct Resource {
     ///Constraint: minLength=1, maxLength=512
     #[serde(rename = "canonicalIdentifier")]
     pub canonical_identifier: String,
-    #[serde(rename = "createdAt")]
-    pub created_at: chrono::DateTime<chrono::Utc>,
+    #[serde(rename = "createdAt", with = "crate::timestamp")]
+    pub created_at: time::OffsetDateTime,
     ///Constraint: minLength=1
     #[serde(rename = "createdBy")]
     pub created_by: String,
@@ -10878,8 +10988,8 @@ pub struct Resource {
     pub revision: i64,
     #[serde(rename = "tenantId")]
     pub tenant_id: UUID,
-    #[serde(rename = "updatedAt")]
-    pub updated_at: chrono::DateTime<chrono::Utc>,
+    #[serde(rename = "updatedAt", with = "crate::timestamp")]
+    pub updated_at: time::OffsetDateTime,
 }
 #[derive(Debug, Clone, Deserialize, Serialize)]
 #[serde(deny_unknown_fields)]
@@ -10887,8 +10997,8 @@ pub struct ListingRevision {
     ///Constraint: maxItems=16
     #[serde(skip_serializing_if = "Option::is_none")]
     pub categories: Option<Vec<String>>,
-    #[serde(rename = "createdAt")]
-    pub created_at: chrono::DateTime<chrono::Utc>,
+    #[serde(rename = "createdAt", with = "crate::timestamp")]
+    pub created_at: time::OffsetDateTime,
     ///Constraint: minLength=1
     #[serde(rename = "createdBy")]
     pub created_by: String,
@@ -10999,8 +11109,8 @@ pub struct ListingRevisionExtensions {
 #[derive(Debug, Clone, Deserialize, Serialize)]
 #[serde(deny_unknown_fields)]
 pub struct ListingRelease {
-    #[serde(rename = "activatedAt")]
-    pub activated_at: chrono::DateTime<chrono::Utc>,
+    #[serde(rename = "activatedAt", with = "crate::timestamp")]
+    pub activated_at: time::OffsetDateTime,
     ///Constraint: minLength=1
     #[serde(rename = "activatedBy")]
     pub activated_by: String,
@@ -11022,12 +11132,17 @@ pub struct ListingRelease {
     pub state: ListingReleaseState,
     #[serde(rename = "submissionId")]
     pub submission_id: UUID,
-    #[serde(rename = "sunsetAt", skip_serializing_if = "Option::is_none")]
-    pub sunset_at: Option<chrono::DateTime<chrono::Utc>>,
+    #[serde(
+        rename = "sunsetAt",
+        skip_serializing_if = "Option::is_none",
+        with = "crate::timestamp::option",
+        default
+    )]
+    pub sunset_at: Option<time::OffsetDateTime>,
     #[serde(rename = "tenantId")]
     pub tenant_id: UUID,
-    #[serde(rename = "updatedAt")]
-    pub updated_at: chrono::DateTime<chrono::Utc>,
+    #[serde(rename = "updatedAt", with = "crate::timestamp")]
+    pub updated_at: time::OffsetDateTime,
     #[serde(rename = "versionRevisionId")]
     pub version_revision_id: UUID,
 }
@@ -11069,13 +11184,18 @@ impl AsRef<str> for ListingReleaseState {
 #[derive(Debug, Clone, Deserialize, Serialize)]
 #[serde(deny_unknown_fields)]
 pub struct EvidenceSet {
-    #[serde(rename = "createdAt")]
-    pub created_at: chrono::DateTime<chrono::Utc>,
+    #[serde(rename = "createdAt", with = "crate::timestamp")]
+    pub created_at: time::OffsetDateTime,
     ///Constraint: pattern=`^sha256:[a-f0-9]{64}$`
     pub digest: String,
     ///Present only when the evidence depends on a subject that can change with time. Deterministic structural validation over immutable bytes does not expire.
-    #[serde(rename = "expiresAt", skip_serializing_if = "Option::is_none")]
-    pub expires_at: Option<chrono::DateTime<chrono::Utc>>,
+    #[serde(
+        rename = "expiresAt",
+        skip_serializing_if = "Option::is_none",
+        with = "crate::timestamp::option",
+        default
+    )]
+    pub expires_at: Option<time::OffsetDateTime>,
     ///Present only for bounded anonymous HTTPS responses observed by this validation run. Response bodies remain in the tenant-scoped exact document binding, not in this metadata.
     ///Constraint: maxItems=16
     #[serde(rename = "externalRetrievals", skip_serializing_if = "Option::is_none")]
@@ -11190,8 +11310,8 @@ pub struct ExternalRetrieval {
     #[serde(rename = "contentDigest")]
     pub content_digest: String,
     ///Fixed v1 retrieval-evidence expiry exactly 24 hours after retrievedAt.
-    #[serde(rename = "expiresAt")]
-    pub expires_at: chrono::DateTime<chrono::Utc>,
+    #[serde(rename = "expiresAt", with = "crate::timestamp")]
+    pub expires_at: time::OffsetDateTime,
     ///Final same-origin HTTPS URL after bounded redirect handling.
     ///Constraint: maxLength=2048, pattern=`^[hH][tT][tT][pP][sS]://`
     #[serde(rename = "finalUrl")]
@@ -11214,8 +11334,8 @@ pub struct ExternalRetrieval {
     ///Constraint: maxLength=2048, pattern=`^[hH][tT][tT][pP][sS]://`
     #[serde(rename = "requestedUrl")]
     pub requested_url: url::Url,
-    #[serde(rename = "retrievedAt")]
-    pub retrieved_at: chrono::DateTime<chrono::Utc>,
+    #[serde(rename = "retrievedAt", with = "crate::timestamp")]
+    pub retrieved_at: time::OffsetDateTime,
     ///Constraint: minimum=0, maximum=16777216
     pub size: i64,
     ///Constraint: minimum=200, maximum=599
@@ -11301,8 +11421,8 @@ pub struct CatalogListing {
         skip_serializing_if = "Option::is_none"
     )]
     pub candidate_revision_id: Option<UUID>,
-    #[serde(rename = "createdAt")]
-    pub created_at: chrono::DateTime<chrono::Utc>,
+    #[serde(rename = "createdAt", with = "crate::timestamp")]
+    pub created_at: time::OffsetDateTime,
     #[serde(rename = "currentReleaseId", skip_serializing_if = "Option::is_none")]
     pub current_release_id: Option<UUID>,
     pub id: UUID,
@@ -11314,8 +11434,8 @@ pub struct CatalogListing {
     pub revision: i64,
     #[serde(rename = "tenantId")]
     pub tenant_id: UUID,
-    #[serde(rename = "updatedAt")]
-    pub updated_at: chrono::DateTime<chrono::Utc>,
+    #[serde(rename = "updatedAt", with = "crate::timestamp")]
+    pub updated_at: time::OffsetDateTime,
 }
 #[derive(Debug, Clone, Deserialize, Serialize)]
 #[serde(deny_unknown_fields)]
@@ -11599,8 +11719,13 @@ pub struct CatalogEvidenceSummary {
     ///Constraint: pattern=`^sha256:[a-f0-9]{64}$`
     pub digest: String,
     ///Present only when the evidence depends on a subject that can change with time. Deterministic structural validation over immutable bytes does not expire.
-    #[serde(rename = "expiresAt", skip_serializing_if = "Option::is_none")]
-    pub expires_at: Option<chrono::DateTime<chrono::Utc>>,
+    #[serde(
+        rename = "expiresAt",
+        skip_serializing_if = "Option::is_none",
+        with = "crate::timestamp::option",
+        default
+    )]
+    pub expires_at: Option<time::OffsetDateTime>,
     pub id: UUID,
     #[serde(rename = "legalRights")]
     pub legal_rights: LegalRightsSummary,
@@ -12748,8 +12873,8 @@ pub struct CapabilitiesDegradationsItem {
 #[serde(deny_unknown_fields)]
 pub struct AuditPosition {
     pub id: UUID,
-    #[serde(rename = "occurredAt")]
-    pub occurred_at: chrono::DateTime<chrono::Utc>,
+    #[serde(rename = "occurredAt", with = "crate::timestamp")]
+    pub occurred_at: time::OffsetDateTime,
 }
 #[derive(Debug, Clone, Deserialize, Serialize)]
 #[serde(deny_unknown_fields)]
@@ -12780,7 +12905,8 @@ pub struct AuditEvent {
     #[serde(rename = "afterDigest", skip_serializing_if = "Option::is_none")]
     pub after_digest: Option<serde_json::Value>,
     ///UTC occurrence time normalized to PostgreSQL microsecond precision for version-1 records.
-    pub at: chrono::DateTime<chrono::Utc>,
+    #[serde(with = "crate::timestamp")]
+    pub at: time::OffsetDateTime,
     ///Constraint: pattern=`^sha256:[a-f0-9]{64}$`
     #[serde(rename = "beforeDigest", skip_serializing_if = "Option::is_none")]
     pub before_digest: Option<serde_json::Value>,
@@ -13826,8 +13952,8 @@ pub struct ArtworkOverridePage {
 #[derive(Debug, Clone, Deserialize, Serialize)]
 #[serde(deny_unknown_fields)]
 pub struct ArtworkOverride {
-    #[serde(rename = "createdAt")]
-    pub created_at: chrono::DateTime<chrono::Utc>,
+    #[serde(rename = "createdAt", with = "crate::timestamp")]
+    pub created_at: time::OffsetDateTime,
     ///Constraint: minLength=1, maxLength=512
     #[serde(rename = "createdBy")]
     pub created_by: String,
@@ -14088,8 +14214,8 @@ impl AsRef<str> for ArtworkAssetMediaType {
 #[derive(Debug, Clone, Deserialize, Serialize)]
 #[serde(deny_unknown_fields)]
 pub struct AdoptionProvenance {
-    #[serde(rename = "adoptedAt")]
-    pub adopted_at: chrono::DateTime<chrono::Utc>,
+    #[serde(rename = "adoptedAt", with = "crate::timestamp")]
+    pub adopted_at: time::OffsetDateTime,
     ///Constraint: minLength=1
     #[serde(rename = "adoptedBy")]
     pub adopted_by: String,
@@ -14366,8 +14492,8 @@ pub struct AdministrationOverview {
     #[serde(rename = "activeRoles")]
     pub active_roles: RoleOverview,
     pub human: MembershipOverview,
-    #[serde(rename = "observedAt")]
-    pub observed_at: chrono::DateTime<chrono::Utc>,
+    #[serde(rename = "observedAt", with = "crate::timestamp")]
+    pub observed_at: time::OffsetDateTime,
     pub scope: AdministrationOverviewScope,
     ///Constraint: minimum=10000, maximum=10000
     #[serde(rename = "selectionLimit")]
@@ -14787,8 +14913,8 @@ pub struct AccessGroupMemberInput {
 pub struct AccessGroupMember {
     #[serde(rename = "addReason")]
     pub add_reason: String,
-    #[serde(rename = "addedAt")]
-    pub added_at: chrono::DateTime<chrono::Utc>,
+    #[serde(rename = "addedAt", with = "crate::timestamp")]
+    pub added_at: time::OffsetDateTime,
     #[serde(rename = "addedBy")]
     pub added_by: String,
     #[serde(rename = "groupId")]
@@ -14802,8 +14928,13 @@ pub struct AccessGroupMember {
     pub revision: i64,
     #[serde(rename = "revokeReason", skip_serializing_if = "Option::is_none")]
     pub revoke_reason: Option<String>,
-    #[serde(rename = "revokedAt", skip_serializing_if = "Option::is_none")]
-    pub revoked_at: Option<chrono::DateTime<chrono::Utc>>,
+    #[serde(
+        rename = "revokedAt",
+        skip_serializing_if = "Option::is_none",
+        with = "crate::timestamp::option",
+        default
+    )]
+    pub revoked_at: Option<time::OffsetDateTime>,
     #[serde(rename = "revokedBy", skip_serializing_if = "Option::is_none")]
     pub revoked_by: Option<String>,
     pub state: AccessGroupMemberState,
@@ -14839,8 +14970,8 @@ impl AsRef<str> for AccessGroupMemberState {
 #[derive(Debug, Clone, Deserialize, Serialize)]
 #[serde(deny_unknown_fields)]
 pub struct AccessGroup {
-    #[serde(rename = "createdAt")]
-    pub created_at: chrono::DateTime<chrono::Utc>,
+    #[serde(rename = "createdAt", with = "crate::timestamp")]
+    pub created_at: time::OffsetDateTime,
     ///Constraint: maxLength=2000
     pub description: String,
     pub id: UUID,
@@ -14853,8 +14984,8 @@ pub struct AccessGroup {
     pub state: AccessGroupState,
     #[serde(rename = "tenantId")]
     pub tenant_id: UUID,
-    #[serde(rename = "updatedAt")]
-    pub updated_at: chrono::DateTime<chrono::Utc>,
+    #[serde(rename = "updatedAt", with = "crate::timestamp")]
+    pub updated_at: time::OffsetDateTime,
 }
 #[derive(Debug, Clone, PartialEq, Eq, Deserialize, Serialize, Default)]
 pub enum AccessGroupState {
@@ -14950,8 +15081,13 @@ pub struct ARDSearchResult {
     pub trust_manifest: Option<ARDSearchResultTrustManifest>,
     #[serde(skip_serializing_if = "Option::is_none")]
     pub r#type: Option<String>,
-    #[serde(rename = "updatedAt", skip_serializing_if = "Option::is_none")]
-    pub updated_at: Option<chrono::DateTime<chrono::Utc>>,
+    #[serde(
+        rename = "updatedAt",
+        skip_serializing_if = "Option::is_none",
+        with = "crate::timestamp::option",
+        default
+    )]
+    pub updated_at: Option<time::OffsetDateTime>,
     #[serde(skip_serializing_if = "Option::is_none")]
     pub url: Option<url::Url>,
     #[serde(skip_serializing_if = "Option::is_none")]
@@ -15323,8 +15459,8 @@ pub struct AIRResource {
     ///Constraint: minLength=1, maxLength=512, pattern=`^urn:air:`
     #[serde(rename = "canonicalIdentifier")]
     pub canonical_identifier: String,
-    #[serde(rename = "createdAt")]
-    pub created_at: chrono::DateTime<chrono::Utc>,
+    #[serde(rename = "createdAt", with = "crate::timestamp")]
+    pub created_at: time::OffsetDateTime,
     ///Constraint: minLength=1
     #[serde(rename = "createdBy")]
     pub created_by: String,
@@ -15336,8 +15472,8 @@ pub struct AIRResource {
     pub revision: i64,
     #[serde(rename = "tenantId")]
     pub tenant_id: UUID,
-    #[serde(rename = "updatedAt")]
-    pub updated_at: chrono::DateTime<chrono::Utc>,
+    #[serde(rename = "updatedAt", with = "crate::timestamp")]
+    pub updated_at: time::OffsetDateTime,
 }
 pub type UUID = uuid::Uuid;
 #[derive(Debug, Clone, PartialEq, Eq, Deserialize, Serialize, Default)]
@@ -15500,10 +15636,10 @@ pub struct AuditExportFilters {
     ///Constraint: minLength=1, maxLength=512
     #[serde(skip_serializing_if = "Option::is_none")]
     pub actor: Option<String>,
-    #[serde(rename = "occurredBefore")]
-    pub occurred_before: chrono::DateTime<chrono::Utc>,
-    #[serde(rename = "occurredFrom")]
-    pub occurred_from: chrono::DateTime<chrono::Utc>,
+    #[serde(rename = "occurredBefore", with = "crate::timestamp")]
+    pub occurred_before: time::OffsetDateTime,
+    #[serde(rename = "occurredFrom", with = "crate::timestamp")]
+    pub occurred_from: time::OffsetDateTime,
     ///Constraint: minLength=1, maxLength=128, pattern=`^[A-Za-z0-9._-]+$`
     #[serde(rename = "requestId", skip_serializing_if = "Option::is_none")]
     pub request_id: Option<String>,
@@ -15524,11 +15660,11 @@ pub struct AuditExportRequest {
     #[serde(skip_serializing_if = "Option::is_none")]
     pub actor: Option<String>,
     ///Exclusive upper occurrence-time bound, which must not be after the server cutoff.
-    #[serde(rename = "occurredBefore")]
-    pub occurred_before: chrono::DateTime<chrono::Utc>,
+    #[serde(rename = "occurredBefore", with = "crate::timestamp")]
+    pub occurred_before: time::OffsetDateTime,
     ///Inclusive lower occurrence-time bound.
-    #[serde(rename = "occurredFrom")]
-    pub occurred_from: chrono::DateTime<chrono::Utc>,
+    #[serde(rename = "occurredFrom", with = "crate::timestamp")]
+    pub occurred_from: time::OffsetDateTime,
     ///Durable user-authored audit text; never include secrets, URLs, raw queries, or content.
     ///Constraint: minLength=1, maxLength=2000, pattern=`.*\S.*`
     pub reason: String,
@@ -15545,8 +15681,8 @@ pub struct AuditExportRequest {
 impl AuditExportRequest {
     /// Construct this request with every required wire field.
     pub fn new(
-        occurred_before: chrono::DateTime<chrono::Utc>,
-        occurred_from: chrono::DateTime<chrono::Utc>,
+        occurred_before: time::OffsetDateTime,
+        occurred_from: time::OffsetDateTime,
         reason: String,
     ) -> Self {
         Self {
@@ -15562,8 +15698,8 @@ impl AuditExportRequest {
     }
     /// Start a dependency-free builder with every required wire field.
     pub fn builder(
-        occurred_before: chrono::DateTime<chrono::Utc>,
-        occurred_from: chrono::DateTime<chrono::Utc>,
+        occurred_before: time::OffsetDateTime,
+        occurred_from: time::OffsetDateTime,
         reason: String,
     ) -> AuditExportRequestBuilder {
         AuditExportRequestBuilder::new(occurred_before, occurred_from, reason)
@@ -15578,8 +15714,8 @@ pub struct AuditExportRequestBuilder {
 impl AuditExportRequestBuilder {
     /// Start a builder with every required wire field.
     pub fn new(
-        occurred_before: chrono::DateTime<chrono::Utc>,
-        occurred_from: chrono::DateTime<chrono::Utc>,
+        occurred_before: time::OffsetDateTime,
+        occurred_from: time::OffsetDateTime,
         reason: String,
     ) -> Self {
         Self {
@@ -15924,10 +16060,20 @@ pub struct WebhookReconciliation {
     ///Constraint: minimum=0
     #[serde(rename = "deliveryLossCount")]
     pub delivery_loss_count: i64,
-    #[serde(rename = "lastCapacityLossAt", skip_serializing_if = "Option::is_none")]
-    pub last_capacity_loss_at: Option<chrono::DateTime<chrono::Utc>>,
-    #[serde(rename = "lastDeliveryLossAt", skip_serializing_if = "Option::is_none")]
-    pub last_delivery_loss_at: Option<chrono::DateTime<chrono::Utc>>,
+    #[serde(
+        rename = "lastCapacityLossAt",
+        skip_serializing_if = "Option::is_none",
+        with = "crate::timestamp::option",
+        default
+    )]
+    pub last_capacity_loss_at: Option<time::OffsetDateTime>,
+    #[serde(
+        rename = "lastDeliveryLossAt",
+        skip_serializing_if = "Option::is_none",
+        with = "crate::timestamp::option",
+        default
+    )]
+    pub last_delivery_loss_at: Option<time::OffsetDateTime>,
     #[serde(rename = "pendingEventLimit")]
     pub pending_event_limit: i64,
     ///Constraint: minimum=0, maximum=1000

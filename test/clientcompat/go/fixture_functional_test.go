@@ -90,9 +90,12 @@ func newFixtureWithFetcher(t *testing.T, external catalog.ExternalRepresentation
 }
 
 func newFixtureWithFederation(t *testing.T, external catalog.ExternalRepresentationFetcher, outbound federation.Fetcher, adoptVersions bool) *fixture {
+	return newFixtureAt(t, time.Date(2026, 9, 13, 12, 0, 0, 0, time.UTC), external, outbound, adoptVersions)
+}
+
+func newFixtureAt(t *testing.T, now time.Time, external catalog.ExternalRepresentationFetcher, outbound federation.Fetcher, adoptVersions bool) *fixture {
 	t.Helper()
 	ctx := context.Background()
-	now := time.Date(2026, 9, 13, 12, 0, 0, 0, time.UTC)
 	c := clock.NewFake(now)
 	key := sha256.Sum256([]byte("client-compatibility-test"))
 	users := map[string]config.DevelopmentUser{

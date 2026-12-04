@@ -33,8 +33,10 @@ import (
 	"time"
 
 	"github.com/open-agentic-catalog/open-agentic-catalog/api"
+	"github.com/open-agentic-catalog/open-agentic-catalog/internal/audit"
 	"github.com/open-agentic-catalog/open-agentic-catalog/internal/catalog"
 	"github.com/open-agentic-catalog/open-agentic-catalog/internal/jobs"
+	client "github.com/open-agentic-catalog/open-agentic-catalog/sdk/go"
 )
 
 type rustNoExternal struct{ calls atomic.Int32 }
@@ -45,7 +47,7 @@ func (r *rustNoExternal) FetchExternalRepresentation(context.Context, catalog.Ex
 }
 func (*rustNoExternal) PolicyDigest() string { return "sha256:" + strings.Repeat("a", 64) }
 
-func rustConsumer(t *testing.T, args ...string) {
+func rustConsumer(t *testing.T, args ...string) []byte {
 	t.Helper()
 	ctx, cancel := context.WithTimeout(context.Background(), 50*time.Second)
 	defer cancel()
@@ -59,7 +61,10 @@ func rustConsumer(t *testing.T, args ...string) {
 	if err != nil {
 		t.Fatalf("Rust SDK %s: %v\n%s", args[0], err, output)
 	}
-	t.Log(string(output))
+	if args[0] != "audit-replay" {
+		t.Log(string(output))
+	}
+	return output
 }
 
 func TestRustSDKCatalogWorkflow(t *testing.T) {
@@ -101,12 +106,101 @@ func TestRustSDKCatalogWorkflow(t *testing.T) {
 	defer server.Close()
 	rustConsumer(t, "workflow", server.URL)
 	mu.Lock()
-	defer mu.Unlock()
-	if !dropped || attempts != 2 {
-		t.Fatalf("Uncertain command attempts=%d dropped=%v", attempts, dropped)
+	wasDropped, postCount := dropped, attempts
+	mu.Unlock()
+	if !wasDropped || postCount != 2 {
+		t.Fatalf("Uncertain command attempts=%d dropped=%v", postCount, wasDropped)
 	}
 	if external.calls.Load() != 0 {
 		t.Fatal("Rust Catalog workflow attempted an external fetch")
+	}
+	t.Run("replay an audit export written by the released codec", qualifyRustAuditReplay)
+}
+
+// qualifyRustAuditReplay starts from bytes recorded from the released Chrono codec,
+// independently observes the typed client's next POST, and verifies durable evidence.
+func qualifyRustAuditReplay(t *testing.T) {
+	const key = "rust-before-timestamp-migration"
+	const path = "/api/v1/audit-exports"
+	const baseline = `{"occurredBefore":"2024-02-29T23:45:00.123400Z","occurredFrom":"2024-02-29T23:15:00.120Z","reason":"Compare reviewed receipts"}`
+	f := newFixtureAt(t, time.Date(2024, 2, 29, 23, 30, 0, 0, time.UTC), nil, noFetch{}, false)
+	namespace, err := f.service.CreateNamespace(f.actor("admin"), catalog.CreateNamespaceInput{
+		Slug: "rust-audit-replay", DisplayName: "Rust audit replay",
+	})
+	must(t, err)
+	f.clock.Advance(16 * time.Minute)
+
+	readAudit := func(action string) []audit.Record {
+		t.Helper()
+		resp, err := f.client("admin").ListAuditEvents(t.Context(), &client.ListAuditEventsParams{Action: &action})
+		var page struct {
+			Items []audit.Record `json:"items"`
+		}
+		must(t, json.Unmarshal(f.result(resp, err, http.StatusOK), &page))
+		return page.Items
+	}
+	seed := readAudit("namespace.created")
+	if len(seed) != 1 || seed[0].TargetID != namespace.ID || !seed[0].At.Equal(f.now) {
+		t.Fatalf("fixture did not retain the intended namespace audit event: %+v", seed)
+	}
+
+	hc := explicitHTTPClient()
+	t.Cleanup(hc.CloseIdleConnections)
+	post := func(body, idempotencyKey string, status int) []byte {
+		t.Helper()
+		req, err := http.NewRequestWithContext(t.Context(), http.MethodPost, f.server.URL+path, strings.NewReader(body))
+		must(t, err)
+		req.Header.Set("Authorization", "Bearer admin")
+		req.Header.Set("Content-Type", "application/json")
+		req.Header.Set("Idempotency-Key", idempotencyKey)
+		resp, err := hc.Do(req)
+		return f.result(resp, err, status)
+	}
+	original := post(baseline, key, http.StatusOK)
+	export, verification, err := audit.VerifyExport(original)
+	must(t, err)
+	if !verification.Valid || export.Manifest.RowCount != 1 || export.Manifest.First == nil || export.Manifest.First.ID != seed[0].ID {
+		t.Fatalf("first export did not include the seeded event: %+v", export.Manifest)
+	}
+
+	var received atomic.Int32
+	peer := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		received.Add(1)
+		body, err := io.ReadAll(io.LimitReader(r.Body, 4097))
+		_ = r.Body.Close()
+		if err != nil || r.Method != http.MethodPost || r.URL.RequestURI() != path ||
+			r.Header.Get("Content-Type") != "application/json" || r.Header.Get("Idempotency-Key") != key ||
+			!bytes.Equal(body, []byte(baseline)) {
+			t.Errorf("typed replay changed the original command request: %s %s, body %q, err %v", r.Method, r.URL, body, err)
+		}
+		r.Body = io.NopCloser(bytes.NewReader(body))
+		f.server.Config.Handler.ServeHTTP(w, r)
+	}))
+	defer peer.Close()
+	replayed := rustConsumer(t, "audit-replay", peer.URL, key, seed[0].ID)
+	if received.Load() != 1 || !bytes.Equal(replayed, original) {
+		t.Fatalf("expected one typed POST and the exact original export, got %d attempts, bytes equal %t",
+			received.Load(), bytes.Equal(replayed, original))
+	}
+
+	shortened := strings.Replace(baseline, ".120Z", ".12Z", 1)
+	offset := strings.Replace(baseline, "2024-02-29T23:15:00.120Z", "2024-03-01T00:15:00.120+01:00", 1)
+	for _, changed := range []string{shortened, offset} {
+		var problem struct {
+			Code string `json:"code"`
+		}
+		must(t, json.Unmarshal(post(changed, key, http.StatusConflict), &problem))
+		if problem.Code != "IDEMPOTENCY_KEY_REUSED" {
+			t.Fatalf("changed body refusal code = %q", problem.Code)
+		}
+	}
+	exports := readAudit("audit.exported")
+	if len(exports) != 1 || exports[0].AfterDigest != export.Manifest.EventsDigest {
+		t.Fatalf("replayed and refused commands changed the original export evidence: %+v", exports)
+	}
+	post(shortened, "rust-valid-alternate-audit-body", http.StatusOK)
+	if count := len(readAudit("audit.exported")); count != 2 {
+		t.Fatalf("fresh key did not record exactly one new export: %d total records", count)
 	}
 }
 
@@ -377,6 +471,9 @@ func TestRustSDKExample(t *testing.T) {
 func TestRustSDKCodecs(t *testing.T) {
 	digest := strings.Repeat("a", 64)
 	cases := []struct{ name, schema, wire string }{
+		{"audit-export-time", "AuditExportRequest", `{"occurredBefore":"2024-02-29T23:45:00.123400Z","occurredFrom":"2024-03-01T00:15:00.120+01:00","reason":"Compare reviewed receipts"}`},
+		{"sunset-time", "ReleaseTransition", `{"reason":"Planned deprecation","sunsetAt":"2024-02-29T23:15:00.12-02:00"}`},
+		{"review-calendar-day", "ReviewDay", `{"date":"2024-02-29","partial":false}`},
 		{"current-access", "CurrentAccess", `{"tenantId":"00000000-0000-7000-8000-000000000001","subject":"synthetic-reader","membershipId":"00000000-0000-7000-8000-000000000002","realmId":"00000000-0000-7000-8000-000000000003","actorType":"human","authorizationRevision":1,"permissions":["library.own"],"availablePermissions":["library.own"],"namespaceGrants":[],"scopeEnforcement":true,"scopes":["catalog.read","personal.write"]}`},
 		{"personal-search", "PersonalInput", `{"type":"search","label":"Metadata search","search":{"text":"metadata","origins":["local"]}}`},
 		{"personal-foreign-absent", "PersonalInput", `{"type":"resource","label":"Exact external","reference":{"origin":"foreign","kind":"agent","sourceId":"00000000-0000-7000-8000-000000000001","presentationGeneration":2,"identifier":"urn:air:example.com:default:agent","versionPresent":false}}`},
@@ -401,7 +498,14 @@ func TestRustSDKCodecs(t *testing.T) {
 			must(t, err)
 			encoded := exactJSON(t, output)
 			must(t, schema.Validate(encoded))
-			if !reflect.DeepEqual(original, encoded) {
+			expected := original
+			switch tc.name {
+			case "audit-export-time":
+				expected = exactJSON(t, []byte(`{"occurredBefore":"2024-02-29T23:45:00.123400Z","occurredFrom":"2024-02-29T23:15:00.120Z","reason":"Compare reviewed receipts"}`))
+			case "sunset-time":
+				expected = exactJSON(t, []byte(`{"reason":"Planned deprecation","sunsetAt":"2024-03-01T01:15:00.120Z"}`))
+			}
+			if !reflect.DeepEqual(expected, encoded) {
 				t.Fatalf("Rust codec changed original-contract fields: %s", tc.name)
 			}
 		})

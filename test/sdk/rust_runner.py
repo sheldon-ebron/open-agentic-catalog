@@ -514,6 +514,7 @@ def generate(destination, work):
         + json.dumps(str(destination))
         + '\nmodule_name = "generated"\n'
         'bindings_metadata = "bindings.json"\neffective_spec = "effective.json"\n'
+        '[generator.types]\ndate_time = "time"\ndate = "time"\n'
         "[features]\nenable_async_client = true\nenable_sse_client = false\nenable_specta = false\n"
         "[http_client]\ntimeout_seconds = 30\nmax_response_body_bytes = 8388608\n"
         "[http_client.retry]\nmax_retries = 0\n[http_client.tracing]\nenabled = false\n"
@@ -522,6 +523,9 @@ def generate(destination, work):
         [TOOLS / "bin/openapi-to-rust", "generate", "--config", config],
         env=environment(),
     )
+    required = tomllib.loads((destination / "REQUIRED_DEPS.toml").read_text())
+    manifest = tomllib.loads((SDK / "Cargo.toml").read_text())
+    generation.check_time_features(required, manifest)
     generation.repair(destination, ROOT / "api/openapi/control-v1.yaml")
     for source in destination.glob("*.rs"):
         run(
@@ -558,6 +562,7 @@ def source_files():
         HERE / "runner.py",
         ROOT / "test/packaging/completion.py",
         HERE / "rust_consumer_functional_test.go.txt",
+        ROOT / "test/clientcompat/go/fixture_functional_test.go",
         HERE / "rust_report_functional_test.go.txt",
         ROOT / "cmd/catalogctl/rust_report_functional_test.go",
         *sorted((REPORT / "src").glob("*.rs")),
@@ -808,6 +813,7 @@ def qualify_package(work, artifact, stamp):
             raise RuntimeError("Rust package has a repository or Git dependency")
         for name in (
             "src/lib.rs",
+            "src/timestamp.rs",
             "src/transport.rs",
             "src/generated/client.rs",
             "src/generated/types.rs",

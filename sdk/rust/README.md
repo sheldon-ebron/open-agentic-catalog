@@ -28,6 +28,32 @@ Consumers compile the checked-in Rust source. They do not need the generator, Ja
 
 To use a local archive, run `make sdk-package SDK_LANGUAGE=rust` after tool installation. Extract `output/artifacts/sdk/rust/open-agentic-catalog-<version>.crate` into a local directory. Point the dependency's `path` at the extracted crate. Require a successful package command and matching artifact manifest before reuse. A package build does not establish test success.
 
+## Migrate date and timestamp types from v0.1.2
+
+Generated timestamp fields, constructors and builders now use `time::OffsetDateTime` in place of `chrono::DateTime<chrono::Utc>`. Calendar dates such as `ReviewDay.date` use `time::Date` in place of `chrono::NaiveDate`. If your application imports these types or parses strings as shown below, add `time = { version = "0.3.55", features = ["parsing"] }` to its own Cargo dependencies. String query arguments, including the audit-list time filters, keep their existing signatures.
+
+```rust
+use open_agentic_catalog::{AuditExportRequest, ReleaseTransition, ReviewDay};
+use time::{OffsetDateTime, format_description::well_known::Rfc3339};
+
+let before = OffsetDateTime::parse("2024-02-29T23:45:00.123400Z", &Rfc3339)?;
+let from = OffsetDateTime::parse("2024-03-01T00:15:00.120+01:00", &Rfc3339)?;
+let request = AuditExportRequest::builder(before, from, "Compare reviewed receipts".into()).build();
+let transition = ReleaseTransition::builder("Planned deprecation".into())
+    .sunset_at(before)
+    .build();
+let day: ReviewDay = serde_json::from_str(r#"{"date":"2024-02-29","partial":false}"#)?;
+
+assert_eq!(serde_json::to_value(request)?["occurredFrom"], "2024-02-29T23:15:00.120Z");
+assert_eq!(serde_json::to_value(transition)?["sunsetAt"], "2024-02-29T23:45:00.123400Z");
+assert_eq!(day.date.to_string(), "2024-02-29");
+# Ok::<(), Box<dyn std::error::Error>>(())
+```
+
+SDK models normalize timestamps to UTC when reading or writing JSON. Writes use `Z` and preserve the released SDK's fractional widths of zero, three, six or nine digits. Calendar dates keep their `YYYY-MM-DD` form. Use the Control API's RFC 3339 date-time range for commands. JSON model decoding rejects leap-second spellings because the Catalog does not represent leap seconds.
+
+Within the existing 24-hour command replay window, retain the original body, key, identity and binding headers for an uncertain command. The new SDK preserves the previous wire spelling when rebuilding a command from the same supported typed input. Equivalent timestamps with different spellings in manually serialized JSON can still produce different command bytes.
+
 ## Make your first request
 
 Save this program as `src/main.rs` in the consumer project. Supply `CATALOG_SDK_ORIGIN` and `CATALOG_SDK_TOKEN` through its process environment. The token needs an active [Catalog membership](../../documentation/src/content/docs/guides/integrating.mdx#authenticate-and-establish-membership).

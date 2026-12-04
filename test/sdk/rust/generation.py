@@ -285,6 +285,44 @@ def rustdoc_line(line):
     return "".join(pieces)
 
 
+def check_time_features(required, manifest):
+    """Validate the generator's time requirements before removing its fragment."""
+    expected = required.get("dependencies", {}).get("time", {}).get("features")
+    available = manifest.get("dependencies", {}).get("time", {}).get("features", [])
+    if not expected or not set(expected).issubset(available):
+        raise RuntimeError("Rust SDK time features do not satisfy the generated codecs")
+
+
+def timestamp_codecs(source):
+    """Route every generated required and optional timestamp through the SDK codec."""
+    field = r"^    pub \w+: (?P<kind>time::OffsetDateTime|Option<time::OffsetDateTime>),$"
+    attributed_field = r'^    #\[serde\((?P<attributes>[^\]]+)\)\]\n' + field
+
+    def replace(match):
+        optional = match["kind"].startswith("Option<")
+        suffix = "::option" if optional else ""
+        old = f'with = "time::serde::rfc3339{suffix}"'
+        attributes = match["attributes"]
+        if attributes.count(old) != 1 or (
+            optional
+            and (
+                'skip_serializing_if = "Option::is_none"' not in attributes
+                or not re.search(r"(?:^|,)\s*default\s*(?:,|$)", attributes)
+            )
+        ):
+            raise RuntimeError("Rust generated timestamp codec annotation changed")
+        return match[0].replace(old, f'with = "crate::timestamp{suffix}"')
+
+    rendered, repaired = re.subn(attributed_field, replace, source, flags=re.M)
+    if (
+        repaired == 0
+        or repaired != len(re.findall(field, source, flags=re.M))
+        or 'time::serde::rfc3339' in rendered
+    ):
+        raise RuntimeError("Rust generated timestamp field inventory changed")
+    return rendered
+
+
 def repair(directory, spec_path):
     directory = Path(directory)
     bindings = json.loads((directory / "bindings.json").read_text())
@@ -292,7 +330,7 @@ def repair(directory, spec_path):
     (directory / "client.rs").write_text(
         client_source((directory / "client.rs").read_text(), bindings)
     )
-    types = types_source((directory / "types.rs").read_text(), spec)
+    types = types_source(timestamp_codecs((directory / "types.rs").read_text()), spec)
     types = types.replace(str(spec_path), "api/openapi/control-v1.yaml")
     (directory / "types.rs").write_text(types)
     (directory / "mod.rs").write_text(

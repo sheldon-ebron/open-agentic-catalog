@@ -5,6 +5,7 @@
 #![doc = include_str!("../README.md")]
 
 pub mod generated;
+mod timestamp;
 mod transport;
 
 pub use generated::client::*;
