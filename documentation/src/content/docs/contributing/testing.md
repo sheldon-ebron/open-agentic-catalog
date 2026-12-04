@@ -392,7 +392,7 @@ Isolated units use controlled transports and local files. Memory-backed function
 
 The Python unit gate includes isolated version, pin and environment-policy checks. Broad local tooling tests use disposable Git repositories. They check paths with spaces, shallow/tagged/dirty/Git-less inputs, Make overrides and actual pinned version bumps.
 
-Install bump tooling with `make dev-tools-install`. For locked-installer qualification, set `CATALOG_TEST_UV=/path/to/uv-0.13.7` when selecting `test/packaging/test_functional_versioning.py`. For complete development-lock scanning and a known vulnerable metadata-only control, set `CATALOG_TEST_TRIVY=/path/to/trivy-0.76.2`.
+Install bump tooling with `make dev-tools-install`. For locked-installer qualification, set `CATALOG_TEST_UV=/path/to/uv-0.13.9` when selecting `test/packaging/test_functional_versioning.py`. For complete development-lock scanning and a known vulnerable metadata-only control, set `CATALOG_TEST_TRIVY=/path/to/trivy-0.76.2`.
 
 Run these actual-tool selections with `go test -tags=functional -race -count=1 ./test/packaging`. `-count=1` prevents cached subprocess tests from hiding changed Python inputs. A skipped qualification is not a pass. Tests create no tag in the application repository. Cleanup fixtures remove only the owned shared environment and preserve `VERSION`, `pyproject.toml`, `uv.lock`, personal environments and retained data.
 
@@ -402,7 +402,7 @@ The security target separately scans every root uv.lock package plus the pinned 
 
 ## Python linting
 
-`make python-lint` runs read-only [Ruff](https://docs.astral.sh/ruff/) 0.17.4 checks on maintained Python under `test/`, `extensions/vscode/tooling/`, `examples/git-draft-delivery/`, `examples/langgraph/`, `examples/mcp-scanner/` and `examples/tutorials/local-oidc/`. It is included in `make check`, not `make verify`, Go builds or the default test suite. Install the shared pinned dev group with `make dev-tools-install`. The [build guide](build-and-release.md#shared-development-tools) documents uv 0.13.7 bootstrap, supported installed Python and exact environment/lock boundaries. Make prefers the owned `.tools/dev` executables automatically:
+`make python-lint` runs read-only [Ruff](https://docs.astral.sh/ruff/) 0.17.4 checks on maintained Python under `test/`, `extensions/vscode/tooling/`, `examples/git-draft-delivery/`, `examples/langgraph/`, `examples/mcp-scanner/` and `examples/tutorials/local-oidc/`. It is included in `make check`, not `make verify`, Go builds or the default test suite. Install the shared pinned dev group with `make dev-tools-install`. The [build guide](build-and-release.md#shared-development-tools) documents uv 0.13.9 bootstrap, supported installed Python and exact environment/lock boundaries. Make prefers the owned `.tools/dev` executables automatically:
 
 ```sh
 make dev-tools-install
@@ -896,7 +896,7 @@ The [compatibility harness](../../../../../test/clientcompat/README.md) owns set
 The [SDK overview](../../../../../sdk/README.md) links to the Go, Python, JavaScript/TypeScript and Rust consumer guides. The independent harness in `test/sdk/` owns package generation and qualification. Install its prerequisites, then run each command separately:
 
 ```sh
-make sdk-tools-install UV=/path/to/uv-0.13.7
+make sdk-tools-install UV=/path/to/uv-0.13.9
 make sdk-check
 make sdk-package
 ```
@@ -943,10 +943,10 @@ Launcher units run through `make test-tooling-unit`; actual Make/process tests r
 
 ## Python SDK verification
 
-The [Python SDK](../../../../../sdk/python/README.md) has independent runtime requirements and locked maintainer tools. Root application tests do not execute its tests. Install uv 0.13.7 explicitly, then run each target alone:
+The [Python SDK](../../../../../sdk/python/README.md) has independent runtime requirements and locked maintainer tools. Root application tests do not execute its tests. Install uv 0.13.9 explicitly, then run each target alone:
 
 ```sh
-make sdk-tools-install SDK_LANGUAGE=python UV=/path/to/uv-0.13.7
+make sdk-tools-install SDK_LANGUAGE=python UV=/path/to/uv-0.13.9
 make sdk-check SDK_LANGUAGE=python
 ```
 
@@ -1031,7 +1031,7 @@ Native LLVM measures handwritten source lines for units and, separately, units p
 
 The [LangGraph example](../../../../../examples/langgraph/README.md) uses the maintained Python SDK for two read-only tools: Search local releases and inspect a selected exact release. Its framework packages live in a separate optional environment. They are not Python SDK requirements or Catalog image inputs.
 
-Install prerequisites explicitly with `make langgraph-tools-install UV=/path/to/uv-0.13.7`. Use installed Python 3.12-3.14 and the repository Go toolchain. Installation synchronizes `examples/langgraph/uv.lock`, checks the installed license inventory and records the compiler used by the HTTP fixture. It does not acquire a model or start services. Run each target separately:
+Install prerequisites explicitly with `make langgraph-tools-install UV=/path/to/uv-0.13.9`. Use installed Python 3.12-3.14 and the repository Go toolchain. Installation synchronizes `examples/langgraph/uv.lock`, checks the installed license inventory and records the compiler used by the HTTP fixture. It does not acquire a model or start services. Run each target separately:
 
 | Target | Execution boundary |
 | --- | --- |
@@ -1175,7 +1175,7 @@ Browser regressions check navigation with unsaved editor changes and exact comma
 
 ### Qualify Firefox and WebKit
 
-The selected journeys passed on Ubuntu 24.04 x86-64 with Playwright 1.64.1, Firefox 157.0 and WebKit 27.2. Repeat both commands after a Playwright upgrade to qualify its new browser builds.
+After a Playwright upgrade, run both engine selections. Each report records the browser version it exercised, the local journey results and the packaged OIDC result.
 
 On Ubuntu 24.04 x86-64, use the Playwright builds pinned by the UI lockfile. Start with the Go, Node, Docker Compose, OpenSSL, PostgreSQL image and Keycloak image prerequisites for the packaged OIDC tests. Firefox needs NSS `certutil` (package `libnss3-tools`). WebKit needs `bubblewrap` with working unprivileged mount namespaces. Install the [Playwright Linux browser libraries](https://playwright.dev/docs/browsers#install-system-dependencies) if your host lacks them.
 
@@ -1257,7 +1257,7 @@ Retries, traces, videos and saved sessions are disabled. Assertions wait for obs
 
 ### Visual comparison environment
 
-The reference environment is Linux AMD64 on Ubuntu 24.04.3, Node 22.23.4, Playwright 1.64.1 and its Chromium headless shell 156.0.8078.4 (revision 1248). The browser resolves the system sans-serif text to Arimo from `fonts-croscore` 20201225-2 in this environment. Use matching browser, OS/font inputs and device scale 1 for comparable pixels. The application itself does not require this OS or font. No external fonts are downloaded by the tests. Browser/toolchain updates require renewed image review, not automatic replacement of expected results.
+The reference environment is Linux AMD64 on Ubuntu 24.04.3, Node 22.23.4, Playwright 1.65.1 and its Chromium headless shell 159.0.8154.6 (revision 1255). The browser resolves the system sans-serif text to Arimo from `fonts-croscore` 20201225-2 in this environment. Use matching browser, OS/font inputs and device scale 1 for comparable pixels. The application itself does not require this OS or font. No external fonts are downloaded by the tests. Browser/toolchain updates require renewed image review, not automatic replacement of expected results.
 
 Visual comparisons cover Catalog results, Account, filters, Namespaces, Roles and authoring dialogs. They also cover resource assessments, consumer handoff, Reviews and the API reference. Reference images also cover Explore, Jobs, Settings, About and Getting started. The [baseline inventory](../../../../../catalog-ui/tests/browser/snapshots/README.md) lists each image and its view.
 

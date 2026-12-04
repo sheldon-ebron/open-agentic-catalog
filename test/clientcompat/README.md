@@ -12,7 +12,7 @@ make client-go-check
 make client-go-generate
 ```
 
-Installation explicitly downloads the locked generator and consumer dependencies and builds the generator under ignored `.tools/`. Repeat it after either module's locks or the root module locks change, or after removing the Go module cache/toolchain. The generator pins oapi-codegen v2.8.2. The consumer pins runtime v1.8.0. Each module owns its dependency graph.
+Installation explicitly downloads the locked generator and consumer dependencies and builds the generator under ignored `.tools/`. Repeat it after either module's locks or the root module locks change, or after removing the Go module cache/toolchain. The generator pins oapi-codegen v2.8.2. The consumer pins runtime v1.9.1. Each module owns its dependency graph.
 
 Keep `go-yit` compatible with `yaml-jsonpath`'s `gopkg.in/yaml.v3.Node` types. Later upstream commits use different YAML package paths and cannot replace that dependency without a compatible parent update.
 

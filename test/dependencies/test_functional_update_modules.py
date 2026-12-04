@@ -77,22 +77,31 @@ class ModuleUpdates(unittest.TestCase):
         for version, date in (("v1.0.0", OLD), ("v1.1.0", CUTOFF.isoformat()), ("v1.2.0", YOUNG)):
             package("leaf", version, date)
             package("direct", version, date, dependency=True)
-        project = Path("consumer")
+        project = Path(".")
         directory = self.root / project
-        directory.mkdir()
+        subprocess.run(["git", "init", "--quiet", str(directory)], check=True)
+        (directory / ".gitignore").write_text("output/\n")
         (directory / "main.go").write_text('package main\nimport _ "fixture.test/direct"\nfunc main(){}\n')
         (directory / "go.mod").write_text(f"module fixture.test/consumer\ngo {pin}\nrequire fixture.test/direct v1.0.0\n")
         subprocess.run([go, "mod", "tidy"], cwd=directory, env=env, check=True)
+        output = directory / "output"
+        output.mkdir()
+        (output / "discard.go").write_text('package output\nimport _ "fixture.test/unavailable"\n')
         initial = (directory / "go.mod").read_bytes()
         dest = self.work / project
 
         def public_page(url, **_):
+            if not isinstance(url, str):
+                self.assertEqual(url.get_method(), "HEAD")
+                response = io.BytesIO()
+                response.headers = {}
+                return response
             self.assertTrue(url.startswith("https://index.golang.org/index?"))
             return io.BytesIO("\n".join(map(json.dumps, rows)).encode())
 
         with patch.dict(os.environ, GO=str(go)), patch.object(updater, "go_environment", return_value=env), \
                 patch.object(updater, "urlopen", side_effect=public_page):
-            shutil.copytree(directory, dest)
+            shutil.copytree(directory, dest, dirs_exist_ok=True)
             updater.update_go(self.root, project, self.work, CUTOFF)
             selected = (dest / "go.mod").read_text()
             for dep in ("leaf", "direct"):
@@ -110,6 +119,26 @@ class ModuleUpdates(unittest.TestCase):
             rows.clear()
             with self.assertRaisesRegex(updater.Held, "public index"):
                 updater.update_go(self.root, project, self.work, CUTOFF)
+
+    def test_go_proxy_cache_date_locates_only_the_exact_index_record(self):
+        name, version = "fixture.test/Upper", "v1.2.0"
+        for path, ver, date in ((name, version, OLD), (name, version, YOUNG),
+                                (name.lower(), version, OLD), (name, "v1.2.1", OLD)):
+            with self.subTest(path=path, version=ver, date=date):
+                head = io.BytesIO()
+                head.headers = {"Last-Modified": "Mon, 02 Nov 2026 10:00:00 GMT"}
+                row = {"Path": path, "Version": ver, "Timestamp": date}
+                responses = [io.BytesIO(), head, io.BytesIO(json.dumps(row).encode())]
+                with patch.object(updater, "urlopen", side_effect=responses) as reads:
+                    if (name, version) == (path, ver):
+                        self.assertEqual(updater.go_publication(name, version, OLD), datetime.fromisoformat(date))
+                    else:
+                        with self.assertRaises(updater.Held):
+                            updater.go_publication(name, version, OLD)
+                request = reads.call_args_list[1].args[0]
+                self.assertEqual(request.method, "HEAD")
+                self.assertEqual(request.full_url, "https://proxy.golang.org/fixture.test/!upper/@v/v1.2.0.mod")
+                self.assertIn("2026-11-02T09%3A59%3A59", reads.call_args_list[2].args[0])
 
     def test_cargo_updates_aged_direct_and_transitive_crates_and_preserves_a_younger_pin(self):
         settings, pinned = self.rust_tools()

@@ -271,7 +271,7 @@ The fixture explicitly opens the returned authorization URL in its browser. The 
 
 ### Offline native MCP runners
 
-The runtime selection also runs `runners.mjs` serially. Install uvx 0.13.7 explicitly before test installation; its absolute executable and hash join the tool stamp. Docker must already be available on the local `/var/run/docker.sock`. The fixture selects that socket explicitly, uses isolated Docker/uvx configuration and never contacts a remote Docker context.
+The runtime selection also runs `runners.mjs` serially. Install uvx 0.13.9 explicitly before test installation; its absolute executable and hash join the tool stamp. Docker must already be available on the local `/var/run/docker.sock`. The fixture selects that socket explicitly, uses isolated Docker/uvx configuration and never contacts a remote Docker context.
 
 An owned dependency-free Python wheel runs through the actual uvx binary with offline/no-index flags and a local wheel directory. A fixture launcher supplies only those offline flags; it does not emulate MCP. An owned Go echo server becomes a local non-root scratch image. A loopback registry supplies its digest-addressed bytes to Docker. No public resource package/image, model subscription or external publication participates. Existing desktop checks retain the separate offline npm/npx runner.
 

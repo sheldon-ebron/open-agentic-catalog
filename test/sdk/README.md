@@ -31,7 +31,7 @@ The fixture also authors two dependencies on its Plugin Listing. One names the r
 For all four SDKs, install their prerequisites below, then run each target separately:
 
 ```sh
-make sdk-tools-install UV=/path/to/uv-0.13.7
+make sdk-tools-install UV=/path/to/uv-0.13.9
 make sdk-generate
 make sdk-check
 make sdk-package
@@ -108,10 +108,10 @@ Neither these commands nor consumer builds publish packages, create tags or chan
 
 ## Python SDK
 
-The independent [Python package](../../sdk/python/README.md) owns its `pyproject.toml`, typed sources and Apache license. Python 3.12-3.14 is supported. Maintainers also need Java 21, OpenSSL, the repository Go toolchain and pinned uv 0.13.7. Go compiles the reused composed Catalog fixture; it is not a Python SDK runtime dependency.
+The independent [Python package](../../sdk/python/README.md) owns its `pyproject.toml`, typed sources and Apache license. Python 3.12-3.14 is supported. Maintainers also need Java 21, OpenSSL, the repository Go toolchain and pinned uv 0.13.9. Go compiles the reused composed Catalog fixture; it is not a Python SDK runtime dependency.
 
 ```sh
-make sdk-tools-install SDK_LANGUAGE=python UV=/path/to/uv-0.13.7
+make sdk-tools-install SDK_LANGUAGE=python UV=/path/to/uv-0.13.9
 make sdk-generate SDK_LANGUAGE=python
 make sdk-check SDK_LANGUAGE=python
 make sdk-package SDK_LANGUAGE=python

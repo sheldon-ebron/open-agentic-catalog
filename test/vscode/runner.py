@@ -124,8 +124,8 @@ def install():
     install_remote()
     install_a2a_sample()
     uvx = Path(shutil.which("uvx") or "")
-    if not uvx.is_file() or run([uvx, "--version"], capture=True).split()[:2] != ["uvx", "0.13.7"]:
-        raise RuntimeError("Install uvx 0.13.7 explicitly for offline native MCP qualification")
+    if not uvx.is_file() or run([uvx, "--version"], capture=True).split()[:2] != ["uvx", "0.13.9"]:
+        raise RuntimeError("Install uvx 0.13.9 explicitly for offline native MCP qualification")
     if before != inputs():
         raise RuntimeError("Extension inputs changed during installation; review and reinstall")
     core.write_json(marker, {"uvx": str(uvx.resolve()), "uvx_hash": sdk.digest(uvx), "oras": str(oras), "oras_hash": sdk.digest(oras), "inputs": before, "host": str(host), "host_hash": sdk.digest(host), "tool_hashes": tool_hashes(host), "node_hash": sdk.digest(Path(stamp["node"]))})

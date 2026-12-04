@@ -1,6 +1,7 @@
 """Update Go module files and Cargo locks with their pinned command-line tools."""
 
 from datetime import datetime, timedelta
+from email.utils import parsedate_to_datetime
 from functools import lru_cache
 import hashlib
 import json
@@ -11,9 +12,11 @@ import shutil
 import subprocess
 import tarfile
 import tomllib
-from urllib.parse import urlencode
-from urllib.request import urlopen
+from urllib.error import HTTPError
+from urllib.parse import quote, urlencode
+from urllib.request import Request, urlopen
 
+from go_module_source import stage
 from update_common import Held
 
 
@@ -35,10 +38,8 @@ def stable(version):
     return tuple(map(int, match.groups())) if match else ()
 
 
-def go_publication(name, version, commit_time):
-    # Go proxy .info dates commits. The public index dates actual availability.
-    since = datetime.fromisoformat(commit_time) - timedelta(seconds=1)
-    for _ in range(2):
+def find_go_publication(name, version, since, pages):
+    for _ in range(pages):
         query = urlencode({"since": since.isoformat(), "limit": 2000})
         with urlopen("https://index.golang.org/index?" + query, timeout=15) as response:
             page = [json.loads(line) for line in response]
@@ -48,6 +49,36 @@ def go_publication(name, version, commit_time):
         if len(page) < 2000:
             break
         since = datetime.fromisoformat(page[-1]["Timestamp"])
+    return None
+
+
+def go_publication(name, version, commit_time):
+    # The .info timestamp dates the commit. A release may be tagged much later.
+    second = timedelta(seconds=1)
+    found = find_go_publication(name, version, datetime.fromisoformat(commit_time) - second, 2)
+    if found:
+        return found
+
+    # Use the proxy's cache date only to locate another index page. Admission
+    # still requires the timestamp on the exact module/version index record.
+    path = re.sub(r"[A-Z]", lambda m: "!" + m[0].lower(), f"{name}/@v/{version}.mod")
+    request = Request("https://proxy.golang.org/" + quote(path, safe="/!@"), method="HEAD")
+    try:
+        with urlopen(request, timeout=15) as response:
+            hint = response.headers.get("Last-Modified")
+    except HTTPError as error:
+        if error.code not in (404, 405, 410, 501):
+            raise
+        hint = None
+    if hint:
+        try:
+            cached = parsedate_to_datetime(hint)
+        except ValueError:
+            cached = None
+        if cached and cached.tzinfo:
+            found = find_go_publication(name, version, cached - second, 1)
+            if found:
+                return found
     raise Held(f"{name}@{version}: publication date absent from the bounded public index lookup")
 
 
@@ -117,6 +148,11 @@ def update_go(root, project, work, cutoff):
                 break
     if not candidates:
         return
+    if project == Path("."):
+        # Tidy traverses the main module, including any ignored build outputs
+        # under it. Use the same source selection as make module-check.
+        directory = work / ".go-source"
+        stage(root, directory)
     command("get", alt, *candidates)
     command("mod", "tidy", alt)
     after = build_list()

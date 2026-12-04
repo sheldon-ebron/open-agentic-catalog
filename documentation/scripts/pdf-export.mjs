@@ -12,7 +12,6 @@ import { pageInventory, chapter, printChapter, styleInputs, assemble } from './p
 const sha = bytes => createHash('sha256').update(bytes).digest('hex');
 export const browserDirectory = path.join(root, '.tools/documentation-pdf');
 export const defaults = {timeoutMs: 900000, renderTimeoutMs: 600000};
-const browserVersion = '1.64.1';
 const mime = {'.css':'text/css', '.svg':'image/svg+xml', '.png':'image/png', '.jpg':'image/jpeg', '.jpeg':'image/jpeg', '.webp':'image/webp', '.woff':'font/woff', '.woff2':'font/woff2', '.ttf':'font/ttf', '.otf':'font/otf'};
 
 export function readBuild(directory, lockBytes) {
@@ -163,7 +162,10 @@ export async function exportManual({input = path.join(project, 'dist'), output =
     process.env.PLAYWRIGHT_BROWSERS_PATH = browserPath;
     const installed = JSON.parse(fs.readFileSync(path.join(project, 'node_modules/playwright/package.json'), 'utf8'));
     const core = JSON.parse(fs.readFileSync(path.join(project, 'node_modules/playwright-core/package.json'), 'utf8'));
-    if (installed.version !== browserVersion || core.version !== browserVersion) throw new Error('Install the pinned documentation Playwright packages');
+    const packages = JSON.parse(lockBytes).packages;
+    if (installed.version !== packages['node_modules/playwright'].version ||
+        core.version !== packages['node_modules/playwright-core'].version ||
+        installed.version !== core.version) throw new Error('Install the pinned documentation Playwright packages');
     const {chromium} = await import('playwright');
     interrupted();
     // Keep acquisition explicit. LaunchServer provides a public owned-process handle.
