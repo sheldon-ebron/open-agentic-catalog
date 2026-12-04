@@ -17,7 +17,7 @@ ROOT = Path(__file__).resolve().parents[2]
 
 class TrivyProcessTests(unittest.TestCase):
     @unittest.skipUnless(os.environ.get("CATALOG_TEST_TRIVY"), "select pinned CATALOG_TEST_TRIVY for source policy checks")
-    def test_source_policy_matches_only_reviewed_advisory_path_and_version(self):
+    def test_source_policy_reports_previously_accepted_scanner_findings(self):
         tool = os.environ["CATALOG_TEST_TRIVY"]
         env = trivy.environment()
         trivy.qualify([tool], env=env)
@@ -26,8 +26,8 @@ class TrivyProcessTests(unittest.TestCase):
         advisories = ["CVE-2026-114612", "GHSA-g5ff-637f-6q2m"]
         # Reapply the real scanner's policy to controlled reports, even after an advisory database changes.
         cases = [
-            (lock, "1.93.2", advisories, advisories),
-            (lock, "1.93.2", [*advisories, "CVE-2099-12345"], advisories),
+            (lock, "1.93.2", advisories, []),
+            (lock, "1.93.2", [*advisories, "CVE-2099-12345"], []),
             ("other/requirements.txt", "1.93.2", advisories, []),
             (lock, "1.93.3", advisories, []),
         ]

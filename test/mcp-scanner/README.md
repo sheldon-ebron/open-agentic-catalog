@@ -88,17 +88,17 @@ The isolated campaign units run through the scanner's existing unit selection. O
 
 ## Pins and lock maintenance
 
-[pins.json](pins.json) fixes scanner 4.8.7, source revision, bundled-rule digest and the Python image digest. [requirements.in](requirements.in) names direct requirements. [constraints.txt](constraints.txt) retains previously approved exact security exceptions. [requirements.txt](requirements.txt) pins the complete wheel closure and hashes.
+[pins.json](pins.json) fixes scanner 4.8.8, source revision, bundled-rule digest and the Python image digest. [requirements.in](requirements.in) names direct requirements. [constraints.txt](constraints.txt) retains previously approved exact security exceptions. [requirements.txt](requirements.txt) pins the complete wheel closure and hashes.
 
-The installer enforces the ordinary 14-day release-age policy. Set `scannerAgeExceptionApproved` only for an explicitly reviewed exception to the selected release. Age admission does not clear the dependency findings. The current published wheel requires exactly LiteLLM 1.93.2; a relaxed requirement on upstream main is not a replacement for released package metadata.
+The installer enforces the ordinary 14-day release-age policy. Set `scannerAgeExceptionApproved` only for an explicitly reviewed exception to the selected release. The maintainer approved early adoption of the 4.8.8 PyPI wheel (SHA-256 `447fea3edcba17d88fb58a237d7cf0e2dc5e818febf03385e620268f0e6f40fb`) to resolve two High advisories. This approval applies only to that release. Reset the flag when selecting another release.
 
 Use the repository-pinned uv 0.13.9 to regenerate the lock. The command in its header records the fixed cutoff and package-specific exceptions. Start from the repository root. Do not inherit registry credentials or user uv configuration. Review every changed version, wheel hash, release timestamp and dependency requirement before reinstalling.
 
-The base image and pip 26.3 reuse earlier approved exact security exceptions. The lock also reuses certifi 2026.10.23 and filelock 4.2.4. The constraint file preserves earlier approvals for Pillow and setuptools if a future resolution needs them. Constraints do not add absent packages.
+The base image and pip 26.3 reuse earlier approved exact security exceptions. The lock also reuses certifi 2026.10.23 and filelock 4.2.9. The constraint file preserves earlier approvals for Pillow and setuptools if a future resolution needs them. Constraints do not add absent packages.
 
 The rules hash covers a sorted array of filenames and SHA-256 file hashes. Its JSON encoding uses sorted keys, ASCII escapes and compact separators. Setup checks the wheel's actual rules against this independent source-derived pin. Runtime binds each report to the installed rules and image.
 
-The full package includes unused provider and proxy dependencies. The registry review identifies two LiteLLM 1.93.2 proxy advisories: [privilege escalation](https://github.com/advisories/GHSA-7hp6-4w63-5g45) and [credential-file disclosure](https://github.com/advisories/GHSA-g5ff-637f-6q2m). Their vulnerable HTTP proxy endpoints are not started by this example. The scanner runs with no network, provider credentials or developer mounts. This is scoped offline use, not a clean dependency-advisory result. The upstream exact LiteLLM requirement is preserved without an incompatible override.
+The scanner imports LiteLLM at startup, including for YARA-only scans. Scanner 4.8.8 permits the locked LiteLLM 1.103.10, which fixes the [proxy privilege escalation](https://github.com/advisories/GHSA-7hp6-4w63-5g45) and [credential-file disclosure](https://github.com/advisories/GHSA-g5ff-637f-6q2m). The example runs YARA offline without starting the proxy or passing provider credentials. Scan the complete image separately for operating-system and bundled package findings.
 
 Keep [upstream notices](../../examples/mcp-scanner/NOTICE.md) with the example and installed distributions. The complete image has additional licenses; do not ship it as an Apache-only dependency bundle.
 
