@@ -28,12 +28,20 @@
     "httpBytes": 1000000
   },
   "hostPublished": "2026-11-02T11:05:31Z",
-  "runtimeManifestDigest": "b88582aadb33d9a622a997d2d2ce2e8cf33faad5022cde3bbb51d867adf36596",
-  "runtimeLockDigest": "87333b21b3582dad5103a88ae5f22423bd9374f2ebba341e753416df916a149b",
+  "runtimeManifestDigest": "77fb22e9c78d6bed795cc92664aff4c4c011747b5e42429cd0a5f633d3467e29",
+  "runtimeLockDigest": "2de221c32f9be515c52d09195f8d5942e41a784b37a378e18a2103e113cc6216",
   "packagePaths": 124,
   "packageVersions": 123,
   "dispatcherVersion": "8.12.3",
-  "ageExceptions": [],
+  "ageExceptions": [
+    {
+      "name": "cross-spawn",
+      "version": "7.1.0",
+      "published": "2026-11-28T18:48:48.179Z",
+      "integrity": "sha512-/PHUIV1x/hZLpJN8KmyV2aYkT8pll4RjQ59TmhwkL/9B4HdOtlBQ2pos6iB2cfVRzpGHk3HXlRa8sdVYrPjIYw==",
+      "reason": "CVE-2026-137198 and CVE-2026-137199; exact archive reviewed and approved on 2026-12-04."
+    }
+  ],
   "releaseDates": {
     "@anthropic-ai/sdk@0.129.0": "2026-09-28T18:10:46.497Z",
     "@aws-sdk/client-bedrock-runtime@3.1127.0": "2026-09-04T18:50:07.870Z",
@@ -96,7 +104,7 @@
     "brace-expansion@5.0.12": "2026-09-14T21:59:00.288Z",
     "buffer-equal-constant-time@1.0.1": "2013-12-16T20:12:17.799Z",
     "chalk@6.0.0": "2026-07-26T14:51:07.269Z",
-    "cross-spawn@7.0.6": "2024-11-18T13:59:52.129Z",
+    "cross-spawn@7.1.0": "2026-11-28T18:48:48.179Z",
     "data-uri-to-buffer@4.0.1": "2023-01-13T00:47:12.963Z",
     "debug@4.4.3": "2025-09-13T17:25:19.732Z",
     "diff@8.0.4": "2026-03-23T11:24:30.551Z",
