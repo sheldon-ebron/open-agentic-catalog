@@ -15,6 +15,7 @@ import tarfile
 import tempfile
 import threading
 import unittest
+from unittest.mock import patch
 
 ROOT = Path(__file__).resolve().parents[2]
 sys.path.insert(0, str(ROOT / "scripts"))
@@ -194,3 +195,26 @@ class NpmUpdateTests(unittest.TestCase):
         (source / archive).write_bytes(b"substitute")
         with self.assertRaisesRegex(ValueError, "existing first-party archive differs"):
             update_npm.update(source, project, stage, self.cutoff, registry=self.origin)
+
+    def test_pi_retires_override_only_when_new_host_supplies_fixed_package(self):
+        day = "2026-07-01T00:00:00Z"
+        self.publish("client", "1.0.0", day, {"minimatch": "1.0.0"})
+        self.publish("minimatch", "1.0.0", day)
+        self.publish("minimatch", "1.0.1", day)
+        override = {"client@1.0.0": {"minimatch": "1.0.1"}}
+        self.initial(overrides=override)
+        original = self.manifest.read_bytes(), self.lock.read_bytes()
+        with patch.object(update_npm, "PI", self.project), patch.object(update_npm, "PI_HOST", "client"):
+            self.update()
+            self.assertEqual((self.manifest.read_bytes(), self.lock.read_bytes()), original)
+            self.publish("client", "1.1.0", day, {"minimatch": "1.0.0"})
+            with self.assertRaisesRegex(update_npm.Held, "client@1.1.0 selects minimatch@1.0.0"):
+                self.update()
+            self.manifest.write_bytes(original[0])
+            self.lock.write_bytes(original[1])
+            self.publish("client", "1.2.0", day, {"minimatch": "1.0.1"})
+            self.update()
+        manifest = json.loads(self.manifest.read_bytes())
+        self.assertNotIn("overrides", manifest)
+        self.assertEqual(manifest["dependencies"]["client"], "1.2.0")
+        self.assertEqual(json.loads(self.lock.read_bytes())["packages"]["node_modules/minimatch"]["version"], "1.0.1")

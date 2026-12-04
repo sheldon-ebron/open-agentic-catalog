@@ -47,6 +47,30 @@ class UpdateCommandTests(unittest.TestCase):
             status = update.main()
         return status, out.getvalue()
 
+    def test_all_selects_both_npm_peers_and_writes_their_records_with_the_lock(self):
+        for project, record in update.PEER_RECORDS.items():
+            (self.root / project).mkdir(parents=True)
+            for path in (project / "package.json", project / "package-lock.json", record):
+                (self.root / path).write_text("{}\n")
+        (self.root / update.MCP / "Everything-LICENSE").write_text("fixture license")
+        self.git("add", ".")
+        self.commit()
+
+        def resolve(_root, work, project, family, _cutoff):
+            if project in update.PEER_RECORDS:
+                self.assertEqual(family, "npm")
+                record = work / update.PEER_RECORDS[project]
+                self.assertEqual(record.read_text(), "{}\n")
+                record.write_text('{"source": "fixture"}\n')
+                (work / project / "package-lock.json").write_text('{"updated": true}\n')
+
+        status, out = self.command("all", "14", resolve)
+        self.assertEqual(status, 0)
+        for project, record in update.PEER_RECORDS.items():
+            self.assertIn(f"npm {project}: changed", out)
+            self.assertEqual((self.root / record).read_text(), '{"source": "fixture"}\n')
+            self.assertEqual((self.root / project / "package-lock.json").read_text(), '{"updated": true}\n')
+
     def test_bad_selectors_and_age_fail_before_writing(self):
         for project, days in [("all", "13"), ("ui", "2"), ("docs", "7.5"), ("missing", "14"), ("", "7")]:
             with self.subTest(project=project, days=days), self.assertRaises(SystemExit) as result:

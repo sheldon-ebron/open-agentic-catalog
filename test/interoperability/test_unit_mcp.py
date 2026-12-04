@@ -150,7 +150,8 @@ class Tools(unittest.TestCase):
 
     def test_absent_registry_revision_requires_a_separate_reviewed_source_pin(self):
         package = "@modelcontextprotocol/inspector@2.14.0"
-        expected = tools.validate_lock()[package]
+        expected = {"version": "2.14.0", "gitHead": None, "sourceRevision": "4d3464cb3a6dde609d7b5ac24c440b947eb40f23",
+                    "dist.integrity": "sha512-test", "dist.tarball": "https://registry.npmjs.org/fixture.tgz"}
         self.assertIsNone(expected["gitHead"])
         self.assertEqual(tools.source_revision(package, expected), "4d3464cb3a6dde609d7b5ac24c440b947eb40f23")
         metadata = registry_metadata(package, expected)

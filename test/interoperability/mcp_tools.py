@@ -153,7 +153,7 @@ def install():
         manifest = json.loads(base64.b64decode(source["content"]))
         if manifest.get("name") != name or manifest.get("version") != expected["version"]:
             raise RuntimeError("upstream source/package version mismatch")
-    revision = pins["@modelcontextprotocol/server-everything@2026.8.31"]["gitHead"]
+    revision = next(source_revision(key, pin) for key, pin in pins.items() if key.rsplit("@", 1)[0] == "@modelcontextprotocol/server-everything")
     evidence = json.loads(run(["gh", "api", f"repos/modelcontextprotocol/servers/contents/LICENSE?ref={revision}"], limit=128*1024).stdout)
     if base64.b64decode(evidence["content"]) != (INPUTS / "Everything-LICENSE").read_bytes():
         raise RuntimeError("Everything source license mismatch")

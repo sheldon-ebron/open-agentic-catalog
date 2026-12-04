@@ -12,6 +12,7 @@ import sys
 import tempfile
 
 from update_common import Held
+from update_peers import MCP, PEER_RECORDS, refresh_peer
 
 
 ROOT = Path(__file__).resolve().parents[1]
@@ -22,8 +23,6 @@ MANUAL = {
     "test/ci/uv": "update the uv bootstrap pin and platform wheel hashes together",
     "test/apigenerated": "refresh the selected Linux wheels with the API tool procedure",
     "test/clientcompat/go": "regenerate the compatibility client with its pinned generator",
-    "test/interoperability/mcp": "update the pinned Inspector and Everything source and npm provenance together",
-    "test/interoperability/pi-ard/runtime": "review Pi's upstream revisions and npm pins together",
 }
 CARGO_PINS = Path("test/sdk/rust/tools.json")
 CI_PINS = Path("test/ci/pins.json")
@@ -52,6 +51,8 @@ def projects(tracked):
             continue  # Empty traversal boundary for the npm project.
         family, names = FAMILIES[path.name]
         outputs = [path.parent / name for name in names]
+        if family == "npm" and path.parent in PEER_RECORDS:
+            outputs.append(PEER_RECORDS[path.parent])
         if family == "rust":
             outputs.append(CARGO_PINS)
         if path == Path("test/ci/markdown/package-lock.json"):
@@ -79,7 +80,9 @@ def resolve(root, work, project, family, cutoff):
         from update_modules import update_go as update
     else:
         from update_modules import update_rust as update
-    update(root, project, work, cutoff)
+    dates = update(root, project, work, cutoff)
+    if project in PEER_RECORDS and dates is not None:
+        refresh_peer(work, project, dates)
     if project == Path("test/ci/markdown"):
         pins = work / CI_PINS
         document = json.loads(pins.read_bytes())
@@ -177,6 +180,8 @@ def main():
                 # A few manifests refer to the first-party SDK via a relative path.
                 if family == "python" and (project / "uv.lock") in inputs and project.parts:
                     inputs |= {Path("sdk/python/pyproject.toml")} & tracked
+                if project == MCP:
+                    inputs.add(MCP / "Everything-LICENSE")
                 if family == "rust" and project != CARGO_PINS.parent:
                     inputs |= {Path("sdk/rust/Cargo.toml")} & tracked
                 if project / "constraints.txt" in tracked:

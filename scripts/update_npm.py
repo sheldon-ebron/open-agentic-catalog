@@ -13,6 +13,7 @@ import subprocess
 import sys
 
 from update_common import Held
+from update_peers import PI, PI_HOST
 
 REGISTRY = "https://registry.npmjs.org/"
 FIELDS = ("dependencies", "devDependencies", "optionalDependencies")
@@ -104,6 +105,15 @@ def update(root: Path, project: Path, work: Path, cutoff: datetime, *, registry=
     flags = ["--package-lock-only", "--ignore-scripts", "--no-audit", "--prefer-online", "--engine-strict", "--strict-peer-deps",
              "--allow-git=none", "--allow-remote=none", "--allow-directory=none", "--allow-file=root",
              "--before", cutoff.isoformat()]
+    # Probe the normal upstream graph before carrying a version-specific override forward.
+    pi_host = original.get("dependencies", {}).get(PI_HOST)
+    override_key = f"{PI_HOST}@{pi_host}"
+    workaround = candidate.get("overrides", {}).get(override_key) if project == PI else None
+    if workaround:
+        if set(workaround) != {"minimatch"} or not STABLE.fullmatch(workaround["minimatch"]):
+            raise Held(f"{override_key}: review the changed override")
+        del candidate["overrides"][override_key]
+
     manifest.write_text(json.dumps(candidate, indent=2, ensure_ascii=False) + "\n")
     try:
         run("update", "--save", "--json", *flags, stderr=subprocess.PIPE)
@@ -128,7 +138,27 @@ def update(root: Path, project: Path, work: Path, cutoff: datetime, *, registry=
                     raise Held(f"{name}@{prior[1]}: retaining reviewed pin newer than the cutoff") from exc
         print(exc.stderr, file=sys.stderr, end="")
         raise
-    after = package_ids(json.loads(lockfile.read_bytes())["packages"])
+    packages = json.loads(lockfile.read_bytes())["packages"]
+    if workaround:
+        host = packages[f"node_modules/{PI_HOST}"]
+        if host["version"] == pi_host:
+            candidate["dependencies"][PI_HOST] = pi_host
+            candidate["overrides"][override_key] = workaround
+            manifest.write_text(json.dumps(candidate, indent=2) + "\n")
+            lockfile.write_bytes(raw_lock)
+            run("update", "--save", "--json", *flags)
+            packages = json.loads(lockfile.read_bytes())["packages"]
+        else:
+            nested = f"node_modules/{PI_HOST}/node_modules/minimatch"
+            selected = packages.get(nested, packages.get("node_modules/minimatch", {})).get("version", "")
+            if "minimatch" in host.get("dependencies", {}) and (
+                not STABLE.fullmatch(selected) or tuple(map(int, selected.split("."))) < tuple(map(int, workaround["minimatch"].split(".")))
+            ):
+                raise Held(f"{PI_HOST}@{host['version']} selects minimatch@{selected}; review the existing {workaround['minimatch']} fix")
+            del original["overrides"][override_key]
+            if not original["overrides"]:
+                del original["overrides"]
+    after = package_ids(packages)
     if before == after:
         manifest.write_bytes(raw_manifest)
         lockfile.write_bytes(raw_lock)
@@ -136,6 +166,7 @@ def update(root: Path, project: Path, work: Path, cutoff: datetime, *, registry=
 
     known = {(name, version): (source, digest) for name, version, source, digest in before.values()}
     additions = set(after.values()) - set(before.values())
+    dates = {}
     for name, version, source, digest in sorted(additions):
         if not STABLE.fullmatch(version) or not source.startswith(registry) or not digest.startswith("sha512-"):
             raise Held(f"{name}@{version}: new prerelease or nonstandard registry artifact needs manual review")
@@ -145,6 +176,8 @@ def update(root: Path, project: Path, work: Path, cutoff: datetime, *, registry=
         stamp = published_at(name, version, source, digest)
         if not stamp or stamp.tzinfo is None or stamp > cutoff:
             raise Held(f"{name}@{version}: missing or too recent registry publication time")
+
+        dates[f"{name}@{version}"] = stamp.isoformat().replace("+00:00", "Z")
 
     for location in before.keys() & after.keys():
         name, prior, *_ = before[location]
@@ -160,3 +193,4 @@ def update(root: Path, project: Path, work: Path, cutoff: datetime, *, registry=
     run("install", "--offline", *flags)
     if package_ids(json.loads(lockfile.read_bytes())["packages"]) != after:
         raise ValueError("npm changed the selected graph while saving exact requirements")
+    return dates
