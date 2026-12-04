@@ -726,14 +726,14 @@
     "@types/node": "22.20.5",
     "@types/vscode": "1.138.0",
     "@vscode/test-electron": "3.1.0",
-    "@vscode/vsce": "4.1.0",
+    "@vscode/vsce": "4.1.1",
     "esbuild": "0.28.2",
-    "eslint": "10.14.0",
+    "eslint": "10.15.0",
     "globals": "17.14.0",
-    "prettier": "3.9.10",
+    "prettier": "3.10.1",
     "typescript": "6.0.3",
-    "typescript-eslint": "8.72.1",
-    "ws": "8.22.2"
+    "typescript-eslint": "8.73.0",
+    "ws": "8.23.0"
   },
   "overrides": {
     "js-yaml": "4.3.2"

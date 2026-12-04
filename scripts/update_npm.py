@@ -10,6 +10,7 @@ from pathlib import Path
 import platform
 import re
 import subprocess
+import sys
 
 from update_common import Held
 
@@ -70,7 +71,14 @@ def update(root: Path, project: Path, work: Path, cutoff: datetime, *, registry=
                 dest.write_bytes(content)
             elif (STABLE.fullmatch(spec) and name not in original.get("overrides", {})
                   and (original.get("private") or field == "devDependencies")):
-                candidate[field][name] = "^" + spec
+                wanted = "^" + spec
+                if name == "@types/vscode" and "vscode" in original.get("engines", {}):
+                    # VSCE checks the major and minor against the oldest supported editor.
+                    engine = original["engines"]["vscode"].removeprefix("^")
+                    if not STABLE.fullmatch(engine):
+                        continue
+                    wanted = f"{spec} - {engine.rsplit('.', 1)[0]}"
+                candidate[field][name] = wanted
                 exact.append((field, name))
 
     npm = npm_command(root, project, original.get("packageManager"))
@@ -79,14 +87,47 @@ def update(root: Path, project: Path, work: Path, cutoff: datetime, *, registry=
                NPM_CONFIG_REGISTRY=registry, NPM_CONFIG_IGNORE_SCRIPTS="true", NPM_CONFIG_FUND="false",
                NPM_CONFIG_AUDIT="false", NPM_CONFIG_UPDATE_NOTIFIER="false", NPM_CONFIG_FETCH_RETRIES="1")
 
-    def run(*args):
-        return subprocess.check_output([*npm, *args], cwd=directory, env=env, text=True, timeout=300)
+    def run(*args, stderr=None):
+        return subprocess.check_output([*npm, *args], cwd=directory, env=env, text=True, timeout=300, stderr=stderr)
+
+    def published_at(name, version, source, digest):
+        info = json.loads(run("view", "--json", f"{name}@{version}", "time", "dist"))
+        if isinstance(info, list) and len(info) == 1:
+            info = info[0]
+        if not isinstance(info, dict):
+            raise ValueError(f"{name}@{version}: unexpected registry response")
+        if (info["dist"].get("tarball"), info["dist"].get("integrity")) != (source, digest):
+            raise ValueError(f"{name}@{version}: lock differs from registry artifact")
+        published = info.get("time", {}).get(version)
+        return datetime.fromisoformat(published) if isinstance(published, str) else None
 
     flags = ["--package-lock-only", "--ignore-scripts", "--no-audit", "--prefer-online", "--engine-strict", "--strict-peer-deps",
              "--allow-git=none", "--allow-remote=none", "--allow-directory=none", "--allow-file=root",
              "--before", cutoff.isoformat()]
     manifest.write_text(json.dumps(candidate, indent=2, ensure_ascii=False) + "\n")
-    run("update", "--save", *flags)
+    try:
+        run("update", "--save", "--json", *flags, stderr=subprocess.PIPE)
+    except subprocess.CalledProcessError as exc:
+        # A reviewed exact pin can be newer than a later run's cutoff.
+        # Only classify ETARGET as a hold when the registry confirms that exact lock.
+        try:
+            response = json.loads(exc.output)
+        except ValueError:
+            response = {}
+        error = response.get("error", {}) if isinstance(response, dict) else {}
+        if isinstance(error, dict) and error.get("code") == "ETARGET":
+            for field, name in exact:
+                wanted = candidate[field][name]
+                prior = before.get(f"node_modules/{name}")
+                if not prior or prior[:2] != (name, original[field][name]):
+                    continue
+                if not error.get("summary", "").startswith(f"No matching version found for {name}@{wanted} with a date before "):
+                    continue
+                stamp = published_at(*prior)
+                if stamp and stamp.tzinfo and stamp > cutoff:
+                    raise Held(f"{name}@{prior[1]}: retaining reviewed pin newer than the cutoff") from exc
+        print(exc.stderr, file=sys.stderr, end="")
+        raise
     after = package_ids(json.loads(lockfile.read_bytes())["packages"])
     if before == after:
         manifest.write_bytes(raw_manifest)
@@ -101,17 +142,9 @@ def update(root: Path, project: Path, work: Path, cutoff: datetime, *, registry=
         if (name, version) in known:
             raise ValueError(f"{name}@{version}: previously locked artifact changed")
         # npm's --before accepts a release with a missing timestamp. Check only new lock identities.
-        info = json.loads(run("view", "--json", f"{name}@{version}", "time", "dist"))
-        if isinstance(info, list) and len(info) == 1:
-            info = info[0]
-        if not isinstance(info, dict):
-            raise ValueError(f"{name}@{version}: unexpected registry response")
-        published = info.get("time", {}).get(version)
-        stamp = datetime.fromisoformat(published) if isinstance(published, str) else None
+        stamp = published_at(name, version, source, digest)
         if not stamp or stamp.tzinfo is None or stamp > cutoff:
             raise Held(f"{name}@{version}: missing or too recent registry publication time")
-        if (info["dist"].get("tarball"), info["dist"].get("integrity")) != (source, digest):
-            raise ValueError(f"{name}@{version}: lock differs from registry artifact")
 
     for location in before.keys() & after.keys():
         name, prior, *_ = before[location]

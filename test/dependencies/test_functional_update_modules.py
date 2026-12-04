@@ -169,6 +169,7 @@ class ModuleUpdates(unittest.TestCase):
 
     def rust_tools(self):
         config = json.loads((ROOT / "test/sdk/rust/tools.json").read_text())
+        config["dependencyCutoff"] = OLD
         profile = config["rust"] + "-" + config["host"]
         pinned = ROOT / "test/sdk/.tools/rust/rustup/toolchains" / profile
         if not (pinned / "bin/cargo").is_file():

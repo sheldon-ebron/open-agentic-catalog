@@ -2,7 +2,7 @@
   "rust": "1.99.1",
   "msrv": "1.88.0",
   "host": "x86_64-unknown-linux-gnu",
-  "dependencyCutoff": "2026-11-09T12:11:09Z",
+  "dependencyCutoff": "2026-11-20T11:41:00Z",
   "securityFixes": [
     {
       "name": "pin-project-lite",
@@ -17,7 +17,9 @@
       "version": "2.5.9",
       "checksum": "f00cd2407bb42c0ef17be88d4cf020f5cceffd121665bac9b8b9493a369b3b1a",
       "released": "2026-11-20T23:03:07Z",
-      "advisories": ["RUSTSEC-2026-0592"],
+      "advisories": [
+        "RUSTSEC-2026-0592"
+      ],
       "reason": "Patched URL origin handling. Raise the SDK dependency floor so downstream resolution also requires the fix."
     },
     {
@@ -25,7 +27,9 @@
       "version": "1.2.3",
       "checksum": "afa489199eaffb1211795df1c6236ce1ad0d41a6fa45250add73e3b02420f06e",
       "released": "2026-11-20T23:02:49Z",
-      "advisories": ["RUSTSEC-2026-0592"],
+      "advisories": [
+        "RUSTSEC-2026-0592"
+      ],
       "reason": "Required companion dependency of url 2.5.9 for the URL origin fix."
     },
     {

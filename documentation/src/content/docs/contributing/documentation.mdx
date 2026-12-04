@@ -81,7 +81,7 @@ Export uses a private loopback asset server and an owned browser. Navigation has
 
 After each successful export, `make docs-pdf` keeps a separate JSON report beside the PDF. It records input and output hashes, chapter routes, tool versions, browser identity and cleanup. A report establishes successful rendering, not visual qualification. Inspect the PDF after changing print layout, content components or the renderer. PDF bytes can differ between runs and operating systems.
 
-The PDF includes the built manual's license and third-party notices. Playwright and its core package use Apache License 2.0. Browser binaries and installed fonts have separate terms. Keep their notices with any redistributed tools or fonts. Browser executables remain local tools; they do not enter the site or application images. The current export is qualified on Linux with the pinned headless browser. Font substitution can change pagination. Chromium creates structure tags for the bookmarks. These tags do not establish PDF accessibility compliance.
+The PDF includes the built manual's license and third-party notices. Playwright and its core package use Apache License 2.0. Browser binaries and installed fonts have separate terms. Keep their notices with any redistributed tools or fonts. Browser executables remain local tools; they do not enter the site or application images. Run the PDF export checks on Linux with the pinned headless browser after updating Playwright. Font substitution can change pagination. Chromium creates structure tags for the bookmarks. These tags do not establish PDF accessibility compliance.
 
 Ordinary site builds and checks do not install or launch this browser. Run `make test-docs-pdf` explicitly for real PDF regression tests. It also requires `pdftotext`, `pdfinfo` and `mutool`. Pure transformation tests run with the normal documentation units. Exports and reports remain ignored local artifacts. External publication remains maintainer-owned.
 
@@ -387,7 +387,7 @@ After navigation, theme, search or dependency changes, preview the built output 
 
 ## Dependencies and distributed assets
 
-ESLint 10.14.0, `@eslint/js` 10.0.1, globals 17.14.0 and typescript-eslint 8.72.1 are exact pinned MIT-licensed development dependencies. Their added lockfile entries declare MIT, Apache-2.0, BSD-2-Clause, BSD-3-Clause, ISC or BlueOak-1.0.0. They run during source verification.
+ESLint 10.15.0, `@eslint/js` 10.0.1, globals 17.14.0 and typescript-eslint 8.73.0 are exact pinned MIT-licensed development dependencies. Their added lockfile entries declare MIT, Apache-2.0, BSD-2-Clause, BSD-3-Clause, ISC or BlueOak-1.0.0. They run during source verification.
 
 The existing generated dependency inventory and notices include their installed license texts; source lint does not introduce a runtime dependency on the UI or API-validation project.
 
@@ -395,7 +395,7 @@ Astro diagnostics independently pin MIT-licensed `@astrojs/check` 0.9.12 and Apa
 
 Transitive formatter support is part of the language service; diagnostics do not run a formatter or introduce a formatting gate. These tools and their notices belong to the documentation project, not the service or product UI.
 
-Astro 7.4.7, Starlight 0.42.10 and starlight-openapi 0.27.0 are exact pinned MIT-licensed tools. `package-lock.json` fixes all direct and transitive dependency versions.
+Astro 7.4.13, Starlight 0.42.11 and starlight-openapi 0.27.1 are exact pinned MIT-licensed tools. `package-lock.json` fixes all direct and transitive dependency versions.
 
 A narrow `form-data` 4.0.6 override fixes the upstream snippet helper's vulnerable 4.0.5 dependency; review and remove that override when the upstream dependency is corrected. No request console is enabled.
 

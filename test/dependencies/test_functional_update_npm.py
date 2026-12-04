@@ -56,6 +56,7 @@ class NpmUpdateTests(unittest.TestCase):
 
     def publish(self, name, version, date, deps=None):
         path = self.registry / name
+        path.parent.mkdir(parents=True, exist_ok=True)
         doc = json.loads(path.read_bytes()) if path.exists() else {"name": name, "time": {}, "versions": {}}
         integrity = base64.b64encode(hashlib.sha512(f"{name}-{version}".encode()).digest()).decode()
         doc["versions"][version] = {
@@ -121,6 +122,23 @@ class NpmUpdateTests(unittest.TestCase):
         with self.assertRaisesRegex(update_npm.Held, "leaf: retaining 1.1.0"):
             self.update()
 
+    def test_existing_exact_pin_after_cutoff_holds_project(self):
+        self.publish("client", "1.0.0", "2026-07-01T00:00:00Z")
+        self.publish("client", "1.0.1", "2026-08-16T00:00:00Z")
+        self.initial(client="1.0.1")
+        old_lock = self.lock.read_bytes()
+        with self.assertRaisesRegex(update_npm.Held, r"client@1\.0\.1"):
+            self.update()
+        self.assertEqual(self.lock.read_bytes(), old_lock)
+
+    def test_unavailable_new_dependency_is_still_a_resolver_error(self):
+        self.publish("client", "1.0.0", "2026-07-01T00:00:00Z")
+        self.initial()
+        self.publish("leaf", "1.0.0", "2026-07-01T00:00:00Z")
+        self.publish("client", "1.1.0", "2026-08-01T00:00:00Z", {"leaf": "2.0.0"})
+        with self.assertRaises(subprocess.CalledProcessError):
+            self.update()
+
     def test_published_sdk_range_stays_intact(self):
         self.publish("client", "1.0.0", "2026-07-01T00:00:00Z")
         self.initial(client="~1.0.0", private=False)
@@ -129,6 +147,16 @@ class NpmUpdateTests(unittest.TestCase):
         self.update()
         self.assertEqual(json.loads(self.manifest.read_bytes())["dependencies"]["client"], "~1.0.0")
         self.assertEqual(json.loads(self.lock.read_bytes())["packages"]["node_modules/client"]["version"], "1.0.1")
+
+    def test_editor_types_stay_compatible_with_the_minimum_supported_host(self):
+        types = "@types/vscode"
+        self.publish("client", "1.0.0", "2026-07-01T00:00:00Z")
+        for version in ("1.138.0", "1.139.4", "1.146.0"):
+            self.publish(types, version, "2026-07-01T00:00:00Z")
+        self.initial(devDependencies={types: "1.138.0"}, engines={"vscode": "^1.139.1"})
+        self.update()
+        self.assertEqual(json.loads(self.manifest.read_bytes())["devDependencies"][types], "1.139.4")
+        self.assertEqual(json.loads(self.lock.read_bytes())["packages"]["node_modules/" + types]["version"], "1.139.4")
 
     def test_existing_sdk_archive_is_preserved_and_substitution_is_refused(self):
         source = self.work / "source"

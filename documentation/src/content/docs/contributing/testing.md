@@ -442,7 +442,7 @@ npm --prefix documentation run lint
 npm --prefix test/validation run lint
 ```
 
-Each project owns exact ESLint 10.14.0, `@eslint/js` 10.0.1 and globals 17.14.0 development pins and an independent lockfile. Both commands check maintained `.mjs` files, including configuration, tests and new files, using recommended correctness rules and Node ES-module globals. Undefined names, unused bindings and syntax errors fail.
+Each project owns exact ESLint 10.15.0, `@eslint/js` 10.0.1 and globals 17.14.0 development pins and an independent lockfile. Both commands check maintained `.mjs` files, including configuration, tests and new files, using recommended correctness rules and Node ES-module globals. Undefined names, unused bindings and syntax errors fail.
 
 Dependencies, generated output and tool artifacts are excluded. These commands do not format, write caches, permit inline rule overrides or install anything. Missing local tools fail.
 

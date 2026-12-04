@@ -1,7 +1,7 @@
 # Source SDK bounds and reviewed build/security pins. No workspace extras.
 agent-client-protocol>=0.12.1,<0.13.0
 # Approved security fix for signature and key validation.
-authlib==1.9.5
+authlib==1.9.10
 deprecation>=2.1.0
 fakeredis[lua]>=2.32.1
 fastmcp>=3.2.0,<4,==3.4.11
