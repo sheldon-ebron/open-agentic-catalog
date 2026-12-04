@@ -1,6 +1,175 @@
 //! Isolated codec checks for editable draft inputs and binary evidence.
 
 use super::*;
+use time::{
+    UtcOffset,
+    macros::{date, datetime},
+};
+
+#[test]
+fn audit_request_timestamps_preserve_utc_and_fractional_groups() {
+    for (input, wire, nanos) in [
+        ("2024-02-29T23:15:00Z", "2024-02-29T23:15:00Z", 0),
+        (
+            "2024-03-01T00:15:00.12+01:00",
+            "2024-02-29T23:15:00.120Z",
+            120_000_000,
+        ),
+        (
+            "2024-02-29T21:15:00.1234-02:00",
+            "2024-02-29T23:15:00.123400Z",
+            123_400_000,
+        ),
+        (
+            "2024-02-29T23:15:00.12345678Z",
+            "2024-02-29T23:15:00.123456780Z",
+            123_456_780,
+        ),
+    ] {
+        let request: AuditExportRequest = serde_json::from_value(json!({
+            "occurredFrom": input,
+            "occurredBefore": "2024-02-29T23:45:00Z",
+            "reason": "Inspect evidence"
+        }))
+        .unwrap();
+        assert_eq!(request.occurred_from.date(), date!(2024 - 02 - 29));
+        assert_eq!(request.occurred_from.offset(), UtcOffset::UTC);
+        assert_eq!(
+            (request.occurred_from.hour(), request.occurred_from.minute()),
+            (23, 15)
+        );
+        assert_eq!(request.occurred_from.nanosecond(), nanos);
+        assert_eq!(serde_json::to_value(request).unwrap()["occurredFrom"], wire);
+    }
+
+    let request = AuditExportRequest::builder(
+        datetime!(2024-02-29 23:45:00.1234 UTC),
+        datetime!(2024-03-01 00:15:00.12 +01:00),
+        "Compare reviewed receipts".into(),
+    )
+    .build();
+    assert_eq!(
+        serde_json::to_string(&request).unwrap(),
+        r#"{"occurredBefore":"2024-02-29T23:45:00.123400Z","occurredFrom":"2024-02-29T23:15:00.120Z","reason":"Compare reviewed receipts"}"#
+    );
+}
+
+#[test]
+fn optional_timestamp_and_date_keep_their_distinct_wire_shapes() {
+    let sunset = ReleaseTransition::builder("Planned deprecation".into())
+        .sunset_at(datetime!(2024-02-29 23:15:00.12 -02:00))
+        .build();
+    assert_eq!(
+        serde_json::to_value(sunset).unwrap(),
+        json!({
+            "reason": "Planned deprecation",
+            "sunsetAt": "2024-03-01T01:15:00.120Z"
+        })
+    );
+
+    for input in [
+        json!({"reason":"Planned deprecation"}),
+        json!({"reason":"Planned deprecation", "sunsetAt":null}),
+    ] {
+        let transition: ReleaseTransition = serde_json::from_value(input).unwrap();
+        assert!(transition.sunset_at.is_none());
+        assert_eq!(
+            serde_json::to_value(transition).unwrap(),
+            json!({"reason":"Planned deprecation"})
+        );
+    }
+    let transition: ReleaseTransition = serde_json::from_value(
+        json!({"reason":"Planned deprecation", "sunsetAt":"2024-03-01T00:15:00.12+01:00"}),
+    )
+    .unwrap();
+    let time = transition.sunset_at.unwrap();
+    assert_eq!(time.offset(), UtcOffset::UTC);
+    assert_eq!(time.date(), date!(2024 - 02 - 29));
+    assert_eq!(time.nanosecond(), 120_000_000);
+    assert_eq!(
+        serde_json::to_value(transition).unwrap()["sunsetAt"],
+        "2024-02-29T23:15:00.120Z"
+    );
+
+    let leap_day = json!({"date":"2024-02-29","partial":false});
+    let day: ReviewDay = serde_json::from_value(leap_day.clone()).unwrap();
+    assert_eq!(day.date, date!(2024 - 02 - 29));
+    assert_eq!(serde_json::to_value(day).unwrap(), leap_day);
+}
+
+#[test]
+fn invalid_catalog_dates_and_timestamps_return_codec_errors() {
+    let mut request = json!({"occurredBefore":"2024-03-01T01:00:00Z","reason":"Inspect evidence"});
+    assert!(serde_json::from_value::<AuditExportRequest>(request.clone()).is_err());
+    for invalid in [
+        json!(null),
+        json!(17),
+        json!("2023-02-29T00:00:00Z"),
+        json!("2024-02-29T00:00:00"),
+    ] {
+        request["occurredFrom"] = invalid;
+        assert!(serde_json::from_value::<AuditExportRequest>(request.clone()).is_err());
+    }
+    assert!(
+        serde_json::from_value::<ReleaseTransition>(
+            json!({"reason":"Inspect evidence","sunsetAt":"invalid"})
+        )
+        .is_err()
+    );
+    assert!(
+        serde_json::from_value::<ReviewDay>(json!({"date":"2023-02-29","partial":false})).is_err()
+    );
+
+    for out_of_range in [
+        datetime!(-9999-01-01 00:00 +01:00),
+        datetime!(0000-01-01 00:00 +01:00),
+        datetime!(9999-12-31 23:59:59 -01:00),
+    ] {
+        let transition = ReleaseTransition::builder("Inspect evidence".into())
+            .sunset_at(out_of_range)
+            .build();
+        assert!(serde_json::to_value(transition).is_err());
+    }
+}
+
+#[test]
+fn malformed_catalog_timestamps_are_not_rewritten_into_valid_commands() {
+    // Both strings are refused by the Catalog's time.Time JSON decoder.
+    // The dependency parser accepts an arbitrary separator and approximates leap seconds.
+    for malformed in ["2024-02-29X23:15:00Z", "2016-12-31T23:59:60Z"] {
+        let audit = serde_json::from_value::<AuditExportRequest>(json!({
+            "occurredFrom": malformed,
+            "occurredBefore": "2024-03-01T00:00:00Z",
+            "reason": "Inspect evidence"
+        }));
+        let transition = serde_json::from_value::<ReleaseTransition>(json!({
+            "reason": "Planned deprecation",
+            "sunsetAt": malformed
+        }));
+        assert!(
+            audit.is_err(),
+            "accepted invalid audit timestamp {malformed}"
+        );
+        assert!(
+            transition.is_err(),
+            "accepted invalid sunset timestamp {malformed}"
+        );
+    }
+
+    for input in [
+        "2016-12-31T23:59:59.999999999Z",
+        "2016-12-31t23:59:59.999999999z",
+        "2016-12-31 23:59:59.999999999Z",
+    ] {
+        let valid: ReleaseTransition =
+            serde_json::from_value(json!({"reason":"Planned deprecation","sunsetAt":input}))
+                .unwrap();
+        assert_eq!(
+            serde_json::to_value(valid).unwrap()["sunsetAt"],
+            "2016-12-31T23:59:59.999999999Z"
+        );
+    }
+}
 
 /// Draft modes retain authored strings, including unfinished editor content.
 #[test]

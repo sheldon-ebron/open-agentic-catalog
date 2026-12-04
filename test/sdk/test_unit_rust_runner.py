@@ -208,6 +208,37 @@ class RustRunnerUnits(unittest.TestCase):
         nonempty = 'let mut variant_input = value;\n if let Some(object) = variant_input.as_object_mut() { object.remove("field"); }'
         self.assertEqual(generation.types_source(nonempty, spec), nonempty)
 
+    def test_timestamp_repair_requires_each_field_codec_and_optional_default(self):
+        required = (
+            '    #[serde(rename = "observedAt", with = "time::serde::rfc3339")]\n'
+            "    pub observed_at: time::OffsetDateTime,\n"
+        )
+        optional = (
+            '    #[serde(skip_serializing_if = "Option::is_none", '
+            'with = "time::serde::rfc3339::option", default)]\n'
+            "    pub expires_at: Option<time::OffsetDateTime>,\n"
+        )
+        date = '    #[serde(with = "time_date_format")]\n    pub date: time::Date,\n'
+        self.assertEqual(
+            generation.timestamp_codecs(required + optional + date),
+            (required + optional).replace("time::serde::rfc3339", "crate::timestamp") + date,
+        )
+        for invalid in (
+            required.split("\n", 1)[1] + optional,
+            required.replace("rfc3339", "rfc3339::option") + optional,
+            required + optional.replace(", default", ""),
+        ):
+            with self.subTest(invalid=invalid), self.assertRaisesRegex(RuntimeError, "timestamp"):
+                generation.timestamp_codecs(invalid)
+
+    def test_time_features_must_satisfy_generator_output(self):
+        required = {"dependencies": {"time": {"features": ["macros", "serde"]}}}
+        generation.check_time_features(required, required)
+        with self.assertRaisesRegex(RuntimeError, "time features"):
+            generation.check_time_features(
+                required, {"dependencies": {"time": {"features": ["serde"]}}}
+            )
+
     def test_rustdoc_formats_types_and_urls_without_changing_code(self):
         source = (
             '/// Codec for Option<Vec<u8>> and Vec<u8>.\n'
