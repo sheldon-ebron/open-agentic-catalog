@@ -398,7 +398,7 @@ raise SystemExit(runner.scan(Path(sys.argv[3]),Path(sys.argv[4]),"test capture",
     def test_pending_scanner_exception_prevents_setup_before_downloads(self):
         clock = mock.Mock(wraps=runner.datetime)
         clock.now.return_value = runner.datetime(2026, 10, 28, tzinfo=runner.timezone.utc)
-        with mock.patch.object(runner, "PINS", {**runner.PINS, "scannerAgeExceptionApproved": False}), \
+        with mock.patch.object(runner, "PINS", {**runner.PINS, "scannerPublishedAt": "2026-10-24T00:00:00Z", "scannerAgeExceptionApproved": False}), \
                 mock.patch.object(runner, "datetime", clock), mock.patch.object(runner, "docker", side_effect=AssertionError("unapproved tool download")), \
                 mock.patch.object(runner.os, "getuid", return_value=1000), mock.patch.object(runner.platform, "system", return_value="Linux"), \
                 mock.patch.object(runner.platform, "machine", return_value="x86_64"), self.assertRaisesRegex(ValueError, "age exception"):

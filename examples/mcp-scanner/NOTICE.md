@@ -6,7 +6,7 @@ The optional tool image installs these independent upstream components:
 
 | Component | License and source |
 | --- | --- |
-| Cisco MCP Scanner and bundled rules | [Apache License 2.0](https://github.com/cisco-ai-defense/mcp-scanner/blob/b27af3b0e66ea8d5ab9c294b47aba137f4c30752/LICENSE) |
+| Cisco MCP Scanner and bundled rules | [Apache License 2.0](https://github.com/cisco-ai-defense/mcp-scanner/blob/de1b4e771b29296adfdf3f7f662dd31db3308cd4/LICENSE) |
 | yara-python | [Apache License 2.0](https://github.com/VirusTotal/yara-python/blob/v4.5.4/LICENSE) |
 | libyara, bundled by yara-python | [BSD 3-Clause notice](licenses/libyara-COPYING), from submodule `7ff39042be5c63682a037e13a75221d59393cf8b` |
 

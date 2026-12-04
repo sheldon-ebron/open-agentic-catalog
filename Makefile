@@ -55,7 +55,7 @@ export WORKFLOW_LOCAL_PRODUCT WORKFLOW_LOCAL_SCAN WORKFLOW_LOCAL_RELEASE_CANDIDA
 endif
 
 # Workflow acquisition and validation are explicit, environment-isolated goals.
-ifneq ($(filter release-migration-check release-api-check release-chart-check,$(MAKECMDGOALS)),)
+ifneq ($(filter deps-update release-migration-check release-api-check release-chart-check,$(MAKECMDGOALS)),)
 override CATALOG_ENV_FILE := /dev/null
 endif
 
@@ -654,7 +654,13 @@ verify: test-all ## Alias for test-all (Go gate; not all repository checks)
 .PHONY: build binary-check run diagnostics config-check env-check smoke demo-seed
 .PHONY: dev-tools-install version version-check version-bump version-bump-dry-run release-check
 
-dev-tools-install: ## Install the locked shared Python dev tools into .tools/dev (uv 0.13.7 required)
+DAYS ?= 14
+DEPS ?= all
+.PHONY: deps-update
+deps-update: ## Update eligible dependencies locally (DEPS=project directory or all, DAYS=14)
+	$(PYTHON) -B scripts/update-dependencies.py --project $(call shell-quote,$(value DEPS)) --days $(call shell-quote,$(value DAYS))
+
+dev-tools-install: ## Install the locked shared Python dev tools into .tools/dev (uv 0.13.9 required)
 	python3 -B test/packaging/versioning.py install --uv "$(UV)" --python "$(DEV_PYTHON)"
 
 version: ## Show the effective application build version, full commit and source state
@@ -929,7 +935,7 @@ yaml-check: api-yaml-check ## Lint current standalone YAML; syntax-check immutab
 
 python-lint: python-inventory-check ## Check maintained Python with installed Ruff (version pinned in ruff.toml)
 	@command -v "$(RUFF)" >/dev/null 2>&1 || { printf '%s\n' 'Ruff is required. Install the version in ruff.toml and set RUFF=/path/to/ruff if needed; see documentation/src/content/docs/contributing/testing.md#python-linting.' >&2; exit 1; }
-	"$(RUFF)" check --config ruff.toml --no-cache --no-fix test extensions/vscode/tooling examples/langgraph examples/tutorials/local-oidc examples/mcp-scanner examples/git-draft-delivery
+	"$(RUFF)" check --config ruff.toml --no-cache --no-fix test extensions/vscode/tooling examples/langgraph examples/tutorials/local-oidc examples/mcp-scanner examples/git-draft-delivery scripts
 
 security: export PACKAGING_TRIVY = $(TRIVY)
 security: ## Scan called Go symbols, source dependencies, secrets, and deployment configuration

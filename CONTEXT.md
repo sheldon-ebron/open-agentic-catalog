@@ -884,7 +884,7 @@ Backward wall-clock steps can put a fresh cursor beyond its permitted future-exp
 
 | Limit | Current boundary |
 | --- | --- |
-| Dependency advisories | The last recorded scan of the optional MCP Scanner lock reported two High LiteLLM findings. The scanner fixture has a separate dependency closure from the Catalog runtime. Use a fresh scan of the selected lock or image for current advisory status. |
+| Dependency advisories | The optional MCP Scanner lock includes the fixes for the two previously reported High LiteLLM findings. The scanner fixture has a separate dependency closure from the Catalog runtime. Use a fresh scan of the selected lock or image for current advisory status. |
 | Local wall-clock instability | Backward host/database time steps have been observed; stable-clock expiry and lock qualification remain incomplete. Feature-specific passes do not establish stable clocks. Preserve guards, deadlines and attribution limits. |
 | Native editor qualification | Windows/macOS support is implemented but has no native qualification. Linux desktop and same-machine Remote SSH/browser selections do not qualify other placements, OS associations, production keychains or screen readers. Some earlier credential, bookmark and CDP failures lack confirmed causes. |
 | Web UI qualification | Chromium runs the full local suite and packaged UI/OIDC workflows. The [optional Firefox and WebKit qualification](documentation/src/content/docs/contributing/testing.md#qualify-firefox-and-webkit) covers the selected local journeys and packaged OIDC session recovery on Ubuntu 24.04 x86-64. See the [UI test matrix](catalog-ui/tests/README.md#workflow-matrix). |

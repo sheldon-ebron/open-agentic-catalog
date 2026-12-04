@@ -14,7 +14,7 @@ These prerequisites describe the SDK assistant. The ARD workflow uses the same l
 
 | Requirement | Prepare it |
 | --- | --- |
-| Python and installer | Python 3.12-3.14, GNU Make and [uv](https://docs.astral.sh/uv/getting-started/installation/) 0.13.7. Select that exact uv executable in the install command below. |
+| Python and installer | Python 3.12-3.14, GNU Make and [uv](https://docs.astral.sh/uv/getting-started/installation/) 0.13.9. Select that exact uv executable in the install command below. |
 | Go for installation | Use the toolchain selected by `go.mod`. The maintained installer runs `go env GOROOT` and hashes that Go binary when recording installed inputs. Running the installed Python agent itself does not require Go. |
 | Populated Catalog | Follow the owned [curated sample Catalog launch](../../documentation/src/content/docs/guides/sample-catalog.mdx#start-the-catalog-with-compose-and-load-sample-data). Keep the same project, ports, archive inputs and receipt through the launcher or standalone sequence. Do not seed or change another person's retained stack. |
 | Read access | An active [membership](../../documentation/src/content/docs/reference/glossary.md#membership) with `resource.read` in **Catalog demo** and **IDE plugins**, or tenant-wide read permission. Reader supplies this permission. Enforced OAuth [scopes](../../documentation/src/content/docs/reference/glossary.md#scope) additionally require `catalog.read`. |
@@ -54,7 +54,7 @@ Check `data.items[].displayName`, `type: "local"` and `local.release.id`. Releas
 Run these commands from the repository root:
 
 ```sh
-make langgraph-tools-install UV=/path/to/uv-0.13.7 DEV_PYTHON=python3
+make langgraph-tools-install UV=/path/to/uv-0.13.9 DEV_PYTHON=python3
 ```
 
 Replace the uv path with your installed executable. Installation creates `examples/langgraph/.venv/` from the checked-in lock and installs the current local SDK source. It downloads Python dependencies when needed, but no model weights. Rerun installation after a root version bump to refresh local SDK metadata. Contributor checks are a [separate verification path](#verify-the-example), not prerequisites for asking the first question.

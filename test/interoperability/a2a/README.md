@@ -81,7 +81,7 @@ SDK and sample Apache-2.0 notices are retained here and in the image. Other inst
 
 The image's pip is separately pinned to avoid retaining the old base-image installer.
 
-For an explicit dependency update, use the repository's reviewed uv 0.13.7. Preserve the fixed cutoff and approved package exceptions.
+For an explicit dependency update, use the repository's reviewed uv 0.13.9. Preserve the fixed cutoff and approved package exceptions.
 
 ```sh
 uv pip compile test/interoperability/a2a/requirements.in \

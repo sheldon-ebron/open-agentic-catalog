@@ -11,5 +11,11 @@
   "license": "Apache-2.0",
   "engines": {
     "node": ">=22.19.0 <23"
+  },
+  "overrides": {
+    "@earendil-works/pi-coding-agent@1.5.0": {
+      "minimatch": "11.0.9"
+    },
+    "cross-spawn": "7.1.0"
   }
 }

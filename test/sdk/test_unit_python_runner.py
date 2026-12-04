@@ -151,7 +151,7 @@ class PythonRunnerUnits(unittest.TestCase):
 
     def test_install_rejects_unpinned_uv_before_mutation(self):
         with patch.object(runner, "run", return_value="uv 0.9.18"), patch.object(runner, "identity") as identity:
-            with self.assertRaisesRegex(RuntimeError, "0.13.7"):
+            with self.assertRaisesRegex(RuntimeError, "0.13.9"):
                 runner.install()
             identity.assert_not_called()
 

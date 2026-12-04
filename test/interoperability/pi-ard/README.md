@@ -4,9 +4,9 @@ These optional checks run real Pi sessions with the unchanged pi-ard extension. 
 
 ## Inputs and setup
 
-[inputs.json](inputs.json) pins unchanged pi-ard 0.2.1 at `8a9db2d345b9978d60e182a652d72cc09ed94d83`. The upstream development lock remains unchanged. The separate first-party [runtime lock](runtime/package-lock.json) selects Pi 1.5.0 through the extension's supported peer dependencies. It contains 124 package paths and 123 distinct package/version identities. No npm override or upstream patch is used.
+[inputs.json](inputs.json) pins unchanged pi-ard 0.2.1 at `8a9db2d345b9978d60e182a652d72cc09ed94d83`. The upstream development lock remains unchanged. The separate first-party [runtime lock](runtime/package-lock.json) selects Pi 1.5.0 through the extension's supported peer dependencies. It contains 124 package paths and 123 distinct package/version identities. The runtime manifest overrides the Pi coding agent's exact minimatch dependency to 11.0.9 for CVE-2026-140008.
 
-The runtime lock records each release date and meets the 14-day dependency rule. Source, manifest and lock digests bind the inputs used during acquisition.
+The runtime lock records each release date. Pi pins cross-spawn 7.0.6 in two packages; the runtime overrides both to the reviewed 7.1.0 archive for CVE-2026-137198 and CVE-2026-137199. The exact early-adoption approval is recorded in `inputs.json`. Source, manifest and lock digests bind the inputs used during acquisition.
 
 Use non-root Linux AMD64 with Python, GitHub CLI, bubblewrap and systemd. Use the repository's Node 22.23.4/npm 12.2.2 and Trivy pins from the [verification tool setup](../../ci/README.md). Reuse already installed matching tools. For a fresh Linux AMD64/Python 3.12 workflow environment, the `security` profile supplies both Node/npm and Trivy; do not run multiple profiles into an existing tool destination. Execution needs noninteractive permission for `sudo systemd-run` and `sudo systemctl` on the invocation-owned transient services. The launcher does not change sudo policy, enable user services or change host settings.
 
@@ -20,7 +20,7 @@ make test-interoperability-pi-ard
 
 The installer downloads exact GitHub source and locked npm packages. It disables lifecycle scripts, npm audits and funding requests. Package acquisition verifies the lock's SHA-512 integrity values. It retains package/license inventories, available notices and the Pi repository's MIT license under ignored `output/interoperability/pi-ard/tools/`. Pi packages without standalone license files retain that source-license reference. These are external test tools, not Catalog runtime dependencies or shipped notices.
 
-The installer checks the lock with a private, fresh Trivy database without submitting project metadata. It retains all findings. The Pi 1.5.0 runtime closure has no reported findings in the recorded scan. Any reported vulnerability stops installation. The unchanged source, installed files, notices and review evidence receive digests. Execution rejects missing or changed tools and never installs them automatically.
+The installer checks the lock with a private, fresh Trivy database without submitting project metadata. It retains all findings. Any reported vulnerability stops installation. The unchanged source, installed files, notices and review evidence receive digests. Execution rejects missing or changed tools and never installs them automatically.
 
 If explicit installation fails, inspect its log and remove only `output/interoperability/pi-ard/tools/` before retrying. Do not remove retained Catalog data or unrelated caches. Review a changed source, lock or dependency closure before acquisition.
 

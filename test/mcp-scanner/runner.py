@@ -108,7 +108,7 @@ def install():
     require_host()
     published = datetime.fromisoformat(PINS["scannerPublishedAt"].replace("Z", "+00:00"))
     if published > datetime.now(timezone.utc) - timedelta(days=14) and not PINS["scannerAgeExceptionApproved"]:
-        raise SetupError("MCP Scanner 4.8.7 needs approval for its exact 14-day age exception before installation.")
+        raise SetupError(f"MCP Scanner {PINS['scanner']} needs approval for its exact 14-day age exception before installation.")
     if OWNED.is_symlink():
         raise ValueError("refusing redirected scanner installation")
     OWNED.mkdir(mode=0o700, exist_ok=True)

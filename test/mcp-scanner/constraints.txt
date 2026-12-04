@@ -4,3 +4,4 @@ filelock==4.2.9
 pillow==13.0.0
 setuptools==84.2.1
 pip==26.3
+litellm==1.103.10

@@ -66,6 +66,10 @@ Follow the [PDF procedure](documentation.mdx#export-the-complete-manual-to-pdf) 
 
 `make dev-tools-install` synchronizes only the locked Python dev group into `.tools/dev`. `version` prints effective build identity; `version-check` validates the release base and pin/configuration parity. `version-bump-dry-run PART=patch` previews and `version-bump PART=patch` updates `VERSION` and derived SDK and extension release metadata in a clean checkout. Supported parts are `major`, `minor`, `patch`, `rc` and `final`. `release-check` requires clean actual source at the exact matching tag and rejects metadata overrides. Installation, bump and release checks run alone; none commits, tags, pushes or publishes. Follow [the build guide](../contributing/build-and-release.md#application-version-and-release-checks) for uv bootstrap, release ordering, fixture overrides and development provenance.
 
+### Local dependency updates
+
+Run `make deps-update` for all supported projects or `make deps-update DEPS=catalog-ui` for one directory. The default cutoff is 14 days. For a scoped seven-day update use `make deps-update DEPS=test/ci/markdown DAYS=7`. Review the diff and run the project's checks separately. See the [dependency update procedure](../reference/dependencies.md#update-dependencies-locally) for prerequisites, manual updates and exit status.
+
 ## API development checks
 
 Use `make validation-tools-install` once before `make api-check` or the aggregate `make check`. `api-contract-check` runs the existing HTTP/event component tests; `api-validation-test` qualifies the installed lint/comparison tools. `api-diff` and `api-breaking-check` require an explicit `API_BASE=/absolute/path/to/baseline.yaml`. See [API validation](../contributing/testing.md#api-validation) for prerequisites, rule scope and input limits. These commands do not start or change a Catalog deployment.
@@ -78,12 +82,12 @@ The [Go publication report](../../../../../examples/publication-report/README.md
 
 | Target | Effect |
 | --- | --- |
-| `make sdk-tools-install UV=/path/to/uv-0.13.7` | Install all SDKs' pinned tools and cached test dependencies. Only this target acquires packages. |
+| `make sdk-tools-install UV=/path/to/uv-0.13.9` | Install all SDKs' pinned tools and cached test dependencies. Only this target acquires packages. |
 | `make sdk-generate` | Regenerate the selected checked-in source from the complete OpenAPI. |
 | `make sdk-check` | Check drift, types, lint, licenses, units, local HTTP/TLS and clean installed-package API calls. |
 | `make sdk-package` | Build local artifacts without generation, tests or publication. |
 
-Append `SDK_LANGUAGE=go`, `python`, `typescript` or `rust` for one language. Go-only selection needs no Python SDK, Node, Rust or browser installation. Missing or stale tools fail without skipping a language. Python installation requires pinned uv 0.13.7. Packages and hash manifests use `output/artifacts/sdk/`; Rust produces a `.crate`, while Go remains a source module. See [combined SDK qualification](../contributing/testing.md#combined-sdk-qualification) for prerequisites, test boundaries and coverage interpretation.
+Append `SDK_LANGUAGE=go`, `python`, `typescript` or `rust` for one language. Go-only selection needs no Python SDK, Node, Rust or browser installation. Missing or stale tools fail without skipping a language. Python installation requires pinned uv 0.13.9. Packages and hash manifests use `output/artifacts/sdk/`; Rust produces a `.crate`, while Go remains a source module. See [combined SDK qualification](../contributing/testing.md#combined-sdk-qualification) for prerequisites, test boundaries and coverage interpretation.
 
 Independent A2A handoff qualification uses `make a2a-tools-install`, then `make test-interoperability-a2a`, separately. It runs the official SDK client and unchanged Hello World executor over private HTTPS on owned loopback without external egress. It builds an owned in-memory Catalog, governs and publishes an Agent Card, then qualifies exact CLI-selected invocation, immutable evidence and Catalog/TLS/outage denials. See [A2A control testing](../contributing/testing.md#local-a2a-interoperability-control) for pins, prerequisites and reports.
 
@@ -105,7 +109,7 @@ The [SDK-based discovery assistant](../../../../../examples/langgraph/README.md)
 
 | Command | Effect |
 | --- | --- |
-| `make langgraph-tools-install UV=/path/to/uv-0.13.7` | Install the example's locked optional environment. No model is downloaded or started. |
+| `make langgraph-tools-install UV=/path/to/uv-0.13.9` | Install the example's locked optional environment. No model is downloaded or started. |
 | `make langgraph-demo` | Ask the configured local model with explicit SDK origin, bearer credentials and `LANGGRAPH_QUESTION`. |
 | `make langgraph-ard-demo` | Run the separate model-free ARD Search/Explore graph with `LANGGRAPH_ARD_CONFIG` and `LANGGRAPH_ARD_QUERY`. Referral query disclosure requires explicit configuration. |
 | `make test-langgraph-unit` | Run isolated graph/tool units and example source coverage. |

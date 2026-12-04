@@ -45,12 +45,14 @@ class ToolUnits(unittest.TestCase):
         self.assertEqual(env["UV_PYTHON_DOWNLOADS"], "never")
 
     def test_license_control_rejects_changed_versions_and_unreviewed_licenses(self):
+        lock = 'package = [{name="langgraph",version="1.0.0"},{name="certifi",version="2026.10.23"}]'
         for dependency, code in [
             (package("langgraph", "0.0.0", "MIT"), "differs from its lock"),
-            (package("langgraph", "1.2.20", "GPL-3.0"), "Unreviewed"),
+            (package("langgraph", "1.0.0", "GPL-3.0"), "Unreviewed"),
             (package("certifi", "2026.10.23", "GPL-3.0"), "Unreviewed"),
         ]:
             with (
+                patch.object(inventory.Path, "read_text", return_value=lock),
                 patch.object(inventory, "distributions", return_value=[dependency]),
                 self.assertRaisesRegex(RuntimeError, code),
             ):
