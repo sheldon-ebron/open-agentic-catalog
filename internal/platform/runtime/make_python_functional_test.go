@@ -52,7 +52,7 @@ func TestMakePythonLint(t *testing.T) {
 			wantArgs := []string{
 				"check", "--config", "ruff.toml", "--no-cache", "--no-fix",
 				"test", "extensions/vscode/tooling", "examples/langgraph",
-				"examples/tutorials/local-oidc", "examples/mcp-scanner", "examples/git-draft-delivery",
+				"examples/tutorials/local-oidc", "examples/mcp-scanner", "examples/git-draft-delivery", "scripts",
 			}
 			if got := string(readFormattingFixture(t, directory, "arguments")); got != strings.Join(wantArgs, "\n")+"\n" {
 				t.Fatalf("unexpected Ruff arguments: %q", got)
