@@ -66,6 +66,10 @@ Follow the [PDF procedure](documentation.mdx#export-the-complete-manual-to-pdf) 
 
 `make dev-tools-install` synchronizes only the locked Python dev group into `.tools/dev`. `version` prints effective build identity; `version-check` validates the release base and pin/configuration parity. `version-bump-dry-run PART=patch` previews and `version-bump PART=patch` updates `VERSION` and derived SDK and extension release metadata in a clean checkout. Supported parts are `major`, `minor`, `patch`, `rc` and `final`. `release-check` requires clean actual source at the exact matching tag and rejects metadata overrides. Installation, bump and release checks run alone; none commits, tags, pushes or publishes. Follow [the build guide](../contributing/build-and-release.md#application-version-and-release-checks) for uv bootstrap, release ordering, fixture overrides and development provenance.
 
+### Local dependency updates
+
+Run `make deps-update` for all supported projects or `make deps-update DEPS=catalog-ui` for one directory. The default cutoff is 14 days. For a scoped seven-day update use `make deps-update DEPS=test/ci/markdown DAYS=7`. Review the diff and run the project's checks separately. See the [dependency update procedure](../reference/dependencies.md#update-dependencies-locally) for prerequisites, manual updates and exit status.
+
 ## API development checks
 
 Use `make validation-tools-install` once before `make api-check` or the aggregate `make check`. `api-contract-check` runs the existing HTTP/event component tests; `api-validation-test` qualifies the installed lint/comparison tools. `api-diff` and `api-breaking-check` require an explicit `API_BASE=/absolute/path/to/baseline.yaml`. See [API validation](../contributing/testing.md#api-validation) for prerequisites, rule scope and input limits. These commands do not start or change a Catalog deployment.

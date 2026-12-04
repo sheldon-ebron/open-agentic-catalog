@@ -285,6 +285,10 @@ class WorkflowAdmissionTests(unittest.TestCase):
 
 
 class MarkdownAcquisitionTests(unittest.TestCase):
+    def setUp(self):
+        # The synthetic manifest and mocked CLI below share their own exact pin.
+        self.enterContext(patch.dict(tools.PINS, {"markdownlint-cli": "0.50.0"}))
+
     def test_locked_install_checks_version_and_cleans_failed_staging(self):
         for actual in ("0.50.0", "0.49.1"):
             with tempfile.TemporaryDirectory() as directory, self.subTest(actual=actual):

@@ -4,9 +4,26 @@ title: "Dependency and tooling policy"
 
 This reference covers Go dependencies, the separate UI, API-validation and documentation toolchains, and optional external test and monitoring tools. Each has a separate license, update process and verification scope. Build-only tools do not automatically become shipped dependencies. The direct Go module inventory below explains why each module is present. `go.mod` remains authoritative for selected versions. The documentation contract checks that the inventory agrees with it.
 
-Select stable direct releases that are at least 14 days old. Use one fixed UTC cutoff for each update. Record approved security exceptions with exact package names, versions, source identities and hashes. Keep the ordinary cutoff for other dependencies.
+## Update dependencies locally
 
-Follow the component-specific exceptions below.
+Run from the repository root with the project's pinned package manager on the path or in its existing tool directory. The command uses public registry reads and writes the selected manifests and locks. Review the resulting Git diff. Run the affected project's existing build, tests and security checks separately.
+
+| Command | Selection |
+| --- | --- |
+| `make deps-update` | All supported projects, with a 14-day release cutoff |
+| `make deps-update DAYS=30` | All supported projects, with a 30-day cutoff |
+| `make deps-update DEPS=test/ci/markdown DAYS=7` | Only the Markdownlint project, including its transitive dependencies |
+| `make deps-update DEPS=catalog-ui` | Only the React UI, with the default cutoff |
+
+Use a repository-relative project directory for `DEPS`. `DAYS` is a whole number for this invocation. Values from 3 through 13 require one explicit project. The cutoff applies to newly selected direct and transitive dependencies. Existing younger pins can stay in place. To take one specific early security fix, update the exact package manually and review the lock for other young releases. Below 72 hours, a manual update requires an explicit emergency decision that waiting poses greater risk and no suitable older fix exists. Record the affected version, digest and reason in the update review.
+
+npm and uv use native date filtering during resolution. Go and Cargo updates also need a trustworthy date for each new external selection. Images, Actions, standalone downloads and upstream-owned locks follow the component procedures below. For instance, the ARD Registry consumes its upstream pnpm lock and the Pi fixture binds npm packages to upstream sources. Refresh those pins together with their owner.
+
+For Python, use the uv version in the root pyproject or pass `UV=/path/to/uv` to Make. npm uses the project's Node and npm versions. Go uses the pinned compiler and Cargo uses the Rust SDK toolchain. Python's native cutoff can conservatively hold a file at the exact boundary until the next run. Direct versions tied to a separate tool or upstream revision stay with their owner, even when other packages in that project can advance.
+
+The command lists changes, unchanged projects, holds, manual updates and failures. A hold leaves that project's candidate unapplied. Local edits to a selected dependency input are preserved. A resolver or prerequisite failure sets an unsuccessful exit status after other independent projects have run. Review any successful changes in the working tree before retrying the affected directory.
+
+For changes to the updater itself, exercise its local resolver fixtures with `python3 -B -m unittest discover -s test/dependencies`. Use the pinned toolchains and check for skipped fixtures.
 
 ## CI bootstrap and source tools
 
@@ -14,7 +31,7 @@ The existing [CI installer](../../../../../test/ci/tools.py) verifies raw archiv
 
 Python development tools use root [pyproject.toml](../../../../../pyproject.toml) and [uv.lock](../../../../../uv.lock), installed through `make dev-tools-install`. The dev group includes yamllint; its PyYAML/pathspec versions and wheel hashes come from that lock. Only obtaining uv itself needs the small [pip bootstrap input](../../../../../test/ci/uv/requirements.txt). Existing installed uv can be supplied explicitly. Native pip/uv wheel selection handles Intel/ARM Macs and compatible Linux x64/ARM64 distributions without another package manager or per-host dependency files.
 
-Repository Markdown/MDX linting uses the private [Markdownlint manifest](../../../../../test/ci/markdown/package.json) and [native npm lock](../../../../../test/ci/markdown/package-lock.json). This keeps source checks independent of the Astro site installation. The CLI remains 0.50.0. Its supported markdownlint 0.42.1 library satisfies the CLI's declared range and selects re2js 2.9.1. Ordinary installation uses `npm ci`, without lifecycle scripts, audits, funding requests, live transitive resolution or lock repair.
+Repository Markdown/MDX linting uses the private [Markdownlint manifest](../../../../../test/ci/markdown/package.json) and [native npm lock](../../../../../test/ci/markdown/package-lock.json). This keeps source checks independent of the Astro site installation. The CI CLI pin mirrors the private project's exact markdownlint-cli requirement. Refreshing this project also refreshes that pin. Ordinary installation uses `npm ci`, without lifecycle scripts, audits, funding requests, live transitive resolution or lock repair.
 
 These exact security exceptions to the recorded 2026-11-09T12:11:09Z cutoff are reviewed:
 
@@ -24,9 +41,9 @@ These exact security exceptions to the recorded 2026-11-09T12:11:09Z cutoff are 
 | [markdownlint](https://github.com/DavidAnson/markdownlint/blob/bf7bd390f813485e46d0386af8e2d7f99781272f/package.json) | 0.42.1 | 2026-11-07 | Supported patch within CLI 0.50.0's range replaces its affected exact re2js dependency. |
 | [re2js](https://github.com/le0pard/re2js/blob/5a112c6290dd6c9a10d6ccaa84ed38d9dd6ecfa2/package.json) | 2.9.1 | 2026-10-28 | Exact dependency selected by markdownlint 0.42.1; fixes CVE-2026-116795. |
 
-Package links identify reviewed immutable source revisions. Exact archive identities remain in the pin inventory; the [native npm lock](../../../../../test/ci/markdown/package-lock.json) retains the Markdownlint/re2js artifact sources and integrity values. Keep the ordinary cutoff for unrelated packages. Do not apply blanket date exceptions, force incompatible overrides or downgrade dependencies.
+Package links identify the revisions reviewed for those exceptions. The pin inventory and [native npm lock](../../../../../test/ci/markdown/package-lock.json) identify the currently selected artifacts. An exception for an older version does not carry forward to a new one.
 
-The npm archive is acquired separately from the checksummed Node distribution. The shared host helper and UI/MCP build recipes verify the same official artifact. Review its bundled dependencies with the qualified Trivy's `rootfs` mode and current advisory data. Check the complete package inventory; a default filesystem scan does not inventory this lock-free installed distribution. This is a pin-review step, not a prerequisite for ordinary npm installation. The selected npm closure retains two Medium matches; Markdownlint retains one Medium and one Low match. These tool findings do not establish a Catalog runtime exploit or an all-severity clean result.
+The npm archive is acquired separately from the checksummed Node distribution. The shared host helper and UI/MCP build recipes verify the same official artifact. Review its bundled dependencies with the qualified Trivy's `rootfs` mode and current advisory data. Check the complete package inventory; a default filesystem scan does not inventory this lock-free installed distribution. This is a pin-review step, not a prerequisite for ordinary npm installation. The review of npm 12.2.2 found two Medium matches. The Markdownlint CLI 0.50.0 review found one Medium and one Low match. Recheck the selected closure after a lock update.
 
 Actionlint retains exact version-suffixed Go installation with the native checksum database. It uses the upstream tool module graph without repository-specific transitive overrides. Its upstream x/sys v0.42.0 metadata matches [GO-2026-5024](https://pkg.go.dev/vuln/GO-2026-5024), affecting `golang.org/x/sys/windows.NewNTUnicodeString` before v0.44.0. The [GitHub mirror](https://github.com/advisories/GHSA-4vpj-hr3r-4gpg) rates the finding Low and labels its record unreviewed. The affected package is Windows-only; supported Linux/macOS tool execution does not include it. Retain that disposition and reassess upstream changes or new execution platforms without suppression.
 

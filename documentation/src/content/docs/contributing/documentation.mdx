@@ -401,7 +401,7 @@ A narrow `form-data` 4.0.6 override fixes the upstream snippet helper's vulnerab
 
 The schema check rejects every non-fragment OpenAPI `$ref` before the plugin can resolve it. The pinned unified Markdown processor preserves repository-compatible Markdown and link rewriting. A small tested build hook disambiguates the plugin's repeated response-header anchors before Pagefind indexing; no dependency source is patched.
 
-Run `npm outdated` inside `documentation/`. Select versions deliberately. Inspect the updated lockfile. Run all source, site and browser gates. Registry audits, including `npm audit`, submit the dependency inventory externally and remain maintainer-only. Agents use local scans and leave registry audits unrun.
+Use `make deps-update DEPS=documentation` to refresh the site dependencies with the [repository cooldown](../reference/dependencies.md#update-dependencies-locally). For a read-only inspection, run `npm outdated` inside `documentation/`. Select versions deliberately. Inspect the updated lockfile. Run all source, site and browser gates. Registry audits, including `npm audit`, submit the dependency inventory externally and remain maintainer-only. Agents use local scans and leave registry audits unrun.
 
 Check the [documentation dependency review](../reference/dependencies.md#selected-documentation-tooling) for known findings and scan limits. A successful site build is not a clean security scan. Do not run an automatic force upgrade.
 
