@@ -320,3 +320,158 @@ The OpenAPI download anchor remains open for review. While a new download URL is
 | `python:S7503` | `test/langgraph/functional.py` | 27 | The scripted model implements the graph's async ainvoke entry point and derives its reply from the messages in memory. |
 | `python:S7503` | `test/search-relevance/benchmark/agent_benchmark.py` | 188 | The scripted model implements the benchmark graph's async ainvoke entry point with deterministic replies from the supplied messages. |
 | `typescript:S7781` | `catalog-ui/src/views/Listings.tsx` | 68 | The quantified whitespace class collapses runs of different whitespace characters. A fixed-string replacement cannot express that normalization, and the rule documents an exception for such patterns. |
+
+## Blocker Maintainability findings
+
+| Rule | File | Lines | Reason for False positive |
+| --- | --- | --- | --- |
+| `javascript:S2699` | `extensions/vscode/test/session.unit.test.mjs` | 712 | After each sign-in and notification drain, the test verifies the session and invokes its captured guard. That guard asserts that the epoch and connection binding still match. If either changes during verification, the guard throws and fails the test. |
+
+## High Maintainability findings
+
+Eleven findings remain open. Six empty methods lack the explanatory comments required by the rule. Four broad exception handlers translate process exit exceptions into the harness's own failure outcome. The Minikube peer override requires a host argument that its parent method allows callers to omit.
+
+| Rule | File | Lines | Reason for False positive |
+| --- | --- | --- | --- |
+| `javascript:S4123` | `catalog-ui/scripts/packaged-test.mjs` | 4229 | Both assignments to lastPage come from Playwright BrowserContext.newPage. Page.screenshot returns a Promise for the image buffer, and the await lets the diagnostics handler catch screenshot failures. |
+| `javascript:S4123` | `catalog-ui/scripts/packaged-test.mjs` | 4245 (columns 93 and 175) | Each Playwright Locator.count call returns a Promise for the number of matches. The await resolves that count before interpolation. |
+| `typescript:S1994` | `catalog-ui/src/views/PluginAuthoring.tsx` | 736 | The increment clause advances the numeric counter n. The body derives the next candidate name from that counter, so each collision advances the stop condition to a different key. The authoring test verifies that an occupied server name leads to server-2. |
+
+## Medium Maintainability findings
+
+This review covers 226 confirmed false positives. The ARIA decisions distinguish advisory status messages from calculation or user-action results. They also cover control clusters and composite content where the suggested native element would change the semantics or content model. [HTML output element](https://html.spec.whatwg.org/multipage/form-elements.html#the-output-element) and [WAI-ARIA status role](https://www.w3.org/TR/wai-aria-1.2/#status).
+
+The 173 open findings include applicable style and refactoring rules, valid native element substitutions, editable or reorderable lists with positional keys, and Helm resources whose defaults omit ephemeral-storage requests and limits.
+
+| Rule | File | Lines | Reason for False positive |
+| --- | --- | --- | --- |
+| `typescript:S6477` | `catalog-ui/src/shell/Icon.tsx` | 158 | The JSX is the value in an Object.fromEntries tuple. Consumers select an individual named icon from the object. |
+| `typescript:S6477` | `catalog-ui/src/views/Access.tsx` | 165, 166, 299, 300 | This element is a single value in a Facts row tuple. Facts renders it in a definition description within a Fragment keyed by the row label. |
+| `typescript:S6477` | `catalog-ui/src/views/ActiveSnapshot.tsx` | 25, 38 | This element is a single value in a Facts row tuple. Facts renders it in a definition description within a Fragment keyed by the row label. |
+| `typescript:S6477` | `catalog-ui/src/views/Catalog.tsx` | 2179, 2325, 2332 | This element is a single value in a Facts row tuple. Facts renders it in a definition description within a Fragment keyed by the row label. |
+| `typescript:S6477` | `catalog-ui/src/views/Federation.tsx` | 337, 352, 356, 368, 577, 1107, 1455, 1742 | This element is a single value in a Facts row tuple. Facts renders it in a definition description within a Fragment keyed by the row label. |
+| `typescript:S6477` | `catalog-ui/src/views/FederationSearch.tsx` | 368, 531, 538, 542, 548 | This element is a single value in a Facts row tuple. Facts renders it in a definition description within a Fragment keyed by the row label. |
+| `typescript:S6477` | `catalog-ui/src/views/IndexedRecord.tsx` | 98, 167 | This element is a single value in a Facts row tuple. Facts renders it in a definition description within a Fragment keyed by the row label. |
+| `typescript:S6477` | `catalog-ui/src/views/Jobs.tsx` | 510, 511, 530, 531, 532, 535, 549 | This element is a single value in a Facts row tuple. Facts renders it in a definition description within a Fragment keyed by the row label. |
+| `typescript:S6477` | `catalog-ui/src/views/Listings.tsx` | 1153, 1156 | This element is a single value in a Facts row tuple. Facts renders it in a definition description within a Fragment keyed by the row label. |
+| `typescript:S6477` | `catalog-ui/src/views/Namespaces.tsx` | 282, 287 | This element is a single value in a Facts row tuple. Facts renders it in a definition description within a Fragment keyed by the row label. |
+| `typescript:S6477` | `catalog-ui/src/views/Observations.tsx` | 267, 270, 277, 795, 803, 809, 815, 824 | This element is a single value in a Facts row tuple. Facts renders it in a definition description within a Fragment keyed by the row label. |
+| `typescript:S6477` | `catalog-ui/src/views/Publication.tsx` | 114 | This element is a single value in a Facts row tuple. Facts renders it in a definition description within a Fragment keyed by the row label. |
+| `typescript:S6477` | `catalog-ui/src/views/Publishers.tsx` | 410 | This element is a single value in a Facts row tuple. Facts renders it in a definition description within a Fragment keyed by the row label. |
+| `typescript:S6477` | `catalog-ui/src/views/Ratings.tsx` | 1190 | This element is a single value in a Facts row tuple. Facts renders it in a definition description within a Fragment keyed by the row label. |
+| `typescript:S6477` | `catalog-ui/src/views/ResultComparison.tsx` | 78 | This element is a single value in a Facts row tuple. Facts renders it in a definition description within a Fragment keyed by the row label. |
+| `typescript:S6477` | `catalog-ui/src/views/Reviews.tsx` | 1332, 1371, 1377 | This element is a single value in a Facts row tuple. Facts renders it in a definition description within a Fragment keyed by the row label. |
+| `typescript:S6477` | `catalog-ui/src/views/SemanticAdmin.tsx` | 190, 191, 195 | This element is a single value in a Facts row tuple. Facts renders it in a definition description within a Fragment keyed by the row label. |
+| `typescript:S6477` | `catalog-ui/src/views/Service.tsx` | 176, 198, 355, 395, 523, 541 | This element is a single value in a Facts row tuple. Facts renders it in a definition description within a Fragment keyed by the row label. |
+| `typescript:S6477` | `catalog-ui/src/views/SnapshotComparison.tsx` | 205, 206 | This element is a single value in a Facts row tuple. Facts renders it in a definition description within a Fragment keyed by the row label. |
+| `typescript:S6477` | `catalog-ui/src/views/SourceSnapshotComparison.tsx` | 240, 258, 263 | This element is a single value in a Facts row tuple. Facts renders it in a definition description within a Fragment keyed by the row label. |
+| `typescript:S6477` | `catalog-ui/src/views/SourceSnapshots.tsx` | 93, 219 | This element is a single value in a Facts row tuple. Facts renders it in a definition description within a Fragment keyed by the row label. |
+| `typescript:S6477` | `catalog-ui/src/views/SourceTrust.tsx` | 388 | This element is a single value in a Facts row tuple. Facts renders it in a definition description within a Fragment keyed by the row label. |
+| `typescript:S6477` | `catalog-ui/src/views/TrustAssessment.tsx` | 333, 343, 360, 363 | This element is a single value in a Facts row tuple. Facts renders it in a definition description within a Fragment keyed by the row label. |
+| `typescript:S6477` | `catalog-ui/src/views/UpstreamChanges.tsx` | 264, 265 | This element is a single value in a Facts row tuple. Facts renders it in a definition description within a Fragment keyed by the row label. |
+| `typescript:S6477` | `catalog-ui/src/views/ValidationFindings.tsx` | 35, 36, 37 | This element is a single value in a Facts row tuple. Facts renders it in a definition description within a Fragment keyed by the row label. |
+| `typescript:S6477` | `catalog-ui/src/views/Webhooks.tsx` | 502, 534, 540, 543, 1612, 1623, 1656, 1663, 1713, 1728 | This element is a single value in a Facts row tuple. Facts renders it in a definition description within a Fragment keyed by the row label. |
+| `typescript:S6819` | `catalog-ui/src/shell/App.tsx` | 673, 678, 722, 753, 865, 881, 897, 947, 960, 1006, 1019, 1032, 1044, 1055, 1066, 1077, 1088 | The live region announces an in-progress operation. Its content is a waiting message, outside the result semantics of the HTML output element. |
+| `typescript:S6819` | `catalog-ui/src/shell/App.tsx` | 792 | The labelled group is a navigation subsection made of links. The native alternatives do not represent a navigation link cluster. |
+| `typescript:S6819` | `catalog-ui/src/shell/App.tsx` | 852 | This live notice warns that the session will expire soon and that it will clear unsaved input. This is advisory state, outside the result semantics of the HTML output element. |
+| `typescript:S6819` | `catalog-ui/src/shell/Bootstrap.tsx` | 48, 69 | The live region announces an in-progress operation. Its content is a waiting message, outside the result semantics of the HTML output element. |
+| `typescript:S6819` | `catalog-ui/src/views/APIReference.tsx` | 513 | The labelled group clusters buttons that switch reference views. The rule documents view-mode button groups as an exception. |
+| `typescript:S6819` | `catalog-ui/src/views/APIReference.tsx` | 901 | The labelled group clusters definition navigation buttons. The buttons operate the index rather than collecting a form value. |
+| `typescript:S6819` | `catalog-ui/src/views/Access.tsx` | 323 | The live region announces an in-progress operation. Its content is a waiting message, outside the result semantics of the HTML output element. |
+| `typescript:S6819` | `catalog-ui/src/views/ActivityOverview.tsx` | 254 | The live region announces an in-progress operation. Its content is a waiting message, outside the result semantics of the HTML output element. |
+| `typescript:S6819` | `catalog-ui/src/views/ActivityOverview.tsx` | 258 | The live notice reports that background refresh paused on document visibility change. This is advisory state, outside the result semantics of the HTML output element. |
+| `typescript:S6819` | `catalog-ui/src/views/ActivityOverview.tsx` | 272 | The paragraph has a live status role only when the data is stale. An output element would provide a status role even while the timestamp is current. |
+| `typescript:S6819` | `catalog-ui/src/views/Artwork.tsx` | 421 | The labelled group clusters previous and next artwork controls and the current position. This is a composite viewer control cluster. |
+| `typescript:S6819` | `catalog-ui/src/views/Audit.tsx` | 419 | The live paragraph explains that unapplied edits have no effect on existing results or prepared exports. This is advisory state, outside the result semantics of the HTML output element. |
+| `typescript:S6819` | `catalog-ui/src/views/Audit.tsx` | 496 | The live notice announces an access transition and explains how to continue with the retained export draft. This is advisory state, outside the result semantics of the HTML output element. |
+| `typescript:S6819` | `catalog-ui/src/views/AuthoringWorkspace.tsx` | 719, 756 | The live region announces an in-progress operation. Its content is a waiting message, outside the result semantics of the HTML output element. |
+| `typescript:S6819` | `catalog-ui/src/views/Authorization.tsx` | 1747 | The live paragraph describes unapplied filter edits before any new inventory result exists. This is advisory state, outside the result semantics of the HTML output element. |
+| `typescript:S6819` | `catalog-ui/src/views/Catalog.tsx` | 718, 755, 1808, 2063 | The live region announces an in-progress operation. Its content is a waiting message, outside the result semantics of the HTML output element. |
+| `typescript:S6819` | `catalog-ui/src/views/Catalog.tsx` | 850 | This labelled group clusters pressed-state buttons that switch the current catalog kind view. The rule documents view-mode button groups as an exception. |
+| `typescript:S6819` | `catalog-ui/src/views/Catalog.tsx` | 925 | The live paragraph explains that unapplied search text has no effect on the existing results. This is advisory state, outside the result semantics of the HTML output element. |
+| `typescript:S6819` | `catalog-ui/src/views/Catalog.tsx` | 1037 | This labelled group contains removal actions for applied criteria, with a display caption for their current state. |
+| `typescript:S6819` | `catalog-ui/src/views/Catalog.tsx` | 1244 | This labelled group uses individually named pressed-state buttons to switch result visibility views. |
+| `typescript:S6819` | `catalog-ui/src/views/Catalog.tsx` | 1285 | This labelled group clusters view controls for the currently displayed results. |
+| `typescript:S6819` | `catalog-ui/src/views/Catalog.tsx` | 1307 | The live paragraph warns that the displayed results are stale while the requested page is pending or unavailable. This is advisory state, outside the result semantics of the HTML output element. |
+| `typescript:S6819` | `catalog-ui/src/views/CategoryChoices.tsx` | 85 | The live region announces an in-progress operation. Its content is a waiting message, outside the result semantics of the HTML output element. |
+| `typescript:S6819` | `catalog-ui/src/views/CodeBlock.tsx` | 56 | The pre element preserves whitespace and defines a named keyboard-scrollable group. The suggested replacement elements do not carry the preformatted text semantics. |
+| `typescript:S6819` | `catalog-ui/src/views/DocumentChanges.tsx` | 18 | This live advisory explains that the comparison exceeds the work limit and directs the reader to the original documents. This is advisory state, outside the result semantics of the HTML output element. |
+| `typescript:S6819` | `catalog-ui/src/views/DocumentChanges.tsx` | 112 | The pre element preserves whitespace and defines a named keyboard-scrollable change excerpt. The suggested replacement elements do not carry the preformatted text semantics. |
+| `typescript:S6819` | `catalog-ui/src/views/DraftDownload.tsx` | 195 | The live region announces an in-progress operation. Its content is a waiting message, outside the result semantics of the HTML output element. |
+| `typescript:S6819` | `catalog-ui/src/views/DraftFileActions.tsx` | 201 | The live region announces an in-progress operation. Its content is a waiting message, outside the result semantics of the HTML output element. |
+| `typescript:S6819` | `catalog-ui/src/views/Explore.tsx` | 719 | This labelled group clusters buttons that remove already applied criteria and includes their instructions. |
+| `typescript:S6819` | `catalog-ui/src/views/Federation.tsx` | 1761 | A local timer makes the live notice announce preview expiry and how to obtain new evidence. This is advisory state, outside the result semantics of the HTML output element. |
+| `typescript:S6819` | `catalog-ui/src/views/FederationSearch.tsx` | 184 | This notice explains that pending filter edits have not changed the existing results. This is advisory state, outside the result semantics of the HTML output element. |
+| `typescript:S6819` | `catalog-ui/src/views/FederationSearch.tsx` | 346 | This notice explains that pending live-query edits have not changed the submitted query or visible results. This is advisory state, outside the result semantics of the HTML output element. |
+| `typescript:S6819` | `catalog-ui/src/views/Feedback.tsx` | 779 | This labelled group clusters feedback status view buttons with independently named actions. It uses the rule's control-cluster exception. |
+| `typescript:S6819` | `catalog-ui/src/views/Feedback.tsx` | 908 | The live notice warns that the existing feedback page is retained while the latest read is unresolved. This is advisory state, outside the result semantics of the HTML output element. |
+| `typescript:S6819` | `catalog-ui/src/views/Handoff.tsx` | 170 | The live region announces an in-progress operation. Its content is a waiting message, outside the result semantics of the HTML output element. |
+| `typescript:S6819` | `catalog-ui/src/views/Handoff.tsx` | 275 | The labelled group clusters individual links and copy actions for the declared delivery references. |
+| `typescript:S6819` | `catalog-ui/src/views/Handoff.tsx` | 418 | The labelled group clusters separately named copy controls for exact identifier and version references. |
+| `typescript:S6819` | `catalog-ui/src/views/ListingPrefill.tsx` | 130 | The live region announces an in-progress operation. Its content is a waiting message, outside the result semantics of the HTML output element. |
+| `typescript:S6819` | `catalog-ui/src/views/LocalDocument.tsx` | 125 | The live region announces an in-progress operation. Its content is a waiting message, outside the result semantics of the HTML output element. |
+| `typescript:S6819` | `catalog-ui/src/views/NamespaceFilter.tsx` | 111 | The live region announces an in-progress operation. Its content is a waiting message, outside the result semantics of the HTML output element. |
+| `typescript:S6819` | `catalog-ui/src/views/Overview.tsx` | 163 | The live region announces an in-progress operation. Its content is a waiting message, outside the result semantics of the HTML output element. |
+| `typescript:S6819` | `catalog-ui/src/views/Personal.tsx` | 482 | This notice explains that pending saved-item filter edits have not been applied. This is advisory state, outside the result semantics of the HTML output element. |
+| `typescript:S6819` | `catalog-ui/src/views/PluginAuthoring.tsx` | 298 | The live region announces an in-progress operation. Its content is a waiting message, outside the result semantics of the HTML output element. |
+| `typescript:S6819` | `catalog-ui/src/views/PublicDiscovery.tsx` | 194 | The live region announces an in-progress operation. Its content is a waiting message, outside the result semantics of the HTML output element. |
+| `typescript:S6819` | `catalog-ui/src/views/Publication.tsx` | 247 | The live notice reports disabled host configuration and directs the reader to an enabled host. This is advisory state, outside the result semantics of the HTML output element. |
+| `typescript:S6819` | `catalog-ui/src/views/RecordWorkflows.tsx` | 51 | The live region announces an in-progress operation. Its content is a waiting message, outside the result semantics of the HTML output element. |
+| `typescript:S6819` | `catalog-ui/src/views/Resources.tsx` | 74 | The live region announces an in-progress operation. Its content is a waiting message, outside the result semantics of the HTML output element. |
+| `typescript:S6819` | `catalog-ui/src/views/ReviewOverview.tsx` | 138 | The labelled group clusters the chart and daily table view buttons. The rule documents view-mode button groups as an exception. |
+| `typescript:S6819` | `catalog-ui/src/views/SearchMode.tsx` | 25 | The live region contains disclosure details and block paragraphs. The HTML output element permits phrasing content only. |
+| `typescript:S6819` | `catalog-ui/src/views/Settings.tsx` | 317 | This live notice surfaces policy drift from the draft's base revision without replacing the draft. This is advisory state, outside the result semantics of the HTML output element. |
+| `typescript:S6819` | `catalog-ui/src/views/SettingsControls.tsx` | 150 | The live region announces an in-progress operation. Its content is a waiting message, outside the result semantics of the HTML output element. |
+| `typescript:S6819` | `catalog-ui/src/views/SkillEditor.tsx` | 141 | The live region contains a separate paragraph and a recovery action. The HTML output element cannot contain the block paragraph. |
+| `typescript:S6819` | `catalog-ui/src/views/VersionSource.tsx` | 268 | The live region announces an in-progress operation. Its content is a waiting message, outside the result semantics of the HTML output element. |
+| `typescript:S6819` | `catalog-ui/src/views/Versions.tsx` | 115, 280, 472, 668 | The live region announces an in-progress operation. Its content is a waiting message, outside the result semantics of the HTML output element. |
+| `typescript:S6819` | `catalog-ui/src/views/Versions.tsx` | 937 | The labelled group clusters independently named controls for copying immutable representation references. |
+| `typescript:S6819` | `catalog-ui/src/views/Webhooks.tsx` | 1093 | The live region announces an in-progress operation. Its content is a waiting message, outside the result semantics of the HTML output element. |
+| `typescript:S6819` | `catalog-ui/src/views/representations.tsx` | 464, 554, 619, 649 | The live region announces an in-progress operation. Its content is a waiting message, outside the result semantics of the HTML output element. |
+| `typescript:S6819` | `catalog-ui/src/views/workspace.tsx` | 170 | The live region announces an in-progress operation. Its content is a waiting message, outside the result semantics of the HTML output element. |
+| `typescript:S6819` | `catalog-ui/src/views/workspace.tsx` | 224 | The labelled group clusters cursor-navigation buttons. It uses the rule's named control-cluster exception. |
+| `typescript:S6819` | `catalog-ui/src/views/workspace.tsx` | 436 | A local timer triggers the live advisory when the evidence expires. This is advisory state, outside the result semantics of the HTML output element. |
+| `typescript:S6479` | `catalog-ui/src/views/CodeBlock.tsx` | 70 | The indices identify presentation slots in a tokenized string. The spans render text with a syntax class and have no independent state, focus or interaction. |
+| `typescript:S6479` | `catalog-ui/src/views/ReviewOverview.tsx` | 189 | Each row is keyed by day. Each cell represents a fixed metric column in an explicit tuple, so its column position is the stable identity. |
+| `typescript:S6478` | `catalog-ui/src/views/Audit.tsx` | 221 | The immediately invoked expression returns a link element or no content. Heading receives that result as a ReactNode and renders it directly. |
+| `typescript:S6478` | `catalog-ui/src/views/Feedback.tsx` | 252 | The immediately invoked expression returns a link element or no content. Heading receives that result as a ReactNode and renders it directly. |
+| `typescript:S6478` | `catalog-ui/src/views/Ratings.tsx` | 948 | The immediately invoked expression returns a link element or no content. Heading receives that result as a ReactNode and renders it directly. |
+| `typescript:S2234` | `catalog-ui/src/views/table-sort.tsx` | 29 | The descending branch deliberately reverses the comparator operands. That reverses the sort direction and preserves a zero result for ties. |
+| `javascript:S6627` | `extensions/vscode/tooling/build.mjs` | 1 | The import targets the public entry point selected by esbuild's pinned package manifest for its main. |
+| `javascript:S6627` | `test/embeddings/browser.mjs` | 3 | The import targets the public entry point selected by Playwright Test's pinned package manifest for its root import export. |
+| `javascript:S6627` | `test/interoperability/pi-ard/host-session.mjs` | 6 | The import targets the public entry point selected by Pi AI's pinned package manifest for its root import export. |
+| `javascript:S6627` | `test/interoperability/pi-ard/host-session.mjs` | 7 | The import targets the public entry point selected by Pi Coding Agent's pinned package manifest for its root import export. |
+| `javascript:S6627` | `test/monitoring/browser.mjs` | 2 | The import targets the public entry point selected by Playwright Test's pinned package manifest for its root import export. |
+| `javascript:S6627` | `test/sdk/typescript/browser.functional.mjs` | 8 | The import targets the public entry point selected by Playwright's pinned package manifest for its root import export. |
+| `javascript:S6627` | `test/sdk/typescript/contract.mjs` | 4 | The import targets the public entry point selected by TypeScript's pinned package manifest for its main. |
+| `javascript:S6627` | `test/sdk/typescript/contract.mjs` | 5 | The import targets the public entry point selected by YAML's pinned package manifest for its Node root export. |
+| `javascript:S6627` | `test/tracing/browser.mjs` | 2 | The import targets the public entry point selected by Playwright Test's pinned package manifest for its root import export. |
+| `javascript:S6627` | `test/vscode/a2a-peer.mjs` | 3 | The import targets the public entry point selected by esbuild's pinned package manifest for its main. |
+| `javascript:S6627` | `test/vscode/a2a-peer.mjs` | 4 | The import targets the public entry point selected by A2A SDK's pinned package manifest for its root import export. |
+| `javascript:S6627` | `test/vscode/a2a-peer.mjs` | 5 | The import targets the public entry point selected by A2A SDK's pinned package manifest for its server import export. |
+| `javascript:S6627` | `test/vscode/host-peers.mjs` | 8 | The import targets the public entry point selected by jose's pinned package manifest for its root runtime export. |
+| `javascript:S6627` | `test/vscode/host.mjs` | 1 | The import targets the public entry point selected by VS Code Test Electron's pinned package manifest for its main. |
+| `javascript:S6627` | `test/vscode/install.mjs` | 1 | The import targets the public entry point selected by VS Code Test Electron's pinned package manifest for its main. |
+| `javascript:S6627` | `test/vscode/remote.mjs` | 18 | The import targets the public entry point selected by esbuild's pinned package manifest for its main. |
+| `javascript:S6627` | `test/vscode/renewal.mjs` | 7 | The import targets the public entry point selected by VS Code Test Electron's pinned package manifest for its main. |
+| `javascript:S6627` | `test/vscode/renewal.mjs` | 10 | The import targets the public entry point selected by jose's pinned package manifest for its root runtime export. |
+| `javascript:S6627` | `test/vscode/screenshots.mjs` | 7 | The import targets the public entry point selected by VS Code Test Electron's pinned package manifest for its main. |
+| `javascript:S6627` | `test/vscode/webview.cjs` | 7 | The import targets the public entry point selected by ws's pinned package manifest for its CommonJS root export. |
+| `python:S1515` | `scripts/update_python.py` | 48, 50 | re.sub evaluates its replacement callback before returning the updated string on the current iteration. |
+| `python:S1515` | `test/apigenerated/authoring_calibration.py` | 127 | bind_body applies the field validator synchronously and returns an ordinary payload on the current schema iteration. |
+| `python:S1515` | `test/embeddings/semantic_restore.py` | 120, 125 | verify_chain pulls each restore page synchronously and returns the completed chain before the caller advances to the next tenant. |
+| `python:S1515` | `test/functional/backup_restore.py` | 479 | verify_chain consumes its restore page callback synchronously and finishes the current tenant before the caller advances. |
+| `python:S1515` | `test/functional/federation.py` | 255 | wait_until calls the poll function on the same thread and returns or raises before the loop assigns another Job. |
+| `python:S1515` | `test/functional/pitr_report.py` | 256 | wait_until polls while the current file context still holds the observed inode. It returns or raises before that context closes. |
+| `python:S1515` | `test/hooks/qualify_test.py` | 313, 314 | The patch is entered and exited within the current subtest. fixture.check is synchronous, so the patched method observes the current name and replacement. |
+| `python:S1515` | `test/interoperability/publication_replay_client.py` | 225, 226 | wait_for polls the callback on the current iteration and returns or raises before the loop changes the mode and Job ID. |
+| `python:S1515` | `test/interoperability/spire/scenario.py` | 116 | until polls the issuer check synchronously before the loop can change the issuer. |
+| `python:S1515` | `test/minikube/fixtures/argocd/campaign.py` | 718 | wait polls the selected role synchronously and finishes the drain check before the next role is selected. |
+| `python:S1172` | `examples/langgraph/ard_agent.py` | 213 | The scripted model implements the bind_tools(tools) method called by the agent. Its fixed fixture behavior does not need to retain the supplied tools. |
+| `python:S1172` | `test/search-relevance/benchmark/agent_benchmark.py` | 185 | The scripted benchmark model implements the same tool-binding call as the other model backends. Its deterministic replies use the benchmark's fixture tool names. |
+| `python:S9081` | `test/interoperability/test_functional_pi_campaign.py` | 68 | The patch replaces a connection factory. The callback constructs a fresh HTTPConnection to the owned loopback listener each time, so a fixed return_value changes the factory behavior. |
+| `python:S9081` | `test/sdk/python/tests/test_unit_client.py` | 46 | The patch constructs a fresh AsyncClient on each request. The transport closes that client after the exchange, so reusing one fixed return_value would reuse a closed client. |
+| `python:S6019` | `test/demo/qualify_catalog.py` | 23 | The lookahead matches only at the next top-level sample marker or at the end of the document. The reluctant quantifier must consume the intervening sample content before the lookahead can succeed. |
+| `kubernetes:S6596` | `test/interoperability/spire/kubernetes-writer.yaml` | 10 | The SPIRE harness builds and loads a run-tagged image, then substitutes its exact tag before applying the manifest, including the renewal writer patch. |
+| `kubernetes:S6596` | `test/interoperability/spire/kubernetes.yaml` | 11, 64, 89, 103, 116 | The SPIRE harness builds and loads a run-tagged image, then substitutes its exact tag before applying the manifest, including the renewal writer patch. |
+| `kubernetes:S6596` | `test/minikube/fixtures/argocd/git.yaml` | 41 | The Argo CD fixture replaces the image placeholder with the locally loaded alias for its digest-pinned Git fixture before applying the deployment. The container uses imagePullPolicy Never. |
