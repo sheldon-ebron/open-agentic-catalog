@@ -472,7 +472,7 @@
         "replicas": {"type": "integer", "minimum": 1},
         "topologySpread": {"$ref": "#/definitions/topologySpread"},
         "podDisruptionBudget": {"$ref": "#/definitions/podDisruptionBudget"},
-        "resources": {"type": "object"},
+        "resources": {"$ref": "#/definitions/catalogResources"},
         "ingress": {
           "type": "object", "additionalProperties": false,
           "required": ["enabled", "className", "annotations", "host", "tlsSecretName"],
@@ -496,7 +496,7 @@
         "backoffLimit": {"type": "integer", "minimum": 0, "maximum": 10},
         "ttlSecondsAfterFinished": {"type": "integer", "minimum": 0, "maximum": 604800},
         "podAnnotations": {"$ref": "#/definitions/stringMap"},
-        "resources": {"type": "object"}
+        "resources": {"$ref": "#/definitions/catalogResources"}
       }
     },
     "databaseRoles": {
@@ -812,7 +812,28 @@
         "replicas": {"type": "integer", "minimum": 1},
         "topologySpread": {"$ref": "#/definitions/topologySpread"},
         "podDisruptionBudget": {"$ref": "#/definitions/podDisruptionBudget"},
-        "resources": {"type": "object"}
+        "resources": {"$ref": "#/definitions/catalogResources"}
+      }
+    },
+    "catalogResources": {
+      "type": "object",
+      "required": ["requests", "limits"],
+      "properties": {
+        "requests": {"$ref": "#/definitions/storageResourceList"},
+        "limits": {"$ref": "#/definitions/storageResourceList"}
+      }
+    },
+    "storageResourceList": {
+      "type": "object",
+      "required": ["ephemeral-storage"],
+      "properties": {
+        "ephemeral-storage": {
+          "description": "Positive Kubernetes storage quantity, such as 64Mi or an integer byte count.",
+          "anyOf": [
+            {"type": "integer", "minimum": 1},
+            {"type": "string", "pattern": "^[+]?(?:[0-9]*[1-9][0-9]*(?:\\.[0-9]*)?|[0-9]*\\.[0-9]*[1-9][0-9]*)(?:[eE][+-]?[0-9]+|[KMGTPE]i|[kMGTPE]|[num])?$"}
+          ]
+        }
       }
     },
     "topologySpread": {
