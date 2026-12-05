@@ -9,10 +9,31 @@ import shlex
 import xml.etree.ElementTree as ET
 
 
-PROFILES = {"python-unit": ("python", {"test"}),
-            "node-ui-unit": ("javascript", {"catalog-ui/scripts", "documentation/scripts"}),
-            "node-docs-unit": ("javascript", {"catalog-ui/scripts", "documentation/scripts"}),
-            "node-compose": ("javascript", {"catalog-ui/scripts", "documentation/scripts"})}
+NODE_SOURCE_SUFFIXES = {"catalog-ui/scripts": ".mjs", "documentation/scripts": ".mjs"}
+VSCODE_SOURCE_SUFFIXES = {"extensions/vscode/src": ".ts", "extensions/vscode/test": ".mjs"}
+PROFILES = {"python-unit": ("python", {"test": ".py"}),
+            "python-sdk": ("python", {"sdk/python/src/catalog_sdk": ".py", "test/sdk/python/tests": ".py"}),
+            "langgraph-example": ("python", {"examples/langgraph": ".py", "test/langgraph": ".py"}),
+            "draft-delivery-example": ("python", {"examples/git-draft-delivery": ".py", "test/git_draft_delivery": ".py"}),
+            "local-oidc-example": ("python", {"examples/tutorials/local-oidc": ".py"}),
+            "dependency-tooling": ("python", {"scripts": ".py", "test/dependencies": ".py"}),
+            "node-ui-unit": ("javascript", NODE_SOURCE_SUFFIXES),
+            "node-docs-unit": ("javascript", NODE_SOURCE_SUFFIXES),
+            "node-compose": ("javascript", NODE_SOURCE_SUFFIXES),
+            "vscode-unit": ("javascript", VSCODE_SOURCE_SUFFIXES),
+            "vscode-unit-functional": ("javascript", VSCODE_SOURCE_SUFFIXES)}
+MEASURED_SOURCE_ROOT = {
+    "dependency-tooling": "scripts/",
+    "python-sdk": "sdk/python/src/catalog_sdk/",
+    "langgraph-example": "examples/langgraph/",
+    "draft-delivery-example": "examples/git-draft-delivery/",
+    "vscode-unit": "extensions/vscode/src/",
+    "vscode-unit-functional": "extensions/vscode/src/",
+}
+VSCODE_COVERAGE_INPUTS = {
+    "sources": ("extensions/vscode/tsconfig.json", "extensions/vscode/tooling/build.mjs", "extensions/vscode/tooling/runner.py"),
+    "inputs": ("extensions/vscode/package.json", "extensions/vscode/package-lock.json", "test/sdk/node-runtimes.json"),
+}
 
 
 def lcov_lines(text):
@@ -81,23 +102,32 @@ def tooling_reports(value, root, snapshot):
                 or receipt.get("schemaVersion") != 1 or receipt.get("status") != "passed"):
             raise ValueError("tooling coverage requires a successful native receipt")
         profile = receipt.get("profile")
-        kind, roots = PROFILES.get(profile, (None, set())) if isinstance(profile, str) else (None, set())
+        kind, roots = PROFILES.get(profile, (None, {})) if isinstance(profile, str) else (None, {})
         declared_roots = receipt.get("sourceRoots")
         if (kind is None or receipt.get("kind") != kind or not isinstance(declared_roots, list)
                 or not all(isinstance(item, str) for item in declared_roots)
-                or len(declared_roots) != len(roots) or set(declared_roots) != roots):
+                or len(declared_roots) != len(roots) or set(declared_roots) != set(roots)):
             raise ValueError("unexpected tooling coverage selection")
-        suffix = ".py" if kind == "python" else ".mjs"
         expected = {path.relative_to(snapshot).as_posix()
-                    for directory in roots for path in (snapshot / directory).rglob("*" + suffix) if path.is_file()}
+                    for directory, suffix in roots.items() for path in (snapshot / directory).rglob("*" + suffix) if path.is_file()}
         sources = receipt.get("sourceFiles")
         if not isinstance(sources, dict) or not expected or len(sources) > 10000 or set(sources) != expected:
             raise ValueError("incomplete tooling coverage source inventory")
-        for path, digest in sources.items():
+        verified_files = sources.copy()
+        if profile.startswith("vscode-"):
+            for key, paths_for_key in VSCODE_COVERAGE_INPUTS.items():
+                if key == "sources" and profile == "vscode-unit-functional":
+                    paths_for_key += ("test/vscode/runner.py",)
+                inventory = receipt.get(key)
+                if not isinstance(inventory, dict) or not set(paths_for_key) <= inventory.keys():
+                    raise ValueError("incomplete VS Code coverage build input inventory")
+                verified_files.update({path: inventory[path] for path in paths_for_key})
+        for path, digest in verified_files.items():
             relative_path(path)
             if not isinstance(digest, str) or not re.fullmatch(r"[a-f0-9]{64}", digest):
                 raise ValueError("invalid tooling coverage source hash")
-            if hashlib.sha256((snapshot / path).read_bytes()).hexdigest() != digest:
+            source = snapshot / path
+            if not source.is_file() or hashlib.sha256(source.read_bytes()).hexdigest() != digest:
                 raise ValueError("tooling coverage source changed; regenerate the native report")
         reports = receipt.get("reports")
         if not isinstance(reports, list) or len(reports) != 1 or not isinstance(reports[0], dict):
@@ -111,11 +141,12 @@ def tooling_reports(value, root, snapshot):
         if report.get("sha256") != digest or report_name in report_paths:
             raise ValueError("changed or duplicate native tooling coverage report")
         report_paths.add(report_name)
+        declared_sources = {path for path in sources if path.startswith(MEASURED_SOURCE_ROOT.get(profile, ""))}
         imported.append({"kind": kind, "profile": profile, "path": report_name, "sha256": digest,
                          "receiptPath": name, "receiptSha256": hashlib.sha256(raw).hexdigest(),
-                         "sourceFiles": len(sources),
-                         "sourceManifestSha256": hashlib.sha256(json.dumps(sources, sort_keys=True).encode()).hexdigest(),
-                         "tool": receipt.get("tool"), "raw": raw_report, "declaredSources": set(sources)})
+                         "sourceFiles": len(verified_files),
+                         "sourceManifestSha256": hashlib.sha256(json.dumps(verified_files, sort_keys=True).encode()).hexdigest(),
+                         "tool": receipt.get("tool"), "raw": raw_report, "declaredSources": declared_sources})
     return imported
 
 
@@ -203,7 +234,7 @@ def python_coverage(raw, root, snapshot, declared):
     return ET.tostring(document, encoding="unicode") + "\n"
 
 
-def validate_native_lcov(text, snapshot, declared):
+def validate_native_lcov(text, snapshot, declared, *, mapped_source=False):
     """Bind native LCOV locations and summaries without merging profile counters."""
     seen = set()
     record = None
@@ -220,7 +251,7 @@ def validate_native_lcov(text, snapshot, declared):
         elif line == "end_of_record":
             if record is None:
                 raise ValueError("unexpected native LCOV end")
-            validate_lcov_totals(record)
+            validate_lcov_totals(record, mapped_source=mapped_source)
             record = None
         elif line.startswith("TN:"):
             if record is not None:
@@ -259,24 +290,26 @@ def validate_native_lcov(text, snapshot, declared):
         raise ValueError("empty or incomplete native LCOV")
 
 
-def validate_lcov_totals(record):
+def validate_lcov_totals(record, *, mapped_source=False):
     totals = record["totals"]
     if set(totals) != {"FNF", "FNH", "LF", "LH", "BRF", "BRH"}:
         raise ValueError("incomplete native LCOV summaries")
     if Counter(record["functions"]) != Counter(name for name, _hit in record["functionHits"]):
         raise ValueError("inconsistent native LCOV function inventory")
     lines, hit_lines = len(record["lines"]), sum(record["lines"].values())
-    # Ignored native lines are omitted from DA and count as covered in LF/LH.
-    if (totals["LF"] != record["maximum"] or not 0 <= totals["LH"] <= totals["LF"]
-            or totals["LF"] < lines or totals["LH"] < hit_lines
-            or totals["LF"] - lines != totals["LH"] - hit_lines):
+    # Native reports count ignored lines in both totals. Mapped reports count
+    # only line observations with source locations.
+    expected_lines = lines if mapped_source else record["maximum"]
+    if (totals["LF"] != expected_lines or lines > expected_lines
+            or totals["LH"] != hit_lines + expected_lines - lines):
         raise ValueError("contradictory native LCOV line summary")
     for found, hit, count, covered in (
             ("BRF", "BRH", len(record["branches"]), sum(record["branches"].values())),
             ("FNF", "FNH", len(record["functions"]), sum(hit for _name, hit in record["functionHits"]))):
         # Ignored function/branch ranges remain in detail with zero counts but
         # can count as covered in the summary. Preserve both native observations.
-        if not covered <= totals[hit] <= totals[found] == count:
+        expected_hits = covered if mapped_source else count
+        if totals[found] != count or not covered <= totals[hit] <= expected_hits:
             raise ValueError("contradictory native LCOV summary")
     if not record["lines"]:
         raise ValueError("native LCOV line inventory is outside source")

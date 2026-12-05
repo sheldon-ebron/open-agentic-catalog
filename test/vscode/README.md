@@ -76,6 +76,12 @@ Native Node coverage reports measure the handwritten core modules loaded by each
 
 Core coverage has separate enforced unit floors (85% lines, 80% branches, 90% functions) and local functional floors (60%, 60%, 70%). JUnit, LCOV and source/input-bound status reports live under `output/vscode/unit-coverage/` and `functional-coverage/`. Required tests, valid reports and final source checks must pass. Report admission rejects skipped/todo cases, missing selected files, duplicate or malformed coverage entries and omitted core modules. Unit and functional inventories are explicit; the local transport inventory excludes Help. Reports are staged privately; their hashes and the passing manifest are published only after validation and source checks. An incomplete attempt invalidates the previous passing marker. These are reviewed core floors, not whole-extension or native-editor coverage.
 
+## TypeScript coverage for SonarQube
+
+Run `make -C extensions/vscode coverage-source` with the locked build tools to rerun the core unit selection with source maps. It emits `output/vscode/source-coverage/manifest.json` and source-mapped line and branch LCOV. The report counts observations at TypeScript locations and omits generated entries that lack those locations. The compiled unit and functional gates own their original floors. The native adapters and webview still have separate functional assertions. Add the source coverage manifest to `SONAR_TOOLING_REPORTS` when [importing coverage](../sonarqube/README.md#native-tooling-reports).
+
+Run `make -C extensions/vscode coverage-source-functional` after `test-tools-install` to measure the same core modules across both unit and local functional tests in one Node run. Use its `output/vscode/source-unit-functional-coverage/manifest.json` in place of the unit-only receipt. The combined profile exercises the existing local fixtures with their pinned editor and transport tools. It measures the TypeScript loaded by the Node tests. Packaged editor assertions remain a separate qualification.
+
 ## Connection and credential test ownership
 
 The isolated cases use injected editor/network/storage boundaries and owned temporary files. The functional cases use real HTTP/TLS, signed tokens or installed-editor interactions. Native failures that cannot safely be forced through VS Code remain controlled unit cases; a unit result does not establish a production keyring or remote-host result.

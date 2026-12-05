@@ -17,6 +17,21 @@ core = runner.core
 
 
 class VSCodeRunnerUnits(unittest.TestCase):
+    def test_source_coverage_initialization_replaces_old_success(self):
+        for root_module, path, action in (
+                (runner, "source-unit-functional-coverage", runner.source_coverage),
+                (core, "source-coverage", core.main)):
+            with self.subTest(path=path), tempfile.TemporaryDirectory() as directory:
+                root = Path(directory).resolve()
+                report = root / "output/vscode" / path / "manifest.json"
+                report.parent.mkdir(parents=True)
+                report.write_text('{"status":"passed"}')
+                with (patch.object(root_module, "ROOT", root), patch.object(root_module, "installed", side_effect=RuntimeError("missing tools")),
+                      patch.object(core.sys, "argv", ["runner.py", "coverage-source"])):
+                    with self.assertRaisesRegex(RuntimeError, "missing tools"):
+                        action()
+                self.assertEqual(json.loads(report.read_text())["status"], "failed")
+
     def test_remote_server_directory_uses_the_selected_archive_commit(self):
         servers = [url for name, (url, _) in runner.REMOTE_TOOLS.items() if name.startswith("server-linux-x64-")]
         self.assertEqual(len(servers), 1)

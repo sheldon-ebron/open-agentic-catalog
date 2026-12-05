@@ -10,7 +10,7 @@ $(error VS Code targets must run alone)
 endif
 endif
 .DEFAULT_GOAL := help
-.PHONY: help tools-install test-tools-install check build watch debug package verify test screenshots clean clean-dry-run
+.PHONY: help tools-install test-tools-install check coverage-source coverage-source-functional build watch debug package verify test screenshots clean clean-dry-run
 help: ## List extension commands
 	@awk 'BEGIN {FS=":.*##"; print "Usage: make <target>"} /^[a-zA-Z0-9_-]+:.*##/ {printf "  %-20s %s\n", $$1, $$2}' Makefile
 tools-install: ## Install pinned build/check tools; requires a current SDK archive
@@ -19,6 +19,10 @@ test-tools-install: ## Install build tools plus the pinned editor and local peer
 	$(PYTHON) -B ../../test/vscode/runner.py install
 check: ## Check types, lint, units and enforced core coverage
 	$(PYTHON) -B tooling/runner.py check
+coverage-source: ## Run core units and report TypeScript source coverage for SonarQube
+	$(PYTHON) -B tooling/runner.py coverage-source
+coverage-source-functional: ## Report TypeScript coverage from core units and local functional tests together
+	$(PYTHON) -B ../../test/vscode/runner.py coverage-source
 build: ## Build development output with TypeScript source maps
 	$(PYTHON) -B tooling/runner.py build
 watch: ## Watch development source; stop with Ctrl+C

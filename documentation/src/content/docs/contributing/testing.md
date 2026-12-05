@@ -291,11 +291,14 @@ Native tooling coverage is also explicit:
 make coverage-tooling-python
 make coverage-tooling-node TOOLING_NODE_PROFILE=docs-unit
 make coverage-tooling-node TOOLING_NODE_PROFILE=ui-unit
+make -C extensions/vscode coverage-source
 ```
 
 The Python target needs the locked shared development tools. It instruments the existing owner-isolated units and emits conventional XML, including native zero-hit analysis for unexecuted modules. Node uses its installed native test runner and LCOV reporter. Its unit profiles preserve the owning native file selections; they do not replace Vitest. `TOOLING_NODE_PROFILE=compose` instead runs the complete existing disposable packaged browser gate and measures its Node scripts, including manual layout. Browser-evaluated callbacks remain browser execution.
 
-Each producer prints a successful receipt path. Select those exact paths through the space-separated `SONAR_TOOLING_REPORTS` variable on `sonarqube-scan`. Receipts bind source/test inventories and report hashes; stale, incomplete or contradictory inputs fail before scanner execution. Select one Python receipt and disjoint observed Node files. Native UI unit and Compose profiles can overlap with different branch identities; import them in separate scans. See [native tooling imports](../../../../../test/sonarqube/README.md#native-tooling-reports) for commands and limits. Omitting all coverage variables imports no coverage, even when older reports exist.
+The VS Code target requires the locked extension build tools. It reports the existing core unit selection at TypeScript source locations. Use its `output/vscode/source-coverage/manifest.json` alongside the Go and UI reports. The [extension coverage guide](../../../../../test/vscode/README.md#typescript-coverage-for-sonarqube) defines the measured scope.
+
+Each producer prints a successful receipt path. Select those exact paths through the space-separated `SONAR_TOOLING_REPORTS` variable on `sonarqube-scan`. Receipts bind source/test inventories and report hashes; stale, incomplete or contradictory inputs fail before scanner execution. Select one Python receipt per profile and disjoint observed Node files. Native UI unit and Compose profiles can overlap with different branch identities; import them in separate scans. See [native tooling imports](../../../../../test/sonarqube/README.md#native-tooling-reports) for commands and limits. Omitting all coverage variables imports no coverage, even when older reports exist.
 
 After successful ingestion, open the project's issues and measures to review source locations, rule explanations, duplication and coverage. Sonar's line/condition denominator includes tooling without imported coverage, so its percentage differs from Go weighted statement coverage and frontend-only coverage. Keep each test scope identified and never add percentages.
 

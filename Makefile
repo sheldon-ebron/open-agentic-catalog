@@ -949,6 +949,7 @@ security: ## Scan called Go symbols, source dependencies, secrets, and deploymen
 sonarqube-up sonarqube-scan sonarqube-status sonarqube-credentials sonarqube-down: export SONAR_PORT := $(SONAR_PORT)
 sonarqube-scan: export SONAR_GO_COVERAGE := $(SONAR_GO_COVERAGE)
 sonarqube-scan: export SONAR_JS_COVERAGE := $(SONAR_JS_COVERAGE)
+sonarqube-scan: export SONAR_RUST_COVERAGE := $(SONAR_RUST_COVERAGE)
 sonarqube-scan: export SONAR_TOOLING_REPORTS := $(SONAR_TOOLING_REPORTS)
 sonarqube-scan: export SONAR_RUST_CLIPPY_REPORT := $(SONAR_RUST_CLIPPY_REPORT)
 sonarqube-tools-install: ## Pull the pinned local SonarQube Community Build and scanner images

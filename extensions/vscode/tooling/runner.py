@@ -2,6 +2,7 @@
 import argparse
 import base64
 from collections import Counter
+from contextlib import ExitStack
 import hashlib
 import json
 import os
@@ -19,6 +20,7 @@ ROOT = Path(__file__).resolve().parents[3]
 EXTENSION = ROOT / "extensions/vscode"
 HERE = Path(__file__).resolve().parent
 TOOLS = EXTENSION / ".tools"
+LCOV_REPORT = "lcov.info"
 sys.path.insert(0, str(ROOT / "test/sdk"))
 sys.path.insert(0, str(ROOT / "test/packaging"))
 import node_runtime  # noqa: E402
@@ -198,7 +200,7 @@ def validate_coverage_reports(directory, tests, modules):
         seen_modules = set()
         totals = dict.fromkeys(("LF", "LH", "FNF", "FNH", "BRF", "BRH"), 0)
         record = None
-        for line in (directory / "lcov.info").read_text().splitlines():
+        for line in (directory / LCOV_REPORT).read_text().splitlines():
             if line.startswith("SF:"):
                 file = (ROOT / line[3:]).resolve()
                 if record is not None or file in seen_modules or file not in expected_modules:
@@ -261,33 +263,100 @@ def validate_coverage_reports(directory, tests, modules):
         raise RuntimeError("Invalid or incomplete extension coverage/test reports") from None
 
 
-def coverage(stamp, kind, *, env=None):
-    if kind not in ("unit", "functional"):
+def normalize_source_lcov(path):
+    # Sonar uses line and branch observations. Node's mapped summaries include
+    # omitted type-only lines and generated branches without a source location.
+    output = []
+    counts = None
+    for row in path.read_text().splitlines():
+        tag, _, value = row.partition(":")
+        if tag == "TN" and counts is None:
+            output.append(row)
+            continue
+        if tag == "SF" and counts is None:
+            counts = dict.fromkeys(("FNF", "FNH", "BRF", "BRH", "LH", "LF"), 0)
+            output.append(row)
+            continue
+        if counts is None:
+            raise RuntimeError("Invalid source-mapped extension coverage record")
+        if tag == "DA":
+            counts["LF"] += 1
+            counts["LH"] += int(value.split(",")[1]) > 0
+            output.append(row)
+        elif tag == "BRDA":
+            line, _, _, hits = value.split(",")
+            if line != "undefined":
+                counts["BRF"] += 1
+                counts["BRH"] += hits != "-" and int(hits) > 0
+                output.append(row)
+        elif row == "end_of_record":
+            output.extend(f"{key}:{hits}" for key, hits in counts.items())
+            output.append(row)
+            counts = None
+        elif tag not in counts and tag not in {"FN", "FNDA"}:
+            raise RuntimeError("Unexpected source-mapped extension coverage row")
+    if counts is not None:
+        raise RuntimeError("Unterminated source-mapped extension coverage record")
+    path.write_text("\n".join(output) + "\n")
+
+
+def coverage(stamp, kind, *, env=None, fixture=None, source_maps=False):
+    if kind not in (("unit", "unit-functional") if source_maps else ("unit", "functional")):
         raise ValueError("Unknown extension coverage scope")
-    directory = ROOT / "output/vscode" / (kind + "-coverage")
+    directory_name = {"unit": "source-coverage", "unit-functional": "source-unit-functional-coverage"}[kind] if source_maps else kind + "-coverage"
+    directory = ROOT / "output/vscode" / directory_name
+    compiled = EXTENSION / "dist/test"
     directory.mkdir(parents=True, exist_ok=True)
     floors = (85, 80, 90) if kind == "unit" else (60, 60, 70)
-    report = {"status": "running", "scope": "handwritten core; native adapters and renderer excluded", "floors": dict(zip(("lines", "branches", "functions"), floors, strict=True))}
+    report = {"status": "running", "scope": "handwritten core; native adapters and renderer excluded"}
+    if not source_maps:
+        report["floors"] = dict(zip(("lines", "branches", "functions"), floors, strict=True))
     write_json(directory / "manifest.json", report)
     try:
+        if stamp is None:
+            stamp = installed()
         report.update(sources=source_hashes(), inputs=inputs())
-        tests = sorted((EXTENSION / "test").glob("*." + kind + ".test.mjs"))
+        test_kinds = ("unit", "functional") if kind == "unit-functional" else (kind,)
+        tests = sorted(path for test_kind in test_kinds for path in (EXTENSION / "test").glob(f"*.{test_kind}.test.mjs"))
         excluded = set(EXCLUDED_COVERAGE) | ({"help"} if kind == "functional" else set())
-        modules = [EXTENSION / "dist/test" / (path.stem + ".js") for path in sorted((EXTENSION / "src").glob("*.ts")) if path.stem not in excluded]
-        if not tests or not modules:
+        core_sources = [path for path in sorted((EXTENSION / "src").glob("*.ts")) if path.stem not in excluded]
+        if not tests or not core_sources:
             raise RuntimeError("Empty extension test or core source selection")
-        with tempfile.TemporaryDirectory(prefix="." + kind + "-coverage-", dir=directory.parent) as work:
-            stage = Path(work)
-            args = [stamp["node"], "--test", "--test-timeout=120000", "--experimental-test-coverage", "--test-coverage-include=" + str(EXTENSION / "dist/test/*.js")]
-            args += ["--test-coverage-exclude=" + str(EXTENSION / "dist/test" / (name + ".js")) for name in excluded]
-            args += ["--test-coverage-" + name + "=" + str(value) for name, value in zip(("lines", "branches", "functions"), floors, strict=True)]
-            args += ["--test-reporter=spec", "--test-reporter-destination=stdout", "--test-reporter=junit", "--test-reporter-destination=" + str(stage / "tests.xml"), "--test-reporter=lcov", "--test-reporter-destination=" + str(stage / "lcov.info"), *tests]
-            run(args, stamp=stamp, env=env or dict(environment(stamp), CATALOG_VSCODE_LIB=str(EXTENSION / "dist/test/testlib.mjs")))
+        with ExitStack() as cleanup_stack:
+            stage = Path(cleanup_stack.enter_context(tempfile.TemporaryDirectory(prefix="." + directory.name + "-", dir=directory.parent)))
+            if source_maps:
+                compiled.parent.mkdir(exist_ok=True)
+                compiled = Path(cleanup_stack.enter_context(tempfile.TemporaryDirectory(prefix="source-test-", dir=compiled.parent)))
+                build(stamp, destination=compiled, mode="coverage-source")
+            modules = core_sources if source_maps else [compiled / (path.stem + ".js") for path in core_sources]
+            args = [stamp["node"], "--test", "--test-timeout=120000", "--experimental-test-coverage", "--test-coverage-include=" + str(compiled / "*.js")]
+            args += ["--test-coverage-exclude=" + str(compiled / (name + ".js")) for name in sorted(excluded)]
+            if source_maps:
+                # Node filters before and after mapping, so both roots are required.
+                args += ["--enable-source-maps", "--test-coverage-include=" + str(EXTENSION / "src/*.ts")]
+                args += ["--test-coverage-exclude=" + str(EXTENSION / "src" / (name + ".ts")) for name in sorted(excluded)]
+            else:
+                args += ["--test-coverage-" + name + "=" + str(value) for name, value in zip(("lines", "branches", "functions"), floors, strict=True)]
+            args += ["--test-reporter=spec", "--test-reporter-destination=stdout", "--test-reporter=junit", "--test-reporter-destination=" + str(stage / "tests.xml"), "--test-reporter=lcov", "--test-reporter-destination=" + str(stage / LCOV_REPORT), *tests]
+            test_env = cleanup_stack.enter_context(fixture) if fixture is not None else env or environment(stamp)
+            run(args, stamp=stamp, env=dict(test_env, CATALOG_VSCODE_LIB=str(compiled / "testlib.mjs")))
+            if source_maps:
+                normalize_source_lcov(stage / LCOV_REPORT)
             report["results"] = validate_coverage_reports(stage, tests, modules)
             assert_sources(report["sources"], report["inputs"])
-            report["reports"] = {name: digest(stage / name) for name in ("tests.xml", "lcov.info")}
+            report["reports"] = {name: digest(stage / name) for name in ("tests.xml", LCOV_REPORT)}
             for name in report["reports"]:
                 (stage / name).replace(directory / name)
+            if source_maps:
+                roots = [(EXTENSION / name).relative_to(ROOT).as_posix() for name in ("src", "test")]
+                report.update(schemaVersion=1, profile="vscode-" + kind, kind="javascript", sourceRoots=roots,
+                              tool={"name": "node", "version": run([stamp["node"], "--version"], stamp=stamp, capture=True).strip()},
+                              sourceFiles={name: value for name, value in report["sources"].items()
+                                           if (name.startswith(roots[0] + "/") and name.endswith(".ts"))
+                                           or (name.startswith(roots[1] + "/") and name.endswith(".mjs"))},
+                              testReportSha256=report["reports"]["tests.xml"],
+                              reports=[{"format": "lcov", "path": (directory / LCOV_REPORT).relative_to(ROOT).as_posix(),
+                                        "sha256": report["reports"][LCOV_REPORT]}])
         # The passing manifest is the last completion marker. Partial report
         # replacement or cleanup failure can never retain a passing receipt.
         report["status"] = "passed"
@@ -434,7 +503,7 @@ def launch_editor(editor, stamp, profile, *, port=9229, extra_args=()):
 
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
-    parser.add_argument("action", choices=("install", "check", "build", "watch", "package", "verify", "debug", "clean", "clean-dry-run"))
+    parser.add_argument("action", choices=("install", "check", "coverage-source", "build", "watch", "package", "verify", "debug", "clean", "clean-dry-run"))
     parser.add_argument("--editor", default=os.environ.get("CATALOG_VSCODE_EXECUTABLE"), help="absolute local VS Code executable for the development host")
     args = parser.parse_args()
     action = args.action
@@ -459,6 +528,9 @@ def main():
     with cleanup.checkout_guard(ROOT):
         if action == "install":
             install()
+        elif action == "coverage-source":
+            coverage(stamp=None, kind="unit", source_maps=True)
+            print(ROOT / "output/vscode/source-coverage/manifest.json")
         else:
             stamp = installed()
             if action in ("build", "watch"):

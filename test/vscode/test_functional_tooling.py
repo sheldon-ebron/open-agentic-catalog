@@ -1,4 +1,5 @@
 """Actual Make/build/archive/watch controls in a disposable checkout with spaces."""
+from contextlib import contextmanager
 import importlib.util
 import json
 import os
@@ -20,6 +21,67 @@ spec.loader.exec_module(core)
 
 
 class ToolingFunctionalTests(unittest.TestCase):
+    def test_source_coverage_uses_typescript_lines_and_rejects_failed_builds(self):
+        stamp = core.installed()
+        with tempfile.TemporaryDirectory(prefix="vscode-source-coverage-", dir=ROOT / "output/vscode") as temporary:
+            root = Path(temporary)
+            extension = root / "extension"
+            sources = extension / "src"
+            tests = extension / "test"
+            sources.mkdir(parents=True)
+            tests.mkdir()
+            (extension / "package.json").write_text('{"type":"module"}')
+            source = sources / "selection.ts"
+            source.write_text("export interface Row {\n  count: number;\n}\n\nexport function choose(row: Row): string {\n"
+                              "  if (row.count > 0) {\n    return 'positive';\n  }\n  return 'empty';\n}\n")
+            test = tests / "selection.unit.test.mjs"
+            test.write_text("import { test } from 'node:test';\nimport assert from 'node:assert/strict';\n"
+                            "const { choose } = await import(process.env.CATALOG_VSCODE_LIB);\n"
+                            "test('positive', () => assert.equal(choose({ count: 1 }), 'positive'));\n")
+            actual_run = core.run
+            manifest = root / "output/vscode/source-coverage/manifest.json"
+
+            def compile_fixture(stamp, *, destination, mode):
+                self.assertEqual(mode, "coverage-source")
+                actual_run([stamp["node"], ROOT / "extensions/vscode/node_modules/typescript/bin/tsc", "--target", "es2022",
+                            "--module", "es2022", "--inlineSourceMap", "--inlineSources", "--outDir", destination, source], cwd=root)
+                (destination / "testlib.mjs").write_text('export * from "./selection.js";\n')
+
+            source_hashes = {str(path.relative_to(root)): core.digest(path) for path in (source, test)}
+            with (patch.object(core, "ROOT", root), patch.object(core, "EXTENSION", extension),
+                  patch.object(core, "source_hashes", return_value=source_hashes), patch.object(core, "inputs", return_value={}),
+                  patch.object(core, "run", side_effect=lambda *args, **kwargs: actual_run(*args, **kwargs, cwd=root)),
+                  patch.object(core, "build", side_effect=compile_fixture) as build):
+                core.coverage(stamp, "unit", source_maps=True)
+                receipt = json.loads(manifest.read_text())
+                self.assertEqual(receipt["status"], "passed")
+                self.assertEqual(receipt["sourceFiles"], source_hashes)
+                report = manifest.with_name("lcov.info")
+                self.assertEqual(receipt["reports"][0]["sha256"], core.digest(report))
+                records = report.read_text().splitlines()
+                self.assertIn("SF:extension/src/selection.ts", records)
+                self.assertIn("DA:7,1", records)
+                self.assertIn("DA:9,0", records)
+                self.assertNotIn("DA:2,1", records)
+                self.assertFalse(any("dist/source-test" in row or "undefined" in row for row in records))
+
+                @contextmanager
+                def failed_cleanup():
+                    yield {}
+                    self.assertEqual(json.loads(manifest.read_text())["status"], "running")
+                    raise OSError("synthetic fixture cleanup failure")
+
+                fixture = failed_cleanup()
+                with self.assertRaisesRegex(OSError, "synthetic fixture cleanup failure"):
+                    core.coverage(stamp, "unit", fixture=fixture, source_maps=True)
+                self.assertEqual(json.loads(manifest.read_text())["status"], "failed")
+
+                build.side_effect = RuntimeError("synthetic build failure")
+                with self.assertRaisesRegex(RuntimeError, "synthetic build failure"):
+                    core.coverage(stamp, "unit", source_maps=True)
+                self.assertEqual(json.loads(manifest.read_text())["status"], "failed")
+                self.assertEqual(list((extension / "dist").iterdir()), [])
+
     def test_real_node_coverage_refuses_skips_and_unloaded_core_modules(self):
         stamp = core.installed()
         with tempfile.TemporaryDirectory(prefix="vscode-node-coverage-", dir=ROOT / "output/vscode") as temporary:

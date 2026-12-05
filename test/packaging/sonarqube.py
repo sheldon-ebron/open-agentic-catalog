@@ -183,7 +183,7 @@ def coverage(raw, kind, sources):
                     path = path[len(str(ROOT)) + 1:]
                 if path.startswith("src/"):
                     path = "catalog-ui/" + path
-                if not selected(path) or not (sources / path).is_file():
+                if (kind == "rust" and not path.endswith(".rs")) or not selected(path) or not (sources / path).is_file():
                     raise Failure("LCOV source is outside the scan snapshot")
                 line = "SF:" + path
                 files += 1
@@ -208,7 +208,8 @@ def coverage_inputs(sources, artifacts):
         raise Failure("coverage reports must remain outside the analyzed source snapshot")
     evidence, paths, javascript_sources = {}, {}, set()
     for variable, kind, property_name in [("SONAR_GO_COVERAGE", "go", "sonar.go.coverage.reportPaths"),
-                                          ("SONAR_JS_COVERAGE", "js", "sonar.javascript.lcov.reportPaths")]:
+                                          ("SONAR_JS_COVERAGE", "js", "sonar.javascript.lcov.reportPaths"),
+                                          ("SONAR_RUST_COVERAGE", "rust", "sonar.rust.lcov.reportPaths")]:
         value = os.environ.get(variable)
         if not value:
             continue
@@ -226,17 +227,17 @@ def coverage_inputs(sources, artifacts):
                           "freshness": "caller-selected; regenerate against current source"}
     try:
         tooling = tooling_reports(os.environ.get("SONAR_TOOLING_REPORTS"), ROOT, sources)
-        python_selected = False
+        python_profiles = set()
         for index, item in enumerate(tooling):
             if item["kind"] == "python":
-                if python_selected:
-                    raise ValueError("select one native Python coverage receipt per scan")
-                python_selected = True
+                if item["profile"] in python_profiles:
+                    raise ValueError("select one native Python coverage receipt per profile")
+                python_profiles.add(item["profile"])
                 normalized = python_coverage(item["raw"], ROOT, sources, item["declaredSources"])
                 property_name, suffix = "sonar.python.coverage.reportPaths", ".xml"
             else:
                 normalized = coverage(item["raw"], "js", sources)
-                validate_native_lcov(normalized, sources, item["declaredSources"])
+                validate_native_lcov(normalized, sources, item["declaredSources"], mapped_source=item["profile"].startswith("vscode-"))
                 observed = {line[3:] for line in lcov_lines(normalized) if line.startswith("SF:")}
                 if observed & javascript_sources:
                     raise ValueError("native Node coverage sources overlap; select one profile for those files")

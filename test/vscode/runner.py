@@ -2,6 +2,7 @@
 import argparse
 import importlib.util
 import base64
+from contextlib import contextmanager
 import json
 import tempfile
 from pathlib import Path
@@ -145,6 +146,32 @@ def installed():
     return build_stamp | {"go": sdk_stamp["go"], "go_hash": sdk_stamp["go_hash"]}, state
 
 
+def local_test_environment(stamp, test_stamp, state, runtime):
+    return dict(core.environment(stamp), XDG_RUNTIME_DIR=runtime, CATALOG_VSCODE_LIB=str(EXTENSION / "dist/test/testlib.mjs"),
+                CATALOG_VSCODE_HOST=state["host"], CATALOG_VSCODE_ORAS=state["oras"], CATALOG_VSCODE_UVX=state["uvx"],
+                CATALOG_VSCODE_GO=test_stamp["go"], CATALOG_VSCODE_VSIX=str(package(stamp)),
+                CATALOG_VSCODE_REMOTE_TOOLS=str(TOOLS / "remote"))
+
+
+@contextmanager
+def local_test_fixture(stamp, test_stamp, state):
+    with tempfile.TemporaryDirectory(prefix="oac-") as runtime:
+        yield local_test_environment(stamp, test_stamp, state, runtime)
+
+
+def source_coverage():
+    report_path = ROOT / "output/vscode/source-unit-functional-coverage/manifest.json"
+    core.write_json(report_path, {"status": "running"})
+    try:
+        test_stamp, state = installed()
+    except BaseException:
+        core.write_json(report_path, {"status": "failed"})
+        raise
+    stamp = {key: value for key, value in test_stamp.items() if key not in ("go", "go_hash")}
+    core.coverage(stamp, "unit-functional", fixture=local_test_fixture(stamp, test_stamp, state), source_maps=True)
+    print(report_path)
+
+
 def functional(*, scope="all"):
     if scope not in ("all", "runtime"):
         raise ValueError("Unknown VS Code test scope")
@@ -168,8 +195,7 @@ def functional(*, scope="all"):
         stamp = {key: value for key, value in test_stamp.items() if key not in ("go", "go_hash")}
         report["testToolchain"] = {"editor": state, "go": test_stamp.get("go"), "go_hash": test_stamp.get("go_hash")}
         build(stamp, mode="test")
-        env = dict(core.environment(stamp), XDG_RUNTIME_DIR=runtime.name, CATALOG_VSCODE_LIB=str(EXTENSION / "dist/test/testlib.mjs"), CATALOG_VSCODE_HOST=state["host"], CATALOG_VSCODE_ORAS=state["oras"], CATALOG_VSCODE_UVX=state["uvx"], CATALOG_VSCODE_GO=test_stamp["go"], CATALOG_VSCODE_VSIX=str(package(stamp)))
-        env["CATALOG_VSCODE_REMOTE_TOOLS"] = str(TOOLS / "remote")
+        env = local_test_environment(stamp, test_stamp, state, runtime.name)
         manifest = json.loads((ROOT / "output/artifacts/vscode/manifest.json").read_text())
         report["package"] = manifest
         if scope == "all":
@@ -261,7 +287,7 @@ def screenshots():
 
 def main():
     parser = argparse.ArgumentParser()
-    parser.add_argument("action", choices=["install", "check", "package", "test", "screenshots"])
+    parser.add_argument("action", choices=["install", "check", "package", "test", "screenshots", "coverage-source"])
     parser.add_argument("--scope", choices=["all", "runtime"], default="all", help="test selection: runtime excludes Make/tooling fixtures, including cleanup")
     args = parser.parse_args()
     if args.action != "test" and args.scope != "all":
@@ -271,6 +297,8 @@ def main():
             install()
         elif args.action == "test":
             functional(scope=args.scope)
+        elif args.action == "coverage-source":
+            source_coverage()
         elif args.action == "screenshots":
             screenshots()
         else:

@@ -122,6 +122,71 @@ class NativeCoverageTests(unittest.TestCase):
                 receipt["profile"] = profile
                 self.assertEqual(self.publish(receipt)[0]["profile"], profile)
 
+    def test_vscode_receipt_imports_mapped_source_alongside_ui_and_rejects_stale_tests(self):
+        source = "extensions/vscode/src/helper.ts"
+        test = "extensions/vscode/test/helper.unit.test.mjs"
+        contents = {source: self.files["catalog-ui/scripts/helper.mjs"], test: b"// unit test\n"}
+        for name, content in contents.items():
+            path = self.snapshot / name
+            path.parent.mkdir(parents=True, exist_ok=True)
+            path.write_bytes(content)
+        mapped = NODE_LCOV.replace("catalog-ui/scripts/helper.mjs", source).replace("DA:4,0\n", "").replace("LF:4", "LF:3")
+        report = self.root / "extension.info"
+        report.write_text(mapped)
+        receipt = {"schemaVersion": 1, "status": "passed", "kind": "javascript", "profile": "vscode-unit",
+                   "sourceRoots": ["extensions/vscode/src", "extensions/vscode/test"],
+                   "sourceFiles": {name: digest(raw) for name, raw in contents.items()},
+                   "reports": [{"format": "lcov", "path": report.name, "sha256": digest(mapped.encode())}]}
+        for key, names in native.VSCODE_COVERAGE_INPUTS.items():
+            receipt[key] = {}
+            for name in names:
+                path = self.snapshot / name
+                path.parent.mkdir(parents=True, exist_ok=True)
+                path.write_bytes(b"first build input\n")
+                receipt[key][name] = digest(path.read_bytes())
+        item, = self.publish(receipt)
+        self.assertEqual(item["declaredSources"], {source})
+        (self.root / "ui.info").write_text(NODE_LCOV)
+        with mock.patch.object(sonar, "ROOT", self.root), mock.patch.dict(sonar.os.environ, {
+                "SONAR_GO_COVERAGE": "", "SONAR_JS_COVERAGE": "ui.info", "SONAR_TOOLING_REPORTS": "receipt.json"}):
+            properties, evidence = sonar.coverage_inputs(self.snapshot, self.artifacts)
+            self.assertEqual(properties, "sonar.javascript.lcov.reportPaths=/coverage/coverage-js.info,/coverage/coverage-tooling-0.info\n")
+            self.assertEqual(evidence["tooling"][0]["profile"], "vscode-unit")
+            self.assertEqual((self.artifacts / "coverage-tooling-0.info").read_text(), mapped)
+            (self.root / "ui.info").write_text(mapped)
+            with self.assertRaisesRegex(sonar.Failure, "sources overlap"):
+                sonar.coverage_inputs(self.snapshot, self.artifacts)
+        incorrect_total = mapped.replace("LF:3", "LF:4")
+        with self.assertRaisesRegex(ValueError, "line summary"):
+            native.validate_native_lcov(incorrect_total, self.snapshot, {source}, mapped_source=True)
+        outside_source = mapped.replace(source, test)
+        with self.assertRaisesRegex(ValueError, "unexpected or duplicate"):
+            native.validate_native_lcov(outside_source, self.snapshot, {source}, mapped_source=True)
+        for name in ("extensions/vscode/tsconfig.json", "extensions/vscode/package-lock.json"):
+            with self.subTest(build_input=name):
+                path = self.snapshot / name
+                original = path.read_bytes()
+                path.write_bytes(b"changed build input\n")
+                with self.assertRaisesRegex(ValueError, "source changed"):
+                    self.publish(receipt)
+                path.write_bytes(original)
+        with self.assertRaisesRegex(ValueError, "build input inventory"):
+            self.publish({**receipt, "inputs": {}})
+        functional = {**receipt, "profile": "vscode-unit-functional"}
+        with self.assertRaisesRegex(ValueError, "build input inventory"):
+            self.publish(functional)
+        launcher = self.snapshot / "test/vscode/runner.py"
+        launcher.parent.mkdir(parents=True)
+        launcher.write_text("# functional launcher\n")
+        functional["sources"] = {**receipt["sources"], "test/vscode/runner.py": digest(launcher.read_bytes())}
+        self.assertEqual(self.publish(functional)[0]["profile"], "vscode-unit-functional")
+        launcher.write_text("# changed launcher\n")
+        with self.assertRaisesRegex(ValueError, "source changed"):
+            self.publish(functional)
+        (self.snapshot / test).write_text("// edited after the report\n")
+        with self.assertRaisesRegex(ValueError, "source changed"):
+            self.publish(receipt)
+
     def test_source_inventory_must_be_exact_and_hashes_must_match_current_snapshot(self):
         first = self.receipt()
         inventories = [[], {}, {"test/helper.py": first["sourceFiles"]["test/helper.py"]},
@@ -479,6 +544,36 @@ class NativeCoverageTests(unittest.TestCase):
                 mock.patch.dict(sonar.os.environ, {"SONAR_TOOLING_REPORTS": "first.json second.json"}, clear=True), \
                 self.assertRaisesRegex(sonar.Failure, "one native Python"):
             sonar.coverage_inputs(self.snapshot, self.artifacts)
+
+    def test_scan_preparation_imports_disjoint_python_profiles_and_rust_lcov(self):
+        source = "sdk/python/src/catalog_sdk/helper.py"
+        sdk_source = self.snapshot / source
+        sdk_source.parent.mkdir(parents=True)
+        sdk_source.write_bytes(self.files["test/helper.py"])
+        tooling = self.receipt("python")
+        self.publish(tooling, "tooling.json")
+        sdk_xml = PYTHON_XML.replace(b"<source>test</source>", b"<source>.</source>").replace(b'filename="test/helper.py"', ('filename="' + source + '"').encode())
+        profiles = self.root / "reports"
+        (profiles / "sdk.xml").write_bytes(sdk_xml)
+        sdk = copy.deepcopy(tooling)
+        sdk.update(profile="python-sdk", sourceRoots=["sdk/python/src/catalog_sdk", "test/sdk/python/tests"],
+                   sourceFiles={source: digest(sdk_source.read_bytes())})
+        sdk["reports"][0].update(path="reports/sdk.xml", sha256=digest(sdk_xml))
+        self.publish(sdk, "python-sdk.json")
+        rust_source = self.snapshot / "sdk/rust/src/lib.rs"
+        rust_source.parent.mkdir(parents=True)
+        rust_source.write_text("fn main() {}\n")
+        report = profiles / "rust.info"
+        report.write_text("SF:sdk/rust/src/lib.rs\nDA:1,1\nend_of_record\n")
+        with mock.patch.object(sonar, "ROOT", self.root), mock.patch.dict(sonar.os.environ, {
+                "SONAR_TOOLING_REPORTS": "tooling.json python-sdk.json", "SONAR_RUST_COVERAGE": "reports/rust.info"}, clear=True):
+            props, evidence = sonar.coverage_inputs(self.snapshot, self.artifacts)
+            self.assertIn("sonar.rust.lcov.reportPaths=/coverage/coverage-rust.info\n", props)
+            self.assertIn("sonar.python.coverage.reportPaths=/coverage/coverage-tooling-0.xml,/coverage/coverage-tooling-1.xml\n", props)
+            self.assertEqual([item["profile"] for item in evidence["tooling"]], ["python-unit", "python-sdk"])
+            report.write_text("SF:test/helper.py\nDA:1,1\nend_of_record\n")
+            with self.assertRaisesRegex(sonar.Failure, "outside the scan snapshot"):
+                sonar.coverage_inputs(self.snapshot, self.artifacts)
 
     def test_scan_preparation_refuses_artifact_directories_inside_snapshot(self):
         self.publish(self.receipt())

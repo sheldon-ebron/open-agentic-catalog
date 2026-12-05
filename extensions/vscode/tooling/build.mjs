@@ -138,7 +138,11 @@ await writeFile(
   notices.join("\n\n"),
 );
 await mkdir(resolve(root, "output/vscode"), { recursive: true });
-if (mode === "test") {
+if (mode === "test" || mode === "coverage-source") {
+  const sourceCoverage = mode === "coverage-source";
+  const testOutput = sourceCoverage
+    ? destination
+    : resolve(extension, "dist/test");
   execFileSync(
     process.execPath,
     [
@@ -146,12 +150,13 @@ if (mode === "test") {
       "-p",
       resolve(extension, "tsconfig.json"),
       "--outDir",
-      resolve(extension, "dist/test"),
+      testOutput,
+      ...(sourceCoverage ? ["--inlineSourceMap", "--inlineSources"] : []),
     ],
     { stdio: "inherit", timeout: 60000 },
   );
   await writeFile(
-    resolve(extension, "dist/test/testlib.mjs"),
+    resolve(testOutput, "testlib.mjs"),
     'export * from "./platform.js"; export * from "./package-credentials.js"; export * from "./mcp-references.js"; export * from "./opinions.js"; export * from "./config.js"; export * from "./session.js"; export * from "./oidc.js"; export * from "./transport.js"; export * from "./host.js"; export * from "./browse.js"; export * from "./panel.js"; export * from "./json.js"; export * from "./mcp.js"; export * from "./mcp-document.js"; export * from "./packages.js"; export * from "./archive.js"; export * from "./acquire.js"; export * from "./install.js"; export * from "./plugins.js"; export * from "./a2a.js"; export * from "./a2a-client.js";',
   );
 }
