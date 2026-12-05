@@ -340,6 +340,8 @@ func serve(arguments []string) error {
 	registerPressureFixture(mux)
 	mux.HandleFunc("GET /healthz", func(writer http.ResponseWriter, _ *http.Request) { writer.WriteHeader(http.StatusOK) })
 	mux.HandleFunc("GET /.well-known/ard.json", state.manifest)
+	mux.HandleFunc("GET /health/manifest.json", state.sourceHealthManifest)
+	mux.HandleFunc("GET /health/redirect-target", state.sourceHealthRedirectTarget)
 	registerArtworkSourceFixture(mux, state)
 	mux.HandleFunc("GET /paging/root.json", state.pagedManifest)
 	mux.HandleFunc("GET /paging/entries.json", state.pagedManifest)
@@ -510,6 +512,35 @@ func (s *fixtureState) manifest(writer http.ResponseWriter, _ *http.Request) {
 	}}})
 }
 
+func (s *fixtureState) sourceHealthManifest(writer http.ResponseWriter, request *http.Request) {
+	s.mu.Lock()
+	mode := s.mode
+	s.modeRequests["source-health-manifest"]++
+	s.mu.Unlock()
+	switch mode {
+	case "health-timeout":
+		select {
+		case <-request.Context().Done():
+		case <-time.After(4 * time.Second):
+		}
+	case "denied":
+		writer.Header().Set("X-Private-Fixture", "source-health-private-header")
+		http.Error(writer, "source-health-private-body", http.StatusForbidden)
+	case "health-redirect":
+		writer.Header().Set("Location", "/health/redirect-target")
+		writer.WriteHeader(http.StatusFound)
+	default:
+		writeJSON(writer, http.StatusOK, map[string]any{"entries": []map[string]any{agentEntry("source-health", "Source health fixture")}})
+	}
+}
+
+func (s *fixtureState) sourceHealthRedirectTarget(writer http.ResponseWriter, _ *http.Request) {
+	s.mu.Lock()
+	s.modeRequests["source-health-redirect-target"]++
+	s.mu.Unlock()
+	writer.WriteHeader(http.StatusNoContent)
+}
+
 // list simulates complete, duplicate-page, replacement and denied source reads
 // with bounded delay and request counters for synchronization assertions.
 func (s *fixtureState) list(writer http.ResponseWriter, request *http.Request) {
@@ -616,7 +647,13 @@ func (s *fixtureState) control(writer http.ResponseWriter, request *http.Request
 	}
 	decoder := json.NewDecoder(http.MaxBytesReader(writer, request.Body, 4096))
 	decoder.DisallowUnknownFields()
-	if err := decoder.Decode(&input); err != nil || input.DelayMillis < 0 || input.DelayMillis > 2000 || input.Mode != "initial" && input.Mode != "partial" && input.Mode != "replacement" && input.Mode != "denied" && input.Mode != "throttled" && input.Mode != "unavailable" {
+	if err := decoder.Decode(&input); err != nil || input.DelayMillis < 0 || input.DelayMillis > 2000 {
+		writeJSON(writer, http.StatusBadRequest, map[string]any{"error": "invalid fixture control"})
+		return
+	}
+	switch input.Mode {
+	case "initial", "partial", "replacement", "denied", "throttled", "unavailable", "health-timeout", "health-redirect":
+	default:
 		writeJSON(writer, http.StatusBadRequest, map[string]any{"error": "invalid fixture control"})
 		return
 	}

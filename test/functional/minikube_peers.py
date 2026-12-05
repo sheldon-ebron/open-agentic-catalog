@@ -72,8 +72,15 @@ def authenticated_sync(config, phase, a, b, state):
         state["privateSource"] = b.connect(config["privateHost"], "bearer")["id"]
     sid = state["privateSource"]
     path = "/api/v1/federation/sources/" + sid
-    _, headers = b.a.request("GET", path)
     refused = phase == "refused"
+    before, headers = b.a.request("GET", path)
+    health, health_headers = b.a.request("GET", path + "/health")
+    assert (health["sourceId"], health["sourceRevision"], health["sourceStatus"]) == (sid, before["revision"], before["status"]), "health lost the saved source identity"
+    expected = ("degraded", "auth_failed", True, 401) if refused else ("healthy", None, True, 200)
+    assert (health["state"], health.get("reasonCode"), health["reachable"], health["httpStatus"]) == expected, "health did not use the mounted credential generation"
+    assert header(health_headers, "Cache-Control") == "no-store" and header(health_headers, "X-Request-ID"), "health response headers differ"
+    after, after_headers = b.a.request("GET", path)
+    assert after == before and header(after_headers, "ETag") == header(headers, "ETag"), "health changed retained source evidence"
     result, _ = mutate(b.a, path + ":test", {}, 503 if refused else 200, header(headers, "ETag"))
     if refused:
         assert result["code"] == "DEPENDENCY_UNAVAILABLE", "source test did not report DEPENDENCY_UNAVAILABLE for the token signed by B"
@@ -98,7 +105,8 @@ def authenticated_sync(config, phase, a, b, state):
         assert b.a.request("GET", "/api/v1/jobs/" + state["failedJob"])[0]["state"] in ("failed", "dead_letter"), "rotation revived the failed job"
     page = b.reader.request("POST", "/api/v1/catalog/search", {"origins": ["indexed"], "tags": ["private-control"], "limit": 20})[0]
     assert not page["partial"] and any(row["identifier"] == identifier and row["version"] == "1.0.0" and sid in row["indexed"]["sourceIds"] for row in page["items"]), "reader lost the tenant release or source attribution"
-    return "refused-credential-preserves-last-complete-snapshot" if refused else "credential-bound-source-test-worker-snapshot-and-index"
+    sync_check = "refused-credential-preserves-last-complete-snapshot" if refused else "credential-bound-source-test-worker-snapshot-and-index"
+    return ["source-health-follows-mounted-credential-without-changing-source", sync_check]
 
 
 def resource_ids(client):
@@ -215,7 +223,7 @@ def run(config, phase):
         checks.append("both-catalogs-retain-native-and-synchronized-state-after-replacement")
     elif phase in ("authenticated", "refused", "restored"):
         state = json.loads(state_path.read_text())
-        checks.append(authenticated_sync(config, phase, a, b, state))
+        checks.extend(authenticated_sync(config, phase, a, b, state))
         state_path.write_text(json.dumps(state))
     else:
         raise ValueError("unknown owned peer phase")

@@ -211,6 +211,7 @@ __all__ = [
     "FederationSnapshotEntryChange",
     "FederationSnapshotPage",
     "FederationSource",
+    "FederationSourceHealth",
     "FederationSourceInspection",
     "FederationSourcePage",
     "FederationSourceRead",
@@ -938,6 +939,9 @@ from catalog_sdk.generated.models.federation_snapshot_page import (
 )
 from catalog_sdk.generated.models.federation_source import (
     FederationSource as FederationSource,
+)
+from catalog_sdk.generated.models.federation_source_health import (
+    FederationSourceHealth as FederationSourceHealth,
 )
 from catalog_sdk.generated.models.federation_source_inspection import (
     FederationSourceInspection as FederationSourceInspection,

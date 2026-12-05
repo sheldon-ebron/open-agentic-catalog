@@ -2171,6 +2171,81 @@ func (e FederationSourceUpdateMode) Valid() bool {
 	}
 }
 
+// Defines values for FederationSourceHealthReasonCode.
+const (
+	FederationSourceHealthReasonCodeAuthFailed            FederationSourceHealthReasonCode = "auth_failed"
+	FederationSourceHealthReasonCodeCredentialUnavailable FederationSourceHealthReasonCode = "credential_unavailable"
+	FederationSourceHealthReasonCodeHttpError             FederationSourceHealthReasonCode = "http_error"
+	FederationSourceHealthReasonCodePolicyChanged         FederationSourceHealthReasonCode = "policy_changed"
+	FederationSourceHealthReasonCodePolicyDenied          FederationSourceHealthReasonCode = "policy_denied"
+	FederationSourceHealthReasonCodeTimeout               FederationSourceHealthReasonCode = "timeout"
+	FederationSourceHealthReasonCodeTransportError        FederationSourceHealthReasonCode = "transport_error"
+)
+
+// Valid indicates whether the value is a known member of the FederationSourceHealthReasonCode enum.
+func (e FederationSourceHealthReasonCode) Valid() bool {
+	switch e {
+	case FederationSourceHealthReasonCodeAuthFailed:
+		return true
+	case FederationSourceHealthReasonCodeCredentialUnavailable:
+		return true
+	case FederationSourceHealthReasonCodeHttpError:
+		return true
+	case FederationSourceHealthReasonCodePolicyChanged:
+		return true
+	case FederationSourceHealthReasonCodePolicyDenied:
+		return true
+	case FederationSourceHealthReasonCodeTimeout:
+		return true
+	case FederationSourceHealthReasonCodeTransportError:
+		return true
+	default:
+		return false
+	}
+}
+
+// Defines values for FederationSourceHealthSourceStatus.
+const (
+	FederationSourceHealthSourceStatusActive FederationSourceHealthSourceStatus = "active"
+	FederationSourceHealthSourceStatusError  FederationSourceHealthSourceStatus = "error"
+	FederationSourceHealthSourceStatusPaused FederationSourceHealthSourceStatus = "paused"
+)
+
+// Valid indicates whether the value is a known member of the FederationSourceHealthSourceStatus enum.
+func (e FederationSourceHealthSourceStatus) Valid() bool {
+	switch e {
+	case FederationSourceHealthSourceStatusActive:
+		return true
+	case FederationSourceHealthSourceStatusError:
+		return true
+	case FederationSourceHealthSourceStatusPaused:
+		return true
+	default:
+		return false
+	}
+}
+
+// Defines values for FederationSourceHealthState.
+const (
+	FederationSourceHealthStateDegraded FederationSourceHealthState = "degraded"
+	FederationSourceHealthStateFailed   FederationSourceHealthState = "failed"
+	FederationSourceHealthStateHealthy  FederationSourceHealthState = "healthy"
+)
+
+// Valid indicates whether the value is a known member of the FederationSourceHealthState enum.
+func (e FederationSourceHealthState) Valid() bool {
+	switch e {
+	case FederationSourceHealthStateDegraded:
+		return true
+	case FederationSourceHealthStateFailed:
+		return true
+	case FederationSourceHealthStateHealthy:
+		return true
+	default:
+		return false
+	}
+}
+
 // Defines values for FederationSourceInspectionSourceType.
 const (
 	FederationSourceInspectionSourceTypeAiCatalog   FederationSourceInspectionSourceType = "ai_catalog"
@@ -7798,6 +7873,37 @@ type FederationSourceType string
 
 // FederationSourceUpdateMode defines model for FederationSource.UpdateMode.
 type FederationSourceUpdateMode string
+
+// FederationSourceHealth defines model for FederationSourceHealth.
+type FederationSourceHealth struct {
+	// CheckedAt UTC time when the probe concluded.
+	CheckedAt time.Time `json:"checkedAt"`
+
+	// HttpStatus Final upstream HTTP status when reachable. Omitted on failure.
+	HttpStatus *int `json:"httpStatus,omitempty"`
+
+	// LatencyMs Whole milliseconds from admitted probe start to final headers or terminal failure.
+	LatencyMs int64 `json:"latencyMs"`
+
+	// Reachable True when the check obtained a final HTTP status.
+	Reachable bool `json:"reachable"`
+
+	// ReasonCode Absent for healthy checks. Upstream 401 and 403 map to auth_failed. Other final non-2xx statuses map to http_error. The remaining reasons classify missing final responses.
+	ReasonCode     *FederationSourceHealthReasonCode  `json:"reasonCode,omitempty"`
+	SourceId       UUID                               `json:"sourceId"`
+	SourceRevision int64                              `json:"sourceRevision"`
+	SourceStatus   FederationSourceHealthSourceStatus `json:"sourceStatus"`
+	State          FederationSourceHealthState        `json:"state"`
+}
+
+// FederationSourceHealthReasonCode Absent for healthy checks. Upstream 401 and 403 map to auth_failed. Other final non-2xx statuses map to http_error. The remaining reasons classify missing final responses.
+type FederationSourceHealthReasonCode string
+
+// FederationSourceHealthSourceStatus defines model for FederationSourceHealth.SourceStatus.
+type FederationSourceHealthSourceStatus string
+
+// FederationSourceHealthState defines model for FederationSourceHealth.State.
+type FederationSourceHealthState string
 
 // FederationSourceInspection defines model for FederationSourceInspection.
 type FederationSourceInspection struct {
@@ -18923,6 +19029,13 @@ type ClientInterface interface {
 	// Corresponds with POST /api/v1/federation/sources/{sourceId}/change-previews (the `PreviewFederationSourceChange` operationId).
 	PreviewFederationSourceChange(ctx context.Context, sourceId SourceId, params *PreviewFederationSourceChangeParams, body PreviewFederationSourceChangeJSONRequestBody, reqEditors ...RequestEditorFn) (*http.Response, error)
 
+	// GetFederationSourceHealth Check a federation source endpoint
+	//
+	// Requires current tenant source.inspect with source.read and the sources.manage OAuth ceiling when enforced. Sends one GET to the saved endpoint of an active, paused or error source using its credential binding when configured. Accepts only the source ID. Query parameters and request bodies are rejected. Admitted HEAD requests return 405 with Allow GET. HEAD and CORS preflight make no peer request. The check uses the reviewed route and policy, stops at final response headers, skips redirects and leaves retained Catalog state unchanged. A final upstream status establishes reachability for this request only. The API uses a two-second probe budget capped by the inbound deadline and egress policy, with eight slots per process.
+	//
+	// Corresponds with GET /api/v1/federation/sources/{sourceId}/health (the `GetFederationSourceHealth` operationId).
+	GetFederationSourceHealth(ctx context.Context, sourceId SourceId, reqEditors ...RequestEditorFn) (*http.Response, error)
+
 	// ListFederationSourceSnapshots List source snapshots
 	//
 	// Returns cursor-paginated synchronization snapshot summaries for the source. Fetch an individual snapshot to inspect its retained retrieval evidence.
@@ -22481,6 +22594,23 @@ func (c *Client) PreviewFederationSourceChangeWithBody(ctx context.Context, sour
 // Corresponds with POST /api/v1/federation/sources/{sourceId}/change-previews (the `PreviewFederationSourceChange` operationId).
 func (c *Client) PreviewFederationSourceChange(ctx context.Context, sourceId SourceId, params *PreviewFederationSourceChangeParams, body PreviewFederationSourceChangeJSONRequestBody, reqEditors ...RequestEditorFn) (*http.Response, error) {
 	req, err := NewPreviewFederationSourceChangeRequest(c.Server, sourceId, params, body)
+	if err != nil {
+		return nil, safeError(err)
+	}
+	req = req.WithContext(ctx)
+	if err := c.applyEditors(ctx, req, reqEditors); err != nil {
+		return nil, safeError(err)
+	}
+	return c.Client.Do(req)
+}
+
+// GetFederationSourceHealth Check a federation source endpoint
+//
+// Requires current tenant source.inspect with source.read and the sources.manage OAuth ceiling when enforced. Sends one GET to the saved endpoint of an active, paused or error source using its credential binding when configured. Accepts only the source ID. Query parameters and request bodies are rejected. Admitted HEAD requests return 405 with Allow GET. HEAD and CORS preflight make no peer request. The check uses the reviewed route and policy, stops at final response headers, skips redirects and leaves retained Catalog state unchanged. A final upstream status establishes reachability for this request only. The API uses a two-second probe budget capped by the inbound deadline and egress policy, with eight slots per process.
+//
+// Corresponds with GET /api/v1/federation/sources/{sourceId}/health (the `GetFederationSourceHealth` operationId).
+func (c *Client) GetFederationSourceHealth(ctx context.Context, sourceId SourceId, reqEditors ...RequestEditorFn) (*http.Response, error) {
+	req, err := NewGetFederationSourceHealthRequest(c.Server, sourceId)
 	if err != nil {
 		return nil, safeError(err)
 	}
@@ -30609,6 +30739,40 @@ func NewPreviewFederationSourceChangeRequestWithBody(server string, sourceId Sou
 
 		req.Header.Set("Idempotency-Key", headerParam0)
 
+	}
+
+	return req, nil
+}
+
+// NewGetFederationSourceHealthRequest constructs an http.Request for the GetFederationSourceHealth method
+func NewGetFederationSourceHealthRequest(server string, sourceId SourceId) (*http.Request, error) {
+	var err error
+
+	var pathParam0 string
+
+	pathParam0, err = runtime.StyleParamWithOptions("simple", false, "sourceId", sourceId, runtime.StyleParamOptions{ParamLocation: runtime.ParamLocationPath, Type: "string", Format: "uuid"})
+	if err != nil {
+		return nil, safeError(err)
+	}
+
+	serverURL, err := url.Parse(server)
+	if err != nil {
+		return nil, safeError(err)
+	}
+
+	operationPath := fmt.Sprintf("/api/v1/federation/sources/%s/health", pathParam0)
+	if operationPath[0] == '/' {
+		operationPath = "." + operationPath
+	}
+
+	queryURL, err := serverURL.Parse(operationPath)
+	if err != nil {
+		return nil, safeError(err)
+	}
+
+	req, err := http.NewRequest(http.MethodGet, queryURL.String(), nil)
+	if err != nil {
+		return nil, safeError(err)
 	}
 
 	return req, nil
@@ -40357,6 +40521,15 @@ type ClientWithResponsesInterface interface {
 	// Corresponds with POST /api/v1/federation/sources/{sourceId}/change-previews (the `PreviewFederationSourceChange` operationId).
 	PreviewFederationSourceChangeWithResponse(ctx context.Context, sourceId SourceId, params *PreviewFederationSourceChangeParams, body PreviewFederationSourceChangeJSONRequestBody, reqEditors ...RequestEditorFn) (*PreviewFederationSourceChangeResponse, error)
 
+	// GetFederationSourceHealthWithResponse Check a federation source endpoint
+	//
+	// Requires current tenant source.inspect with source.read and the sources.manage OAuth ceiling when enforced. Sends one GET to the saved endpoint of an active, paused or error source using its credential binding when configured. Accepts only the source ID. Query parameters and request bodies are rejected. Admitted HEAD requests return 405 with Allow GET. HEAD and CORS preflight make no peer request. The check uses the reviewed route and policy, stops at final response headers, skips redirects and leaves retained Catalog state unchanged. A final upstream status establishes reachability for this request only. The API uses a two-second probe budget capped by the inbound deadline and egress policy, with eight slots per process.
+	//
+	// Returns a wrapper object for the known response body format(s).
+	//
+	// Corresponds with GET /api/v1/federation/sources/{sourceId}/health (the `GetFederationSourceHealth` operationId).
+	GetFederationSourceHealthWithResponse(ctx context.Context, sourceId SourceId, reqEditors ...RequestEditorFn) (*GetFederationSourceHealthResponse, error)
+
 	// ListFederationSourceSnapshotsWithResponse List source snapshots
 	//
 	// Returns cursor-paginated synchronization snapshot summaries for the source. Fetch an individual snapshot to inspect its retained retrieval evidence.
@@ -46996,6 +47169,86 @@ func (r PreviewFederationSourceChangeResponse) StatusCode() int {
 
 // ContentType is a convenience method to retrieve the Content-Type value from the HTTP response headers
 func (r PreviewFederationSourceChangeResponse) ContentType() string {
+	if r.HTTPResponse != nil {
+		return r.HTTPResponse.Header.Get("Content-Type")
+	}
+	return ""
+}
+
+// GetFederationSourceHealthResponse200Headers the declared response headers of an HTTP 200 response for GetFederationSourceHealth
+type GetFederationSourceHealthResponse200Headers struct {
+	CacheControl *string
+	XRequestID   *string
+}
+
+// GetFederationSourceHealthResponse503Headers the declared response headers of an HTTP 503 response for GetFederationSourceHealth
+type GetFederationSourceHealthResponse503Headers struct {
+	RetryAfter *string
+	XRequestID *string
+}
+
+// GetFederationSourceHealthResponseDefaultHeaders the declared response headers of an HTTP default response for GetFederationSourceHealth
+type GetFederationSourceHealthResponseDefaultHeaders struct {
+	IdempotencyReplayed *string
+	RetryAfter          *string
+	XRequestID          *string
+}
+
+type GetFederationSourceHealthResponse struct {
+	Body         []byte
+	HTTPResponse *http.Response
+	// JSON200 the response for an HTTP 200 `application/json` response
+	JSON200 *FederationSourceHealth
+	// ApplicationproblemJSON503 the response for an HTTP 503 `application/problem+json` response
+	ApplicationproblemJSON503 *Problem
+	// ApplicationproblemJSONDefault the response for an HTTP default `application/problem+json` response
+	ApplicationproblemJSONDefault *ProblemResponse
+	// Headers200 the parsed response headers for an HTTP 200 response
+	Headers200 *GetFederationSourceHealthResponse200Headers
+	// Headers503 the parsed response headers for an HTTP 503 response
+	Headers503 *GetFederationSourceHealthResponse503Headers
+	// HeadersDefault the parsed response headers for an HTTP default response
+	HeadersDefault *GetFederationSourceHealthResponseDefaultHeaders
+}
+
+// GetJSON200 returns the response for an HTTP 200 `application/json` response
+func (r GetFederationSourceHealthResponse) GetJSON200() *FederationSourceHealth {
+	return r.JSON200
+}
+
+// GetApplicationproblemJSON503 returns the response for an HTTP 503 `application/problem+json` response
+func (r GetFederationSourceHealthResponse) GetApplicationproblemJSON503() *Problem {
+	return r.ApplicationproblemJSON503
+}
+
+// GetApplicationproblemJSONDefault returns the response for an HTTP default `application/problem+json` response
+func (r GetFederationSourceHealthResponse) GetApplicationproblemJSONDefault() *ProblemResponse {
+	return r.ApplicationproblemJSONDefault
+}
+
+// GetBody returns the raw response body bytes
+func (r GetFederationSourceHealthResponse) GetBody() []byte {
+	return r.Body
+}
+
+// Status returns HTTPResponse.Status
+func (r GetFederationSourceHealthResponse) Status() string {
+	if r.HTTPResponse != nil {
+		return r.HTTPResponse.Status
+	}
+	return http.StatusText(0)
+}
+
+// StatusCode returns HTTPResponse.StatusCode
+func (r GetFederationSourceHealthResponse) StatusCode() int {
+	if r.HTTPResponse != nil {
+		return r.HTTPResponse.StatusCode
+	}
+	return 0
+}
+
+// ContentType is a convenience method to retrieve the Content-Type value from the HTTP response headers
+func (r GetFederationSourceHealthResponse) ContentType() string {
 	if r.HTTPResponse != nil {
 		return r.HTTPResponse.Header.Get("Content-Type")
 	}
@@ -59018,6 +59271,21 @@ func (c *ClientWithResponses) PreviewFederationSourceChangeWithResponse(ctx cont
 	return ParsePreviewFederationSourceChangeResponse(rsp)
 }
 
+// GetFederationSourceHealthWithResponse Check a federation source endpoint
+//
+// Requires current tenant source.inspect with source.read and the sources.manage OAuth ceiling when enforced. Sends one GET to the saved endpoint of an active, paused or error source using its credential binding when configured. Accepts only the source ID. Query parameters and request bodies are rejected. Admitted HEAD requests return 405 with Allow GET. HEAD and CORS preflight make no peer request. The check uses the reviewed route and policy, stops at final response headers, skips redirects and leaves retained Catalog state unchanged. A final upstream status establishes reachability for this request only. The API uses a two-second probe budget capped by the inbound deadline and egress policy, with eight slots per process.
+//
+// Returns a wrapper object for the known response body format(s).
+//
+// Corresponds with GET /api/v1/federation/sources/{sourceId}/health (the `GetFederationSourceHealth` operationId).
+func (c *ClientWithResponses) GetFederationSourceHealthWithResponse(ctx context.Context, sourceId SourceId, reqEditors ...RequestEditorFn) (*GetFederationSourceHealthResponse, error) {
+	rsp, err := c.GetFederationSourceHealth(ctx, sourceId, reqEditors...)
+	if err != nil {
+		return nil, safeError(err)
+	}
+	return ParseGetFederationSourceHealthResponse(rsp)
+}
+
 // ListFederationSourceSnapshotsWithResponse List source snapshots
 //
 // Returns cursor-paginated synchronization snapshot summaries for the source. Fetch an individual snapshot to inspect its retained retrieval evidence.
@@ -68182,6 +68450,108 @@ func ParsePreviewFederationSourceChangeResponse(rsp *http.Response) (result *Pre
 		response.Headers200 = &headers
 	case true:
 		var headers PreviewFederationSourceChangeResponseDefaultHeaders
+		if values := rsp.Header.Values("Idempotency-Replayed"); len(values) > 0 {
+			var value string
+			if err := runtime.BindStyledParameterWithOptions("simple", "Idempotency-Replayed", values[0], &value, runtime.BindStyledParameterOptions{ParamLocation: runtime.ParamLocationHeader, Explode: false, Required: false, Type: "string", Format: ""}); err != nil {
+				return nil, safeError(err)
+			}
+			headers.IdempotencyReplayed = &value
+		}
+		if values := rsp.Header.Values("Retry-After"); len(values) > 0 {
+			var value string
+			if err := runtime.BindStyledParameterWithOptions("simple", "Retry-After", values[0], &value, runtime.BindStyledParameterOptions{ParamLocation: runtime.ParamLocationHeader, Explode: false, Required: false, Type: "string", Format: ""}); err != nil {
+				return nil, safeError(err)
+			}
+			headers.RetryAfter = &value
+		}
+		if values := rsp.Header.Values("X-Request-ID"); len(values) > 0 {
+			var value string
+			if err := runtime.BindStyledParameterWithOptions("simple", "X-Request-ID", values[0], &value, runtime.BindStyledParameterOptions{ParamLocation: runtime.ParamLocationHeader, Explode: false, Required: false, Type: "string", Format: ""}); err != nil {
+				return nil, safeError(err)
+			}
+			headers.XRequestID = &value
+		}
+		response.HeadersDefault = &headers
+	}
+
+	return response, nil
+}
+
+// ParseGetFederationSourceHealthResponse parses an HTTP response from a GetFederationSourceHealthWithResponse call
+func ParseGetFederationSourceHealthResponse(rsp *http.Response) (result *GetFederationSourceHealthResponse, err error) {
+	defer func() { err = safeResponseError(err, rsp) }()
+	bodyBytes, err := io.ReadAll(rsp.Body)
+	defer func() { _ = rsp.Body.Close() }()
+	if err != nil {
+		return nil, safeError(err)
+	}
+
+	response := &GetFederationSourceHealthResponse{
+		Body:         bodyBytes,
+		HTTPResponse: rsp,
+	}
+
+	switch {
+	case strings.Contains(rsp.Header.Get("Content-Type"), "json") && rsp.StatusCode == 200:
+		var dest FederationSourceHealth
+		if err := json.Unmarshal(bodyBytes, &dest); err != nil {
+			return nil, err
+		}
+		response.JSON200 = &dest
+
+	case strings.Contains(rsp.Header.Get("Content-Type"), "json") && rsp.StatusCode == 503:
+		var dest Problem
+		if err := json.Unmarshal(bodyBytes, &dest); err != nil {
+			return nil, err
+		}
+		response.ApplicationproblemJSON503 = &dest
+
+	case strings.Contains(rsp.Header.Get("Content-Type"), "json") && true:
+		var dest ProblemResponse
+		if err := json.Unmarshal(bodyBytes, &dest); err != nil {
+			return nil, err
+		}
+		response.ApplicationproblemJSONDefault = &dest
+
+	}
+
+	switch {
+	case rsp.StatusCode == 200:
+		var headers GetFederationSourceHealthResponse200Headers
+		if values := rsp.Header.Values("Cache-Control"); len(values) > 0 {
+			var value string
+			if err := runtime.BindStyledParameterWithOptions("simple", "Cache-Control", values[0], &value, runtime.BindStyledParameterOptions{ParamLocation: runtime.ParamLocationHeader, Explode: false, Required: false, Type: "string", Format: ""}); err != nil {
+				return nil, safeError(err)
+			}
+			headers.CacheControl = &value
+		}
+		if values := rsp.Header.Values("X-Request-ID"); len(values) > 0 {
+			var value string
+			if err := runtime.BindStyledParameterWithOptions("simple", "X-Request-ID", values[0], &value, runtime.BindStyledParameterOptions{ParamLocation: runtime.ParamLocationHeader, Explode: false, Required: false, Type: "string", Format: ""}); err != nil {
+				return nil, safeError(err)
+			}
+			headers.XRequestID = &value
+		}
+		response.Headers200 = &headers
+	case rsp.StatusCode == 503:
+		var headers GetFederationSourceHealthResponse503Headers
+		if values := rsp.Header.Values("Retry-After"); len(values) > 0 {
+			var value string
+			if err := runtime.BindStyledParameterWithOptions("simple", "Retry-After", values[0], &value, runtime.BindStyledParameterOptions{ParamLocation: runtime.ParamLocationHeader, Explode: false, Required: false, Type: "string", Format: ""}); err != nil {
+				return nil, safeError(err)
+			}
+			headers.RetryAfter = &value
+		}
+		if values := rsp.Header.Values("X-Request-ID"); len(values) > 0 {
+			var value string
+			if err := runtime.BindStyledParameterWithOptions("simple", "X-Request-ID", values[0], &value, runtime.BindStyledParameterOptions{ParamLocation: runtime.ParamLocationHeader, Explode: false, Required: false, Type: "string", Format: ""}); err != nil {
+				return nil, safeError(err)
+			}
+			headers.XRequestID = &value
+		}
+		response.Headers503 = &headers
+	case true:
+		var headers GetFederationSourceHealthResponseDefaultHeaders
 		if values := rsp.Header.Values("Idempotency-Replayed"); len(values) > 0 {
 			var value string
 			if err := runtime.BindStyledParameterWithOptions("simple", "Idempotency-Replayed", values[0], &value, runtime.BindStyledParameterOptions{ParamLocation: runtime.ParamLocationHeader, Explode: false, Required: false, Type: "string", Format: ""}); err != nil {

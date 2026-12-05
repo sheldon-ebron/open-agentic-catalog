@@ -1196,6 +1196,7 @@
         "http:removeFederationSource",
         "http:previewFederationSourceChange",
         "http:testFederationSource",
+        "http:getFederationSourceHealth",
         "http:pauseFederationSource",
         "http:resumeFederationSource",
         "http:getFederationSourceSnapshot",
@@ -1227,13 +1228,17 @@
           "path": "test/functional/operators.py"
         },
         {
+          "path": "internal/platform/httpserver/source_health_functional_test.go",
+          "symbol": "TestHTTPSourceHealthOwnedHTTPS"
+        },
+        {
           "path": "internal/platform/database/postgres_integration_test.go",
           "symbol": "TestPostgresDurabilityRLSLeasesAndStores"
         }
       ],
       "reason": "Owned source inspection/test/preview/update/pause/resume/removal, raw/group/occurrence evidence and private adoption; queued cancellation, upstream refusal and successful manual Job retry. Current-protocol orphan recovery and post-recreation provenance checks join exact PostgreSQL/RLS/lease matrices.",
-      "success": "Preview/apply source changes, pause/resume/remove safely, read exact evidence, adopt a private draft and operate Jobs.",
-      "rejection": "Preserve source-admin plus contributor authorization, tenant boundaries, current occurrence checks and terminal Job rules.",
+      "success": "Preview/apply source changes, pause/resume/remove safely, read exact evidence, check a paused endpoint, adopt a private draft and operate Jobs.",
+      "rejection": "Preserve source-admin plus contributor authorization, tenant boundaries, current occurrence checks and terminal Job rules. Distinguish upstream refusal, redirect and timeout. Deny reader and hidden-source probes without peer traffic and preserve retained source, Job and command evidence.",
       "recovery": "Retain source intent and adoption provenance; interrupted work resolves through leases and exact replay.",
       "gaps": []
     },

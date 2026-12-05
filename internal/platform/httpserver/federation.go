@@ -5,6 +5,7 @@ package httpserver
 
 import (
 	"encoding/json"
+	"errors"
 	"net/http"
 	"net/url"
 	"strconv"
@@ -14,6 +15,7 @@ import (
 	"github.com/open-agentic-catalog/open-agentic-catalog/internal/audit"
 	"github.com/open-agentic-catalog/open-agentic-catalog/internal/catalog"
 	"github.com/open-agentic-catalog/open-agentic-catalog/internal/federation"
+	"github.com/open-agentic-catalog/open-agentic-catalog/internal/identity"
 	"github.com/open-agentic-catalog/open-agentic-catalog/internal/jobs"
 	"github.com/open-agentic-catalog/open-agentic-catalog/internal/platform/observability"
 )
@@ -234,6 +236,33 @@ func (s *Server) handleSourceGet(writer http.ResponseWriter, request *http.Reque
 		setETag(writer, source.Revision)
 	}
 	s.respondJSON(writer, request, http.StatusOK, projectSource(source, fallback))
+}
+
+// handleSourceHealth admits only an explicit GET to the outbound check. Go's
+// ServeMux also dispatches HEAD to GET patterns, so refuse it before the probe.
+func (s *Server) handleSourceHealth(writer http.ResponseWriter, request *http.Request) {
+	writer.Header().Set("Cache-Control", "no-store")
+	if request.Method == http.MethodHead {
+		if _, err := identity.RequirePermission(request.Context(), "source.inspect", ""); err != nil {
+			s.fail(writer, request, catalogIdentityError(err))
+			return
+		}
+		writeRouterProblem(writer, request, catalog.E(catalog.CodeMethodNotAllowed, "method is not allowed for this route"), http.MethodGet)
+		return
+	}
+	if request.ContentLength != 0 || len(request.TransferEncoding) != 0 {
+		s.fail(writer, request, catalog.E(catalog.CodeInvalidArgument, "this read does not accept a request body"))
+		return
+	}
+	result, err := s.federation.CheckSourceHealth(request.Context(), request.PathValue("sourceId"))
+	if err != nil {
+		if errors.Is(err, federation.ErrSourceHealthBusy) {
+			writer.Header().Set("Retry-After", "1")
+		}
+		s.fail(writer, request, err)
+		return
+	}
+	s.respondJSON(writer, request, http.StatusOK, result)
 }
 
 // handleSourceChangePreview projects proposed configuration and intent into an explicit change-impact preview.

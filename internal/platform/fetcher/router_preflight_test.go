@@ -19,8 +19,31 @@ import (
 	"reflect"
 	"strings"
 	"testing"
+	"testing/synctest"
 	"time"
 )
+
+func TestStatusOnlyRouteBudgetIncludesCredentialResolution(t *testing.T) {
+	synctest.Test(t, func(t *testing.T) {
+		policy := validRouterPolicy()
+		policy.Public = PublicRoute{Mode: PublicAllowlist, Origins: []string{"https://public.example"}}
+		policy.Timeout = 125 * time.Millisecond
+		calls := 0
+		router, err := NewRouter(policy, credentialResolverFunc(func(ctx context.Context, _ CredentialRequest) (ResolvedCredential, error) {
+			calls++
+			<-ctx.Done()
+			return ResolvedCredential{}, ctx.Err()
+		}))
+		if err != nil {
+			t.Fatal(err)
+		}
+		started := time.Now()
+		result, err := router.Fetch(t.Context(), Request{URL: "https://public.example/status", StatusOnly: true, TenantID: routerTestTenant, CredentialBinding: "partner"})
+		if calls != 1 || result.Status != 0 || !errors.Is(err, ErrCredentialUnavailable) || !errors.Is(err, context.DeadlineExceeded) || time.Since(started) != policy.Timeout {
+			t.Fatalf("credential resolution exceeded probe budget: calls=%d status=%d elapsed=%v err=%v", calls, result.Status, time.Since(started), err)
+		}
+	})
+}
 
 func TestRouterCredentialPreflightAndHeaderOwnership(t *testing.T) {
 	_, _, certPEM, keyPEM := privateTLSFixtures(t)

@@ -279,6 +279,7 @@ from catalog_sdk.generated.models.federation_snapshot_entry_change import (
 )
 from catalog_sdk.generated.models.federation_snapshot_page import FederationSnapshotPage
 from catalog_sdk.generated.models.federation_source import FederationSource
+from catalog_sdk.generated.models.federation_source_health import FederationSourceHealth
 from catalog_sdk.generated.models.federation_source_inspection import (
     FederationSourceInspection,
 )

@@ -483,6 +483,7 @@ func (s *Server) routes(router *http.ServeMux) {
 	router.HandleFunc("GET /api/v1/federation/sources", s.withQueryParameters(s.handleSourcesList, "limit", "cursor", "displayName", "status", "syncState", "includeSyncInterval"))
 	router.HandleFunc("POST /api/v1/federation/sources", s.withQueryParameters(s.handleSourceConnect))
 	router.HandleFunc("GET /api/v1/federation/sources/{sourceId}", s.withQueryParameters(s.withUUIDPathParameters(s.handleSourceGet, "sourceId"), "includeSyncInterval"))
+	router.HandleFunc("GET /api/v1/federation/sources/{sourceId}/health", s.withQueryParameters(s.withUUIDPathParameters(s.handleSourceHealth, "sourceId")))
 	router.HandleFunc("PATCH /api/v1/federation/sources/{sourceId}", s.withQueryParameters(s.withUUIDPathParameters(s.handleSourcePatch, "sourceId")))
 	router.HandleFunc("POST /api/v1/federation/sources/{sourceId}/change-previews", s.withQueryParameters(s.withUUIDPathParameters(s.handleSourceChangePreview, "sourceId")))
 	router.HandleFunc("GET /api/v1/federation/sources/{sourceId}/snapshots", s.withQueryParameters(s.withUUIDPathParameters(s.handleSourceSnapshots, "sourceId"), "limit", "cursor"))

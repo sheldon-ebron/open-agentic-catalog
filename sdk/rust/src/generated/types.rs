@@ -6939,6 +6939,134 @@ pub struct FederationSourceInspectionCapabilities {
 }
 #[derive(Debug, Clone, Deserialize, Serialize)]
 #[serde(deny_unknown_fields)]
+pub struct FederationSourceHealth {
+    ///UTC time when the probe concluded.
+    #[serde(rename = "checkedAt", with = "crate::timestamp")]
+    pub checked_at: time::OffsetDateTime,
+    ///Final upstream HTTP status when reachable. Omitted on failure.
+    ///Constraint: minimum=100, maximum=599
+    #[serde(rename = "httpStatus", skip_serializing_if = "Option::is_none")]
+    pub http_status: Option<i64>,
+    ///Whole milliseconds from admitted probe start to final headers or terminal failure.
+    ///Constraint: minimum=0
+    #[serde(rename = "latencyMs")]
+    pub latency_ms: i64,
+    ///True when the check obtained a final HTTP status.
+    pub reachable: bool,
+    ///Absent for healthy checks. Upstream 401 and 403 map to auth_failed. Other final non-2xx statuses map to http_error. The remaining reasons classify missing final responses.
+    #[serde(rename = "reasonCode", skip_serializing_if = "Option::is_none")]
+    pub reason_code: Option<FederationSourceHealthReasonCode>,
+    #[serde(rename = "sourceId")]
+    pub source_id: UUID,
+    ///Constraint: minimum=1
+    #[serde(rename = "sourceRevision")]
+    pub source_revision: i64,
+    #[serde(rename = "sourceStatus")]
+    pub source_status: FederationSourceHealthSourceStatus,
+    pub state: FederationSourceHealthState,
+}
+#[derive(Debug, Clone, PartialEq, Eq, Deserialize, Serialize, Default)]
+pub enum FederationSourceHealthState {
+    #[default]
+    #[serde(rename = "healthy")]
+    Healthy,
+    #[serde(rename = "degraded")]
+    Degraded,
+    #[serde(rename = "failed")]
+    Failed,
+}
+impl FederationSourceHealthState {
+    pub fn as_str(&self) -> &'static str {
+        match self {
+            Self::Healthy => "healthy",
+            Self::Degraded => "degraded",
+            Self::Failed => "failed",
+        }
+    }
+}
+impl ::std::fmt::Display for FederationSourceHealthState {
+    fn fmt(&self, f: &mut ::std::fmt::Formatter<'_>) -> ::std::fmt::Result {
+        f.write_str(self.as_str())
+    }
+}
+impl AsRef<str> for FederationSourceHealthState {
+    fn as_ref(&self) -> &str {
+        self.as_str()
+    }
+}
+#[derive(Debug, Clone, PartialEq, Eq, Deserialize, Serialize, Default)]
+pub enum FederationSourceHealthSourceStatus {
+    #[default]
+    #[serde(rename = "active")]
+    Active,
+    #[serde(rename = "paused")]
+    Paused,
+    #[serde(rename = "error")]
+    Error,
+}
+impl FederationSourceHealthSourceStatus {
+    pub fn as_str(&self) -> &'static str {
+        match self {
+            Self::Active => "active",
+            Self::Paused => "paused",
+            Self::Error => "error",
+        }
+    }
+}
+impl ::std::fmt::Display for FederationSourceHealthSourceStatus {
+    fn fmt(&self, f: &mut ::std::fmt::Formatter<'_>) -> ::std::fmt::Result {
+        f.write_str(self.as_str())
+    }
+}
+impl AsRef<str> for FederationSourceHealthSourceStatus {
+    fn as_ref(&self) -> &str {
+        self.as_str()
+    }
+}
+///Absent for healthy checks. Upstream 401 and 403 map to auth_failed. Other final non-2xx statuses map to http_error. The remaining reasons classify missing final responses.
+#[derive(Debug, Clone, PartialEq, Eq, Deserialize, Serialize, Default)]
+pub enum FederationSourceHealthReasonCode {
+    #[default]
+    #[serde(rename = "auth_failed")]
+    AuthFailed,
+    #[serde(rename = "http_error")]
+    HttpError,
+    #[serde(rename = "timeout")]
+    Timeout,
+    #[serde(rename = "policy_denied")]
+    PolicyDenied,
+    #[serde(rename = "policy_changed")]
+    PolicyChanged,
+    #[serde(rename = "credential_unavailable")]
+    CredentialUnavailable,
+    #[serde(rename = "transport_error")]
+    TransportError,
+}
+impl FederationSourceHealthReasonCode {
+    pub fn as_str(&self) -> &'static str {
+        match self {
+            Self::AuthFailed => "auth_failed",
+            Self::HttpError => "http_error",
+            Self::Timeout => "timeout",
+            Self::PolicyDenied => "policy_denied",
+            Self::PolicyChanged => "policy_changed",
+            Self::CredentialUnavailable => "credential_unavailable",
+            Self::TransportError => "transport_error",
+        }
+    }
+}
+impl ::std::fmt::Display for FederationSourceHealthReasonCode {
+    fn fmt(&self, f: &mut ::std::fmt::Formatter<'_>) -> ::std::fmt::Result {
+        f.write_str(self.as_str())
+    }
+}
+impl AsRef<str> for FederationSourceHealthReasonCode {
+    fn as_ref(&self) -> &str {
+        self.as_str()
+    }
+}
+#[derive(Debug, Clone, Deserialize, Serialize)]
+#[serde(deny_unknown_fields)]
 pub struct FederationSource {
     ///Explicit opt-in to source-provided artwork and native icons; image origin policy still applies.
     #[serde(rename = "artworkEnabled", skip_serializing_if = "Option::is_none")]

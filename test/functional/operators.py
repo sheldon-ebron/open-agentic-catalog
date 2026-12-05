@@ -11,7 +11,7 @@ import time
 import urllib.parse
 
 from core import history, mutate
-from federation import Client, key, wait_job
+from federation import Client, key, observations, snapshot_items, wait_job
 from http_client import fixture_tls_context, ClientFailure, decode
 from journeys import audit_once, header, namespace_state
 from runner import record_scenario_failure, Failure, command
@@ -333,6 +333,99 @@ class Operators:
         assert event["details"]["facts"]["replacementJobId"] == retried["id"], "retry audit names another replacement Job"
         self.source_comparison(source["id"], first_snapshot_id, recovered["result"]["snapshotId"])
 
+    def source_health(self):
+        fixture = Path(self.env["CATALOG_FUNCTIONAL_FIXTURE_DIRECTORY"])
+        origin = Client("https://127.0.0.1:" + self.env["CATALOG_COMPOSE_FIXTURE_PORT"],
+                        ssl_context=fixture_tls_context(fixture / "trust/functional-ca.pem"))
+        inspection, _ = mutate(self.api, "POST", "/api/v1/federation/source-inspections", {
+            "url": "https://federation-fixture:8443/health/manifest.json", "networkProfile": "functional-fixture",
+        }, 201)
+        source, headers = mutate(self.api, "POST", "/api/v1/federation/sources", {
+            "inspectionId": inspection["id"], "displayName": "Owned health probe source", "retrievalMode": "indexed",
+            "scope": {"kinds": ["agent"]}, "updateMode": "manual_review", "networkProfile": "functional-fixture",
+            "reason": "Qualify source health against completed synchronization evidence",
+        }, 201)
+        source_id = source["id"]
+        path = "/api/v1/federation/sources/" + source_id
+        accepted, _ = mutate(self.api, "POST", path + ":sync", {}, 202, header(headers, "ETag"))
+        completed = wait_job(self.api, accepted["job"]["id"], {"succeeded"})
+        _, headers = self.api.request("GET", path)
+        paused, _ = mutate(self.api, "POST", path + ":pause", {"reason": "Check the saved endpoint during maintenance"}, etag=header(headers, "ETag"))
+
+        # UUIDs come from validated Control responses. Probe request IDs and the
+        # optional inbound key are fixed synthetic fixture values.
+        request_prefix = "health-probe-" + self.suffix
+        receipt_key = request_prefix + "-key"
+
+        def retained():
+            detail, detail_headers = self.api.request("GET", path)
+            # Outbox delivery metadata may advance independently. Compare the
+            # exact source-scoped event identities and immutable contents.
+            records = decode(self.sql(f"""SELECT jsonb_build_object(
+  'audit', (SELECT coalesce(jsonb_agg(to_jsonb(a) ORDER BY a.id), '[]'::jsonb) FROM audit_events a
+            WHERE a.tenant_id = '{TENANT}' AND (a.target_id = '{source_id}' OR a.request_id LIKE '{request_prefix}%')),
+  'outbox', (SELECT coalesce(jsonb_agg(jsonb_build_array(o.id, o.event_type, o.subject, o.data) ORDER BY o.id), '[]'::jsonb)
+             FROM outbox_events o WHERE o.tenant_id = '{TENANT}' AND o.subject = '{source_id}'),
+  'receipts', (SELECT coalesce(jsonb_agg(to_jsonb(k) ORDER BY k.actor, k.route, k.idempotency_key), '[]'::jsonb)
+               FROM idempotency_keys k WHERE k.tenant_id = '{TENANT}' AND
+                    (k.route LIKE '%{source_id}%' OR k.idempotency_key = '{receipt_key}')),
+  'jobs', (SELECT coalesce(jsonb_agg(to_jsonb(j) ORDER BY j.id), '[]'::jsonb) FROM jobs j
+            WHERE j.tenant_id = '{TENANT}' AND j.payload->>'sourceId' = '{source_id}')
+)""").encode())
+            return detail, header(detail_headers, "ETag"), snapshot_items(self.api, source_id), observations(self.api, source_id, "all"), records
+
+        before = retained()
+        assert before[0]["lastCompleteSnapshotId"] == completed["result"]["snapshotId"] and before[2] and before[3]
+        assert before[4]["audit"] and before[4]["outbox"] and before[4]["receipts"] and before[4]["jobs"]
+        health_path = path + "/health"
+
+        def contacts():
+            counts = origin.request("GET", "/state")[0]["modeRequests"]
+            return counts["source-health-manifest"], counts.get("source-health-redirect-target", 0)
+
+        calls, redirected = contacts()
+        reader = Client(self.api.base_url, "local-reader")
+        foreign = Client(self.api.base_url, "other-tenant-admin")
+        problem, _ = reader.request("GET", health_path, expected=(403,))
+        assert problem["code"] == "FORBIDDEN"
+        unknown_path = "/api/v1/federation/sources/00000000-0000-7000-8000-00000000ffff/health"
+        missing, _ = self.api.request("GET", unknown_path, expected=(404,))
+        hidden, _ = foreign.request("GET", health_path, expected=(404,))
+        problem_fields = ("type", "title", "status", "code", "detail")
+        missing_problem = tuple(missing[name] for name in problem_fields)
+        assert missing["code"] == "NOT_FOUND" and tuple(hidden[name] for name in problem_fields) == missing_problem
+        assert contacts() == (calls, redirected), "admission refusal contacted the peer"
+
+        cases = (
+            ("initial", "healthy", None, 200),
+            ("denied", "degraded", "auth_failed", 403),
+            ("health-redirect", "degraded", "http_error", 302),
+            ("health-timeout", "failed", "timeout", None),
+            ("initial", "healthy", None, 200),
+        )
+        try:
+            for attempt, (mode, state, reason, peer_status) in enumerate(cases):
+                origin.request("POST", "/control", {"mode": mode})
+                request_id = request_prefix + "-" + str(attempt)
+                health, health_headers = self.api.request("GET", health_path, headers={
+                    "X-Request-ID": request_id, "Idempotency-Key": receipt_key, "If-None-Match": before[1],
+                })
+                assert (health["sourceId"], health["sourceRevision"], health["sourceStatus"]) == (source_id, paused["revision"], "paused")
+                assert header(health_headers, "Cache-Control") == "no-store" and header(health_headers, "X-Request-ID") == request_id
+                assert not any(name.lower() in {"etag", "location", "x-private-fixture"} for name in health_headers), "health returned unintended headers"
+                assert (health["state"], health.get("reasonCode"), health.get("httpStatus")) == (state, reason, peer_status)
+                assert ("reasonCode" in health) == (reason is not None) and ("httpStatus" in health) == (peer_status is not None)
+                assert health["reachable"] is (peer_status is not None)
+                assert contacts() == (calls + attempt + 1, redirected), "probe retried or contacted the redirect target"
+        finally:
+            origin.request("POST", "/control", {"mode": "initial"})
+        assert retained() == before, "source health changed retained state or command evidence"
+        preview, _ = mutate(self.api, "POST", path + "/change-previews", {"intent": "remove"})
+        mutate(self.api, "POST", path + ":remove", {"changePreviewDigest": preview["digest"], "reason": "Remove the owned health source"}, 204, before[1])
+        removed, _ = self.api.request("GET", health_path, expected=(404,))
+        assert tuple(removed[name] for name in problem_fields) == missing_problem
+        assert contacts() == (calls + len(cases), redirected), "removed source contacted the peer"
+
     def orphan(self):
         body = {"slug": "repair-" + self.suffix, "displayName": "Owned orphan retry"}
         headers = {"Idempotency-Key": "repair-" + self.suffix}
@@ -396,6 +489,7 @@ if __name__ == "__main__":
     try:
         journey = Operators(os.environ)
         journey.jobs()
+        journey.source_health()
         journey.orphan()
         print("Packaged Job cancellation and current-protocol orphan/repair/retry passed.")
     except Exception as error:

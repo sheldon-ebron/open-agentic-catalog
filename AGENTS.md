@@ -309,6 +309,7 @@ Use `gh` for GitHub operations. Read-only inspection is allowed. Pushing branche
 - Do not panic for request, dependency, or external-input failures. Panic is reserved for impossible embedded-build invariants.
 - Avoid new dependencies when the standard library or an existing pinned dependency is sufficient. A new dependency needs a narrow purpose, maintenance and license review, cancellation and resource-bound analysis, and updated `go.mod` and `go.sum` through Go tooling.
 - Run `go mod tidy` only when imports or module requirements change, and review both module files for unrelated drift.
+- Use `make deps-update` for supported package-manager updates. Follow the [dependency update guide](documentation/src/content/docs/reference/dependencies.md#update-dependencies-locally) for project selection, the release-age cutoff and separately managed pins. Review the resulting diff and run the affected checks separately.
 - Do not add a framework, code generator, broker, cache server, search service, workflow engine, or provider SDK without an accepted requirement.
 
 ## Task-specific skills
@@ -355,7 +356,7 @@ Preserve assertions and discovery when splitting mixed files, including negative
 
 Install tools explicitly when missing or after their locks change: `make dev-tools-install` for the locked common Python group (including [Ruff](documentation/src/content/docs/contributing/testing.md#python-linting) and yamllint), plus `make validation-tools-install` and `make workflow-tools-install` before `make check`, `make client-go-tools-install` before `make client-go-check`, `make ui-install` for frontend checks, and `make docs-install` for the site. `make python-lint` accepts a `RUFF` executable path and is read-only; default Go tests and `make verify` do not require Ruff or actionlint. These are separate toolchains; Go verification does not install or run the npm gates. Install Chromium with `make ui-browser-install` only for browser testing. Keep existing development servers and retained data separate from disposable test fixtures.
 
-The [GitHub Actions workflows](.github/WORKFLOWS.md) call existing Make targets. Contribution checks run on pull requests and pushes to `main`. Pages prepares the manual on `main`; deployment requires maintainer activation. Other suites use reusable workflows or manual dispatch.
+When GitHub Actions is enabled, contribution workflows call existing Make targets on pull requests and pushes to `main`. Pages prepares the manual on `main` and needs maintainer activation to deploy. Other suites use reusable workflows or manual dispatch. The same Make targets supply local verification when hosted Actions is disabled. [Workflow guide](.github/WORKFLOWS.md)
 
 Keep tool acquisition separate from checks and avoid a second build/test implementation. `workflow-check` requires installed actionlint and ShellCheck; it does not acquire tools. Keep verification results in engineering records.
 
