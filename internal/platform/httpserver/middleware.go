@@ -340,6 +340,8 @@ func requiredOAuthScope(method, path string) string {
 		return "audit.read"
 	case strings.HasPrefix(path, "/api/v1/webhooks"):
 		return "webhooks.manage"
+	case strings.HasPrefix(path, "/api/v1/federation/sources/") && strings.HasSuffix(path, "/health") && strings.Count(path, "/") == 6:
+		return "sources.manage"
 	case strings.HasPrefix(path, "/api/v1/federation") || strings.HasPrefix(path, "/api/v1/observations") || strings.HasPrefix(path, "/api/v1/observation-groups"):
 		if read {
 			return "sources.read"

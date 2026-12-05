@@ -71,6 +71,7 @@ type Manager struct {
 	store                       Store
 	fetcher                     Fetcher
 	clock                       Clock
+	healthSlots                 chan struct{}
 	ids                         IDGenerator
 	maxDepth                    int
 	maxFetches                  int
@@ -305,7 +306,7 @@ func NewManager(store Store, outbound Fetcher, clock Clock, ids IDGenerator, opt
 	if !validPolicyDigest(outbound.PolicyDigest()) {
 		return nil, catalog.E(catalog.CodeInvalidArgument, "federation fetcher must expose a valid active policy digest")
 	}
-	manager := &Manager{store: store, fetcher: outbound, clock: clock, ids: ids, maxDepth: 4, maxFetches: maxSyncRequests, maxEntries: MaxSynchronizationEntries, maxFanout: 3, maxHops: MaxReferralHops, maxLivePagesPerSource: 1, liveTimeout: DefaultLiveSearchLimit, targets: make(map[string]DiscoveryTarget)}
+	manager := &Manager{store: store, fetcher: outbound, clock: clock, healthSlots: make(chan struct{}, maxSourceHealthChecks), ids: ids, maxDepth: 4, maxFetches: maxSyncRequests, maxEntries: MaxSynchronizationEntries, maxFanout: 3, maxHops: MaxReferralHops, maxLivePagesPerSource: 1, liveTimeout: DefaultLiveSearchLimit, targets: make(map[string]DiscoveryTarget)}
 	for _, option := range options {
 		if option == nil {
 			return nil, catalog.E(catalog.CodeInvalidArgument, "federation manager option is required")

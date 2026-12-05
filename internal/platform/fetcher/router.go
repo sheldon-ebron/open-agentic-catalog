@@ -34,7 +34,17 @@ const (
 var (
 	ErrPolicyChanged     = errors.New("federation egress policy changed after source approval")
 	ErrCredentialChanged = errors.New("federation credential changed after validator approval")
+	// ErrCredentialUnavailable identifies a failure at credential resolution.
+	ErrCredentialUnavailable = errors.New("source credential resolution is unavailable")
 )
+
+type credentialResolutionError struct{ cause error }
+
+func (e credentialResolutionError) Error() string {
+	return "resolve source credential: " + e.cause.Error()
+}
+func (e credentialResolutionError) Unwrap() error        { return e.cause }
+func (e credentialResolutionError) Is(target error) bool { return target == ErrCredentialUnavailable }
 
 type PublicRoute struct {
 	Mode    string
@@ -257,6 +267,12 @@ func (r *Router) PolicyDigest() string { return r.policy.Digest }
 // Fetch binds the selected network profile and optional credential to the exact
 // request origin before any connection is attempted.
 func (r *Router) Fetch(ctx context.Context, request Request) (Result, error) {
+	if request.StatusOnly {
+		// Include route admission and credential resolution in the egress budget.
+		var cancel context.CancelFunc
+		ctx, cancel = context.WithTimeout(ctx, r.policy.Timeout)
+		defer cancel()
+	}
 	if request.ExpectedPolicyDigest != "" && request.ExpectedPolicyDigest != r.policy.Digest {
 		return Result{}, ErrPolicyChanged
 	}
@@ -309,14 +325,14 @@ func (r *Router) Fetch(ctx context.Context, request Request) (Result, error) {
 	if request.CredentialBinding != "" {
 		outbound.client.CloseIdleConnections()
 		if r.resolver == nil {
-			return Result{}, errors.New("source credential resolution is unavailable")
+			return Result{}, ErrCredentialUnavailable
 		}
 		if request.TenantID == "" {
 			return Result{}, errors.New("source credential resolution requires a tenant")
 		}
 		credential, resolveErr := r.resolver.Resolve(ctx, CredentialRequest{TenantID: request.TenantID, Binding: request.CredentialBinding, Origin: origin})
 		if resolveErr != nil {
-			return Result{}, fmt.Errorf("resolve source credential: %w", resolveErr)
+			return Result{}, credentialResolutionError{cause: resolveErr}
 		}
 		if credential.Origin != origin {
 			return Result{}, fmt.Errorf("%w: resolved source credential is bound to a different origin", ErrPolicyDenied)

@@ -40,6 +40,12 @@ The mutation transaction locks the source against synchronization and recomputes
 
 A valid authorized inspection, test, or diagnostic records a safe outcome after it reaches the hardened outbound boundary. This includes policy refusal before a socket, transport or HTTP failure, parse failure, and partial results. Authentication, authorization, malformed input, missing sources, stale preconditions, and earlier failures remain redacted operational signals. Diagnostic POST uses idempotency because it writes audit. Ordinary Catalog and ARD search, leases, heartbeats, and raw remote content do not produce a universal audit stream or durable public events.
 
+### Transient endpoint reachability
+
+The private source health GET admits current tenant-wide inspection authority and applies the `sources.manage` OAuth ceiling when enabled. The API reads the saved source before egress and closes the read transaction. It uses the approved policy digest, network profile, and current credential binding for one GET to the saved endpoint. The hardened transport stops at final response headers. The API allows eight simultaneous checks per process and caps each probe at two seconds, subject to shorter request and egress deadlines.
+
+The response describes reachability to the API process at that moment. The result is transient and uses ordinary redacted request telemetry. Synchronization and the audited source test each retain their existing evidence. [Check a saved source endpoint](../operations/federation.mdx#check-whether-a-saved-source-endpoint-responds)
+
 ## Inspection discovery sequence
 
 ### Normalize

@@ -339,9 +339,9 @@ func decodeCatalogPeerEvidence(raw []byte, phase string) (catalogPeerEvidence, e
 	case "replacement":
 		expected = []string{"both-catalogs-retain-native-and-synchronized-state-after-replacement"}
 	case "authenticated", "restored":
-		expected = []string{"credential-bound-source-test-worker-snapshot-and-index"}
+		expected = []string{"source-health-follows-mounted-credential-without-changing-source", "credential-bound-source-test-worker-snapshot-and-index"}
 	case "refused":
-		expected = []string{"refused-credential-preserves-last-complete-snapshot"}
+		expected = []string{"source-health-follows-mounted-credential-without-changing-source", "refused-credential-preserves-last-complete-snapshot"}
 	default:
 		return value, errors.New("unknown Catalog peer phase")
 	}

@@ -54,6 +54,8 @@ type Policy struct {
 // deployment-approved authority; they are not permission to expand policy.
 // Headers and Body may contain secrets and must not be logged.
 type Request struct {
+	// StatusOnly makes one GET and returns at the final response headers.
+	StatusOnly bool
 	// IdentityEncoding preserves exact archive bytes rather than HTTP decoding.
 	IdentityEncoding           bool
 	URL                        string
@@ -119,6 +121,8 @@ var (
 	// ErrPolicyDenied identifies a target rejected by the hardened egress
 	// boundary before or during connection establishment.
 	ErrPolicyDenied = errors.New("outbound target is denied by policy")
+	// ErrTransport identifies a failed status-only HTTP exchange.
+	ErrTransport = errors.New("outbound transport failed")
 )
 
 var deniedSpecialUsePrefixes = []netip.Prefix{
@@ -176,9 +180,12 @@ func New(policy Policy, resolver Resolver) (*Fetcher, error) {
 // A nil error does not imply a successful HTTP status or valid domain content;
 // callers must check both. Redirects and dialed addresses remain policy-bound.
 func (f *Fetcher) Fetch(ctx context.Context, request Request) (Result, error) {
-	ctx, endTrace := catalog.StartTrace(ctx, "HTTP outbound", catalog.TraceClient, "")
 	traceOutcome := "error"
-	defer func() { endTrace(traceOutcome) }()
+	if !request.StatusOnly {
+		var endTrace func(string)
+		ctx, endTrace = catalog.StartTrace(ctx, "HTTP outbound", catalog.TraceClient, "")
+		defer func() { endTrace(traceOutcome) }()
+	}
 	parsed, err := f.validateURL(request.URL)
 	if err != nil {
 		return Result{}, err
@@ -191,6 +198,9 @@ func (f *Fetcher) Fetch(ctx context.Context, request Request) (Result, error) {
 	}
 	if method != http.MethodGet && method != http.MethodPost {
 		return Result{}, errors.New("fetcher supports GET and POST only")
+	}
+	if request.StatusOnly && (method != http.MethodGet || len(request.Body) != 0 || request.ETag != "" || request.LastModified != "") {
+		return Result{}, errors.New("status-only fetch requires an unconditional GET without a body")
 	}
 	if int64(len(request.Body)) > f.policy.MaxResponseBytes {
 		return Result{}, errors.New("outbound request body exceeds the configured size limit")
@@ -243,6 +253,20 @@ func (f *Fetcher) Fetch(ctx context.Context, request Request) (Result, error) {
 			return Result{}, fmt.Errorf("request header %q is invalid", name)
 		}
 		httpRequest.Header.Set(canonical, value)
+	}
+	if request.StatusOnly {
+		// Use the same hardened transport directly. http.Client processes Location
+		// before calling CheckRedirect and can read redirect bodies.
+		response, err := f.client.Transport.RoundTrip(httpRequest)
+		if err != nil {
+			return Result{}, fmt.Errorf("%w: %w", ErrTransport, redactedTransportError{cause: err})
+		}
+		observedAt := time.Now()
+		_ = response.Body.Close()
+		if response.StatusCode < 100 || response.StatusCode > 599 {
+			return Result{}, ErrTransport
+		}
+		return Result{Status: response.StatusCode, FetchedAt: observedAt}, nil
 	}
 	started := time.Now()
 	response, err := f.client.Do(httpRequest)

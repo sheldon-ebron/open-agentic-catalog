@@ -32,6 +32,7 @@ from catalog_sdk.generated.models.federation_snapshot_comparison_page import (
 )
 from catalog_sdk.generated.models.federation_snapshot_page import FederationSnapshotPage
 from catalog_sdk.generated.models.federation_source import FederationSource
+from catalog_sdk.generated.models.federation_source_health import FederationSourceHealth
 from catalog_sdk.generated.models.federation_source_inspection import (
     FederationSourceInspection,
 )
@@ -2822,6 +2823,347 @@ class FederationApi:
         return self.api_client.param_serialize(
             method="GET",
             resource_path="/api/v1/federation/sources/{sourceId}",
+            path_params=_path_params,
+            query_params=_query_params,
+            header_params=_header_params,
+            body=_body_params,
+            post_params=_form_params,
+            files=_files,
+            auth_settings=_auth_settings,
+            collection_formats=_collection_formats,
+            _host=_host,
+            _request_auth=_request_auth,
+        )
+
+    @validate_call(config={"hide_input_in_errors": True})
+    async def get_federation_source_health(
+        self,
+        source_id: Annotated[
+            UUID,
+            Field(description="Administrator-configured federation source identifier."),
+        ],
+        _request_timeout: Union[
+            None,
+            Annotated[StrictFloat, Field(gt=0)],
+            Tuple[
+                Annotated[StrictFloat, Field(gt=0)], Annotated[StrictFloat, Field(gt=0)]
+            ],
+        ] = None,
+        _request_auth: Optional[Dict[StrictStr, Any]] = None,
+        _content_type: Optional[StrictStr] = None,
+        _headers: Optional[Dict[StrictStr, Any]] = None,
+        _host_index: Annotated[StrictInt, Field(ge=0, le=0)] = 0,
+    ) -> FederationSourceHealth:
+        """Check a federation source endpoint
+
+        Requires current tenant source.inspect with source.read and the sources.manage OAuth ceiling when enforced. Sends one GET to the saved endpoint of an active, paused or error source using its credential binding when configured. Accepts only the source ID. Query parameters and request bodies are rejected. Admitted HEAD requests return 405 with Allow GET. HEAD and CORS preflight make no peer request. The check uses the reviewed route and policy, stops at final response headers, skips redirects and leaves retained Catalog state unchanged. A final upstream status establishes reachability for this request only. The API uses a two-second probe budget capped by the inbound deadline and egress policy, with eight slots per process.
+
+        :param source_id: Administrator-configured federation source identifier. (required)
+        :type source_id: UUID
+        :param _request_timeout: Optional whole-call deadline in seconds, capped by Config.timeout.
+        :type _request_timeout: float, optional
+        :param _request_auth: Ignored by the managed credential boundary; configure Client explicitly.
+        :type _request_auth: dict, optional
+        :param _content_type: force content-type for the request.
+        :type _content_type: str, Optional
+        :param _headers: Additional headers. Managed credentials, origin and encoding take precedence.
+        :type _headers: dict, optional
+        :param _host_index: set to override the host_index for a single
+                            request; this effectively ignores the host_index
+                            in the spec for a single request.
+        :type _host_index: int, optional
+        :return: Returns the result object.
+        """  # noqa: E501
+
+        _param = self._get_federation_source_health_serialize(
+            source_id=source_id,
+            _request_auth=_request_auth,
+            _content_type=_content_type,
+            _headers=_headers,
+            _host_index=_host_index,
+        )
+
+        _response_types_map: Dict[str, Optional[str]] = {
+            "200": "FederationSourceHealth",
+            "503": "Problem",
+            "default": "Problem",
+        }
+        response_data = await self.api_client.call_api(
+            *_param, _request_timeout=_request_timeout
+        )
+        await response_data.read()
+        return self.api_client.response_deserialize(
+            response_data=response_data,
+            response_types_map=_response_types_map,
+        ).data
+
+    @validate_call(config={"hide_input_in_errors": True})
+    async def get_federation_source_health_with_http_info(
+        self,
+        source_id: Annotated[
+            UUID,
+            Field(description="Administrator-configured federation source identifier."),
+        ],
+        _request_timeout: Union[
+            None,
+            Annotated[StrictFloat, Field(gt=0)],
+            Tuple[
+                Annotated[StrictFloat, Field(gt=0)], Annotated[StrictFloat, Field(gt=0)]
+            ],
+        ] = None,
+        _request_auth: Optional[Dict[StrictStr, Any]] = None,
+        _content_type: Optional[StrictStr] = None,
+        _headers: Optional[Dict[StrictStr, Any]] = None,
+        _host_index: Annotated[StrictInt, Field(ge=0, le=0)] = 0,
+    ) -> ApiResponse[FederationSourceHealth]:
+        """Check a federation source endpoint
+
+        Requires current tenant source.inspect with source.read and the sources.manage OAuth ceiling when enforced. Sends one GET to the saved endpoint of an active, paused or error source using its credential binding when configured. Accepts only the source ID. Query parameters and request bodies are rejected. Admitted HEAD requests return 405 with Allow GET. HEAD and CORS preflight make no peer request. The check uses the reviewed route and policy, stops at final response headers, skips redirects and leaves retained Catalog state unchanged. A final upstream status establishes reachability for this request only. The API uses a two-second probe budget capped by the inbound deadline and egress policy, with eight slots per process.
+
+        :param source_id: Administrator-configured federation source identifier. (required)
+        :type source_id: UUID
+        :param _request_timeout: Optional whole-call deadline in seconds, capped by Config.timeout.
+        :type _request_timeout: float, optional
+        :param _request_auth: Ignored by the managed credential boundary; configure Client explicitly.
+        :type _request_auth: dict, optional
+        :param _content_type: force content-type for the request.
+        :type _content_type: str, Optional
+        :param _headers: Additional headers. Managed credentials, origin and encoding take precedence.
+        :type _headers: dict, optional
+        :param _host_index: set to override the host_index for a single
+                            request; this effectively ignores the host_index
+                            in the spec for a single request.
+        :type _host_index: int, optional
+        :return: Returns the result object.
+        """  # noqa: E501
+
+        _param = self._get_federation_source_health_serialize(
+            source_id=source_id,
+            _request_auth=_request_auth,
+            _content_type=_content_type,
+            _headers=_headers,
+            _host_index=_host_index,
+        )
+
+        _response_types_map: Dict[str, Optional[str]] = {
+            "200": "FederationSourceHealth",
+            "503": "Problem",
+            "default": "Problem",
+        }
+        response_data = await self.api_client.call_api(
+            *_param, _request_timeout=_request_timeout
+        )
+        await response_data.read()
+        return self.api_client.response_deserialize(
+            response_data=response_data,
+            response_types_map=_response_types_map,
+        )
+
+    @validate_call(config={"hide_input_in_errors": True})
+    async def get_federation_source_health_without_preload_content(
+        self,
+        source_id: Annotated[
+            UUID,
+            Field(description="Administrator-configured federation source identifier."),
+        ],
+        _request_timeout: Union[
+            None,
+            Annotated[StrictFloat, Field(gt=0)],
+            Tuple[
+                Annotated[StrictFloat, Field(gt=0)], Annotated[StrictFloat, Field(gt=0)]
+            ],
+        ] = None,
+        _request_auth: Optional[Dict[StrictStr, Any]] = None,
+        _content_type: Optional[StrictStr] = None,
+        _headers: Optional[Dict[StrictStr, Any]] = None,
+        _host_index: Annotated[StrictInt, Field(ge=0, le=0)] = 0,
+    ) -> RESTResponseType:
+        """Check a federation source endpoint
+
+        Requires current tenant source.inspect with source.read and the sources.manage OAuth ceiling when enforced. Sends one GET to the saved endpoint of an active, paused or error source using its credential binding when configured. Accepts only the source ID. Query parameters and request bodies are rejected. Admitted HEAD requests return 405 with Allow GET. HEAD and CORS preflight make no peer request. The check uses the reviewed route and policy, stops at final response headers, skips redirects and leaves retained Catalog state unchanged. A final upstream status establishes reachability for this request only. The API uses a two-second probe budget capped by the inbound deadline and egress policy, with eight slots per process.
+
+        :param source_id: Administrator-configured federation source identifier. (required)
+        :type source_id: UUID
+        :param _request_timeout: Optional whole-call deadline in seconds, capped by Config.timeout.
+        :type _request_timeout: float, optional
+        :param _request_auth: Ignored by the managed credential boundary; configure Client explicitly.
+        :type _request_auth: dict, optional
+        :param _content_type: force content-type for the request.
+        :type _content_type: str, Optional
+        :param _headers: Additional headers. Managed credentials, origin and encoding take precedence.
+        :type _headers: dict, optional
+        :param _host_index: set to override the host_index for a single
+                            request; this effectively ignores the host_index
+                            in the spec for a single request.
+        :type _host_index: int, optional
+        :return: Returns the result object.
+        """  # noqa: E501
+
+        _param = self._get_federation_source_health_serialize(
+            source_id=source_id,
+            _request_auth=_request_auth,
+            _content_type=_content_type,
+            _headers=_headers,
+            _host_index=_host_index,
+        )
+
+        _response_types_map: Dict[str, Optional[str]] = {
+            "200": "FederationSourceHealth",
+            "503": "Problem",
+            "default": "Problem",
+        }
+        response_data = await self.api_client.call_api(
+            *_param, _request_timeout=_request_timeout
+        )
+        return response_data.response
+
+    @validate_call(config={"hide_input_in_errors": True})
+    def get_federation_source_health_sync(
+        self,
+        source_id: Annotated[
+            UUID,
+            Field(description="Administrator-configured federation source identifier."),
+        ],
+        _request_timeout: Union[
+            None,
+            Annotated[StrictFloat, Field(gt=0)],
+            Tuple[
+                Annotated[StrictFloat, Field(gt=0)], Annotated[StrictFloat, Field(gt=0)]
+            ],
+        ] = None,
+        _request_auth: Optional[Dict[StrictStr, Any]] = None,
+        _content_type: Optional[StrictStr] = None,
+        _headers: Optional[Dict[StrictStr, Any]] = None,
+        _host_index: Annotated[StrictInt, Field(ge=0, le=0)] = 0,
+    ) -> FederationSourceHealth:
+        """Check a federation source endpoint (synchronous)
+
+        Synchronous variant of :meth:`get_federation_source_health`. It calls the asynchronous
+        method and blocks until it completes.
+        """  # noqa: E501
+        return run_sync(
+            self.get_federation_source_health(
+                source_id=source_id,
+                _request_timeout=_request_timeout,
+                _request_auth=_request_auth,
+                _content_type=_content_type,
+                _headers=_headers,
+                _host_index=_host_index,
+            )
+        )
+
+    @validate_call(config={"hide_input_in_errors": True})
+    def get_federation_source_health_sync_with_http_info(
+        self,
+        source_id: Annotated[
+            UUID,
+            Field(description="Administrator-configured federation source identifier."),
+        ],
+        _request_timeout: Union[
+            None,
+            Annotated[StrictFloat, Field(gt=0)],
+            Tuple[
+                Annotated[StrictFloat, Field(gt=0)], Annotated[StrictFloat, Field(gt=0)]
+            ],
+        ] = None,
+        _request_auth: Optional[Dict[StrictStr, Any]] = None,
+        _content_type: Optional[StrictStr] = None,
+        _headers: Optional[Dict[StrictStr, Any]] = None,
+        _host_index: Annotated[StrictInt, Field(ge=0, le=0)] = 0,
+    ) -> ApiResponse[FederationSourceHealth]:
+        """Check a federation source endpoint (synchronous)
+
+        Synchronous variant of :meth:`get_federation_source_health_with_http_info`. It calls the
+        asynchronous method and blocks until it completes.
+        """  # noqa: E501
+        return run_sync(
+            self.get_federation_source_health_with_http_info(
+                source_id=source_id,
+                _request_timeout=_request_timeout,
+                _request_auth=_request_auth,
+                _content_type=_content_type,
+                _headers=_headers,
+                _host_index=_host_index,
+            )
+        )
+
+    @validate_call(config={"hide_input_in_errors": True})
+    def get_federation_source_health_sync_without_preload_content(
+        self,
+        source_id: Annotated[
+            UUID,
+            Field(description="Administrator-configured federation source identifier."),
+        ],
+        _request_timeout: Union[
+            None,
+            Annotated[StrictFloat, Field(gt=0)],
+            Tuple[
+                Annotated[StrictFloat, Field(gt=0)], Annotated[StrictFloat, Field(gt=0)]
+            ],
+        ] = None,
+        _request_auth: Optional[Dict[StrictStr, Any]] = None,
+        _content_type: Optional[StrictStr] = None,
+        _headers: Optional[Dict[StrictStr, Any]] = None,
+        _host_index: Annotated[StrictInt, Field(ge=0, le=0)] = 0,
+    ) -> RESTResponseType:
+        """Check a federation source endpoint (synchronous)
+
+        Synchronous variant of :meth:`get_federation_source_health_without_preload_content`. It calls
+        the asynchronous method and blocks until it completes.
+        """  # noqa: E501
+        return run_sync(
+            self.get_federation_source_health_without_preload_content(
+                source_id=source_id,
+                _request_timeout=_request_timeout,
+                _request_auth=_request_auth,
+                _content_type=_content_type,
+                _headers=_headers,
+                _host_index=_host_index,
+            )
+        )
+
+    def _get_federation_source_health_serialize(
+        self,
+        source_id,
+        _request_auth,
+        _content_type,
+        _headers,
+        _host_index,
+    ) -> RequestSerialized:
+
+        _host = None
+
+        _collection_formats: Dict[str, str] = {}
+
+        _path_params: Dict[str, str] = {}
+        _query_params: List[Tuple[str, str]] = []
+        _header_params: Dict[str, Any] = self.api_client._merge_headers(_headers)
+        _form_params: List[Tuple[str, str]] = []
+        _files: Dict[
+            str, Union[str, bytes, List[str], List[bytes], List[Tuple[str, bytes]]]
+        ] = {}
+        _body_params: Optional[bytes] = None
+
+        # process the path parameters
+        if source_id is not None:
+            _path_params["sourceId"] = source_id
+        # process the query parameters
+        # process the header parameters
+        # process the form parameters
+        # process the body parameter
+
+        # set the HTTP header `Accept`
+        if not any(key.lower() == "accept" for key in _header_params):
+            _header_params["Accept"] = self.api_client.select_header_accept(
+                ["application/json", "application/problem+json"]
+            )
+
+        # authentication setting
+        _auth_settings: List[str] = ["bearerAuth"]
+
+        return self.api_client.param_serialize(
+            method="GET",
+            resource_path="/api/v1/federation/sources/{sourceId}/health",
             path_params=_path_params,
             query_params=_query_params,
             header_params=_header_params,

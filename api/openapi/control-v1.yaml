@@ -4493,6 +4493,38 @@ paths:
       responses:
         '200': {$ref: '#/components/responses/FederationSourceUpdated'}
         default: {$ref: '#/components/responses/Problem'}
+  /api/v1/federation/sources/{sourceId}/health:
+    parameters: [{$ref: '#/components/parameters/SourceId'}]
+    get:
+      tags: [Federation]
+      summary: Check a federation source endpoint
+      operationId: getFederationSourceHealth
+      description: >-
+        Requires current tenant source.inspect with source.read and the sources.manage OAuth ceiling when enforced.
+        Sends one GET to the saved endpoint of an active, paused or error source using its credential binding when configured.
+        Accepts only the source ID. Query parameters and request bodies are rejected. Admitted HEAD requests return 405 with Allow GET.
+        HEAD and CORS preflight make no peer request. The check uses the reviewed route and policy, stops at final response headers,
+        skips redirects and leaves retained Catalog state unchanged. A final upstream status establishes reachability for this request only.
+        The API uses a two-second probe budget capped by the inbound deadline and egress policy, with eight slots per process.
+      security: [{bearerAuth: [sources.manage]}]
+      responses:
+        '200':
+          description: The transient outcome of the admitted check, including failures with no upstream response. The source revision and status describe the configuration read at admission.
+          headers:
+            Cache-Control: {schema: {type: string, const: no-store}}
+            X-Request-ID: {$ref: '#/components/headers/RequestId'}
+          content:
+            application/json:
+              schema: {$ref: '#/components/schemas/FederationSourceHealth'}
+        '503':
+          description: Local service failure, deadline or probe capacity exhaustion. A full probe budget returns Retry-After before outbound work. Upstream HTTP 503 is reported in the 200 result.
+          headers:
+            Retry-After: {description: Whole seconds before retrying when probe capacity is full., schema: {type: string, pattern: '^[0-9]+$'}}
+            X-Request-ID: {$ref: '#/components/headers/RequestId'}
+          content:
+            application/problem+json:
+              schema: {$ref: '#/components/schemas/Problem'}
+        default: {$ref: '#/components/responses/Problem'}
   /api/v1/federation/sources/{sourceId}:remove:
     parameters: [{$ref: '#/components/parameters/SourceId'}]
     post:
@@ -12386,6 +12418,23 @@ components:
         license: {type: string}
         termsUrl: {type: string, format: uri, pattern: '^[hH][tT][tT][pP][sS]://', maxLength: 2048}
         visibility: {$ref: '#/components/schemas/Visibility'}
+    FederationSourceHealth:
+      type: object
+      additionalProperties: false
+      required: [sourceId, sourceRevision, sourceStatus, state, reachable, checkedAt, latencyMs]
+      properties:
+        sourceId: {$ref: '#/components/schemas/UUID'}
+        sourceRevision: {type: integer, format: int64, minimum: 1}
+        sourceStatus: {type: string, enum: [active, paused, error]}
+        state: {type: string, enum: [healthy, degraded, failed]}
+        reasonCode:
+          type: string
+          enum: [auth_failed, http_error, timeout, policy_denied, policy_changed, credential_unavailable, transport_error]
+          description: Absent for healthy checks. Upstream 401 and 403 map to auth_failed. Other final non-2xx statuses map to http_error. The remaining reasons classify missing final responses.
+        reachable: {type: boolean, description: True when the check obtained a final HTTP status.}
+        httpStatus: {type: integer, minimum: 100, maximum: 599, description: Final upstream HTTP status when reachable. Omitted on failure.}
+        checkedAt: {type: string, format: date-time, description: UTC time when the probe concluded.}
+        latencyMs: {type: integer, format: int64, minimum: 0, description: Whole milliseconds from admitted probe start to final headers or terminal failure.}
     FederationTestResult:
       type: object
       additionalProperties: false

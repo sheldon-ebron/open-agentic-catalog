@@ -975,6 +975,12 @@ pub enum GetCurrentAccessApiError {
 pub enum GetFederationSourceApiError {
     Default(Problem),
 }
+///Typed error responses for `getFederationSourceHealth`. One variant per declared non-2xx response.
+#[derive(Debug, Clone)]
+pub enum GetFederationSourceHealthApiError {
+    Status503(Problem),
+    Default(Problem),
+}
 ///Typed error responses for `getFederationSourceInspection`. One variant per declared non-2xx response.
 #[derive(Debug, Clone)]
 pub enum GetFederationSourceInspectionApiError {
@@ -6822,6 +6828,92 @@ impl Client {
                 _ => match serde_json::from_slice::<Problem>(&raw_body) {
                     Ok(v) => {
                         typed = Some(GetFederationSourceApiError::Default(v));
+                        parse_error = None;
+                    }
+                    Err(e) => {
+                        typed = None;
+                        parse_error = Some(e.to_string());
+                    }
+                },
+            }
+            Err(ApiOpError::api(ApiError {
+                status: status_code,
+                headers,
+                body: body_text,
+                raw_body,
+                typed,
+                parse_error,
+            }))
+        }
+    }
+    /// Check a federation source endpoint
+    ///
+    /// Requires current tenant source.inspect with source.read and the sources.manage OAuth ceiling when enforced. Sends one GET to the saved endpoint of an active, paused or error source using its credential binding when configured. Accepts only the source ID. Query parameters and request bodies are rejected. Admitted HEAD requests return 405 with Allow GET. HEAD and CORS preflight make no peer request. The check uses the reviewed route and policy, stops at final response headers, skips redirects and leaves retained Catalog state unchanged. A final upstream status establishes reachability for this request only. The API uses a two-second probe budget capped by the inbound deadline and egress policy, with eight slots per process.
+    ///
+    /// `GET /api/v1/federation/sources/{sourceId}/health`
+    pub async fn get_federation_source_health(
+        &self,
+        source_id: impl AsRef<str>,
+    ) -> Result<Response<FederationSourceHealth>, ApiOpError<GetFederationSourceHealthApiError>>
+    {
+        let request_url = format!(
+            "{}{}",
+            self.base_url,
+            format!(
+                "/api/v1/federation/sources/{}/health",
+                __pct_encode_path_segment(source_id.as_ref())
+            )
+        );
+        let mut req = self.http_client.get(request_url);
+        req = req.header(reqwest::header::ACCEPT, "application/json");
+        let response = self.send(req).await?;
+        let status = response.status();
+        let status_code = status.as_u16();
+        let headers = response.headers().clone();
+        let body_bytes = response.body.clone();
+        let raw_body = body_bytes;
+        let body_text = String::from_utf8_lossy(&raw_body).into_owned();
+        if false || status_code == 200u16 {
+            match serde_json::from_slice(&raw_body) {
+                Ok(body) => Ok(Response::new(body, status_code, headers, raw_body)),
+                Err(e) => Err(ApiOpError::api(ApiError {
+                    status: status_code,
+                    headers: headers,
+                    body: body_text,
+                    raw_body,
+                    typed: None,
+                    parse_error: Some(format!("failed to deserialize 2xx response body: {}", e)),
+                })),
+            }
+        } else if status.is_success() {
+            Err(ApiOpError::api(ApiError {
+                status: status_code,
+                headers,
+                body: body_text,
+                raw_body,
+                typed: None,
+                parse_error: Some(format!(
+                    "unexpected successful status {}; generated return type selects `{}`",
+                    status_code, "200",
+                )),
+            }))
+        } else {
+            let typed: Option<GetFederationSourceHealthApiError>;
+            let parse_error: Option<String>;
+            match status_code {
+                503u16 => match serde_json::from_slice::<Problem>(&raw_body) {
+                    Ok(v) => {
+                        typed = Some(GetFederationSourceHealthApiError::Status503(v));
+                        parse_error = None;
+                    }
+                    Err(e) => {
+                        typed = None;
+                        parse_error = Some(e.to_string());
+                    }
+                },
+                _ => match serde_json::from_slice::<Problem>(&raw_body) {
+                    Ok(v) => {
+                        typed = Some(GetFederationSourceHealthApiError::Default(v));
                         parse_error = None;
                     }
                     Err(e) => {

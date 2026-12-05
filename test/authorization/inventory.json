@@ -1640,6 +1640,17 @@
       "currentAuthority": "source_admin; live diagnostic requires reason and selected administrator-owned topology"
     },
     {
+      "operationId": "getFederationSourceHealth",
+      "method": "GET",
+      "path": "/api/v1/federation/sources/{sourceId}/health",
+      "permissions": [
+        "source.inspect"
+      ],
+      "policy": "source",
+      "oauthCeiling": "sources.manage",
+      "currentAuthority": "Current tenant-wide inspection authority and a visible source admit one transient check of the reviewed endpoint"
+    },
+    {
       "operationId": "updateFederationSource",
       "method": "PATCH",
       "path": "/api/v1/federation/sources/{sourceId}",
@@ -3117,6 +3128,15 @@
     }
   ],
   "domainCallers": [
+    {
+      "calls": [],
+      "method": "CheckSourceHealth",
+      "package": "federation",
+      "receiver": "Manager",
+      "roleConstants": [],
+      "source": "internal/federation/health.go",
+      "policy": "source"
+    },
     {
       "calls": [
         "requireRole"

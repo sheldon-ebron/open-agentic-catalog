@@ -3144,6 +3144,29 @@ export interface paths {
         patch: operations["updateFederationSource"];
         trace?: never;
     };
+    "/api/v1/federation/sources/{sourceId}/health": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                /** @description Administrator-configured federation source identifier. */
+                sourceId: components["parameters"]["SourceId"];
+            };
+            cookie?: never;
+        };
+        /**
+         * Check a federation source endpoint
+         * @description Requires current tenant source.inspect with source.read and the sources.manage OAuth ceiling when enforced. Sends one GET to the saved endpoint of an active, paused or error source using its credential binding when configured. Accepts only the source ID. Query parameters and request bodies are rejected. Admitted HEAD requests return 405 with Allow GET. HEAD and CORS preflight make no peer request. The check uses the reviewed route and policy, stops at final response headers, skips redirects and leaves retained Catalog state unchanged. A final upstream status establishes reachability for this request only. The API uses a two-second probe budget capped by the inbound deadline and egress policy, with eight slots per process.
+         */
+        get: operations["getFederationSourceHealth"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/v1/federation/sources/{sourceId}:remove": {
         parameters: {
             query?: never;
@@ -7267,6 +7290,34 @@ export interface components {
             /** Format: uri */
             termsUrl?: string;
             visibility?: components["schemas"]["Visibility"];
+        };
+        FederationSourceHealth: {
+            sourceId: components["schemas"]["UUID"];
+            /** Format: int64 */
+            sourceRevision: number;
+            /** @enum {string} */
+            sourceStatus: "active" | "paused" | "error";
+            /** @enum {string} */
+            state: "healthy" | "degraded" | "failed";
+            /**
+             * @description Absent for healthy checks. Upstream 401 and 403 map to auth_failed. Other final non-2xx statuses map to http_error. The remaining reasons classify missing final responses.
+             * @enum {string}
+             */
+            reasonCode?: "auth_failed" | "http_error" | "timeout" | "policy_denied" | "policy_changed" | "credential_unavailable" | "transport_error";
+            /** @description True when the check obtained a final HTTP status. */
+            reachable: boolean;
+            /** @description Final upstream HTTP status when reachable. Omitted on failure. */
+            httpStatus?: number;
+            /**
+             * Format: date-time
+             * @description UTC time when the probe concluded.
+             */
+            checkedAt: string;
+            /**
+             * Format: int64
+             * @description Whole milliseconds from admitted probe start to final headers or terminal failure.
+             */
+            latencyMs: number;
         };
         FederationTestResult: {
             sourceId: components["schemas"]["UUID"];
@@ -13555,6 +13606,44 @@ export interface operations {
         requestBody: components["requestBodies"]["UpdateSource"];
         responses: {
             200: components["responses"]["FederationSourceUpdated"];
+            default: components["responses"]["Problem"];
+        };
+    };
+    getFederationSourceHealth: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                /** @description Administrator-configured federation source identifier. */
+                sourceId: components["parameters"]["SourceId"];
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description The transient outcome of the admitted check, including failures with no upstream response. The source revision and status describe the configuration read at admission. */
+            200: {
+                headers: {
+                    "Cache-Control"?: "no-store";
+                    "X-Request-ID": components["headers"]["RequestId"];
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["FederationSourceHealth"];
+                };
+            };
+            /** @description Local service failure, deadline or probe capacity exhaustion. A full probe budget returns Retry-After before outbound work. Upstream HTTP 503 is reported in the 200 result. */
+            503: {
+                headers: {
+                    /** @description Whole seconds before retrying when probe capacity is full. */
+                    "Retry-After"?: string;
+                    "X-Request-ID": components["headers"]["RequestId"];
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
             default: components["responses"]["Problem"];
         };
     };

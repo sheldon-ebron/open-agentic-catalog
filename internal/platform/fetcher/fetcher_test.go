@@ -138,6 +138,59 @@ type roundTripFunc func(*http.Request) (*http.Response, error)
 
 func (fn roundTripFunc) RoundTrip(request *http.Request) (*http.Response, error) { return fn(request) }
 
+func TestStatusOnlyFetchReturnsHeadersAndClosesUnreadBody(t *testing.T) {
+	const endpoint = "https://peer.example/exact?fixture=one"
+	for _, status := range []int{99, http.StatusSwitchingProtocols, http.StatusFound, 599, 600} {
+		f, err := New(Policy{Timeout: time.Second, MaxResponseBytes: 1024, MaxRedirects: 2}, nil)
+		if err != nil {
+			t.Fatal(err)
+		}
+		body := &adapterBody{Reader: errorReadCloser{err: errors.New("unexpected read")}}
+		calls := 0
+		f.client.Transport = roundTripFunc(func(request *http.Request) (*http.Response, error) {
+			calls++
+			if request.Method != http.MethodGet || request.URL.String() != endpoint || request.Body != nil {
+				t.Fatalf("unexpected probe request: %s %s", request.Method, request.URL)
+			}
+			return &http.Response{StatusCode: status, Body: body, Header: http.Header{"Location": {"/%invalid"}}, Request: request}, nil
+		})
+		result, err := f.Fetch(t.Context(), Request{URL: endpoint, StatusOnly: true})
+		if status < 100 || status > 599 {
+			if !errors.Is(err, ErrTransport) || result.Status != 0 {
+				t.Fatalf("invalid status %d: result=%+v err=%v", status, result, err)
+			}
+		} else if err != nil || result.Status != status || result.FetchedAt.IsZero() || result.Body != nil || result.FinalURL != "" {
+			t.Fatalf("status %d: result=%+v err=%v", status, result, err)
+		}
+		if calls != 1 || body.reads != 0 || body.closes != 1 {
+			t.Fatalf("status %d: calls=%d reads=%d closes=%d", status, calls, body.reads, body.closes)
+		}
+	}
+}
+
+func TestStatusOnlyFetchRejectsBodyAndValidatorsAndRedactsTransportFailure(t *testing.T) {
+	f, err := New(Policy{Timeout: time.Second, MaxResponseBytes: 1024}, nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	privateErr := errors.New("private transport details")
+	calls := 0
+	f.client.Transport = roundTripFunc(func(*http.Request) (*http.Response, error) {
+		calls++
+		return nil, privateErr
+	})
+	for _, request := range []Request{{Method: http.MethodPost}, {Body: []byte("input")}, {ETag: `"previous"`}, {LastModified: "Wed, 21 Oct 2015 07:28:00 GMT"}} {
+		request.URL, request.StatusOnly = "https://peer.example/probe", true
+		if _, err := f.Fetch(t.Context(), request); err == nil || calls != 0 {
+			t.Fatalf("invalid probe input reached transport: calls=%d err=%v", calls, err)
+		}
+	}
+	_, err = f.Fetch(t.Context(), Request{URL: "https://peer.example/probe", StatusOnly: true})
+	if calls != 1 || !errors.Is(err, ErrTransport) || !errors.Is(err, privateErr) || strings.Contains(err.Error(), privateErr.Error()) {
+		t.Fatalf("probe lost typed cause or disclosed it: calls=%d err=%v", calls, err)
+	}
+}
+
 type fetcherTestContextKey struct{}
 
 func TestRedactedRequestURLPreservesOptionalQuery(t *testing.T) {
