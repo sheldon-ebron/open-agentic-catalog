@@ -126,6 +126,14 @@ Rule `python:S1313` flags these validation ranges, local fixture defaults, and c
 | `test/monitoring/launcher.py` | 191 (columns 113, 127 and 144) | The three private IPv4 ranges validate the archive fixture's address. The launcher uses the selected address, with development-mode checks. |
 | `test/packaging/tutorial_test_helpers.py` | 28, 29 | These private addresses are inputs to generated-metadata tests that run without services. |
 
+## A2A demo listener
+
+Rule `python:S8392` flags the Uvicorn bind in the opt-in A2A demo. The Compose overlay gives the container one demo bridge attachment and publishes its HTTPS port only on host loopback. On Docker Engine 29.1.3, the demo lifecycle qualification passed. Inspection confirmed the loopback publication before and after restart. This disposition covers Docker Engine 28 or newer with default bridge routing. Peers on the same bridge can reach the listener. [Compose overlay](../../compose.demo-runtimes.yaml), [demo lifecycle qualification](../demo/qualify_runtimes.py) and [Docker port publishing](https://docs.docker.com/engine/network/port-publishing/).
+
+| File | Lines | Reason for False positive |
+| --- | --- | --- |
+| `test/demo/agent_runtime.py` | 97 | Uvicorn binds inside the container so Docker can forward the host loopback port to the development fixture. The Compose overlay controls host ingress. |
+
 ## Cleartext protocol alerts in fixtures and local parsing
 
 Rules `javascript:S5332` and `python:S5332` flag these URL literals, local test transports, and listeners. The reasons identify the effective transport or the specific fixture boundary.
