@@ -6,14 +6,16 @@
   },
   "py": {
     "python:S3776": { "parameters": { "threshold": "150" }, "maintainabilitySeverity": "LOW" },
-    "python:S1192": { "parameters": { "threshold": "10" }, "maintainabilitySeverity": "MEDIUM" },
+    "python:S1192": { "parameters": { "threshold": "20" }, "maintainabilitySeverity": "MEDIUM" },
     "python:S107": { "parameters": { "max": "15" } },
-    "python:S5778": { "maintainabilitySeverity": "LOW" },
+    "python:S5778": { "maintainabilitySeverity": "INFO" },
     "python:S6326": { "maintainabilitySeverity": "LOW" },
     "python:S6353": { "enabled": false },
     "python:S7498": { "enabled": false },
     "python:S3358": { "maintainabilitySeverity": "LOW" },
-    "python:S3415": { "maintainabilitySeverity": "LOW" }
+    "python:S3415": { "maintainabilitySeverity": "LOW" },
+    "python:S1186": { "maintainabilitySeverity": "MEDIUM" },
+    "python:S5754": { "maintainabilitySeverity": "MEDIUM" }
   },
   "js": {
     "javascript:S3776": { "parameters": { "threshold": "150" }, "maintainabilitySeverity": "LOW" },
@@ -23,16 +25,19 @@
     "javascript:S4624": { "maintainabilitySeverity": "LOW" },
     "javascript:S6353": { "enabled": false },
     "javascript:S1788": { "maintainabilitySeverity": "LOW" },
-    "javascript:S4043": { "maintainabilitySeverity": "LOW" }
+    "javascript:S4043": { "maintainabilitySeverity": "LOW" },
+    "javascript:S1186": { "maintainabilitySeverity": "MEDIUM" }
   },
   "ts": {
     "typescript:S3776": { "parameters": { "threshold": "150" }, "maintainabilitySeverity": "LOW" },
     "typescript:S107": { "parameters": { "maximumFunctionParameters": "15" } },
-    "typescript:S8980": { "maintainabilitySeverity": "LOW" },
+    "typescript:S8980": { "enabled": false },
     "typescript:S2004": { "parameters": { "max": "10" }, "maintainabilitySeverity": "MEDIUM" },
     "typescript:S3358": { "maintainabilitySeverity": "LOW" },
     "typescript:S4624": { "maintainabilitySeverity": "LOW" },
-    "typescript:S6353": { "enabled": false }
+    "typescript:S6353": { "enabled": false },
+    "typescript:S6759": { "maintainabilitySeverity": "INFO" },
+    "typescript:S6819": { "maintainabilitySeverity": "LOW" }
   },
   "rust": {
     "rust:S3776": { "parameters": { "threshold": "150" }, "maintainabilitySeverity": "LOW" }

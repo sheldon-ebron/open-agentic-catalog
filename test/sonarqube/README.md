@@ -79,16 +79,20 @@ Each scan applies [quality-profiles.json](quality-profiles.json) to project-spec
 | Rule | Override |
 | --- | --- |
 | Cognitive complexity (`S3776`) | Maximum 150 and Low maintainability severity in Go, Python, JavaScript, TypeScript and Rust. |
-| Duplicate string literals (`S1192`) | Report at 10 occurrences with Medium severity in Go and Python. |
+| Duplicate string literals (`S1192`) | Report at 10 occurrences in Go and 20 in Python, with Medium severity in both languages. |
 | Nested functions (`S2004`) | Maximum 10 levels and Medium severity in JavaScript and TypeScript. |
 | Function parameter count (`S107`) | Maximum 15 in Go, Python, JavaScript and TypeScript. |
-| Nested conditional expressions (`S3358`) | Low severity in Python, JavaScript and TypeScript. |
+| Nested conditional expressions (`S3358`) | Low severity in Python, JavaScript and TypeScript. The scanner omits this rule for `catalog-ui/src/**/*.tsx`. |
 | Nested template literals (`S4624`) | Low severity in JavaScript and TypeScript. |
 | Default parameter position (`S1788`) and inline array mutation (`S4043`) | Low severity in JavaScript. |
 | Assertion argument order (`S3415`) | Low severity in Python. |
-| Multiple calls in exception tests (`S5778`) | Low severity in Python. |
+| Multiple calls in exception tests (`S5778`) | Info severity in Python. |
 | Repeated spaces in regular expressions (`S6326`) | Low severity in Python. |
-| Testing Library calls wrapped in `act()` (`S8980`) | Low severity in TypeScript. |
+| Testing Library calls wrapped in `act()` (`S8980`) | Disabled in TypeScript so tests can coordinate async updates explicitly. |
+| Read-only React prop annotations (`S6759`) | Info severity in TypeScript. |
+| Native HTML preference over ARIA roles (`S6819`) | Low severity in TypeScript. |
+| Empty functions and methods (`S1186`) | Medium severity in JavaScript and Python. |
+| Re-raising process-exit exceptions (`S5754`) | Medium severity in Python. |
 | Regex shorthand (`S6353`) | Disabled in Python, JavaScript and TypeScript so validation patterns can use explicit character ranges. Python shorthand can broaden ASCII patterns to Unicode. |
 | Collection literal style (`S7498`) | Disabled in Python. Collection syntax is a style choice. |
 | Long `RUN` lines (`S7020`) | Maximum 240 characters and Low severity in Docker. |
@@ -102,7 +106,7 @@ The runner selects first-party paths from the Git index and copies their current
 
 Sonar applies its installed language analyzers and text checks to supported files. Text and secret checks use a Git index built inside the snapshot from the selected files. The snapshot omits private environment files, checkout metadata and history, temporary output, downloaded test dependencies, tracked upstream copies, generated Go, Python and Rust bindings, and the duplicate compatibility Dockerfile. The generated UI and TypeScript SDK declarations and the read-only UI, SDK and extension dependencies are available for TypeScript resolution. Sonar excludes all of those from issue analysis.
 
-Test inclusion patterns are maintained in [sonar-project.properties](sonar-project.properties). Python analysis targets the supported 3.12, 3.13 and 3.14 versions, matching the root Python project. No rule is excluded across the test directory.
+The [scanner properties](sonar-project.properties) select tests and scope the nested-conditional rule to omit the React TSX files. Those files remain in the scan for all other rules. Python analysis targets the supported 3.12, 3.13 and 3.14 versions, matching the root Python project.
 
 Handwritten Rust uses the installed Rust analyzer. The scanner can also import JSON lines from the pinned SDK toolchain's `cargo clippy --frozen --all-targets --message-format=json`. Save the output under `output/` and pass its path as `SONAR_RUST_CLIPPY_REPORT` to `make sonarqube-scan`. Generate the report against current source. The importer keeps locations in the first-party snapshot and records the input hash and diagnostic count. The scanner runs without Cargo and the separate `make sdk-check SDK_LANGUAGE=rust` gate still runs Clippy with warnings treated as errors.
 

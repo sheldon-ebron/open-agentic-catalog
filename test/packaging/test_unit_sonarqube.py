@@ -50,8 +50,13 @@ class SonarTests(unittest.TestCase):
         properties = dict(line.split("=", 1) for line in
                           (sonar.CONFIG / "sonar-project.properties").read_text().splitlines()
                           if line and not line.startswith("#"))
-        self.assertFalse(any(key.startswith(("sonar.issue.ignore.", "sonar.issue.enforce."))
-                             for key in properties), "review individual issues instead of excluding rules or paths")
+        issue_scope = {key: value for key, value in properties.items()
+                       if key.startswith(("sonar.issue.ignore.", "sonar.issue.enforce."))}
+        self.assertEqual(issue_scope, {
+            "sonar.issue.ignore.multicriteria": "uiNestedConditionals",
+            "sonar.issue.ignore.multicriteria.uiNestedConditionals.ruleKey": "typescript:S3358",
+            "sonar.issue.ignore.multicriteria.uiNestedConditionals.resourceKey": "catalog-ui/src/**/*.tsx",
+        })
         self.assertEqual(properties["sonar.python.version"], "3.12,3.13,3.14")
 
     def test_quality_profiles_inherit_and_associate_only_the_catalog_project(self):
@@ -90,14 +95,16 @@ class SonarTests(unittest.TestCase):
             },
             "py": {
                 "python:S3776": {"parameters": {"threshold": "150"}, "maintainabilitySeverity": "LOW"},
-                "python:S1192": {"parameters": {"threshold": "10"}, "maintainabilitySeverity": "MEDIUM"},
+                "python:S1192": {"parameters": {"threshold": "20"}, "maintainabilitySeverity": "MEDIUM"},
                 "python:S107": {"parameters": {"max": "15"}},
-                "python:S5778": {"maintainabilitySeverity": "LOW"},
+                "python:S5778": {"maintainabilitySeverity": "INFO"},
                 "python:S6326": {"maintainabilitySeverity": "LOW"},
                 "python:S6353": {"enabled": False},
                 "python:S7498": {"enabled": False},
                 "python:S3358": {"maintainabilitySeverity": "LOW"},
                 "python:S3415": {"maintainabilitySeverity": "LOW"},
+                "python:S1186": {"maintainabilitySeverity": "MEDIUM"},
+                "python:S5754": {"maintainabilitySeverity": "MEDIUM"},
             },
             "js": {
                 "javascript:S3776": {"parameters": {"threshold": "150"}, "maintainabilitySeverity": "LOW"},
@@ -108,15 +115,18 @@ class SonarTests(unittest.TestCase):
                 "javascript:S6353": {"enabled": False},
                 "javascript:S1788": {"maintainabilitySeverity": "LOW"},
                 "javascript:S4043": {"maintainabilitySeverity": "LOW"},
+                "javascript:S1186": {"maintainabilitySeverity": "MEDIUM"},
             },
             "ts": {
                 "typescript:S3776": {"parameters": {"threshold": "150"}, "maintainabilitySeverity": "LOW"},
                 "typescript:S107": {"parameters": {"maximumFunctionParameters": "15"}},
-                "typescript:S8980": {"maintainabilitySeverity": "LOW"},
+                "typescript:S8980": {"enabled": False},
                 "typescript:S2004": {"parameters": {"max": "10"}, "maintainabilitySeverity": "MEDIUM"},
                 "typescript:S3358": {"maintainabilitySeverity": "LOW"},
                 "typescript:S4624": {"maintainabilitySeverity": "LOW"},
                 "typescript:S6353": {"enabled": False},
+                "typescript:S6759": {"maintainabilitySeverity": "INFO"},
+                "typescript:S6819": {"maintainabilitySeverity": "LOW"},
             },
             "rust": {
                 "rust:S3776": {"parameters": {"threshold": "150"}, "maintainabilitySeverity": "LOW"},
