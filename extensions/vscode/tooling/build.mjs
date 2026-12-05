@@ -13,7 +13,8 @@ if (
   throw new Error("Extension version differs from VERSION");
 const mode = process.argv[2] ?? "development";
 const destination = resolve(process.argv[3] ?? resolve(extension, "dist"));
-const production = mode === "production";
+const installedCoverage = mode === "installed-coverage";
+const production = mode === "production" || installedCoverage;
 const outfile = resolve(
   destination,
   production ? "dist/extension.cjs" : "extension.cjs",
@@ -21,6 +22,17 @@ const outfile = resolve(
 const watchFiles = (await readdir(resolve(extension, "src")))
   .filter((name) => name.endsWith(".ts"))
   .map((name) => resolve(extension, "src", name));
+const instrument = installedCoverage
+  ? await import("../../../test/vscode/installed-coverage.mjs").then(
+      ({ instrumentInstalled }) =>
+        instrumentInstalled(
+          root,
+          destination,
+          process.argv[4],
+          process.argv.slice(5),
+        ),
+    )
+  : new Map();
 const options = {
   entryPoints: [resolve(extension, "src/extension.ts")],
   bundle: true,
@@ -50,7 +62,7 @@ const options = {
           }
         });
         builder.onLoad({ filter: /\.ts$/ }, async ({ path }) => ({
-          contents: await readFile(path, "utf8"),
+          contents: instrument.get(path) ?? (await readFile(path, "utf8")),
           loader: "ts",
           watchFiles,
         }));

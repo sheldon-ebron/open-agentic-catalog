@@ -68,6 +68,8 @@ For VS Code core coverage, run `make -C extensions/vscode coverage-source` after
 
 With the editor test tools installed, `make -C extensions/vscode coverage-source-functional` produces `output/vscode/source-unit-functional-coverage/manifest.json`. Use it in place of the unit-only receipt. For handwritten Rust coverage, select a current LLVM LCOV file through `SONAR_RUST_COVERAGE`. Paths in that report must resolve to Rust files in the snapshot.
 
+`make coverage-vscode-installed` measures native adapters and webviews during the existing packaged desktop journeys. Select `output/vscode/installed-coverage/manifest.json` alongside a core VS Code receipt. Its measured files are disjoint from core coverage. See the [extension coverage guide](../vscode/README.md#typescript-coverage-for-sonarqube) for setup and scope.
+
 Omitting all coverage variables imports no coverage. Sonar's line/condition denominator includes analyzable source without imported coverage, including tooling; it differs from Go weighted statement coverage and the frontend's own report. Use the existing coverage reports for regression floors and like-for-like comparisons.
 
 ## Scope and results

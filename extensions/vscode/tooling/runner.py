@@ -155,8 +155,11 @@ def assert_sources(sources, input_state):
         raise RuntimeError("Extension inputs changed during verification; rerun the selected target")
 
 
-def build(stamp, *, destination=None, mode="development"):
-    run([stamp["node"], HERE / "build.mjs", mode, destination or EXTENSION / "dist"], stamp=stamp, timeout=None if mode == "watch" else 120)
+def build(stamp, *, destination=None, mode="development", coverage_inventory=None):
+    args = [stamp["node"], HERE / "build.mjs", mode, destination or EXTENSION / "dist"]
+    if coverage_inventory is not None:
+        args.extend([coverage_inventory, *EXCLUDED_COVERAGE])
+    run(args, stamp=stamp, timeout=None if mode == "watch" else 120)
 
 
 def validate_coverage_reports(directory, tests, modules):
@@ -437,6 +440,26 @@ def normalize(path):
         target.unlink(missing_ok=True)
 
 
+def build_package(stamp, directory, *, coverage_inventory=None):
+    """Build and validate a VSIX in invocation-owned staging."""
+    stage = directory / "extension"
+    stage.mkdir()
+    for relative in ("package.json", ".vscodeignore", "README.md", "CHANGELOG.md", "LICENSE", "NOTICE", *("media/" + name for name in MEDIA)):
+        target = stage / relative
+        target.parent.mkdir(parents=True, exist_ok=True)
+        shutil.copyfile(EXTENSION / relative, target)
+    if coverage_inventory is None:
+        build(stamp, destination=stage, mode="production")
+    else:
+        build(stamp, destination=stage, mode="installed-coverage", coverage_inventory=coverage_inventory)
+    artifact = directory / "package.vsix"
+    run([stamp["node"], EXTENSION / "node_modules/@vscode/vsce/vsce", "package", "--no-dependencies", "--allow-missing-repository", "--no-rewrite-relative-links", "--out", artifact], stamp=stamp, cwd=stage)
+    inspect_package(artifact, stage)
+    normalize(artifact)
+    inspect_package(artifact, stage)
+    return artifact
+
+
 def package(stamp):
     sources, input_state = source_hashes(), inputs()
     parent = ROOT / "output/vscode"
@@ -446,18 +469,7 @@ def package(stamp):
         staging = parent / "staging"
         staging.mkdir(parents=True, exist_ok=True)
         with tempfile.TemporaryDirectory(prefix="package-", dir=staging) as directory:
-            stage = Path(directory) / "extension"
-            stage.mkdir()
-            for relative in ("package.json", ".vscodeignore", "README.md", "CHANGELOG.md", "LICENSE", "NOTICE", *("media/" + name for name in MEDIA)):
-                target = stage / relative
-                target.parent.mkdir(parents=True, exist_ok=True)
-                shutil.copyfile(EXTENSION / relative, target)
-            build(stamp, destination=stage, mode="production")
-            artifact = Path(directory) / "package.vsix"
-            run([stamp["node"], EXTENSION / "node_modules/@vscode/vsce/vsce", "package", "--no-dependencies", "--allow-missing-repository", "--no-rewrite-relative-links", "--out", artifact], stamp=stamp, cwd=stage)
-            inspect_package(artifact, stage)
-            normalize(artifact)
-            inspect_package(artifact, stage)
+            artifact = build_package(stamp, Path(directory))
             assert_sources(sources, input_state)
             output = ROOT / "output/artifacts/vscode"
             output.mkdir(parents=True, exist_ok=True)

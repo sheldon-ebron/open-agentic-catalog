@@ -21,7 +21,8 @@ PROFILES = {"python-unit": ("python", {"test": ".py"}),
             "node-docs-unit": ("javascript", NODE_SOURCE_SUFFIXES),
             "node-compose": ("javascript", NODE_SOURCE_SUFFIXES),
             "vscode-unit": ("javascript", VSCODE_SOURCE_SUFFIXES),
-            "vscode-unit-functional": ("javascript", VSCODE_SOURCE_SUFFIXES)}
+            "vscode-unit-functional": ("javascript", VSCODE_SOURCE_SUFFIXES),
+            "vscode-installed": ("javascript", VSCODE_SOURCE_SUFFIXES | {"extensions/vscode/media": ".js"})}
 MEASURED_SOURCE_ROOT = {
     "dependency-tooling": "scripts/",
     "python-sdk": "sdk/python/src/catalog_sdk/",
@@ -33,6 +34,11 @@ MEASURED_SOURCE_ROOT = {
 VSCODE_COVERAGE_INPUTS = {
     "sources": ("extensions/vscode/tsconfig.json", "extensions/vscode/tooling/build.mjs", "extensions/vscode/tooling/runner.py"),
     "inputs": ("extensions/vscode/package.json", "extensions/vscode/package-lock.json", "test/sdk/node-runtimes.json"),
+}
+INSTALLED_COVERAGE_INPUTS = {
+    "sources": ("test/vscode/runner.py", "test/vscode/host.mjs", "test/vscode/host-tests.cjs",
+                "test/vscode/webview.cjs", "test/vscode/installed-coverage.mjs", "test/vscode/installed-coverage.cjs"),
+    "inputs": ("catalog-ui/package-lock.json", "catalog-ui/scripts/e2e-coverage.mjs"),
 }
 
 
@@ -118,6 +124,8 @@ def tooling_reports(value, root, snapshot):
             for key, paths_for_key in VSCODE_COVERAGE_INPUTS.items():
                 if key == "sources" and profile == "vscode-unit-functional":
                     paths_for_key += ("test/vscode/runner.py",)
+                if profile == "vscode-installed":
+                    paths_for_key += INSTALLED_COVERAGE_INPUTS[key]
                 inventory = receipt.get(key)
                 if not isinstance(inventory, dict) or not set(paths_for_key) <= inventory.keys():
                     raise ValueError("incomplete VS Code coverage build input inventory")
@@ -141,7 +149,9 @@ def tooling_reports(value, root, snapshot):
         if report.get("sha256") != digest or report_name in report_paths:
             raise ValueError("changed or duplicate native tooling coverage report")
         report_paths.add(report_name)
-        declared_sources = {path for path in sources if path.startswith(MEASURED_SOURCE_ROOT.get(profile, ""))}
+        measured = (("extensions/vscode/src/", "extensions/vscode/media/") if profile == "vscode-installed"
+                    else MEASURED_SOURCE_ROOT.get(profile, ""))
+        declared_sources = {path for path in sources if path.startswith(measured)}
         imported.append({"kind": kind, "profile": profile, "path": report_name, "sha256": digest,
                          "receiptPath": name, "receiptSha256": hashlib.sha256(raw).hexdigest(),
                          "sourceFiles": len(verified_files),

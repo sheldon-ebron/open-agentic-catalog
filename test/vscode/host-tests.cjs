@@ -1,5 +1,6 @@
 const vscode = require("vscode");
 const assert = require("node:assert/strict");
+const { captureHost } = require("./installed-coverage.cjs");
 exports.run = async () => {
   const origin = process.env.CATALOG_VSCODE_CATALOG;
   assert.ok(origin);
@@ -11,7 +12,12 @@ exports.run = async () => {
   assert.equal(vscode.version, "1.143.1");
   const api = await target.activate();
   await require("./renderer-host-tests.cjs").run(target);
-  const observed = await require("./webview.cjs").webview("observer");
+  const observed = await require("./webview.cjs").webview(
+    "observer",
+    undefined,
+    undefined,
+    "official",
+  );
   try {
     const commands = await vscode.commands.getCommands(true);
     for (const command of target.packageJSON.contributes.commands)
@@ -415,6 +421,7 @@ exports.run = async () => {
   } finally {
     await observed.finish();
   }
+  captureHost("official");
 };
 
 async function checkPublishedSearchAndExplore(web, api) {

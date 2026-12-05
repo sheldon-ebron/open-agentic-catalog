@@ -162,7 +162,7 @@ $(error MCP Scanner targets must run alone)
 endif
 override CATALOG_ENV_FILE := /dev/null
 endif
-ifneq ($(filter vscode-tools-install vscode-check vscode-package test-vscode,$(MAKECMDGOALS)),)
+ifneq ($(filter vscode-tools-install vscode-check vscode-package test-vscode coverage-vscode-installed,$(MAKECMDGOALS)),)
 ifneq ($(words $(MAKECMDGOALS)),1)
 $(error VS Code targets must run alone)
 endif
@@ -1704,7 +1704,7 @@ mcp-scanner-check: ## Test capture validation, owned subprocesses and the instal
 test-mcp-scanner-compose: ## Test real release-webhook delivery, native YARA and recovery in one owned Compose project
 	$(PYTHON) -B test/mcp-scanner/campaign.py run
 
-.PHONY: vscode-tools-install vscode-check vscode-package test-vscode
+.PHONY: vscode-tools-install vscode-check vscode-package test-vscode coverage-vscode-installed
 vscode-tools-install: ## Install pinned optional VS Code extension tools and test host
 	$(PYTHON) -B test/vscode/runner.py install
 
@@ -1716,6 +1716,9 @@ vscode-package: ## Build a self-contained local VSIX without tests or publicatio
 
 test-vscode: ## Qualify packaged extension discovery and native consumption with owned local peers
 	$(PYTHON) -B test/vscode/runner.py test
+
+coverage-vscode-installed: ## Measure first-party host and webview source in existing desktop journeys
+	$(PYTHON) -B test/vscode/runner.py coverage-installed
 
 # Package validation and real CLI reads; no assistant, model or external service.
 client-skill-check: ## Validate the portable discovery Skill and its service-free CLI workflows

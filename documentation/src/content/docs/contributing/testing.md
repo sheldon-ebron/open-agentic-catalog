@@ -2686,6 +2686,8 @@ Add assertions to the existing owning workflow rather than duplicate a complete 
 
 `vscode-check` enforces core floors of 85% lines, 80% branches and 90% functions. Local functional tests separately require 60%, 60% and 70%. Each scope writes `tests.xml`, `lcov.info` and a source/input-bound status manifest under `output/vscode/unit-coverage/` or `functional-coverage/`. Each report measures its loaded core modules; fixed Help-topic admission is covered by units and the native editor, not local transport tests. Native adapters, the entrypoint, renderer, dependencies and generated SDK code are excluded. Installed-editor assertions and Python tooling cases do not have a Node coverage percentage.
 
+`make coverage-vscode-installed` reruns the existing packaged desktop journeys with a private instrumented VSIX. Its separate receipt covers the native TypeScript adapters and webview JavaScript and can accompany the core report in SonarQube. Install the pinned VS Code test tools and UI tooling as described in the [extension coverage guide](../../../../../test/vscode/README.md#typescript-coverage-for-sonarqube).
+
 `test/vscode/test_functional_tooling.py` owns real Make/compiler/VSCE/watch tests. It copies the required inputs and installed build tools into a disposable checkout with spaces, without editor binaries or SDK maintainer fixtures. Controls cover root/local commands, poisoned workflow/npm/Node inputs, repeat/relocated builds, source changes, archive refusals, failed/interrupted builds, concurrent writers and scoped cleanup. It runs through `test-vscode`, independently of isolated Python units.
 
 ### What the packaged workflows check

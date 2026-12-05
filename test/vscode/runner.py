@@ -147,7 +147,10 @@ def installed():
 
 
 def local_test_environment(stamp, test_stamp, state, runtime):
-    return dict(core.environment(stamp), XDG_RUNTIME_DIR=runtime, CATALOG_VSCODE_LIB=str(EXTENSION / "dist/test/testlib.mjs"),
+    environment = core.environment(stamp)
+    for key in ("CATALOG_VSCODE_COVERAGE_DIR", "CATALOG_VSCODE_COVERAGE_VSIX"):
+        environment.pop(key, None)
+    return dict(environment, XDG_RUNTIME_DIR=runtime, CATALOG_VSCODE_LIB=str(EXTENSION / "dist/test/testlib.mjs"),
                 CATALOG_VSCODE_HOST=state["host"], CATALOG_VSCODE_ORAS=state["oras"], CATALOG_VSCODE_UVX=state["uvx"],
                 CATALOG_VSCODE_GO=test_stamp["go"], CATALOG_VSCODE_VSIX=str(package(stamp)),
                 CATALOG_VSCODE_REMOTE_TOOLS=str(TOOLS / "remote"))
@@ -170,6 +173,74 @@ def source_coverage():
     stamp = {key: value for key, value in test_stamp.items() if key not in ("go", "go_hash")}
     core.coverage(stamp, "unit-functional", fixture=local_test_fixture(stamp, test_stamp, state), source_maps=True)
     print(report_path)
+
+
+def qualify_desktop(test_stamp, env):
+    with tempfile.TemporaryDirectory(prefix="vscode-catalog-", dir=ROOT / "output/vscode") as directory:
+        sdk.qualify_catalog(Path(directory), test_stamp, workflow=HERE / "host.mjs", fixture=HERE / "catalog_host_functional_test.go.txt", pattern="^TestVSCodeCatalogHost$", timeout="450s", extra_env={key: value for key, value in dict(env, CATALOG_VSCODE_RUN_DIR=directory).items() if key.startswith("CATALOG_VSCODE_") or key == "XDG_RUNTIME_DIR"})
+
+
+def installed_coverage_tools():
+    """Use the already locked Istanbul tools shared with browser coverage."""
+    ui = ROOT / "catalog-ui"
+    lock_file = ui / "package-lock.json"
+    lock = json.loads(lock_file.read_text())["packages"]
+    names = ("istanbul-lib-instrument", "istanbul-lib-coverage", "istanbul-lib-report", "istanbul-reports")
+    try:
+        for name in names:
+            path = "node_modules/" + name
+            if json.loads((ui / path / "package.json").read_text())["version"] != lock[path]["version"]:
+                raise ValueError()
+    except (OSError, KeyError, ValueError):
+        raise RuntimeError("Install current Istanbul tools with make ui-install") from None
+    paths = (lock_file, ui / "scripts/e2e-coverage.mjs")
+    return {path.relative_to(ROOT).as_posix(): core.digest(path) for path in paths}
+
+
+def installed_coverage():
+    directory = ROOT / "output/vscode/installed-coverage"
+    receipt = directory / "manifest.json"
+    report = {"status": "running"}
+    core.write_json(receipt, report)
+    try:
+        test_stamp, state = installed()
+        stamp = {key: value for key, value in test_stamp.items() if key not in ("go", "go_hash")}
+        sources = source_hashes()
+        build_inputs, coverage_tools = inputs(), installed_coverage_tools()
+        with tempfile.TemporaryDirectory(prefix=".installed-coverage-", dir=directory.parent) as stage, tempfile.TemporaryDirectory(prefix="oac-") as runtime:
+            work = Path(stage)
+            inventory = work / "build.json"
+            artifact = core.build_package(stamp, work, coverage_inventory=inventory)
+            artifact_sha256 = core.digest(artifact)
+            env = local_test_environment(stamp, test_stamp, state, runtime)
+            env.update(CATALOG_VSCODE_COVERAGE_DIR=str(work), CATALOG_VSCODE_COVERAGE_VSIX=str(artifact))
+            qualify_desktop(test_stamp, env)
+            core.run([stamp["node"], HERE / "installed-coverage.mjs", inventory, work], stamp=stamp)
+            assert_sources(sources, build_inputs)
+            if (installed() != (test_stamp, state) or installed_coverage_tools() != coverage_tools
+                    or core.digest(artifact) != artifact_sha256):
+                raise RuntimeError("Installed editor coverage inputs changed during verification")
+            roots = [(EXTENSION / name).relative_to(ROOT).as_posix() for name in ("src", "test", "media")]
+            suffixes = dict(zip(roots, (".ts", ".mjs", ".js"), strict=True))
+            lcov = work / core.LCOV_REPORT
+            summary = work / "summary.json"
+            report.update(schemaVersion=1, profile="vscode-installed", kind="javascript", sourceRoots=roots,
+                          sourceFiles={name: value for name, value in sources.items()
+                                       if any(name.startswith(root + "/") and name.endswith(suffix) for root, suffix in suffixes.items())},
+                          sources=sources, inputs=build_inputs | coverage_tools,
+                          tool={"name": "vscode", "version": "1.143.1", "editorSha256": state["host_hash"]},
+                          instrumentedVSIXSha256=artifact_sha256, summarySha256=core.digest(summary),
+                          reports=[{"format": "lcov", "path": (directory / core.LCOV_REPORT).relative_to(ROOT).as_posix(),
+                                    "sha256": core.digest(lcov)}])
+            lcov.replace(directory / lcov.name)
+            summary.replace(directory / summary.name)
+        report["status"] = "passed"
+    except BaseException:
+        report["status"] = "failed"
+        raise
+    finally:
+        core.write_json(receipt, report)
+    print(receipt)
 
 
 def functional(*, scope="all"):
@@ -206,8 +277,7 @@ def functional(*, scope="all"):
         core.coverage(stamp, "functional", env=env)
         report["phases"]["localFunctional"] = "passed"
         report["phases"]["packagedDesktop"] = "running"
-        with tempfile.TemporaryDirectory(prefix="vscode-catalog-", dir=ROOT / "output/vscode") as directory:
-            sdk.qualify_catalog(Path(directory), test_stamp, workflow=HERE / "host.mjs", fixture=HERE / "catalog_host_functional_test.go.txt", pattern="^TestVSCodeCatalogHost$", timeout="450s", extra_env={key: value for key, value in dict(env, CATALOG_VSCODE_RUN_DIR=directory).items() if key.startswith("CATALOG_VSCODE_") or key == "XDG_RUNTIME_DIR"})
+        qualify_desktop(test_stamp, env)
         report["phases"]["packagedDesktop"] = "passed"
         report["phases"]["linuxRemoteAndBrowser"] = "running"
         (ROOT / "output/vscode/remote-qualification.json").unlink(missing_ok=True)
@@ -287,7 +357,7 @@ def screenshots():
 
 def main():
     parser = argparse.ArgumentParser()
-    parser.add_argument("action", choices=["install", "check", "package", "test", "screenshots", "coverage-source"])
+    parser.add_argument("action", choices=["install", "check", "package", "test", "screenshots", "coverage-source", "coverage-installed"])
     parser.add_argument("--scope", choices=["all", "runtime"], default="all", help="test selection: runtime excludes Make/tooling fixtures, including cleanup")
     args = parser.parse_args()
     if args.action != "test" and args.scope != "all":
@@ -299,6 +369,8 @@ def main():
             functional(scope=args.scope)
         elif args.action == "coverage-source":
             source_coverage()
+        elif args.action == "coverage-installed":
+            installed_coverage()
         elif args.action == "screenshots":
             screenshots()
         else:
