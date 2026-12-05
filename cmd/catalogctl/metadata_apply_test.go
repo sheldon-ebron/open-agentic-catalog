@@ -124,9 +124,16 @@ func metadataTestExecution(t *testing.T, fault string) *metadataExecutionFixture
 						rev.Description = "wrong"
 					}
 					metadataTestBindDigest(t, &rev)
+					if f.fault == "wrong candidate" {
+						rev.ID = item.Base.CandidateRevisionID
+					}
 					l.CandidateRevisionID = rev.ID
 					l.Revision = 8
 					etag = `"rev-8"`
+					if f.fault == "wrong revision" {
+						l.Revision = 7
+						etag = `"rev-7"`
+					}
 					if f.fault == "wrong parent" {
 						l.ResourceID = metadataTestID(999)
 					}
@@ -203,7 +210,7 @@ func TestMetadataExecuteABC(t *testing.T) {
 
 // TestMetadataExecutionStopBarrier refuses before dispatch or stops on unresolved effects without touching later items.
 func TestMetadataExecutionStopBarrier(t *testing.T) {
-	for _, fault := range []string{"permission", "scope", "identity", "namespace", "budget", "stale", "inflight save", "response loss", "wrong parent", "wrong metadata", "wrong etag", "ack save", "cancel after POST"} {
+	for _, fault := range []string{"permission", "scope", "identity", "namespace", "budget", "stale", "inflight save", "response loss", "wrong parent", "wrong metadata", "wrong etag", "wrong revision", "wrong candidate", "ack save", "cancel after POST"} {
 		t.Run(fault, func(t *testing.T) {
 			f := metadataTestExecution(t, fault)
 			ctx, cancel := context.WithCancel(context.Background())
@@ -220,6 +227,28 @@ func TestMetadataExecutionStopBarrier(t *testing.T) {
 			}
 			if fault == "cancel after POST" && report.Stop.ReasonCode != "CANCELLED" {
 				t.Fatal(report.Stop)
+			}
+		})
+	}
+}
+
+// TestMetadataAcknowledgementRequiresSuccessor refuses a stale Listing transition and a reused base candidate ID.
+func TestMetadataAcknowledgementRequiresSuccessor(t *testing.T) {
+	for _, fault := range []string{"wrong revision", "wrong candidate"} {
+		t.Run(fault, func(t *testing.T) {
+			f := metadataTestExecution(t, fault)
+			key := f.receipt.Commands[0].Key
+			report, err := executeMetadata(context.Background(), f.session, f.plan, &f.receipt, f.state)
+			raw, readErr := os.ReadFile(f.state.directory.path + "/" + f.state.name)
+			if readErr != nil {
+				t.Fatal(readErr)
+			}
+			saved, decodeErr := decodeMetadataReceipt(raw, f.plan)
+			if err == nil || decodeErr != nil || report.Disposition != "uncertain" || len(f.posts) != 1 || f.posts[0] != key {
+				t.Fatal(report, err, decodeErr, f.posts)
+			}
+			if saved.Commands[0].State != "uncertain" || saved.Commands[0].Key != key || saved.Commands[0].Ack != nil || report.Items[1].Disposition != "not_processed" {
+				t.Fatal(saved.Commands[0], report)
 			}
 		})
 	}

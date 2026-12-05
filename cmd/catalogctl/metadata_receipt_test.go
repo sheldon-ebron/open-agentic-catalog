@@ -211,7 +211,7 @@ func TestMetadataReceiptRejectsContradictoryShapes(t *testing.T) {
 	if _, err = encodeMetadataReceipt(base, plan); err != nil {
 		t.Fatal("valid control", err)
 	}
-	for _, fault := range []string{"missing command", "unknown state", "ready with intent", "ready correlation", "invalid key", "long correlation", "unsafe correlation", "unexpected ack", "bad ack ID", "bad ack digest", "bad ack ETag"} {
+	for _, fault := range []string{"missing command", "unknown state", "ready with intent", "ready correlation", "invalid key", "long correlation", "unsafe correlation", "unexpected ack", "bad ack ID", "bad ack digest", "bad ack ETag", "ack not successor", "ack reuses base"} {
 		t.Run(fault, func(t *testing.T) {
 			encoded, err := json.Marshal(base)
 			if err != nil {
@@ -251,9 +251,66 @@ func TestMetadataReceiptRejectsContradictoryShapes(t *testing.T) {
 				if fault == "bad ack ETag" {
 					command.Ack.ListingETag = `W/"rev-8"`
 				}
+				if fault == "ack not successor" {
+					command.Ack.ListingETag = `"rev-7"`
+				}
+				if fault == "ack reuses base" {
+					command.Ack.ListingRevisionID = plan.Plan.Items[0].Base.CandidateRevisionID
+				}
 			}
 			if _, err := encodeMetadataReceipt(receipt, plan); err == nil {
 				t.Fatal("contradictory receipt accepted", fault)
+			}
+		})
+	}
+}
+
+// TestMetadataReceiptLoadRejectsInvalidAcknowledgement proves the saved-receipt loading path used by resume.
+// Each file carries a correct checksum, so only the acknowledgement check can reject it.
+func TestMetadataReceiptLoadRejectsInvalidAcknowledgement(t *testing.T) {
+	plan := metadataTestFrozen(t)
+	item := plan.Plan.Items[0]
+	for _, fault := range []string{"valid control", "not successor", "reuses base candidate"} {
+		t.Run(fault, func(t *testing.T) {
+			receipt, err := newMetadataReceipt(plan, "../plans/plan.json")
+			if err != nil {
+				t.Fatal(err)
+			}
+			body, err := json.Marshal(item.ProposedRequest)
+			if err != nil {
+				t.Fatal(err)
+			}
+			command := &receipt.Commands[0]
+			command.State = "acknowledged"
+			command.Path = metadataRevisionPath(command.ListingID)
+			command.BodyDigest = importDigest(body)
+			command.IfMatch = item.Base.ListingETag
+			command.FirstAttempt = time.Now().UTC()
+			command.Ack = &metadataAcknowledgement{ListingRevisionID: metadataTestID(800), ListingRevisionDigest: importDigest([]byte("ack")), ListingETag: `"rev-8"`}
+			switch fault {
+			case "not successor":
+				command.Ack.ListingETag = `"rev-7"`
+			case "reuses base candidate":
+				command.Ack.ListingRevisionID = item.Base.CandidateRevisionID
+			}
+			payload, err := json.Marshal(receipt)
+			if err != nil {
+				t.Fatal(err)
+			}
+			raw, err := json.Marshal(metadataReceiptFile{Receipt: receipt, Digest: importDigest(payload)})
+			if err != nil {
+				t.Fatal(err)
+			}
+			if _, err = decodeMetadataReceiptEnvelope(raw); err != nil {
+				t.Fatal("checksum must be valid so only the acknowledgement check can reject", err)
+			}
+			_, err = decodeMetadataReceipt(raw, plan)
+			if fault == "valid control" {
+				if err != nil {
+					t.Fatal("valid successor acknowledgement rejected", err)
+				}
+			} else if err == nil {
+				t.Fatal("invalid acknowledgement accepted on load", fault)
 			}
 		})
 	}

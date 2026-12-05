@@ -183,7 +183,7 @@ func metadataAcknowledge(plan metadataPlanFile, item metadataItem, response remo
 		return nil, fail
 	}
 	revision, err := decodeMetadataCandidate(fields["revision"])
-	if err != nil || listing.ID != item.ListingID || listing.TenantID != plan.Plan.Principal.TenantID || listing.NamespaceID != item.NamespaceID || listing.ResourceID != item.ResourceID || !canonicalMetadataID(revision.ID) || revision.TenantID != listing.TenantID || revision.ListingID != item.ListingID || listing.CandidateRevisionID != revision.ID || !importETag(response.Meta.ETag, listing.Revision) || !metadataValidETag(response.Meta.ETag) || !metadataResultMatches(revision, item.ProposedRequest) {
+	if err != nil || listing.ID != item.ListingID || listing.TenantID != plan.Plan.Principal.TenantID || listing.NamespaceID != item.NamespaceID || listing.ResourceID != item.ResourceID || !canonicalMetadataID(revision.ID) || revision.TenantID != listing.TenantID || revision.ListingID != item.ListingID || listing.CandidateRevisionID != revision.ID || !importETag(response.Meta.ETag, listing.Revision) || !metadataValidETag(response.Meta.ETag) || !metadataResultMatches(revision, item.ProposedRequest) || !metadataAckFollowsBase(item, revision.ID, response.Meta.ETag) {
 		return nil, fail
 	}
 	return &metadataAcknowledgement{ListingRevisionID: revision.ID, ListingRevisionDigest: revision.Digest, ListingETag: response.Meta.ETag}, nil

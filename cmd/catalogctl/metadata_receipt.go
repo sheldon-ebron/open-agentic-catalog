@@ -140,7 +140,7 @@ func validateMetadataReceipt(receipt metadataReceipt, plan metadataPlanFile) err
 		}
 		if command.State == "acknowledged" {
 			ack := command.Ack
-			if ack == nil || !canonicalMetadataID(ack.ListingRevisionID) || !importDigestValid(ack.ListingRevisionDigest) || !metadataValidETag(ack.ListingETag) {
+			if ack == nil || !canonicalMetadataID(ack.ListingRevisionID) || !importDigestValid(ack.ListingRevisionDigest) || !metadataValidETag(ack.ListingETag) || !metadataAckFollowsBase(item, ack.ListingRevisionID, ack.ListingETag) {
 				return fail
 			}
 		} else if command.Ack != nil {
@@ -148,6 +148,12 @@ func validateMetadataReceipt(receipt metadataReceipt, plan metadataPlanFile) err
 		}
 	}
 	return nil
+}
+
+// metadataAckFollowsBase requires the one-step Listing successor of the frozen base and a new immutable candidate.
+func metadataAckFollowsBase(item metadataItem, revisionID, etag string) bool {
+	base, err := strconv.ParseInt(strings.TrimSuffix(strings.TrimPrefix(item.Base.ListingETag, `"rev-`), `"`), 10, 64)
+	return err == nil && importETag(etag, base+1) && revisionID != item.Base.CandidateRevisionID
 }
 
 // metadataCorrelationValid excludes unrestricted response text from durable progress.

@@ -7,6 +7,7 @@ import (
 	"bytes"
 	"context"
 	"encoding/json"
+	"errors"
 	"io"
 	"net/http"
 	"net/http/httptest"
@@ -15,6 +16,7 @@ import (
 	"path/filepath"
 	"strings"
 	"sync"
+	"sync/atomic"
 	"testing"
 	"time"
 
@@ -76,6 +78,7 @@ func TestMetadataCLIApplyResumeRealAPI(t *testing.T) {
 		t.Fatal("missing A/B/C")
 	}
 	var mu sync.Mutex
+	var requests atomic.Int64
 	var blockAfterPosts int
 	var signalReady chan struct{}
 	drop := true
@@ -84,6 +87,7 @@ func TestMetadataCLIApplyResumeRealAPI(t *testing.T) {
 	bodies := [][]byte{}
 	ifMatches := []string{}
 	proxy := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		requests.Add(1)
 		mu.Lock()
 		pause := signalReady != nil && len(posts) == blockAfterPosts && r.Method == http.MethodGet
 		ready := signalReady
@@ -226,9 +230,13 @@ func TestMetadataCLIApplyResumeRealAPI(t *testing.T) {
 	if count != 1 {
 		t.Fatal("refused recovery sent a command", count)
 	}
+	beforeResume := requests.Load()
 	report = decodeReport(run(true, proxy.URL, token, "resume", "--state-file", statePath))
 	if report.Disposition != "complete" || report.Summary.Counts["complete"] != 2 || report.Summary.Counts["no_op"] != 1 {
 		t.Fatal(report)
+	}
+	if requests.Load() <= beforeResume {
+		t.Fatal("valid resume did not exercise the API request counter")
 	}
 	mu.Lock()
 	if len(posts) != 3 || posts[0] != posts[1] || posts[1] == posts[2] || !bytes.Equal(bodies[0], bodies[1]) {
@@ -245,6 +253,66 @@ func TestMetadataCLIApplyResumeRealAPI(t *testing.T) {
 	}
 	if !envelope.Receipt.Commands[0].FirstAttempt.Equal(first.FirstAttempt) || envelope.Receipt.Commands[0].IfMatch != first.IfMatch {
 		t.Fatal("original time or ETag reset")
+	}
+	reviewedPlan, err := readMetadataPlanFile(planPath)
+	if err != nil {
+		t.Fatal(err)
+	}
+	var base metadataBase
+	for _, item := range reviewedPlan.Plan.Items {
+		if item.ListingID == first.ListingID {
+			base = item.Base
+			break
+		}
+	}
+	if base.ListingETag == "" {
+		t.Fatal("acknowledged command is missing its reviewed base")
+	}
+	// Keep the envelope valid so resume must reject the acknowledgement before any API request.
+	for _, fault := range []string{"non-successor", "reused-base-candidate"} {
+		t.Run("resume_rejects_"+fault, func(t *testing.T) {
+			malformed, err := decodeMetadataReceiptEnvelope(raw)
+			if err != nil {
+				t.Fatal(err)
+			}
+			ack := malformed.Receipt.Commands[0].Ack
+			if fault == "non-successor" {
+				ack.ListingETag = base.ListingETag
+			} else {
+				ack.ListingRevisionID = base.CandidateRevisionID
+			}
+			payload, err := json.Marshal(malformed.Receipt)
+			if err != nil {
+				t.Fatal(err)
+			}
+			malformed.Digest = importDigest(payload)
+			encoded, err := json.Marshal(malformed)
+			if err != nil {
+				t.Fatal(err)
+			}
+			if _, err := decodeMetadataReceiptEnvelope(encoded); err != nil {
+				t.Fatal("malformed acknowledgement must retain a valid envelope", err)
+			}
+			invalidState := filepath.Join(filepath.Dir(statePath), "invalid-ack-"+fault+".json")
+			if err := os.WriteFile(invalidState, encoded, 0600); err != nil {
+				t.Fatal(err)
+			}
+			before := requests.Load()
+			command := exec.CommandContext(ctx, binary, "metadata", "resume", "--state-file", invalidState, "--base-url", proxy.URL, "--token-file", token) // #nosec G204,G702 -- Owned CLI, API and malformed workflow fixture.
+			command.Env = catalogctlProcessEnvironment(t)
+			output, err := command.CombinedOutput()
+			if delta := requests.Load() - before; delta != 0 {
+				t.Fatalf("resume sent %d API requests before rejecting the saved acknowledgement", delta)
+			}
+			var exit *exec.ExitError
+			if !errors.As(err, &exit) || exit.ExitCode() != 1 || !bytes.Contains(output, []byte("metadata: invalid receipt or frozen-plan binding")) {
+				t.Fatalf("resume did not reject the saved acknowledgement: err=%v output=%s", err, output)
+			}
+			after, err := os.ReadFile(invalidState) // #nosec G304 -- Invocation-owned malformed receipt.
+			if err != nil || !bytes.Equal(after, encoded) {
+				t.Fatal("resume changed the rejected receipt", err)
+			}
+		})
 	}
 	// Advance A independently: resume must read its retained acknowledgement, never demand the old candidate.
 	read("/api/v1/catalog-listings/"+listings[0].ID, &committed)
