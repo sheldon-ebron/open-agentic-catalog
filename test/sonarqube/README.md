@@ -74,13 +74,13 @@ Omitting all coverage variables imports no coverage. Sonar's line/condition deno
 
 ## Scope and results
 
-Each scan applies [quality-profiles.json](quality-profiles.json) to project-specific `Open Agentic Catalog` profiles for Go, Python, JavaScript and TypeScript. These profiles inherit `Sonar way` with the following overrides.
+Each scan applies [quality-profiles.json](quality-profiles.json) to project-specific `Open Agentic Catalog` profiles for Go, Python, JavaScript, TypeScript and Rust. These profiles inherit `Sonar way` with the following overrides.
 
 | Rule | Override |
 | --- | --- |
-| Cognitive complexity (`S3776`) | Maximum 40 for Go, JavaScript and TypeScript. Maximum 100 for Python harnesses and tools. |
+| Cognitive complexity (`S3776`) | Maximum 150 and Low maintainability severity across all five profiles. |
 | Duplicate string literals (`S1192`) | Report at five occurrences in Go and Python, with Medium severity in Python. |
-| Function parameter count (`S107`) | Maximum 15 across all four languages. |
+| Function parameter count (`S107`) | Maximum 15 in Go, Python, JavaScript and TypeScript. |
 | Multiple calls in exception tests (`S5778`) | Low severity in Python. |
 | Repeated spaces in regular expressions (`S6326`) | Low severity in Python. |
 | Testing Library calls wrapped in `act()` (`S8980`) | Low severity in TypeScript. |

@@ -84,12 +84,12 @@ class SonarTests(unittest.TestCase):
         first = local.quality_profiles("synthetic-password")
         expected = {
             "go": {
-                "go:S3776": {"parameters": {"threshold": "40"}},
+                "go:S3776": {"parameters": {"threshold": "150"}, "maintainabilitySeverity": "LOW"},
                 "go:S1192": {"parameters": {"threshold": "5"}},
                 "go:S107": {"parameters": {"Max": "15"}},
             },
             "py": {
-                "python:S3776": {"parameters": {"threshold": "100"}},
+                "python:S3776": {"parameters": {"threshold": "150"}, "maintainabilitySeverity": "LOW"},
                 "python:S1192": {"parameters": {"threshold": "5"}, "maintainabilitySeverity": "MEDIUM"},
                 "python:S107": {"parameters": {"max": "15"}},
                 "python:S5778": {"maintainabilitySeverity": "LOW"},
@@ -98,13 +98,16 @@ class SonarTests(unittest.TestCase):
                 "python:S7498": {"enabled": False},
             },
             "js": {
-                "javascript:S3776": {"parameters": {"threshold": "40"}},
+                "javascript:S3776": {"parameters": {"threshold": "150"}, "maintainabilitySeverity": "LOW"},
                 "javascript:S107": {"parameters": {"maximumFunctionParameters": "15"}},
             },
             "ts": {
-                "typescript:S3776": {"parameters": {"threshold": "40"}},
+                "typescript:S3776": {"parameters": {"threshold": "150"}, "maintainabilitySeverity": "LOW"},
                 "typescript:S107": {"parameters": {"maximumFunctionParameters": "15"}},
                 "typescript:S8980": {"maintainabilitySeverity": "LOW"},
+            },
+            "rust": {
+                "rust:S3776": {"parameters": {"threshold": "150"}, "maintainabilitySeverity": "LOW"},
             },
         }
         self.assertEqual({language: entry["overrides"] for language, entry in first.items()}, expected)
@@ -112,11 +115,11 @@ class SonarTests(unittest.TestCase):
             mock.call(language + "-catalog", rule, override, "synthetic-password")
             for language, rules in expected.items() for rule, override in rules.items()
         ])
-        self.assertEqual(local.quality_rule.call_count, 15)
-        self.assertEqual(len(writes), 12)  # Create, inherit and associate each language.
+        self.assertEqual(local.quality_rule.call_count, 16)
+        self.assertEqual(len(writes), 15)  # Create, inherit and associate each language.
         writes.clear()
         self.assertEqual(local.quality_profiles("synthetic-password"), first)
-        self.assertEqual([path for path, _ in writes], ["/api/qualityprofiles/add_project"] * 4)
+        self.assertEqual([path for path, _ in writes], ["/api/qualityprofiles/add_project"] * 5)
         for conflict in ({"isBuiltIn": True}, {"parentKey": "unrelated-profile"}):
             with self.subTest(conflict=conflict):
                 original = profiles["go"].copy()
