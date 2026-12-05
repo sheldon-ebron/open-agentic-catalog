@@ -74,17 +74,25 @@ Omitting all coverage variables imports no coverage. Sonar's line/condition deno
 
 ## Scope and results
 
-Each scan applies [quality-profiles.json](quality-profiles.json) to project-specific `Open Agentic Catalog` profiles for Go, Python, JavaScript, TypeScript and Rust. These profiles inherit `Sonar way` with the following overrides.
+Each scan applies [quality-profiles.json](quality-profiles.json) to project-specific `Open Agentic Catalog` profiles for Go, Python, JavaScript, TypeScript, Rust and Docker. These profiles inherit `Sonar way` with the following overrides.
 
 | Rule | Override |
 | --- | --- |
-| Cognitive complexity (`S3776`) | Maximum 150 and Low maintainability severity across all five profiles. |
-| Duplicate string literals (`S1192`) | Report at five occurrences in Go and Python, with Medium severity in Python. |
+| Cognitive complexity (`S3776`) | Maximum 150 and Low maintainability severity in Go, Python, JavaScript, TypeScript and Rust. |
+| Duplicate string literals (`S1192`) | Report at 10 occurrences with Medium severity in Go and Python. |
+| Nested functions (`S2004`) | Maximum 10 levels and Medium severity in JavaScript and TypeScript. |
 | Function parameter count (`S107`) | Maximum 15 in Go, Python, JavaScript and TypeScript. |
+| Nested conditional expressions (`S3358`) | Low severity in Python, JavaScript and TypeScript. |
+| Nested template literals (`S4624`) | Low severity in JavaScript and TypeScript. |
+| Default parameter position (`S1788`) and inline array mutation (`S4043`) | Low severity in JavaScript. |
+| Assertion argument order (`S3415`) | Low severity in Python. |
 | Multiple calls in exception tests (`S5778`) | Low severity in Python. |
 | Repeated spaces in regular expressions (`S6326`) | Low severity in Python. |
 | Testing Library calls wrapped in `act()` (`S8980`) | Low severity in TypeScript. |
-| Regex shorthand (`S6353`) and collection literal style (`S7498`) | Disabled in Python. The shorthand can broaden ASCII patterns to Unicode. Collection syntax is a style choice. |
+| Regex shorthand (`S6353`) | Disabled in Python, JavaScript and TypeScript so validation patterns can use explicit character ranges. Python shorthand can broaden ASCII patterns to Unicode. |
+| Collection literal style (`S7498`) | Disabled in Python. Collection syntax is a style choice. |
+| Long `RUN` lines (`S7020`) | Maximum 240 characters and Low severity in Docker. |
+| Image references with both a tag and a digest (`S8431`) | Disabled in Docker. The tag identifies the intended version for review and the digest pins the image. |
 
 A fresh checkout applies the same overrides on its first `make sonarqube-scan`. The scanner verifies the parameters, maintainability severity and rule deactivations before analysis. Keep the analyzer's exact parameter names in `parameters`. Use `maintainabilitySeverity` for severity overrides and `enabled: false` to deactivate a rule. To restore a rule on a retained server, remove its override from the file and restore the inherited setting in the Catalog quality profile.
 

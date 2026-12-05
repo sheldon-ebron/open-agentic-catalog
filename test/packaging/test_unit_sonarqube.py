@@ -85,29 +85,45 @@ class SonarTests(unittest.TestCase):
         expected = {
             "go": {
                 "go:S3776": {"parameters": {"threshold": "150"}, "maintainabilitySeverity": "LOW"},
-                "go:S1192": {"parameters": {"threshold": "5"}},
+                "go:S1192": {"parameters": {"threshold": "10"}, "maintainabilitySeverity": "MEDIUM"},
                 "go:S107": {"parameters": {"Max": "15"}},
             },
             "py": {
                 "python:S3776": {"parameters": {"threshold": "150"}, "maintainabilitySeverity": "LOW"},
-                "python:S1192": {"parameters": {"threshold": "5"}, "maintainabilitySeverity": "MEDIUM"},
+                "python:S1192": {"parameters": {"threshold": "10"}, "maintainabilitySeverity": "MEDIUM"},
                 "python:S107": {"parameters": {"max": "15"}},
                 "python:S5778": {"maintainabilitySeverity": "LOW"},
                 "python:S6326": {"maintainabilitySeverity": "LOW"},
                 "python:S6353": {"enabled": False},
                 "python:S7498": {"enabled": False},
+                "python:S3358": {"maintainabilitySeverity": "LOW"},
+                "python:S3415": {"maintainabilitySeverity": "LOW"},
             },
             "js": {
                 "javascript:S3776": {"parameters": {"threshold": "150"}, "maintainabilitySeverity": "LOW"},
                 "javascript:S107": {"parameters": {"maximumFunctionParameters": "15"}},
+                "javascript:S2004": {"parameters": {"max": "10"}, "maintainabilitySeverity": "MEDIUM"},
+                "javascript:S3358": {"maintainabilitySeverity": "LOW"},
+                "javascript:S4624": {"maintainabilitySeverity": "LOW"},
+                "javascript:S6353": {"enabled": False},
+                "javascript:S1788": {"maintainabilitySeverity": "LOW"},
+                "javascript:S4043": {"maintainabilitySeverity": "LOW"},
             },
             "ts": {
                 "typescript:S3776": {"parameters": {"threshold": "150"}, "maintainabilitySeverity": "LOW"},
                 "typescript:S107": {"parameters": {"maximumFunctionParameters": "15"}},
                 "typescript:S8980": {"maintainabilitySeverity": "LOW"},
+                "typescript:S2004": {"parameters": {"max": "10"}, "maintainabilitySeverity": "MEDIUM"},
+                "typescript:S3358": {"maintainabilitySeverity": "LOW"},
+                "typescript:S4624": {"maintainabilitySeverity": "LOW"},
+                "typescript:S6353": {"enabled": False},
             },
             "rust": {
                 "rust:S3776": {"parameters": {"threshold": "150"}, "maintainabilitySeverity": "LOW"},
+            },
+            "docker": {
+                "docker:S7020": {"parameters": {"maxLength": "240"}, "maintainabilitySeverity": "LOW"},
+                "docker:S8431": {"enabled": False},
             },
         }
         self.assertEqual({language: entry["overrides"] for language, entry in first.items()}, expected)
@@ -115,11 +131,11 @@ class SonarTests(unittest.TestCase):
             mock.call(language + "-catalog", rule, override, "synthetic-password")
             for language, rules in expected.items() for rule, override in rules.items()
         ])
-        self.assertEqual(local.quality_rule.call_count, 16)
-        self.assertEqual(len(writes), 15)  # Create, inherit and associate each language.
+        self.assertEqual(local.quality_rule.call_count, sum(len(rules) for rules in expected.values()))
+        self.assertEqual(len(writes), 3 * len(expected))  # Create, inherit and associate each language.
         writes.clear()
         self.assertEqual(local.quality_profiles("synthetic-password"), first)
-        self.assertEqual([path for path, _ in writes], ["/api/qualityprofiles/add_project"] * 5)
+        self.assertEqual([path for path, _ in writes], ["/api/qualityprofiles/add_project"] * len(expected))
         for conflict in ({"isBuiltIn": True}, {"parentKey": "unrelated-profile"}):
             with self.subTest(conflict=conflict):
                 original = profiles["go"].copy()
