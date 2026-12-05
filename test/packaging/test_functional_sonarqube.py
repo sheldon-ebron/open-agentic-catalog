@@ -8,11 +8,44 @@ import subprocess
 import tempfile
 import threading
 import unittest
+from unittest import mock
 
 import sonarqube as sonar
 
 
 class SonarFunctionalTests(unittest.TestCase):
+    def test_snapshot_reads_worktree_bytes_for_indexed_first_party_paths_only(self):
+        with tempfile.TemporaryDirectory() as directory:
+            root = Path(directory).resolve()
+            repository = root / "checkout"
+            repository.mkdir()
+            git = ["git", "-c", "commit.gpgsign=false", "-c", "core.hooksPath=/dev/null",
+                   "-c", "user.name=Sonar Fixture", "-c", "user.email=sonar@example.invalid"]
+            subprocess.run([*git, "init", "--quiet", "--template="], cwd=repository, check=True, timeout=10)
+            staged = ("sdk/go/sdk.go", "test/platform/owned.py", "internal/adapter/testdata/upstream/tool.py",
+                      "sdk/go/client.gen.go", "test/sdk/.tools/upstream/launcher.py")
+            for name in (*staged, "test/platform/untracked.py"):
+                path = repository / name
+                path.parent.mkdir(parents=True, exist_ok=True)
+                path.write_text("original\n")
+            subprocess.run([*git, "add", "--", *staged], cwd=repository, check=True, timeout=10)
+            subprocess.run([*git, "commit", "--quiet", "-m", "Fixture"], cwd=repository, check=True, timeout=10)
+            (repository / "sdk/go/sdk.go").write_text("working tree edit\n")
+            added = repository / "sdk/go/staged.go"
+            added.write_text("staged first-party addition\n")
+            subprocess.run([*git, "add", "--", "sdk/go/staged.go"], cwd=repository, check=True, timeout=10)
+            destination = root / "snapshot"
+            with mock.patch.object(sonar, "ROOT", repository):
+                report = sonar.snapshot(destination)
+            self.assertEqual(report["files"], 3)
+            self.assertEqual({str(path.relative_to(destination)) for path in destination.rglob("*") if path.is_file()},
+                             {"sdk/go/sdk.go", "sdk/go/staged.go", "test/platform/owned.py"})
+            self.assertEqual((destination / "sdk/go/sdk.go").read_text(), "working tree edit\n")
+            sonar.index_snapshot(destination)
+            indexed = subprocess.check_output([*git, "ls-files"], cwd=destination, text=True, timeout=10).splitlines()
+            self.assertEqual(indexed, ["sdk/go/sdk.go", "sdk/go/staged.go", "test/platform/owned.py"])
+            self.assertFalse(subprocess.check_output([*git, "remote"], cwd=destination, timeout=10))
+
     def test_make_targets_bypass_workflow_files_and_never_join_default_gates(self):
         targets = ["sonarqube-tools-install", "sonarqube-up", "sonarqube-scan", "sonarqube-status", "sonarqube-credentials", "sonarqube-down"]
         with tempfile.TemporaryDirectory() as directory:

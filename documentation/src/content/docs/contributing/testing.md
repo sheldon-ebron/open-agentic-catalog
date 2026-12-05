@@ -229,7 +229,7 @@ These scans need their documented tools and advisory data. A clean source lint r
 
 ## Optional local SonarQube dashboard
 
-Run the digest-pinned [SonarQube Community Build](https://docs.sonarsource.com/sonarqube-community-build) to review source findings and imported coverage locally. It requires Linux AMD64, a local Unix-socket Docker engine with Compose, Python 3, Git and the locked UI dependencies installed through `make ui-install`. Allow at least 12 GiB of available container memory plus host headroom. Run the following commands separately from the repository root:
+Run the digest-pinned [SonarQube Community Build](https://docs.sonarsource.com/sonarqube-community-build) to review source findings and imported coverage locally. It requires Linux AMD64, a local Unix-socket Docker engine with Compose, Python 3, Git and the [locked TypeScript dependencies](../../../../../test/sonarqube/README.md#start-and-scan). Allow at least 12 GiB of available container memory plus host headroom. Run the following commands separately from the repository root:
 
 ```sh
 make sonarqube-tools-install
@@ -263,7 +263,9 @@ Retain the file with the analysis volumes across shutdowns.
 
 ### Scan and import coverage
 
-Each scan applies the [checked-in policy](../../../../../test/sonarqube/quality-profiles.json) to project-specific Go, Python, JavaScript and TypeScript profiles that inherit `Sonar way`. Cognitive complexity (`S3776`) has a limit of 40 for Go, JavaScript and TypeScript and 100 for Python tooling. Duplicate string literals (`S1192`) are reported at five occurrences in Go and Python. All four profiles allow up to 15 function parameters (`S107`).
+The scanner takes first-party paths from the Git index and uses their current working-tree contents. Stage new files to include them. Scope includes the application, UI, handwritten SDKs, VS Code extension, test harnesses, examples, deployment configuration and CI workflows. The scanner excludes upstream copies, downloaded test tools, generated bindings and installed dependencies from issue analysis. See the [complete scan scope](../../../../../test/sonarqube/README.md#scope-and-results) for language support and optional Rust diagnostic import.
+
+Each scan applies the [checked-in policy](../../../../../test/sonarqube/quality-profiles.json) to project-specific Go, Python, JavaScript and TypeScript profiles that inherit `Sonar way`. Cognitive complexity (`S3776`) has a limit of 40 for Go, JavaScript and TypeScript and 100 for Python, including tooling and handwritten SDK code. Duplicate string literals (`S1192`) are reported at five occurrences in Go and Python. All four profiles allow up to 15 function parameters (`S107`).
 
 The Python profile gives duplicate literals Medium severity and gives multiple calls in exception tests and repeated regex spaces Low severity. It disables regex shorthand and collection literal style suggestions. The TypeScript rule for Testing Library calls wrapped in `act()` has Low severity. The [complete rule table](../../../../../test/sonarqube/README.md#scope-and-results) lists the exact overrides.
 

@@ -65,10 +65,15 @@ class ToolingCoverageTests(unittest.TestCase):
             coverage.source_files()
 
     def test_inventory_selection_matches_sonar_test_python_snapshot(self):
-        self.paths += ["test/.hidden.py", "test/alpha/.private/helper.py", "test/node_modules/dependency.py",
-                       "test/nested/dist/generated.py", "test/coverage/copied.py", "test/output/generated.py",
-                       "test/clientcompat/go/generated/client.py", "sdk/python/client.py"]
-        self.assertEqual(set(coverage.source_files()), {name for name in self.paths if selected(name)})
+        extra = ["test/.hidden.py", "test/alpha/.private/helper.py", "test/node_modules/dependency.py",
+                 "test/nested/dist/generated.py", "test/coverage/copied.py", "test/output/generated.py",
+                 "test/clientcompat/go/generated/client.py", "test/alpha/vendor/dependency.py", "sdk/python/client.py"]
+        self.paths.extend(extra)
+        for name in extra:
+            path = self.root / name
+            path.parent.mkdir(parents=True, exist_ok=True)
+            path.touch()
+        self.assertEqual(set(coverage.source_files()), {name for name in self.paths if name.startswith("test/") and selected(name)})
 
     def test_exact_installed_tool_pin_and_distribution_must_agree(self):
         with patch.object(coverage.importlib.metadata, "version", return_value="7.16.2"), \

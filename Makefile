@@ -950,13 +950,14 @@ sonarqube-up sonarqube-scan sonarqube-status sonarqube-credentials sonarqube-dow
 sonarqube-scan: export SONAR_GO_COVERAGE := $(SONAR_GO_COVERAGE)
 sonarqube-scan: export SONAR_JS_COVERAGE := $(SONAR_JS_COVERAGE)
 sonarqube-scan: export SONAR_TOOLING_REPORTS := $(SONAR_TOOLING_REPORTS)
+sonarqube-scan: export SONAR_RUST_CLIPPY_REPORT := $(SONAR_RUST_CLIPPY_REPORT)
 sonarqube-tools-install: ## Pull the pinned local SonarQube Community Build and scanner images
 	$(PYTHON) -B test/packaging/sonarqube.py install
 
 sonarqube-up: ## Start the local SonarQube dashboard; SONAR_PORT defaults to 19000
 	$(PYTHON) -B test/packaging/sonarqube.py up
 
-sonarqube-scan: ## Ingest current source and selected Go, frontend and native tooling coverage
+sonarqube-scan: ## Analyze first-party source and import selected coverage and Rust diagnostics
 	$(PYTHON) -B test/packaging/sonarqube.py scan
 
 sonarqube-status: ## Check the owned SonarQube server and print its dashboard URL

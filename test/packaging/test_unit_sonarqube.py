@@ -14,6 +14,38 @@ import sonarqube as sonar
 
 
 class SonarTests(unittest.TestCase):
+    def test_clippy_import_keeps_only_indexed_first_party_rust_locations(self):
+        with tempfile.TemporaryDirectory() as directory:
+            root = Path(directory)
+            sources = root / "snapshot"
+            crate = "sdk/rust"
+            for name in ("Cargo.toml", "src/lib.rs"):
+                path = sources / crate / name
+                path.parent.mkdir(parents=True, exist_ok=True)
+                path.touch()
+            span = {"line_start": 1, "line_end": 1, "column_start": 1, "column_end": 4, "text": ["omitted"]}
+            record = {"reason": "compiler-message", "manifest_path": str(root / crate / "Cargo.toml"), "message": {
+                "code": {"code": "clippy::needless_return"}, "message": "unneeded return statement", "rendered": "omitted",
+                "spans": [{**span, "file_name": name} for name in ("src/lib.rs", "src/generated/client.rs", "/vendor/lib.rs")],
+            }}
+            report = root / "native.jsonl"
+            report.write_text("\n".join(json.dumps(item) for item in (
+                {"reason": "compiler-artifact"}, record, record, {**record, "manifest_path": "/vendor/Cargo.toml"},
+            )))
+            with mock.patch.object(sonar, "ROOT", root), mock.patch.dict(sonar.os.environ, {"SONAR_RUST_CLIPPY_REPORT": report.name}):
+                properties, evidence = sonar.clippy_inputs(sources, root)
+                self.assertEqual(properties, "sonar.rust.clippyReport.reportPaths=/coverage/clippy.jsonl\n")
+                self.assertEqual(evidence["diagnostics"], 1)
+                diagnostic = json.loads((root / "clippy.jsonl").read_text())
+                self.assertEqual(diagnostic["manifest_path"], "/usr/src/sdk/rust/Cargo.toml")
+                self.assertEqual(diagnostic["message"]["spans"], [{
+                    "file_name": "src/lib.rs", "line_start": 1, "line_end": 1, "column_start": 1, "column_end": 4,
+                }])
+                self.assertNotIn("rendered", diagnostic["message"])
+                report.write_text("{\n")
+                with self.assertRaisesRegex(sonar.Failure, "invalid Cargo Clippy JSON report"):
+                    sonar.clippy_inputs(sources, root)
+
     def test_checked_in_scope_preserves_security_detection_and_supported_python(self):
         properties = dict(line.split("=", 1) for line in
                           (sonar.CONFIG / "sonar-project.properties").read_text().splitlines()
@@ -195,10 +227,14 @@ class SonarTests(unittest.TestCase):
         local.api.assert_not_called()
 
     def test_snapshot_excludes_private_vendor_generated_and_external_inputs(self):
-        for path in (".env", "output/private.go", "specs/ard/main.go", "schemas/upstream/profile/a.json",
-                     "test/clientcompat/go/generated/main.go", "catalog-ui/node_modules/.cache/a.js", "catalog-ui/node_modules/a.js",
-                     "documentation/dist/app.js", "catalog-ui/coverage/report.json",
-                     "/tmp/main.go", "internal/../private.go", "documentation/.astro/types.d.ts"):
+        excluded = (".env", ".github/workflows/.private.yml", "output/private.go", "specs/ard/main.go", "schemas/upstream/profile/a.json",
+                    "samples/upstream/skills/webapp-testing/scripts/with_server.py", "internal/adapter/testdata/upstream/skill/tool.py",
+                    "test/clientcompat/go/generated/main.go", "test/sdk/.tools/native/tool.rs", "test/example/vendor/tool.py",
+                    "sdk/go/client.gen.go", "sdk/python/src/catalog_sdk/generated/api/control_api.py", "sdk/rust/src/generated/types.rs",
+                    "internal/a2apb/a2a.pb.go", "deployments/container/Dockerfile", "catalog-ui/node_modules/.cache/a.js",
+                    "extensions/vscode/node_modules/a.js", "documentation/dist/app.js", "catalog-ui/coverage/report.json",
+                    "/tmp/main.go", "internal/../private.go", "documentation/.astro/types.d.ts")
+        for path in excluded:
             self.assertFalse(sonar.selected(path), path)
         with tempfile.TemporaryDirectory() as directory:
             root = Path(directory).resolve()
@@ -208,14 +244,29 @@ class SonarTests(unittest.TestCase):
             destination = root / "snapshot"
             destination.mkdir()
             with mock.patch.object(sonar, "ROOT", root), mock.patch.object(sonar, "command", side_effect=[
-                b"internal/main.go\0internal/deleted.go\0.env\0", b"a" * 40]):
+                b"internal/main.go\0internal/deleted.go\0.env\0", b"a" * 40]) as git_scope:
                 report = sonar.snapshot(destination)
+            git_scope.assert_any_call(["git", "ls-files", "--cached", "-z"])
             self.assertEqual(report["files"], 1)
             self.assertFalse((destination / ".env").exists())
             (root / "internal/link.go").symlink_to(root / ".env")
             with mock.patch.object(sonar, "ROOT", root), mock.patch.object(sonar, "command", return_value=b"internal/link.go\0"):
                 with self.assertRaisesRegex(sonar.Failure, "regular repository file"):
                     sonar.snapshot(destination)
+
+    def test_scope_accepts_owned_clients_workflows_and_fixture_code(self):
+        included = ("sdk/go/sdk.go", "sdk/python/src/catalog_sdk/transport.py", "sdk/typescript/src/index.ts",
+                    "sdk/typescript/src/schema.d.ts", "sdk/rust/src/transport.rs", "extensions/vscode/src/session.ts",
+                    "examples/webhookreceiver/main.go", "scripts/update-dependencies.py", "samples/catalog.yaml",
+                    "test/vscode/a2a-host-tests.cjs", "test/functional/Containerfile", "test/ci/Containerfile.act", "test/hooks/pre-commit",
+                    "Containerfile", "catalog-ui/Containerfile", "compose.ui.yaml", "migrations/0001_init.sql",
+                    ".github/workflows/quality.yml", ".env.example")
+        for path in included:
+            self.assertTrue(sonar.selected(path), path)
+        properties = dict(line.split("=", 1) for line in (sonar.CONFIG / "sonar-project.properties").read_text().splitlines())
+        for path in ("sdk/typescript/src/schema.d.ts", "catalog-ui/src/api/schema.d.ts", "**/node_modules/**", "**/.git/**"):
+            self.assertIn(path, properties["sonar.exclusions"].split(","))
+            self.assertIn(path, properties["sonar.test.exclusions"].split(","))
 
     def test_coverage_paths_are_normalized_and_unknown_sources_rejected(self):
         with tempfile.TemporaryDirectory() as directory:
@@ -374,7 +425,8 @@ class SonarTests(unittest.TestCase):
         for cleanup_case in ("absent", "unowned", "docker-unavailable"):
             with self.subTest(cleanup_case=cleanup_case), tempfile.TemporaryDirectory() as directory:
                 root = Path(directory).resolve()
-                (root / "catalog-ui/node_modules").mkdir(parents=True)
+                for modules, _ in sonar.TYPESCRIPT_DEPENDENCIES:
+                    (root / modules).mkdir(parents=True)
                 state = root / "output"
                 state.mkdir()
                 local = object.__new__(sonar.Local)
@@ -395,12 +447,15 @@ class SonarTests(unittest.TestCase):
                     return {"digest": "sha256:synthetic"}
                 with mock.patch.object(sonar, "ROOT", root), mock.patch.object(sonar, "STATE", state), \
                         mock.patch.object(sonar, "snapshot", side_effect=snapshot), \
+                        mock.patch.object(sonar, "index_snapshot"), \
                         mock.patch.dict(sonar.os.environ, {}, clear=True), contextlib.redirect_stdout(io.StringIO()):
                     with self.assertRaisesRegex(sonar.Failure, "scan failed"):
                         local.scan()
                 local.docker.assert_called_once()  # Never remove the conflicting foreign name.
                 self.assertIn(b"SCANNER_WORKDIR_PATH=/tmp/sonar-work", local.docker.call_args.kwargs["data"])
                 self.assertNotIn("synthetic-token", " ".join(local.docker.call_args.args))
+                for modules, _ in sonar.TYPESCRIPT_DEPENDENCIES:
+                    self.assertIn(str(root / modules) + ":/usr/src/" + modules + ":ro", local.docker.call_args.args)
                 self.assertEqual(local.api.call_args.args[0], "/api/user_tokens/revoke")
                 run = next(state.glob("scan-*"))
                 report = json.loads((run / "report.json").read_text())

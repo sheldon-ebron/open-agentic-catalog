@@ -39,9 +39,10 @@ def source_files():
             continue
         if path.is_absolute() or ".." in path.parts or any(char in name for char in "\\\n\r"):
             raise ValueError("invalid Python source path")
-        # Match the test/ Python subset of sonarqube.selected's source snapshot.
-        if (any(part.startswith(".") or part in {"node_modules", "dist", "coverage", "output"}
-                for part in path.parts) or name.startswith("test/clientcompat/go/generated/")):
+        # Keep the test/ Python subset aligned with the Sonar snapshot.
+        if (any(part.startswith(".") or part in {"node_modules", "vendor", "third_party", "third-party",
+                                                "dist", "coverage", "output", "target", "__pycache__"} for part in path.parts)
+                or name.startswith("test/clientcompat/go/generated/")):
             continue
         source = ROOT / name
         if source.is_symlink() or not source.resolve().is_relative_to(ROOT.resolve()):

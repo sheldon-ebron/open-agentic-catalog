@@ -4,7 +4,16 @@ Use the free, self-hosted SonarQube Community Build dashboard to review analyzer
 
 ## Start and scan
 
-Prerequisites: Linux AMD64, a local Unix-socket Docker engine with Compose, Python 3, Git and the locked UI dependencies installed through `make ui-install`. Allow at least 12 GiB of available container memory plus host headroom: the server is capped at 4 GiB and the scanner at 8 GiB with a 6 GiB Java heap. Other running environments need additional resources.
+Run on Linux AMD64 with a local Unix-socket Docker engine with Compose, Python 3 and Git. Allow at least 12 GiB of available container memory plus host headroom. The server is capped at 4 GiB and the scanner at 8 GiB with a 6 GiB Java heap. Other running environments need additional resources.
+
+Prepare the locked TypeScript dependencies with these commands from the repository root. The extension installer uses the locally packaged SDK archive.
+
+```sh
+make ui-install
+make sdk-tools-install SDK_LANGUAGE=typescript
+make sdk-package SDK_LANGUAGE=typescript
+make -C extensions/vscode tools-install
+```
 
 The image pins in [images.json](images.json) qualify Community Build 26.9.0.129388 and scanner CLI 8.3.1.16491; ARM emulation is not qualified.
 
@@ -34,7 +43,7 @@ The runner accepts the existing atomic Go profiles, deduplicates repeated blocks
 
 ### Native tooling reports
 
-Install the locked shared Python tools with `make dev-tools-install`. Measure the existing selections separately:
+Install the locked shared Python tools with `make dev-tools-install`. Stage new files before generating reports you intend to import. Measure the existing selections separately:
 
 ```sh
 make coverage-tooling-python
@@ -75,11 +84,13 @@ A fresh checkout applies the same overrides on its first `make sonarqube-scan`. 
 
 Reports include the selected profile keys and overrides. No separate setup target is needed.
 
-The runner copies current tracked and nonignored untracked source into a per-run snapshot and records its digest, file count and Git commit. The commit alone does not identify uncommitted contents. It includes maintained Go, TypeScript/JavaScript, Python, CSS, shell, JSON/YAML and module inputs in the application, test, deployment and documentation roots.
+The runner selects first-party paths from the Git index and copies their current working-tree bytes into a per-run snapshot. Stage a new source file to include it. The scan records the source digest, file count and Git commit. Scope includes the application, UI, handwritten SDKs, VS Code extension, tests and their owned fixtures, scripts, examples, documentation tooling, migrations, deployment inputs, and GitHub workflows. Root inputs include the canonical Containerfile, Compose files, public environment template and tooling configuration.
 
-Sonar decides which languages/files its installed analyzers support. The snapshot excludes hidden paths, `.env`, `.git`, ignored outputs, dependencies, vendored standards and generated Go-client code. Generated A2A bindings and UI API declarations are excluded from issue analysis; the latter and read-only locked `catalog-ui/node_modules` remain available for TypeScript resolution.
+Sonar applies its installed language analyzers and text checks to supported files. Text and secret checks use a Git index built inside the snapshot from the selected files. The snapshot omits private environment files, checkout metadata and history, temporary output, downloaded test dependencies, tracked upstream copies, generated Go, Python and Rust bindings, and the duplicate compatibility Dockerfile. The generated UI and TypeScript SDK declarations and the read-only UI, SDK and extension dependencies are available for TypeScript resolution. Sonar excludes all of those from issue analysis.
 
 Test inclusion patterns are maintained in [sonar-project.properties](sonar-project.properties). Python analysis targets the supported 3.12, 3.13 and 3.14 versions, matching the root Python project. No rule is excluded across the test directory.
+
+Handwritten Rust uses the installed Rust analyzer. The scanner can also import JSON lines from the pinned SDK toolchain's `cargo clippy --frozen --all-targets --message-format=json`. Save the output under `output/` and pass its path as `SONAR_RUST_CLIPPY_REPORT` to `make sonarqube-scan`. Generate the report against current source. The importer keeps locations in the first-party snapshot and records the input hash and diagnostic count. The scanner runs without Cargo and the separate `make sdk-check SDK_LANGUAGE=rust` gate still runs Clippy with warnings treated as errors.
 
 Each scan uses a temporary project-scoped analysis token, passes it through stdin rather than command arguments, waits for server-side processing, and revokes the token during cleanup. Sources are mounted read-only; the scanner receives no Docker socket. The runner removes its temporary scanner container and snapshot on normal success or handled failure.
 

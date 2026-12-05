@@ -30,8 +30,29 @@ PROJECT = "open-agentic-catalog"
 PROFILE = "Open Agentic Catalog"
 MODULE = "github.com/open-agentic-catalog/open-agentic-catalog/"
 COVERAGE_MOUNT = "/coverage"
-EXTENSIONS = {".go", ".mod", ".sum", ".ts", ".tsx", ".mjs", ".js", ".py", ".css", ".json", ".yaml", ".yml", ".sh"}
-EXCLUDED = ("schemas/upstream/", "specs/", "test/clientcompat/go/generated/", "documentation/src/content/docs/generated/")
+EXTENSIONS = {
+    ".go", ".mod", ".sum", ".ts", ".tsx", ".mts", ".cts", ".js", ".jsx", ".mjs", ".cjs",
+    ".py", ".rs", ".sql", ".css", ".html", ".astro", ".json", ".jsonld", ".yaml", ".yml",
+    ".toml", ".lock", ".ini", ".tpl", ".proto", ".cddl", ".sh", ".dockerfile",
+}
+SOURCE_ROOTS = {"api", "cmd", "internal", "migrations", "schemas", "catalog-ui", "test", "documentation",
+                "deployments", "config", "examples", "samples", "scripts"}
+CLIENT_ROOTS = {("extensions", "vscode"), ("sdk", "go"), ("sdk", "python"), ("sdk", "rust"), ("sdk", "typescript")}
+ROOT_FILES = {
+    ".env.example", ".golangci.yaml", ".markdownlint.json", ".yamllint.yml",
+    "Containerfile", "Makefile", "go.mod", "go.sum", "pyproject.toml", "ruff.toml", "uv.lock",
+}
+SCAN_ROOT = PurePosixPath("/usr/src")
+EXCLUDED_DIRECTORIES = {"node_modules", "vendor", "third_party", "third-party", "dist", "coverage", "output", "target", "__pycache__"}
+EXCLUDED = ("schemas/upstream/", "samples/upstream/", "internal/adapter/testdata/upstream/", "internal/a2apb/",
+            "test/clientcompat/go/generated/", "documentation/src/content/docs/generated/",
+            "sdk/python/src/catalog_sdk/generated/", "sdk/rust/src/generated/")
+EXCLUDED_FILES = {"deployments/container/Dockerfile", "sdk/go/client.gen.go"}
+TYPESCRIPT_DEPENDENCIES = (
+    ("catalog-ui/node_modules", "make ui-install"),
+    ("sdk/typescript/node_modules", "make sdk-tools-install SDK_LANGUAGE=typescript"),
+    ("extensions/vscode/node_modules", "make -C extensions/vscode tools-install"),
+)
 
 
 class Failure(Exception):
@@ -74,23 +95,30 @@ def write_json(path, value):
 
 
 def selected(name):
+    """Admit supported files only from maintained repository paths."""
     path = PurePosixPath(name)
-    return (not path.is_absolute() and ".." not in path.parts and not any(part.startswith(".") for part in path.parts)
-            and not any(part in {"node_modules", "dist", "coverage", "output"} for part in path.parts)
-            and not name.startswith(EXCLUDED) and path.suffix in EXTENSIONS
-            and (path.parts[0] in {"api", "cmd", "internal", "migrations", "schemas", "catalog-ui", "test", "documentation", "deployments", "config"}
-                 or name in {"go.mod", "go.sum"}))
+    if path.is_absolute() or path.as_posix() != name or ".." in path.parts:
+        return False
+    if len(path.parts) == 1:
+        return name in ROOT_FILES or name == "compose.yaml" or (name.startswith("compose.") and path.suffix == ".yaml")
+    if len(path.parts) == 3 and path.parts[:2] == (".github", "workflows"):
+        return not path.name.startswith(".") and path.suffix in {".yaml", ".yml"}
+    return (bool(path.parts) and not any(part.startswith(".") or part in EXCLUDED_DIRECTORIES for part in path.parts)
+            and name not in EXCLUDED_FILES and not name.startswith(EXCLUDED)
+            and (path.parts[0] in SOURCE_ROOTS or path.parts[:2] in CLIENT_ROOTS)
+            and (path.suffix in EXTENSIONS or path.name in {"Containerfile", "Dockerfile", "dockerfile"}
+                 or path.name.startswith(("Containerfile.", "Dockerfile.")) or name == "test/hooks/pre-commit"))
 
 
 def snapshot(destination):
-    paths = command(["git", "ls-files", "--cached", "--others", "--exclude-standard", "-z"]).decode().split("\0")
+    paths = command(["git", "ls-files", "--cached", "-z"]).decode().split("\0")
     digest = hashlib.sha256()
     count = 0
     for name in sorted(set(filter(selected, filter(None, paths)))):
         source = ROOT / name
         if not source.exists():  # An unstaged deletion is absent from the current source.
             continue
-        if source.is_symlink() or not source.is_file() or not source.resolve().is_relative_to(ROOT):
+        if not source.is_file() or source.resolve() != source:
             raise Failure("source must be a regular repository file")
         raw = source.read_bytes()
         if len(raw) > 16 << 20:
@@ -104,6 +132,15 @@ def snapshot(destination):
         raise Failure("empty source snapshot")
     return {"digest": "sha256:" + digest.hexdigest(), "files": count,
             "commit": command(["git", "rev-parse", "HEAD"]).decode().strip()}
+
+
+def index_snapshot(source):
+    # Sonar text and secret checks need a Git index for files without a language analyzer.
+    environment = {key: value for key, value in os.environ.items() if not key.startswith("GIT_")}
+    environment.update(GIT_CONFIG_GLOBAL=os.devnull, GIT_CONFIG_NOSYSTEM="1")
+    git = ["git", "-C", str(source)]
+    command([*git, "init", "--quiet", "--template="], environment=environment)
+    command([*git, "add", "--force", "--all"], environment=environment)
 
 
 def coverage(raw, kind, sources):
@@ -214,6 +251,58 @@ def coverage_inputs(sources, artifacts):
     except ValueError as error:
         raise Failure(str(error)) from None
     return "".join(key + "=" + ",".join(values) + "\n" for key, values in paths.items()), evidence
+
+
+def clippy_inputs(sources, artifacts):
+    """Prepare caller-selected Cargo diagnostics for files in the scan snapshot."""
+    value = os.environ.get("SONAR_RUST_CLIPPY_REPORT")
+    if not value:
+        return "", None
+    path = (ROOT / value).resolve()
+    if not path.is_relative_to(ROOT) or not path.is_file() or path.stat().st_size > 32 << 20:
+        raise Failure("select a bounded Clippy JSON report inside this checkout")
+    raw = path.read_bytes()
+    diagnostics = set()
+    try:
+        for line in raw.splitlines():
+            record = json.loads(line)
+            if record["reason"] != "compiler-message":
+                continue
+            manifest = (ROOT / record["manifest_path"]).resolve()
+            if (manifest.name != "Cargo.toml" or not manifest.is_relative_to(ROOT)
+                    or not (sources / manifest.relative_to(ROOT)).is_file()):
+                continue
+            message = record["message"]
+            code = (message["code"] or {}).get("code", "")
+            if not code.startswith("clippy::"):
+                continue
+            file_spans = []
+            for span in message["spans"]:
+                filename = span["file_name"]
+                for base in (manifest.parent, ROOT):
+                    source = (base / filename).resolve()
+                    if not source.is_relative_to(ROOT):
+                        continue
+                    relative = source.relative_to(ROOT)
+                    if relative.suffix == ".rs" and (sources / relative).is_file():
+                        file_spans.append({
+                            "file_name": os.path.relpath(source, manifest.parent),
+                            **{key: span[key] for key in ("line_start", "line_end", "column_start", "column_end")},
+                        })
+                        break
+            if file_spans:
+                diagnostics.add(json.dumps({
+                    "reason": "compiler-message",
+                    "manifest_path": str(SCAN_ROOT / manifest.relative_to(ROOT)),
+                    "message": {"code": {"code": code}, "message": message["message"], "spans": file_spans},
+                }))
+    except (ValueError, KeyError, TypeError, AttributeError) as error:
+        raise Failure("invalid Cargo Clippy JSON report") from error
+    name = "clippy.jsonl"
+    (artifacts / name).write_text("".join(line + "\n" for line in sorted(diagnostics)))
+    return "sonar.rust.clippyReport.reportPaths=" + COVERAGE_MOUNT + "/" + name + "\n", {
+        "path": str(path.relative_to(ROOT)), "sha256": hashlib.sha256(raw).hexdigest(), "diagnostics": len(diagnostics),
+    }
 
 
 class NoRedirect(urllib.request.HTTPRedirectHandler):
@@ -401,9 +490,10 @@ class Local:
         self.ready()
         if not self.state or not self.state["initialized"]:
             raise Failure("initialize with make sonarqube-up")
-        modules = ROOT / "catalog-ui/node_modules"
-        if not modules.is_dir() or modules.is_symlink():
-            raise Failure("install the locked UI dependencies with make ui-install")
+        for modules, install in TYPESCRIPT_DEPENDENCIES:
+            dependency = ROOT / modules
+            if not dependency.is_dir() or dependency.resolve() != dependency:
+                raise Failure("install the locked dependencies for " + modules + " with " + install)
         password = self.state["password"]
         try:
             self.api("/api/components/show?component=" + PROJECT, password=password)
@@ -423,11 +513,18 @@ class Local:
         try:
             report["qualityProfiles"] = self.quality_profiles(password)
             report["source"] = snapshot(source)
-            # Docker cannot create a nested mountpoint inside a read-only bind.
-            (source / "catalog-ui/node_modules").mkdir(exist_ok=True)
+            index_snapshot(source)
+            # Docker cannot create nested mountpoints inside the read-only snapshot.
+            module_mounts = []
+            for modules, _ in TYPESCRIPT_DEPENDENCIES:
+                (source / modules).mkdir(parents=True, exist_ok=True)
+                module_mounts.extend(("-v", str(ROOT / modules) + ":/usr/src/" + modules + ":ro"))
             properties = (CONFIG / "sonar-project.properties").read_text()
             coverage_properties, report["coverage"] = coverage_inputs(source, artifacts)
-            properties += coverage_properties
+            clippy_properties, clippy = clippy_inputs(source, artifacts)
+            if clippy is not None:
+                report["clippy"] = clippy
+            properties += coverage_properties + clippy_properties
             report["configurationSha256"] = hashlib.sha256(properties.encode()).hexdigest()
             (source / "sonar-project.properties").write_text(properties)
             token = self.api("/api/user_tokens/generate", {"name": token_name, "type": "PROJECT_ANALYSIS_TOKEN", "projectKey": PROJECT}, password=password)["token"]
@@ -438,7 +535,7 @@ class Local:
                               "--security-opt", "no-new-privileges:true", "--cap-drop", "ALL", "--env-file", "/dev/stdin",
                               "-v", str(source) + ":/usr/src:ro", "-v", str(work) + ":/tmp/sonar-work",
                               "-v", str(artifacts) + ":" + COVERAGE_MOUNT + ":ro",
-                              "-v", str(modules) + ":/usr/src/catalog-ui/node_modules:ro", self.images["scanner"], data=environment, seconds=600)
+                              *module_mounts, self.images["scanner"], data=environment, seconds=600)
             (directory / "scanner.log").write_bytes(raw.replace(token.encode(), b"[redacted]"))
             task = dict(line.split("=", 1) for line in (work / "report-task.txt").read_text().splitlines() if "=" in line)
             identifier = task.get("ceTaskId", "")
