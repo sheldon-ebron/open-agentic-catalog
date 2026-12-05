@@ -263,11 +263,11 @@ Retain the file with the analysis volumes across shutdowns.
 
 ### Scan and import coverage
 
-Each scan configures project-specific Go, Python, JavaScript and TypeScript profiles that inherit `Sonar way`. The [checked-in policy](../../../../../test/sonarqube/quality-profiles.json) permits cognitive complexity up to 40 (`S3776`) and up to 15 function parameters (`S107`). Both maintainability rules remain active.
+Each scan applies the [checked-in policy](../../../../../test/sonarqube/quality-profiles.json) to project-specific Go, Python, JavaScript and TypeScript profiles that inherit `Sonar way`. Cognitive complexity (`S3776`) has a limit of 40 for Go, JavaScript and TypeScript and 100 for Python tooling. Duplicate string literals (`S1192`) are reported at five occurrences in Go and Python. All four profiles allow up to 15 function parameters (`S107`).
 
-Other rules and their severities, security/reliability checks, source exclusions and the report-only quality gate are unchanged. These settings apply only to the Catalog project, not the server's default profiles. Edit the policy and rerun `make sonarqube-scan` to reproduce a threshold change.
+The Python profile gives duplicate literals Medium severity and gives multiple calls in exception tests and repeated regex spaces Low severity. It disables regex shorthand and collection literal style suggestions. The TypeScript rule for Testing Library calls wrapped in `act()` has Low severity. The [complete rule table](../../../../../test/sonarqube/README.md#scope-and-results) lists the exact overrides.
 
-Editing these parameters only in the dashboard is temporary. The scan report records the profiles and overrides used.
+The first `make sonarqube-scan` in a fresh checkout applies the same Catalog profiles. Other rules inherit their settings from `Sonar way`. Edit the checked-in policy and rerun the scan to apply its overrides. The scan report records the applied settings.
 
 Python analysis targets the supported 3.12, 3.13 and 3.14 versions. Security rules remain active for test tooling. Review a suspected false positive against its callers, credential use and network boundary. Fix real defects; otherwise select **False positive** on the individual issue and record why it is safe. Use **Accepted** for a valid issue deferred intentionally. Do not exclude a whole test directory or use a line-wide `NOSONAR` for one rule. See the [review procedure and persistence limits](../../../../../test/sonarqube/README.md#review-a-suspected-false-positive).
 

@@ -323,7 +323,19 @@ class Local:
         write_json(self.credentials, self.state)
         print("SonarQube: " + self.base + " (login admin; password in " + str(self.credentials.relative_to(ROOT)) + ")")
 
-    def quality_rule(self, profile, rule, parameters, password):
+    def quality_rule(self, profile, rule, override, password):
+        """Apply one maintainability override and verify the Catalog profile's readback."""
+        if not isinstance(override, dict):
+            raise Failure("invalid maintainability override: " + rule)
+        parameters = override.get("parameters", {})
+        severity = override.get("maintainabilitySeverity")
+        disabled = set(override) == {"enabled"} and override["enabled"] is False
+        if not disabled and (
+            not override or override.keys() - {"parameters", "maintainabilitySeverity"}
+            or not isinstance(parameters, dict) or any(not isinstance(value, str) for value in parameters.values())
+            or ("maintainabilitySeverity" in override and severity not in ("BLOCKER", "HIGH", "MEDIUM", "LOW", "INFO"))
+        ):
+            raise Failure("invalid maintainability override: " + rule)
         path = "/api/rules/show?" + urllib.parse.urlencode({"key": rule, "actives": "true"})
         detail = self.api(path, password=password)
         definition = detail["rule"]
@@ -332,22 +344,38 @@ class Local:
                 or not parameters.keys() <= {item["key"] for item in definition["params"]}):
             raise Failure("unexpected maintainability rule contract: " + rule)
         active = next((item for item in detail["actives"] if item["qProfile"] == profile), None)
+        current_impacts = {} if active is None else {item["softwareQuality"]: item["severity"] for item in active["impacts"]}
+        if active is not None and current_impacts.keys() != {"MAINTAINABILITY"}:
+            raise Failure("unexpected active maintainability rule impact: " + rule)
+        fields = {"key": profile, "rule": rule}
+        if disabled:
+            if active is not None:
+                self.api("/api/qualityprofiles/deactivate_rule", fields, password=password)
+                detail = self.api(path, password=password)
+                if any(item["qProfile"] == profile for item in detail["actives"]):
+                    raise Failure("SonarQube rule deactivation was not applied: " + rule)
+            return
         if active is None:
             raise Failure("expected inherited rule is inactive: " + rule)
         current = {item["key"]: item["value"] for item in active["params"]}
         expected = {**current, **parameters}
-        if current != expected:
-            self.api("/api/qualityprofiles/activate_rule", {
-                "key": profile, "rule": rule,
-                "params": ";".join(key + "=" + value for key, value in expected.items()),
-            }, password=password)
-            detail = self.api(path, password=password)
-            active = next((item for item in detail["actives"] if item["qProfile"] == profile), None)
-            if active is None or {item["key"]: item["value"] for item in active["params"]} != expected:
-                raise Failure("SonarQube rule parameters were not applied: " + rule)
+        expected_impacts = {"MAINTAINABILITY": severity or current_impacts["MAINTAINABILITY"]}
+        if current == expected and current_impacts == expected_impacts:
+            return
+        if expected:
+            fields["params"] = ";".join(key + "=" + value for key, value in expected.items())
+        if severity is not None:
+            fields["impacts"] = "MAINTAINABILITY=" + severity
+        self.api("/api/qualityprofiles/activate_rule", fields, password=password)
+        detail = self.api(path, password=password)
+        active = next((item for item in detail["actives"] if item["qProfile"] == profile), None)
+        if active is None or {item["key"]: item["value"] for item in active["params"]} != expected:
+            raise Failure("SonarQube rule parameters were not applied: " + rule)
+        if {item["softwareQuality"]: item["severity"] for item in active["impacts"]} != expected_impacts:
+            raise Failure("SonarQube rule impact was not applied: " + rule)
 
     def quality_profiles(self, password):
-        """Override only the selected parameters; inherit all remaining Sonar way rules."""
+        """Apply Catalog's reviewed overrides to profiles that inherit Sonar way."""
         policy = json.loads((CONFIG / "quality-profiles.json").read_text())
         applied = {}
         for language, rules in policy.items():
@@ -363,8 +391,8 @@ class Local:
                 raise Failure("unexpected parent for Catalog quality profile: " + language)
             if not profile.get("parentKey"):
                 self.api("/api/qualityprofiles/change_parent", {**selector, "parentQualityProfile": "Sonar way"}, password=password)
-            for rule, parameters in rules.items():
-                self.quality_rule(profile["key"], rule, parameters, password)
+            for rule, override in rules.items():
+                self.quality_rule(profile["key"], rule, override, password)
             self.api("/api/qualityprofiles/add_project", {**selector, "project": PROJECT}, password=password)
             applied[language] = {"key": profile["key"], "name": PROFILE, "parent": "Sonar way", "overrides": rules}
         return applied

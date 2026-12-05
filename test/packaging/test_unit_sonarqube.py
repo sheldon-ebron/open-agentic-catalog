@@ -51,17 +51,36 @@ class SonarTests(unittest.TestCase):
         local.quality_rule = mock.Mock()
         first = local.quality_profiles("synthetic-password")
         expected = {
-            "go": {"go:S3776": {"threshold": "40"}, "go:S107": {"Max": "15"}},
-            "py": {"python:S3776": {"threshold": "40"}, "python:S107": {"max": "15"}},
-            "js": {"javascript:S3776": {"threshold": "40"}, "javascript:S107": {"maximumFunctionParameters": "15"}},
-            "ts": {"typescript:S3776": {"threshold": "40"}, "typescript:S107": {"maximumFunctionParameters": "15"}},
+            "go": {
+                "go:S3776": {"parameters": {"threshold": "40"}},
+                "go:S1192": {"parameters": {"threshold": "5"}},
+                "go:S107": {"parameters": {"Max": "15"}},
+            },
+            "py": {
+                "python:S3776": {"parameters": {"threshold": "100"}},
+                "python:S1192": {"parameters": {"threshold": "5"}, "maintainabilitySeverity": "MEDIUM"},
+                "python:S107": {"parameters": {"max": "15"}},
+                "python:S5778": {"maintainabilitySeverity": "LOW"},
+                "python:S6326": {"maintainabilitySeverity": "LOW"},
+                "python:S6353": {"enabled": False},
+                "python:S7498": {"enabled": False},
+            },
+            "js": {
+                "javascript:S3776": {"parameters": {"threshold": "40"}},
+                "javascript:S107": {"parameters": {"maximumFunctionParameters": "15"}},
+            },
+            "ts": {
+                "typescript:S3776": {"parameters": {"threshold": "40"}},
+                "typescript:S107": {"parameters": {"maximumFunctionParameters": "15"}},
+                "typescript:S8980": {"maintainabilitySeverity": "LOW"},
+            },
         }
         self.assertEqual({language: entry["overrides"] for language, entry in first.items()}, expected)
         local.quality_rule.assert_has_calls([
-            mock.call(language + "-catalog", rule, parameters, "synthetic-password")
-            for language, rules in expected.items() for rule, parameters in rules.items()
+            mock.call(language + "-catalog", rule, override, "synthetic-password")
+            for language, rules in expected.items() for rule, override in rules.items()
         ])
-        self.assertEqual(local.quality_rule.call_count, 8)
+        self.assertEqual(local.quality_rule.call_count, 15)
         self.assertEqual(len(writes), 12)  # Create, inherit and associate each language.
         writes.clear()
         self.assertEqual(local.quality_profiles("synthetic-password"), first)
@@ -84,22 +103,24 @@ class SonarTests(unittest.TestCase):
         before = {
             "rule": {"type": "CODE_SMELL", "impacts": [{"softwareQuality": "MAINTAINABILITY"}],
                      "params": [{"key": "threshold"}, {"key": "other"}]},
-            "actives": [{"qProfile": "catalog", "params": [{"key": "threshold", "value": "15"}, {"key": "other", "value": "keep"}]}],
+            "actives": [{"qProfile": "catalog", "params": [{"key": "threshold", "value": "15"}, {"key": "other", "value": "keep"}],
+                         "impacts": [{"softwareQuality": "MAINTAINABILITY", "severity": "HIGH"}]}],
         }
         after = copy.deepcopy(before)
         after["actives"][0]["params"][0]["value"] = "40"
         local = object.__new__(sonar.Local)
+        override = {"parameters": {"threshold": "40"}}
         local.api = mock.Mock(side_effect=[before, {}, after])
-        local.quality_rule("catalog", "go:S3776", {"threshold": "40"}, "synthetic")
+        local.quality_rule("catalog", "go:S3776", override, "synthetic")
         self.assertEqual(local.api.call_args_list[1], mock.call("/api/qualityprofiles/activate_rule", {
             "key": "catalog", "rule": "go:S3776", "params": "threshold=40;other=keep",
         }, password="synthetic"))  # No severity, impacts, reset or deactivation request.
         local.api = mock.Mock(return_value=after)
-        local.quality_rule("catalog", "go:S3776", {"threshold": "40"}, "synthetic")
+        local.quality_rule("catalog", "go:S3776", override, "synthetic")
         local.api.assert_called_once()
         local.api = mock.Mock(side_effect=[before, {}, before])
         with self.assertRaisesRegex(sonar.Failure, "not applied"):
-            local.quality_rule("catalog", "go:S3776", {"threshold": "40"}, "synthetic")
+            local.quality_rule("catalog", "go:S3776", override, "synthetic")
         for invalid in ("security", "type", "parameter", "inactive"):
             with self.subTest(invalid=invalid):
                 detail = copy.deepcopy(before)
@@ -113,8 +134,65 @@ class SonarTests(unittest.TestCase):
                     detail["actives"] = []
                 local.api = mock.Mock(return_value=detail)
                 with self.assertRaises(sonar.Failure):
-                    local.quality_rule("catalog", "go:S3776", {"threshold": "40"}, "synthetic")
+                    local.quality_rule("catalog", "go:S3776", override, "synthetic")
                 local.api.assert_called_once()  # Failure precedes any mutation.
+
+    def test_quality_rule_updates_only_maintainability_severity_and_keeps_parameters(self):
+        before = {
+            "rule": {"type": "CODE_SMELL", "impacts": [{"softwareQuality": "MAINTAINABILITY"}],
+                     "params": [{"key": "threshold"}]},
+            "actives": [{"qProfile": "catalog", "params": [{"key": "threshold", "value": "5"}],
+                         "impacts": [{"softwareQuality": "MAINTAINABILITY", "severity": "HIGH"}]}],
+        }
+        after = copy.deepcopy(before)
+        after["actives"][0]["impacts"][0]["severity"] = "MEDIUM"
+        local = object.__new__(sonar.Local)
+        override = {"maintainabilitySeverity": "MEDIUM"}
+        local.api = mock.Mock(side_effect=[before, {}, after])
+        local.quality_rule("catalog", "python:S1192", override, "synthetic")
+        self.assertEqual(local.api.call_args_list[1], mock.call("/api/qualityprofiles/activate_rule", {
+            "key": "catalog", "rule": "python:S1192", "params": "threshold=5", "impacts": "MAINTAINABILITY=MEDIUM",
+        }, password="synthetic"))
+        local.api = mock.Mock(return_value=after)
+        local.quality_rule("catalog", "python:S1192", override, "synthetic")
+        local.api.assert_called_once()
+        local.api = mock.Mock(side_effect=[before, {}, before])
+        with self.assertRaisesRegex(sonar.Failure, "impact was not applied"):
+            local.quality_rule("catalog", "python:S1192", override, "synthetic")
+
+    def test_quality_rule_verifies_deactivation_and_preserves_parent(self):
+        impact = {"softwareQuality": "MAINTAINABILITY", "severity": "LOW"}
+        parent = {"qProfile": "builtin", "params": [], "impacts": [impact]}
+        after = {"rule": {"type": "CODE_SMELL", "impacts": [impact], "params": []}, "actives": [parent]}
+        before = {**after, "actives": [parent, {**parent, "qProfile": "catalog"}]}
+        local = object.__new__(sonar.Local)
+        override = {"enabled": False}
+        local.api = mock.Mock(side_effect=[before, {}, after])
+        local.quality_rule("catalog", "python:S6353", override, "synthetic")
+        self.assertEqual(local.api.call_args_list[1], mock.call("/api/qualityprofiles/deactivate_rule", {
+            "key": "catalog", "rule": "python:S6353",
+        }, password="synthetic"))
+        local.api = mock.Mock(return_value=after)
+        local.quality_rule("catalog", "python:S6353", override, "synthetic")
+        local.api.assert_called_once()
+        local.api = mock.Mock(side_effect=[before, {}, before])
+        with self.assertRaisesRegex(sonar.Failure, "deactivation was not applied"):
+            local.quality_rule("catalog", "python:S6353", override, "synthetic")
+        unsafe = copy.deepcopy(before)
+        unsafe["rule"]["impacts"].append({"softwareQuality": "SECURITY", "severity": "HIGH"})
+        local.api = mock.Mock(return_value=unsafe)
+        with self.assertRaisesRegex(sonar.Failure, "unexpected maintainability rule contract"):
+            local.quality_rule("catalog", "python:S6353", override, "synthetic")
+        local.api.assert_called_once()
+
+    def test_quality_rule_rejects_invalid_policy_before_api_calls(self):
+        local = object.__new__(sonar.Local)
+        local.api = mock.Mock()
+        for override in ({}, [], {"enabled": "false"}, {"enabled": False, "parameters": {}},
+                         {"parameters": {"threshold": 5}}, {"maintainabilitySeverity": "CRITICAL"}):
+            with self.subTest(override=override), self.assertRaisesRegex(sonar.Failure, "invalid maintainability override"):
+                local.quality_rule("catalog", "python:S6353", override, "synthetic")
+        local.api.assert_not_called()
 
     def test_snapshot_excludes_private_vendor_generated_and_external_inputs(self):
         for path in (".env", "output/private.go", "specs/ard/main.go", "schemas/upstream/profile/a.json",

@@ -59,9 +59,19 @@ Omitting all coverage variables imports no coverage. Sonar's line/condition deno
 
 ## Scope and results
 
-Each scan applies [quality-profiles.json](quality-profiles.json) to project-specific `Open Agentic Catalog` profiles for Go, Python, JavaScript and TypeScript. These inherit `Sonar way` and override only cognitive complexity (`S3776`, maximum 40) and function parameter count (`S107`, maximum 15). Both rules remain enabled.
+Each scan applies [quality-profiles.json](quality-profiles.json) to project-specific `Open Agentic Catalog` profiles for Go, Python, JavaScript and TypeScript. These profiles inherit `Sonar way` with the following overrides.
 
-Security, reliability, other maintainability rules, severities, exclusions, the quality gate and server-wide default profiles are unchanged. Sonar's rule parameter names differ by language, so retain their exact spelling in the policy. Change the checked-in values rather than those eight parameters in the dashboard: the next scan restores the repository policy and verifies the values before analysis.
+| Rule | Override |
+| --- | --- |
+| Cognitive complexity (`S3776`) | Maximum 40 for Go, JavaScript and TypeScript. Maximum 100 for Python harnesses and tools. |
+| Duplicate string literals (`S1192`) | Report at five occurrences in Go and Python, with Medium severity in Python. |
+| Function parameter count (`S107`) | Maximum 15 across all four languages. |
+| Multiple calls in exception tests (`S5778`) | Low severity in Python. |
+| Repeated spaces in regular expressions (`S6326`) | Low severity in Python. |
+| Testing Library calls wrapped in `act()` (`S8980`) | Low severity in TypeScript. |
+| Regex shorthand (`S6353`) and collection literal style (`S7498`) | Disabled in Python. The shorthand can broaden ASCII patterns to Unicode. Collection syntax is a style choice. |
+
+A fresh checkout applies the same overrides on its first `make sonarqube-scan`. The scanner verifies the parameters, maintainability severity and rule deactivations before analysis. Keep the analyzer's exact parameter names in `parameters`. Use `maintainabilitySeverity` for severity overrides and `enabled: false` to deactivate a rule. To restore a rule on a retained server, remove its override from the file and restore the inherited setting in the Catalog quality profile.
 
 Reports include the selected profile keys and overrides. No separate setup target is needed.
 
