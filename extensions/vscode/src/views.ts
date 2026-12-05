@@ -565,11 +565,21 @@ export class CatalogViews
     }
     if (this.contents.size >= 16)
       throw new ClientError("close_evidence_documents");
+    const normalized = label.replace(/[^a-z0-9.-]+/giu, "-");
+    let start = 0;
+    let end = normalized.length;
+    while (
+      start < end &&
+      (normalized[start] === "." || normalized[start] === "-")
+    )
+      start++;
+    while (
+      end > start &&
+      (normalized[end - 1] === "." || normalized[end - 1] === "-")
+    )
+      end--;
     const name =
-      label
-        .replace(/[^a-z0-9.-]+/giu, "-")
-        .replace(/^[.-]+|[.-]+$/gu, "")
-        .slice(0, 80) || "Catalog-document";
+      normalized.slice(start, Math.min(end, start + 80)) || "Catalog-document";
     const suffix =
       language === "json" ? "json" : language === "markdown" ? "md" : "txt";
     const filename = name.toLowerCase().endsWith(`.${suffix}`)

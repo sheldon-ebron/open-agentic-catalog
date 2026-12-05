@@ -1,5 +1,13 @@
 import { StringDecoder } from "node:string_decoder";
 
+/** Read the JSON array or newline-delimited objects from Compose ps. */
+export function parseComposePS(text) {
+  const value = text.trim();
+  if (!value) return [];
+  if (value.startsWith("[")) return JSON.parse(value);
+  return value.split("\n").map((line) => JSON.parse(line));
+}
+
 // Count raw bytes across both pipes. OIDC login consumes cumulative stderr
 // while the child is still waiting for the user to complete authorization.
 export function captureCommandOutput(child, onLimit, onDiagnostic) {

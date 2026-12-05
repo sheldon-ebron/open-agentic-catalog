@@ -502,14 +502,15 @@ function Reference({
               {text(document.openapi)} · {items.length} operations
             </p>
           </div>
-          <a
-            className="button"
-            href={download?.yaml === yaml ? download.url : undefined}
-            aria-disabled={download?.yaml !== yaml}
-            download="control-v1.yaml"
-          >
-            {controlIcons["download"]} Download OpenAPI YAML
-          </a>
+          {download?.yaml === yaml && (
+            <a
+              className="button"
+              href={download.url}
+              download="control-v1.yaml"
+            >
+              {controlIcons["download"]} Download OpenAPI YAML
+            </a>
+          )}
           <div
             className="api-workspace-actions"
             role="group"

@@ -339,7 +339,7 @@ it("shows explicit-equal-default changes and adopts a changed API default only o
   fireEvent.change(screen.getByLabelText("New Job maximum attempts source"), {
     target: { value: "override" },
   });
-  const comparison = screen.getByRole("group", {
+  const comparison = screen.getByRole("region", {
     name: "Proposed settings changes",
   });
   expect(
@@ -757,11 +757,11 @@ it("restores historical overrides only after confirmation and a fresh current ba
     "5",
   );
   expect(
-    screen.getByRole("group", { name: "Proposed settings changes" })
+    screen.getByRole("region", { name: "Proposed settings changes" })
       .textContent,
   ).toContain("Comparison uses base revision 9");
   expect(
-    screen.getByRole("group", { name: "Proposed settings changes" })
+    screen.getByRole("region", { name: "Proposed settings changes" })
       .textContent,
   ).toContain("11");
   expect(screen.getByRole("button", { name: "Save settings" })).toHaveProperty(

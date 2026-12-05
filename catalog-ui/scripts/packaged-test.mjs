@@ -31,7 +31,10 @@ import {
   requireComposeJourneys,
   composeCompletionLine,
 } from "./packaged-completion.mjs";
-import { captureCommandOutput } from "./packaged-command-output.mjs";
+import {
+  captureCommandOutput,
+  parseComposePS,
+} from "./packaged-command-output.mjs";
 import { waitForPackagedReadiness } from "./packaged-readiness.mjs";
 import { collectReadinessEvidence } from "./packaged-readiness-evidence.mjs";
 import { waitForStableNetwork } from "./network-readiness.mjs";
@@ -2905,10 +2908,8 @@ try {
               );
             },
             containers: async () => {
-              const containers = JSON.parse(
-                await compose("ps", "--all", "--format", "json").then(
-                  (value) => "[" + value.trim().split("\n").join(",") + "]",
-                ),
+              const containers = parseComposePS(
+                await compose("ps", "--all", "--format", "json"),
               )
                 .filter((item) =>
                   ["api", "worker", "postgres", "ui-browser"].includes(

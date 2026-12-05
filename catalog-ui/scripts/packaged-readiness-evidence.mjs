@@ -1,5 +1,7 @@
 // Failure-only deployment evidence contains fixed categories and numeric ports,
 // never engine output, logs, labels, configuration, response bodies or URLs.
+import { parseComposePS } from "./packaged-command-output.mjs";
+
 const services = ["api", "ui-browser"];
 const errors = [
   "timeout",
@@ -22,13 +24,7 @@ function containerEvidence(text, project, service) {
     return { status: "invalid" };
   let items;
   try {
-    const value = text.trim();
-    items =
-      value === ""
-        ? []
-        : value.startsWith("[")
-          ? JSON.parse(value)
-          : value.split("\n").map((line) => JSON.parse(line));
+    items = parseComposePS(text);
   } catch {
     return { status: "invalid" };
   }
