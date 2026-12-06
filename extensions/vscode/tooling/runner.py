@@ -120,7 +120,7 @@ def install():
     marker.unlink(missing_ok=True)
     node = node_runtime.install((ROOT / "sdk/typescript/.nvmrc").read_text().strip(), TOOLS / "node")
     npm_version = json.loads((EXTENSION / "package.json").read_text())["packageManager"].removeprefix("npm@")
-    npm = node_runtime.install_npm(node, npm_version, TOOLS / "npm", env=environment(acquire=True))
+    npm = node_runtime.install_npm(npm_version, TOOLS / "npm")
     stamp = {"node": str(node), "npm": str(npm)}
     version = "v" + (ROOT / "sdk/typescript/.nvmrc").read_text().strip()
     if run([node, "--version"], stamp=stamp, capture=True).strip() != version or run([node, stamp["npm"], "--version"], stamp=stamp, capture=True).strip() != npm_version:

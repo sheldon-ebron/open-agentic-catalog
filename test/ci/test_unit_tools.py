@@ -81,8 +81,8 @@ class WorkflowAdmissionTests(unittest.TestCase):
                     source.parent.mkdir(parents=True)
                     source.write_text("bundled npm remains unchanged")
 
-                def install_npm(node, version, destination, *, env):
-                    self.assertEqual((node, version, destination), (node_root / "bin/node", "12.2.2", owned))
+                def install_npm(version, destination):
+                    self.assertEqual((version, destination), ("12.2.2", owned))
                     cli.parent.mkdir(parents=True)
                     cli.write_text("selected npm")
                     cli.with_name("npx-cli.js").write_text("selected npx")
@@ -192,7 +192,7 @@ class WorkflowAdmissionTests(unittest.TestCase):
                     tools.install(profile)
                     self.assertEqual(markdown.call_count, int(profile != "unit"))
                     go.assert_called_once_with()
-                    python.assert_called_once_with(profile)
+                    python.assert_called_once_with()
                     if profile != "unit":
                         node.assert_called_once_with("documentation")
                     else:
@@ -203,7 +203,7 @@ class WorkflowAdmissionTests(unittest.TestCase):
                         self.assertNotIn(profile, tools.SOURCE_TOOLS)
                         self.assertNotIn(profile, tools.DOCKER)
 
-    def test_python_bootstrap_uses_hashes_and_uv_only_for_every_profile(self):
+    def test_python_bootstrap_uses_hashes_and_installs_only_uv(self):
         def command(arguments, **_kwargs):
             if str(arguments[0]).endswith("/uv"):
                 return "uv 0.12.21"
@@ -214,25 +214,23 @@ class WorkflowAdmissionTests(unittest.TestCase):
         with tempfile.TemporaryDirectory() as directory:
             root = Path(directory)
             (root / "pyproject.toml").write_text('[tool.uv]\nrequired-version = "==0.12.21"\n')
-            for profile in ("quality", "docs"):
-                with (
-                    self.subTest(profile=profile),
-                    patch.object(tools, "ROOT", root),
-                    patch.object(tools, "OWNED", root / ".tools"),
-                    patch.object(tools, "publish_path"),
-                    patch.dict(tools.os.environ, {"PIP_EXTRA_INDEX_URL": "https://untrusted.invalid/", "PYTHONPATH": "/untrusted"}),
-                    patch.object(tools, "run", side_effect=command) as execute,
-                ):
-                    tools.python_install(profile)
-                    installs = [call.args[0] for call in execute.call_args_list if "--only-binary=:all:" in call.args[0]]
-                    self.assertEqual(len(installs), 1)
-                    self.assertIn("--require-hashes", installs[0])
-                    self.assertEqual(installs[0][-2:], ["-r", root / "test/ci/uv/requirements.txt"])
-                    self.assertFalse(any("yaml" in str(value).lower() for value in installs[0]))
-                    environment = execute.call_args_list[1].kwargs["env"]
-                    self.assertEqual(environment["PIP_CONFIG_FILE"], tools.os.devnull)
-                    self.assertNotIn("PIP_EXTRA_INDEX_URL", environment)
-                    self.assertNotIn("PYTHONPATH", environment)
+            with (
+                patch.object(tools, "ROOT", root),
+                patch.object(tools, "OWNED", root / ".tools"),
+                patch.object(tools, "publish_path"),
+                patch.dict(tools.os.environ, {"PIP_EXTRA_INDEX_URL": "https://untrusted.invalid/", "PYTHONPATH": "/untrusted"}),
+                patch.object(tools, "run", side_effect=command) as execute,
+            ):
+                tools.python_install()
+                installs = [call.args[0] for call in execute.call_args_list if "--only-binary=:all:" in call.args[0]]
+                self.assertEqual(len(installs), 1)
+                self.assertIn("--require-hashes", installs[0])
+                self.assertEqual(installs[0][-2:], ["-r", root / "test/ci/uv/requirements.txt"])
+                self.assertFalse(any("yaml" in str(value).lower() for value in installs[0]))
+                environment = execute.call_args_list[1].kwargs["env"]
+                self.assertEqual(environment["PIP_CONFIG_FILE"], tools.os.devnull)
+                self.assertNotIn("PIP_EXTRA_INDEX_URL", environment)
+                self.assertNotIn("PYTHONPATH", environment)
 
     def test_python_bootstrap_refuses_existing_environment_without_execution(self):
         with tempfile.TemporaryDirectory() as directory:
@@ -242,7 +240,7 @@ class WorkflowAdmissionTests(unittest.TestCase):
             sentinel.write_text("keep")
             with patch.object(tools, "OWNED", root), patch.object(tools, "run") as execute:
                 with self.assertRaisesRegex(ValueError, "fresh environment"):
-                    tools.python_install("quality")
+                    tools.python_install()
                 execute.assert_not_called()
                 self.assertEqual(sentinel.read_text(), "keep")
 
@@ -261,7 +259,7 @@ class WorkflowAdmissionTests(unittest.TestCase):
 
             with patch.object(tools, "ROOT", root), patch.object(tools, "OWNED", root), patch.object(tools, "run", side_effect=command), patch.object(tools, "publish_path") as publish:
                 with self.assertRaisesRegex(ValueError, "hash refusal"):
-                    tools.python_install("quality")
+                    tools.python_install()
                 self.assertFalse((root / "python").exists())
                 self.assertEqual(retained.read_text(), "keep")
                 publish.assert_not_called()
@@ -278,7 +276,7 @@ class WorkflowAdmissionTests(unittest.TestCase):
 
             with patch.object(tools, "ROOT", root), patch.object(tools, "OWNED", root), patch.object(tools, "run", side_effect=command) as execute, patch.object(tools, "publish_path") as publish:
                 with self.assertRaisesRegex(ValueError, "metadata differs"):
-                    tools.python_install("quality")
+                    tools.python_install()
                 self.assertFalse(any(str(call.args[0][0]).endswith("/uv") for call in execute.call_args_list))
                 self.assertFalse((root / "python").exists())
                 publish.assert_not_called()

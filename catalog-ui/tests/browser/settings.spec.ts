@@ -236,6 +236,9 @@ test("Administration keeps current tenant and realm separate from target context
     const context = page.getByRole("region", {
       name: "Current administration context",
     });
+    const summary = context.locator(".operation-summary");
+    await expect(context).toHaveCSS("display", "block");
+    await expect(summary).toHaveCSS("display", "flex");
     await expect(context).toContainText("Acting as local-admin");
     await expect(context.locator("details")).not.toHaveAttribute("open");
     await openDisclosure(page, "Context details");
@@ -262,6 +265,8 @@ test("Administration keeps current tenant and realm separate from target context
       }),
     ).toBeVisible();
     await page.setViewportSize({ width: 375, height: 812 });
+    await expect(context).toHaveCSS("display", "block");
+    await expect(summary).toHaveCSS("flex-wrap", "wrap");
     expect(
       await context.evaluate((node) => node.scrollWidth <= node.clientWidth),
     ).toBe(true);

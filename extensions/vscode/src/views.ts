@@ -31,28 +31,28 @@ function evidenceUris(input: unknown): vscode.Uri[] {
 export class CatalogViews
   implements vscode.TreeDataProvider<Node>, vscode.Disposable
 {
-  private changed = new vscode.EventEmitter<Node | undefined>();
+  private readonly changed = new vscode.EventEmitter<Node | undefined>();
   readonly onDidChangeTreeData = this.changed.event;
   private panel: vscode.WebviewPanel | undefined;
   private revision = 0;
   private draft: Query = { ...emptyQuery };
   private scope = 0;
-  private tree: vscode.TreeView<Node>;
+  private readonly tree: vscode.TreeView<Node>;
   private lastProjection: string | undefined;
-  private subscription;
-  private contents = new Map<string, string>();
-  private documentChanged = new vscode.EventEmitter<vscode.Uri>();
-  private disposables: vscode.Disposable[] = [];
+  private readonly subscription;
+  private readonly contents = new Map<string, string>();
+  private readonly documentChanged = new vscode.EventEmitter<vscode.Uri>();
+  private readonly disposables: vscode.Disposable[] = [];
   constructor(
-    private context: vscode.ExtensionContext,
+    private readonly context: vscode.ExtensionContext,
     readonly browser: Browser,
-    private session: Session,
-    private useMcp: (index: number) => Promise<void>,
-    private installSkill: (index: number) => Promise<void>,
-    private installPlugin: (index: number) => Promise<void>,
-    private activatePlugin: (index: number) => Promise<void>,
-    private talkAgent: (index: number) => Promise<void>,
-    private comparePackage: (index: number) => Promise<void>,
+    private readonly session: Session,
+    private readonly useMcp: (index: number) => Promise<void>,
+    private readonly installSkill: (index: number) => Promise<void>,
+    private readonly installPlugin: (index: number) => Promise<void>,
+    private readonly activatePlugin: (index: number) => Promise<void>,
+    private readonly talkAgent: (index: number) => Promise<void>,
+    private readonly comparePackage: (index: number) => Promise<void>,
   ) {
     this.subscription = browser.onChange(() => {
       this.changed.fire(undefined);

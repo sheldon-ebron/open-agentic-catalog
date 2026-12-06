@@ -400,11 +400,16 @@
     margin-bottom: 0;
     min-width: min(100%, 180px);
     flex: 1 1 220px;
+    grid-row: span 3;
+    grid-template-rows: subgrid;
   }
   .workspace-toolbar > .filter-group {
     padding: 0;
     flex: 1 1 280px;
     min-width: min(100%, 180px);
+    display: grid;
+    grid-row: span 3;
+    grid-template-rows: subgrid;
   }
   .workspace-toolbar:has(> .workspace-field) {
     display: grid;
@@ -412,10 +417,6 @@
     align-items: start;
     column-gap: 16px;
     row-gap: 8px;
-  }
-  .workspace-toolbar > .workspace-field {
-    grid-row: span 3;
-    grid-template-rows: subgrid;
   }
   .workspace-toolbar > .workspace-field > .workspace-field-control {
     grid-row: span 2;
@@ -427,11 +428,6 @@
       > input:is([type="checkbox"], [type="radio"])
     ) {
     grid-row: 2;
-  }
-  .workspace-toolbar > .filter-group {
-    display: grid;
-    grid-row: span 3;
-    grid-template-rows: subgrid;
   }
   .workspace-toolbar > .filter-group > .filter-field {
     grid-row: span 2;
@@ -1257,7 +1253,7 @@
   border-radius: 0.5rem;
   padding: 0.75rem;
   margin-block: 0.75rem;
-  display: flex;
+  display: block;
   flex-wrap: wrap;
   gap: 0.5rem 1.5rem;
 }
@@ -1284,9 +1280,6 @@
   }
 }
 
-.operation-context {
-  display: block;
-}
 .operation-context .operation-summary {
   display: flex;
   flex-wrap: wrap;

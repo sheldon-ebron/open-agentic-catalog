@@ -68,7 +68,7 @@ def prerequisites(*, acquire=False):
     if run([str(NODE_ROOT / 'bin/node'), '--version']).stdout.strip() != 'v' + PIN['node']:
         raise RuntimeError('install the pinned repository Node toolchain first')
     if acquire:
-        node_runtime.install_npm(NODE_ROOT / "bin/node", PIN["npm"], ROOT / ".tools/ci", env=environment(ROOT / ".tools/ci"))
+        node_runtime.install_npm(PIN["npm"], ROOT / ".tools/ci")
     if run([str(NODE_ROOT / "bin/node"), str(NPM), "--version"]).stdout.strip() != PIN["npm"]:
         raise RuntimeError('npm toolchain differs from the reviewed pin')
 

@@ -78,8 +78,8 @@ export function identity(value: unknown): Identity {
   };
 }
 export class Session {
-  private listeners = new Set<() => void>();
-  private statusListeners = new Set<() => void>();
+  private readonly listeners = new Set<() => void>();
+  private readonly statusListeners = new Set<() => void>();
   private checking = 0;
   private signingIn = false;
   private lastFailure:

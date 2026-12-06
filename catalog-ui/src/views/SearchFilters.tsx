@@ -438,6 +438,7 @@ export default function SearchFilters({
                   onChange={(categories) => setDraft({ ...draft, categories })}
                   maximum={16}
                   length={80}
+                  preserveExternalEdits
                   hint="All selected categories must match. Missing declarations do not match."
                 />
               </section>

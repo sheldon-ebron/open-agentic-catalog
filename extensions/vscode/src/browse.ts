@@ -950,7 +950,7 @@ export class Browser {
   private revision = 0;
   private continuation: { query: Query; cursor: string } | undefined;
   private abort = new AbortController();
-  private listeners = new Set<() => void>();
+  private readonly listeners = new Set<() => void>();
   private account: string | undefined;
   private pendingWrites: Promise<void> = Promise.resolve();
   readonly state: {
@@ -972,12 +972,12 @@ export class Browser {
     canNext: false,
     scope: 0,
   };
-  private subscription;
+  private readonly subscription;
   constructor(
-    private session: Session,
-    private store: Store,
-    private host: string,
-    private peerReplay?: PeerReplayConsent,
+    private readonly session: Session,
+    private readonly store: Store,
+    private readonly host: string,
+    private readonly peerReplay?: PeerReplayConsent,
   ) {
     this.subscription = session.onChange(() => this.reset());
   }

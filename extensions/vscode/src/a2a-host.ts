@@ -23,12 +23,12 @@ export class CatalogA2A implements vscode.Disposable {
   private draft = { prompt: "", stream: false };
   private source:
     { detail: Browser["state"]["detail"]; index: number } | undefined;
-  private disposables: vscode.Disposable[];
+  private readonly disposables: vscode.Disposable[];
   constructor(
-    private context: vscode.ExtensionContext,
-    private browser: Browser,
-    private session: Session,
-    private preview: (content: string) => Promise<void>,
+    private readonly context: vscode.ExtensionContext,
+    private readonly browser: Browser,
+    private readonly session: Session,
+    private readonly preview: (content: string) => Promise<void>,
   ) {
     this.disposables = [
       session.onChange(() => this.clear()),

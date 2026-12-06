@@ -279,8 +279,9 @@ function readZip(raw: Buffer, entry: Entry): void {
     cursor += 46 + names + extra + comment;
   }
   if (cursor !== end) return packageFail();
+  records.sort((a, b) => a.offset - b.offset);
   cursor = 0;
-  for (const r of records.sort((a, b) => a.offset - b.offset)) {
+  for (const r of records) {
     if (
       r.offset !== cursor ||
       cursor + 30 > central ||

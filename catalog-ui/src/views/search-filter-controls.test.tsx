@@ -129,22 +129,28 @@ it("stages category choices and typed labels without fetching unapplied criteria
   expect(document.activeElement).toBe(
     screen.getByRole("button", { name: "Add category" }),
   );
-  editValues("Categories", ["typed"]);
-  const input = screen.getByLabelText("Category 1");
+  editValues("Categories", ["discarded", "typed"]);
+  const removed = screen.getByLabelText("Category 1");
+  const input = screen.getByLabelText("Category 2");
   const choice = await screen.findByRole("checkbox", {
     name: "data, tools",
   });
   expect(screen.getByLabelText("License declaration")).toBeTruthy();
-  fireEvent.change(input, { target: { value: "typed" } });
+  fireEvent.click(screen.getByRole("checkbox", { name: "discarded" }));
+  expect(screen.getByLabelText("Category 1")).toBe(input);
+  expect(removed.isConnected).toBe(false);
   fireEvent.click(choice);
+  expect(screen.getByLabelText("Category 1")).toBe(input);
   expect(input).toHaveProperty("value", "typed");
   expect(screen.getByLabelText("Category 2")).toHaveProperty(
     "value",
     "data, tools",
   );
   fireEvent.click(choice);
+  expect(screen.getByLabelText("Category 1")).toBe(input);
   expect(input).toHaveProperty("value", "typed");
   fireEvent.click(choice);
+  expect(screen.getByLabelText("Category 1")).toBe(input);
   expect(input).toHaveProperty("value", "typed");
   expect(screen.getByLabelText("Category 2")).toHaveProperty(
     "value",

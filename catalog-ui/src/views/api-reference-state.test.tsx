@@ -471,6 +471,104 @@ it("opens exact linked and nested false definitions outside index criteria and e
   expect(search()).toHaveProperty("value", "Field00");
 });
 
+it("keeps authentication and example controls on their declarations during an accepted refresh", async () => {
+  function withDeclarations(title: string, before: boolean) {
+    const base = fixture();
+    const item = base.document.paths["/read"].get;
+    const joined = before
+      ? { bearer: [], oauth: ["read", "write"] }
+      : { oauth: ["write", "read"], bearer: [] };
+    return {
+      ...base,
+      document: {
+        ...base.document,
+        info: { ...base.document.info, title },
+        components: {
+          ...base.document.components,
+          securitySchemes: {
+            bearer: { type: "http", scheme: "bearer" },
+            oauth: { type: "oauth2" },
+          },
+        },
+        paths: {
+          "/read": {
+            get: {
+              ...item,
+              security: before ? [{}, joined, joined] : [joined, {}, joined],
+              responses: {
+                "200": {
+                  description: "Result",
+                  content: {
+                    "application/json": {
+                      schema: {
+                        examples: before
+                          ? ["old", "same", "same"]
+                          : ["same", "new", "same"],
+                      },
+                    },
+                  },
+                },
+              },
+            },
+          },
+        },
+      },
+    };
+  }
+  const pending = deferred<ReturnType<typeof withDeclarations>>();
+  const reference = vi
+    .fn()
+    .mockResolvedValueOnce(withDeclarations("Before declarations", true))
+    .mockReturnValueOnce(pending.promise);
+  const copy = deferred<void>();
+  const writeText = vi.fn().mockReturnValue(copy.promise);
+  vi.stubGlobal("navigator", { clipboard: { writeText } });
+  mount(reference);
+  fireEvent.click((await screen.findByText("Read record")).closest("summary")!);
+  const oldExample = await screen.findByRole("button", {
+    name: "Copy schema example 1",
+  });
+  const retainedExample = screen.getByRole("button", {
+    name: "Copy schema example 2",
+  });
+  fireEvent.click(oldExample);
+  expect(writeText).toHaveBeenCalledWith("old");
+  const auth = screen.getByRole("region", { name: "Operation authentication" });
+  const oauth = within(auth).getAllByRole("button", {
+    name: "View components/securitySchemes/oauth",
+  })[0]!;
+  fireEvent.click(screen.getByRole("button", { name: "Refresh contract" }));
+  oauth.focus();
+  await act(async () =>
+    pending.resolve(withDeclarations("After declarations", false)),
+  );
+  expect(screen.getByText("After declarations")).toBeTruthy();
+  expect(
+    within(auth).getAllByRole("button", {
+      name: "View components/securitySchemes/oauth",
+    }),
+  ).toHaveLength(2);
+  expect(
+    within(auth).getAllByRole("button", {
+      name: "View components/securitySchemes/oauth",
+    })[0],
+  ).toBe(oauth);
+  expect(document.activeElement).toBe(oauth);
+  expect(
+    within(auth).getByText("No API credential required by this alternative."),
+  ).toBeTruthy();
+  expect(within(auth).getAllByText("write, read")).toHaveLength(2);
+  expect(screen.getByRole("button", { name: "Copy schema example 1" })).toBe(
+    retainedExample,
+  );
+  expect(oldExample.isConnected).toBe(false);
+  await act(async () => copy.resolve());
+  expect(screen.queryByText("Copied.")).toBeNull();
+  fireEvent.click(retainedExample);
+  expect(writeText).toHaveBeenLastCalledWith("same");
+  expect(await screen.findByText("Copied.")).toBeTruthy();
+});
+
 it("retains loaded data and YAML through pending/failed refresh, then replaces a same-version contract atomically", async () => {
   const pending = deferred<ReturnType<typeof fixture>>();
   const first = fixture();

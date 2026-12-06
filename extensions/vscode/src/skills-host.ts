@@ -19,15 +19,15 @@ type SkillRow = { store: SkillStore; receipt: SkillSummary };
 type Row = { mcp: string } | SkillRow | PluginRow | ToolIssueRow;
 export class CatalogSkills implements vscode.Disposable {
   private busy = false;
-  private changed = new vscode.EventEmitter<Row | undefined>();
-  private disposables: vscode.Disposable[];
+  private readonly changed = new vscode.EventEmitter<Row | undefined>();
+  private readonly disposables: vscode.Disposable[];
   constructor(
-    private browser: Browser,
-    private session: Session,
-    private mcp: CatalogMcp,
-    private plugins: CatalogPlugins,
-    private preview: (content: string) => Promise<void>,
-    private packageCredentials?: CatalogPackageCredentials,
+    private readonly browser: Browser,
+    private readonly session: Session,
+    private readonly mcp: CatalogMcp,
+    private readonly plugins: CatalogPlugins,
+    private readonly preview: (content: string) => Promise<void>,
+    private readonly packageCredentials?: CatalogPackageCredentials,
   ) {
     this.disposables = [
       plugins.onChange(() => this.changed.fire(undefined)),

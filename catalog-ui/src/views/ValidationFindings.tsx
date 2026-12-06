@@ -2,6 +2,7 @@ import { Facts } from "./Facts";
 // Retained findings are observations about exact evidence, never edits or approval.
 import type { components } from "../api/schema";
 import { stateLabel } from "./operational-labels";
+import { keyedOccurrences } from "./list-keys";
 
 type Evidence = components["schemas"]["EvidenceSet"];
 export function ValidationFindings({
@@ -59,9 +60,19 @@ export function ValidationFindings({
       {!evidence.findings?.length ? (
         <p>No validation findings recorded.</p>
       ) : (
-        <ul className="validation-findings">
-          {evidence.findings.map((finding, index) => (
-            <li key={index} className={`finding-${finding.severity}`}>
+        <ul
+          className="validation-findings"
+          key={JSON.stringify([revisionId, evidence.id])}
+        >
+          {keyedOccurrences(evidence.findings, (finding) =>
+            JSON.stringify([
+              finding.severity,
+              finding.code,
+              finding.path,
+              finding.message,
+            ]),
+          ).map(({ value: finding, key }) => (
+            <li key={key} className={`finding-${finding.severity}`}>
               <strong>
                 {finding.severity === "error"
                   ? "Blocking error"

@@ -79,18 +79,43 @@ for (const base of ["root", "subpath"] as const) {
         exact: true,
       })
       .fill("Read Bash(git:*)");
-    await page
-      .getByRole("button", { name: "Add Skill metadata", exact: true })
-      .press("Enter");
+    const addMetadata = page.getByRole("button", {
+      name: "Add Skill metadata",
+      exact: true,
+    });
+    await addMetadata.press("Enter");
     await expect(
       page.getByRole("textbox", { name: "Skill metadata 1 key", exact: true }),
     ).toBeFocused();
     await page
       .getByRole("textbox", { name: "Skill metadata 1 key", exact: true })
-      .fill("version");
+      .fill("temporary");
+    await addMetadata.press("Enter");
+    const versionKey = page.getByRole("textbox", {
+      name: "Skill metadata 2 key",
+      exact: true,
+    });
+    await expect(versionKey).toBeFocused();
+    await versionKey.fill("version");
+    await versionKey.evaluate((input) => {
+      input.setAttribute("data-browser-row-identity", "version");
+    });
     await page
-      .getByRole("textbox", { name: "Skill metadata 1 value", exact: true })
+      .getByRole("textbox", { name: "Skill metadata 2 value", exact: true })
       .fill("1.0");
+    await page
+      .getByRole("button", { name: "Remove Skill metadata 1", exact: true })
+      .press("Enter");
+    await expect(addMetadata).toBeFocused();
+    await expect(
+      page.getByRole("textbox", { name: "Skill metadata 1 key", exact: true }),
+    ).toHaveAttribute("data-browser-row-identity", "version");
+    await expect(
+      page.getByRole("textbox", {
+        name: "Skill metadata 1 value",
+        exact: true,
+      }),
+    ).toHaveValue("1.0");
     // Clearing compatibility omits it instead of generating an invalid empty scalar.
     await page
       .getByRole("textbox", {

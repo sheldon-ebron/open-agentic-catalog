@@ -130,9 +130,6 @@ input[type="checkbox"] {
   overflow: auto;
   overflow-anchor: none;
 }
-.field-error {
-  color: var(--vscode-errorForeground);
-}
 .filters {
   display: grid;
   grid-template-columns: repeat(auto-fit, minmax(min(100%, 13rem), 1fr));

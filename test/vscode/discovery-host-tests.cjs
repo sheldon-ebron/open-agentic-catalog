@@ -262,6 +262,21 @@ exports.run = async (api) => {
       "local",
       "An invalid draft must not submit a new search",
     );
+    assert.deepEqual(
+      await web.evaluate(`(() => {
+        const error = document.getElementById('error-origin');
+        const sample = document.createElement('span');
+        sample.style.color = 'var(--vscode-errorForeground)';
+        error.after(sample);
+        try {
+          const style = getComputedStyle(error);
+          return {display: style.display, themed: style.color === getComputedStyle(sample).color};
+        } finally {
+          sample.remove();
+        }
+      })()`),
+      { display: "block", themed: true },
+    );
     await declaredClick("clear-filters");
     await declaredClick("search-submit");
     await web.until(

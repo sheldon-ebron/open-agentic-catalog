@@ -189,9 +189,10 @@ export class SkillStore {
     if (!(await this.prepare(false))) return { items: [], issues: [] };
     const entries = await readdir(join(this.state, "receipts"));
     if (entries.length > 100) return packageFail("installation_limit");
+    entries.sort((left, right) => Number(left > right) - Number(left < right));
     const items: SkillSummary[] = [],
       issues: ReceiptIssue[] = [];
-    for (const entry of entries.sort()) {
+    for (const entry of entries) {
       try {
         if (!entry.endsWith(".json"))
           return packageFail("unsafe_installation_path");

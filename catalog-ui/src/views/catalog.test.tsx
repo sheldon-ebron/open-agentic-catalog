@@ -2658,6 +2658,64 @@ it("explains all partial outcomes, preserves results and gates attributed source
   expect(post.mock.calls.at(-1)?.[1]).not.toHaveProperty("body.cursor");
 });
 
+it("keeps a diagnostic's controls with the same source through a retained-page continuation", async () => {
+  const { props, post } = screenWorkspace();
+  const pending = deferred<ReturnType<typeof reply>>();
+  const first = {
+    status: "failed",
+    sourceId: "00000000-0000-7000-8000-000000000010",
+  };
+  const second = {
+    status: "failed",
+    sourceId: "00000000-0000-7000-8000-000000000011",
+  };
+  const missing = { status: "invalid_response" };
+  const access = {
+    ...props.access,
+    ...testAccess(["source_admin"]),
+    scopeEnforcement: true,
+    scopes: ["sources.read" as const],
+  };
+  post
+    .mockResolvedValueOnce(
+      reply({
+        ...results,
+        nextCursor: "page-2",
+        diagnostics: [first, second, second, missing],
+      }),
+    )
+    .mockReturnValueOnce(pending.promise);
+  const view = render(<Catalog {...props} access={access} />);
+  fireEvent.click(await screen.findByText("Search diagnostics"));
+  const [retired, retained] = screen.getAllByRole("link", {
+    name: "Open source",
+  });
+  click(/Next page/);
+  await waitFor(() => expect(post).toHaveBeenCalledTimes(2));
+  retained!.focus();
+  await act(async () =>
+    pending.resolve(
+      reply({ ...results, diagnostics: [second, missing, second] }),
+    ),
+  );
+  expect(screen.getAllByRole("link", { name: "Open source" })).toHaveLength(2);
+  expect(screen.getAllByRole("link", { name: "Open source" })[0]).toBe(
+    retained,
+  );
+  expect(document.activeElement).toBe(retained);
+  expect(retained).toHaveProperty(
+    "pathname",
+    `/unit/sources/${second.sourceId}`,
+  );
+  expect(retired!.isConnected).toBe(false);
+  expect(screen.getByText("No source ID supplied.")).toBeTruthy();
+  view.rerender(<Catalog {...props} access={{ ...access, scopes: [] }} />);
+  expect(screen.queryByRole("link", { name: "Open source" })).toBeNull();
+  expect(
+    screen.getAllByRole("button", { name: "Copy source ID" }),
+  ).toHaveLength(2);
+});
+
 it("explains live disclosure before submission and excludes live peers without submitting draft text", async () => {
   const { props, post } = screenWorkspace();
   post.mockResolvedValue(reply({ ...results, nextCursor: "page-2" }));

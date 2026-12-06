@@ -896,9 +896,6 @@
     margin: 0;
     overflow-wrap: anywhere;
   }
-  .metadata-grid dd {
-    overflow-wrap: anywhere;
-  }
   .card-heading {
     display: flex;
     align-items: flex-start;
@@ -1459,6 +1456,7 @@
   }
   .metadata-grid dd {
     margin: 0;
+    overflow-wrap: anywhere;
   }
   .metadata-grid .state-badge {
     margin: 0;

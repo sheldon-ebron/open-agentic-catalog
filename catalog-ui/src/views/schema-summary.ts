@@ -4,6 +4,7 @@ import { record, schemaFacts } from "./contract-summary";
 
 const schemaBudget = { depth: 3, nodes: 80, rows: 20 };
 export type SchemaNode = {
+  key: string;
   label: string;
   description: string;
   facts: [string, string][];
@@ -16,11 +17,17 @@ export type SchemaNode = {
 /** Do not expand references or merge composition; omitted structure stays in complete data. */
 export function schemaSummary(document: Document, value: unknown): SchemaNode {
   let remaining = schemaBudget.nodes;
-  const visit = (raw: unknown, label: string, depth: number): SchemaNode => {
+  const visit = (
+    raw: unknown,
+    label: string,
+    key: string,
+    depth: number,
+  ): SchemaNode => {
     remaining--;
     const fields = object(raw);
     const summary = schemaFacts(document, raw);
     const node: SchemaNode = {
+      key,
       label,
       description: text(fields.description),
       facts: [...summary.facts],
@@ -59,7 +66,12 @@ export function schemaSummary(document: Document, value: unknown): SchemaNode {
         ]);
       } else node.unavailable = true;
     }
-    const add = (child: unknown, name: string) => {
+    const add = (
+      child: unknown,
+      name: string,
+      key: string,
+      positional = false,
+    ) => {
       if (
         depth >= schemaBudget.depth ||
         remaining <= 0 ||
@@ -68,7 +80,14 @@ export function schemaSummary(document: Document, value: unknown): SchemaNode {
         node.omitted = true;
         return;
       }
-      node.children.push(visit(child, name, depth + 1));
+      const declaration = visit(child, name, key, depth + 1);
+      // Reusing a position must not transfer its controls to a new declaration.
+      if (positional)
+        declaration.key += JSON.stringify(
+          declaration,
+          (field, value: unknown) => (field === "key" ? undefined : value),
+        );
+      node.children.push(declaration);
     };
     if (fields.properties !== undefined) {
       if (record(fields.properties)) {
@@ -76,6 +95,7 @@ export function schemaSummary(document: Document, value: unknown): SchemaNode {
           add(
             child,
             `Property: ${name}${required ? (required.includes(name) ? " (required)" : " (not listed as required)") : ""}`,
+            JSON.stringify(["properties", name]),
           );
       } else node.unavailable = true;
     }
@@ -84,6 +104,7 @@ export function schemaSummary(document: Document, value: unknown): SchemaNode {
         add(
           fields[key],
           key === "items" ? "Array items" : "Additional properties",
+          key,
         );
     }
     for (const key of ["prefixItems", "allOf", "oneOf", "anyOf"]) {
@@ -101,9 +122,14 @@ export function schemaSummary(document: Document, value: unknown): SchemaNode {
       };
       if (!values.length) node.facts.push([key, "[] (declared empty)"]);
       for (let index = 0; index < values.length; index++)
-        add(values[index], `${key}: ${meaning[key]} (${index + 1})`);
+        add(
+          values[index],
+          `${key}: ${meaning[key]} (${index + 1})`,
+          `${key}/${index}`,
+          true,
+        );
     }
     return node;
   };
-  return visit(value, "Schema", 0);
+  return visit(value, "Schema", "", 0);
 }

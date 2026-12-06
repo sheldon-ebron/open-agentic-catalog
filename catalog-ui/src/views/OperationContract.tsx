@@ -18,6 +18,7 @@ import {
 } from "./contract-summary";
 import { CodeBlock, JSONBlock } from "./CodeBlock";
 import { CopyReference, CopyText } from "./CopyReference";
+import { keyedOccurrences } from "./list-keys";
 
 type Context = { document: Document; onReference: (reference: string) => void };
 
@@ -138,15 +139,16 @@ function Schema({ value, document }: { document: Document; value: unknown }) {
             current records.
           </p>
           {Array.isArray(declaration.examples) ? (
-            declaration.examples
-              .slice(0, summaryLimit)
-              .map((example: unknown, index: number) => (
-                <Example
-                  key={index}
-                  value={example}
-                  label={`schema example ${index + 1}`}
-                />
-              ))
+            keyedOccurrences(
+              declaration.examples.slice(0, summaryLimit) as unknown[],
+              (example) => JSON.stringify(example) ?? "",
+            ).map(({ value, key }, index) => (
+              <Example
+                key={key}
+                value={value}
+                label={`schema example ${index + 1}`}
+              />
+            ))
           ) : (
             <p>Schema example metadata unavailable; inspect complete data.</p>
           )}
@@ -181,6 +183,11 @@ function Required({ value }: { value: unknown }) {
   );
 }
 
+// For identity, order the exact strings by code unit regardless of locale.
+function compareKeyText(left: string, right: string) {
+  return Number(left > right) - Number(left < right);
+}
+
 function Auth({ value, document, onReference }: Context & { value: unknown }) {
   const auth = authentication(document, value);
   const message = {
@@ -206,8 +213,19 @@ function Auth({ value, document, onReference }: Context & { value: unknown }) {
         </p>
       )}
       <ol className="api-auth-alternatives">
-        {auth.alternatives.slice(0, summaryLimit).map((schemes, index) => (
-          <li key={index}>
+        {keyedOccurrences(
+          auth.alternatives.slice(0, summaryLimit),
+          (schemes) => {
+            const requirements = schemes.map(({ name, values }) => {
+              const orderedValues = [...values];
+              orderedValues.sort(compareKeyText);
+              return [name, orderedValues] as const;
+            });
+            requirements.sort(([left], [right]) => compareKeyText(left, right));
+            return JSON.stringify(requirements);
+          },
+        ).map(({ value: schemes, key }) => (
+          <li key={key}>
             {!schemes.length ? (
               <span>No API credential required by this alternative.</span>
             ) : (

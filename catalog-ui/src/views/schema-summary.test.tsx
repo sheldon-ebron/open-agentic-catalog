@@ -57,6 +57,60 @@ it("keeps declared properties, requiredness, annotations, unions, dictionaries a
   expect(screen.getByText("false: rejects every value")).toBeTruthy();
 });
 
+it("uses declaration identity for reordered properties and retires a changed positional reference", () => {
+  const onReference = vi.fn();
+  const target = { $ref: "#/components/schemas/Retained" };
+  const other = { $ref: "#/components/schemas/Other" };
+  const document = {};
+  const view = render(
+    <SchemaSummary
+      document={document}
+      value={{ properties: { first: other, second: target }, oneOf: [other] }}
+      onReference={onReference}
+    />,
+  );
+  const retained = screen.getByRole("button", {
+    name: "Inspect schema reference #/components/schemas/Retained",
+  });
+  const priorPosition = screen.getAllByRole("button", {
+    name: "Inspect schema reference #/components/schemas/Other",
+  })[1]!;
+  retained.focus();
+  view.rerender(
+    <SchemaSummary
+      document={document}
+      value={{
+        required: ["second"],
+        properties: { second: target, first: other },
+        oneOf: [target],
+      }}
+      onReference={onReference}
+    />,
+  );
+  const current = screen.getAllByRole("button", {
+    name: "Inspect schema reference #/components/schemas/Retained",
+  });
+  expect(current).toHaveLength(2);
+  expect(current[0]).toBe(retained);
+  expect(window.document.activeElement).toBe(retained);
+  expect(priorPosition.isConnected).toBe(false);
+  fireEvent.click(current[1]!);
+  expect(onReference).toHaveBeenCalledWith(target.$ref);
+  current[1]!.focus();
+  view.rerender(
+    <SchemaSummary
+      document={document}
+      value={{
+        properties: { second: target },
+        oneOf: [{ ...target, description: "New positional declaration" }],
+      }}
+      onReference={onReference}
+    />,
+  );
+  expect(current[1]!.isConnected).toBe(false);
+  expect(window.document.activeElement).toBe(window.document.body);
+});
+
 it("retains invalid consumed fields and external references without inventing facts", () => {
   const value = {
     description: 42,

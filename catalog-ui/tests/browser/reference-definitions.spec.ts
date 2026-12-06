@@ -43,6 +43,7 @@ for (const base of ["root", "subpath"]) {
       exact: true,
     });
     await expect(detail).toBeFocused();
+    await expect(detail).toHaveCSS("margin-top", "0px");
     const seen: string[] = [];
     const rows = page.locator(".api-definition-groups button");
     for (let index = 0; index < Math.ceil(expected.length / 25); index++) {
@@ -166,6 +167,7 @@ for (const base of ["root", "subpath"]) {
     await page.setViewportSize({ width: 390, height: 844 });
     await doubleText(page);
     await expect(detail).toBeVisible();
+    await expect(detail).toHaveCSS("margin-top", "0px");
     expect(
       await page.evaluate(() => document.documentElement.scrollWidth),
     ).toBeLessThanOrEqual(390);

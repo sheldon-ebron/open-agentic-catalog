@@ -28,7 +28,11 @@ function Node({
       )}
       {node.reference &&
         (node.reference.startsWith("#/") ? (
-          <button type="button" onClick={() => onReference(node.reference)}>
+          <button
+            key={node.reference}
+            type="button"
+            onClick={() => onReference(node.reference)}
+          >
             Inspect schema reference {node.reference}
           </button>
         ) : (
@@ -49,8 +53,8 @@ function Node({
           decoded data.
         </p>
       )}
-      {node.children.map((child, index) => (
-        <Node key={index} node={child} onReference={onReference} />
+      {node.children.map((child) => (
+        <Node key={child.key} node={child} onReference={onReference} />
       ))}
       {node.omitted && (
         <p className="notice">

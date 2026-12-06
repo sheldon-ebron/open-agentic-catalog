@@ -1262,7 +1262,7 @@ func (m *Manager) Connect(ctx context.Context, input ConnectInput) (Source, erro
 // GetInspection returns one unexpired or historical inspection to an authorized source administrator.
 func (m *Manager) GetInspection(ctx context.Context, inspectionID string) (Inspection, error) {
 	ctx = identity.WithPermissionContext(ctx)
-	actor, err := permissionActor(ctx, "source.read")
+	actor, err := permissionActor(ctx, identity.PermissionSourceRead)
 	if err != nil {
 		return Inspection{}, err
 	}
@@ -1288,7 +1288,7 @@ func (m *Manager) GetInspection(ctx context.Context, inspectionID string) (Inspe
 // GetSnapshot returns immutable evidence for one federation run.
 func (m *Manager) GetSnapshot(ctx context.Context, snapshotID string) (Snapshot, error) {
 	ctx = identity.WithPermissionContext(ctx)
-	actor, err := permissionActor(ctx, "source.read")
+	actor, err := permissionActor(ctx, identity.PermissionSourceRead)
 	if err != nil {
 		return Snapshot{}, err
 	}
@@ -1299,7 +1299,7 @@ func (m *Manager) GetSnapshot(ctx context.Context, snapshotID string) (Snapshot,
 // tenant source list.
 func (m *Manager) ListSourcePage(ctx context.Context, request SourceListRequest) ([]Source, error) {
 	ctx = identity.WithPermissionContext(ctx)
-	actor, err := permissionActor(ctx, "source.read")
+	actor, err := permissionActor(ctx, identity.PermissionSourceRead)
 	if err != nil {
 		return nil, err
 	}
@@ -1368,7 +1368,7 @@ func sourceEligibleForDiscovery(source Source, host string, audience DiscoveryAu
 // the actor's tenant.
 func (m *Manager) GetSource(ctx context.Context, sourceID string) (Source, error) {
 	ctx = identity.WithPermissionContext(ctx)
-	actor, err := permissionActor(ctx, "source.read")
+	actor, err := permissionActor(ctx, identity.PermissionSourceRead)
 	if err != nil {
 		return Source{}, err
 	}
@@ -1745,7 +1745,7 @@ func (m *Manager) retainSourceTest(ctx context.Context, actor identity.Actor, so
 // bounded tenant source sample.
 func (m *Manager) ListSnapshots(ctx context.Context, sourceID string, limit int) ([]Snapshot, error) {
 	ctx = identity.WithPermissionContext(ctx)
-	actor, err := permissionActor(ctx, "source.read")
+	actor, err := permissionActor(ctx, identity.PermissionSourceRead)
 	if err != nil {
 		return nil, err
 	}
@@ -1762,7 +1762,7 @@ func (m *Manager) ListSnapshots(ctx context.Context, sourceID string, limit int)
 // row for pagination.
 func (m *Manager) ListSnapshotPage(ctx context.Context, request SnapshotListRequest) ([]Snapshot, error) {
 	ctx = identity.WithPermissionContext(ctx)
-	actor, err := permissionActor(ctx, "source.read")
+	actor, err := permissionActor(ctx, identity.PermissionSourceRead)
 	if err != nil {
 		return nil, err
 	}
@@ -1779,7 +1779,7 @@ func (m *Manager) ListSnapshotPage(ctx context.Context, request SnapshotListRequ
 // GetObservation returns an observation within the source administrator's tenant.
 func (m *Manager) GetObservation(ctx context.Context, observationID string) (Observation, error) {
 	ctx = identity.WithPermissionContext(ctx)
-	actor, err := permissionActor(ctx, "source.read")
+	actor, err := permissionActor(ctx, identity.PermissionSourceRead)
 	if err != nil {
 		return Observation{}, err
 	}
@@ -2696,7 +2696,7 @@ func safeSyncFailureMessage(err error) string {
 // tenant observation page.
 func (m *Manager) ObservationPage(ctx context.Context, request ObservationListRequest) ([]Observation, error) {
 	ctx = identity.WithPermissionContext(ctx)
-	actor, err := permissionActor(ctx, "source.read")
+	actor, err := permissionActor(ctx, identity.PermissionSourceRead)
 	if err != nil {
 		return nil, err
 	}
@@ -2716,7 +2716,7 @@ func (m *Manager) ObservationPage(ctx context.Context, request ObservationListRe
 // its total retained count.
 func (m *Manager) ObservationOccurrences(ctx context.Context, observationID string, limit int) ([]ObservationOccurrence, int, error) {
 	ctx = identity.WithPermissionContext(ctx)
-	actor, err := permissionActor(ctx, "source.read")
+	actor, err := permissionActor(ctx, identity.PermissionSourceRead)
 	if err != nil {
 		return nil, 0, err
 	}
@@ -2733,7 +2733,7 @@ func (m *Manager) ObservationOccurrences(ctx context.Context, observationID stri
 // retained observation provenance.
 func (m *Manager) ObservationOccurrencePage(ctx context.Context, request OccurrenceListRequest) ([]ObservationOccurrence, error) {
 	ctx = identity.WithPermissionContext(ctx)
-	actor, err := permissionActor(ctx, "source.read")
+	actor, err := permissionActor(ctx, identity.PermissionSourceRead)
 	if err != nil {
 		return nil, err
 	}
@@ -2753,7 +2753,7 @@ func (m *Manager) ObservationOccurrencePage(ctx context.Context, request Occurre
 // presence while retaining source conflict diagnostics.
 func (m *Manager) ObservationGroup(ctx context.Context, identifier, version string, versionPresent bool) (ObservationGroup, error) {
 	ctx = identity.WithPermissionContext(ctx)
-	actor, err := permissionActor(ctx, "source.read")
+	actor, err := permissionActor(ctx, identity.PermissionSourceRead)
 	if err != nil {
 		return ObservationGroup{}, err
 	}
@@ -3191,7 +3191,7 @@ func (m *Manager) LiveSearch(ctx context.Context, request LiveSearchRequest) (Li
 		return LiveSearchResponse{}, catalog.PermissionError("discovery host binding is required", err)
 	}
 	if request.Administrative {
-		if _, err := permissionActor(ctx, "source.read"); err != nil {
+		if _, err := permissionActor(ctx, identity.PermissionSourceRead); err != nil {
 			return LiveSearchResponse{}, err
 		}
 		reason, reasonErr := audit.NormalizeReason(audit.ActionFederationLiveSearchDiagnostic, request.Reason)

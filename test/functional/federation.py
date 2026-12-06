@@ -155,9 +155,12 @@ def set_fixture(fixture, mode, delay_millis=0):
 def source_problems(api, source):
     overview, _ = api.request("GET", "/api/v1/overview/sources")
     assert overview["tenantId"] == source["tenantId"], "source overview returned another tenant"
-    # With at most five Sources, a missing row cannot have been displaced by the problem-list limit.
-    assert not overview["total"]["limited"] and 1 <= overview["total"]["value"] <= 5, "source fixture exceeded the overview bound"
-    return [problem for problem in overview["problems"] if problem["sourceId"] == source["id"]]
+    total = overview["total"]
+    problems = overview["problems"]
+    assert not total["limited"] and total["value"] >= 1, "source fixture exceeded the overview count bound"
+    # A full problem list can omit the target when the tenant has more than five Sources.
+    assert len(problems) < 5 or total["value"] <= 5, "source problem list may be truncated"
+    return [problem for problem in problems if problem["sourceId"] == source["id"]]
 
 
 def sync_summary(value, revision_field):

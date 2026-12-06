@@ -167,9 +167,14 @@ test("imported-resource card links remain independent pointer and keyboard targe
   await page
     .getByRole("button", { name: "Imported link fixture", exact: true })
     .click();
-  await expect(
-    page.getByRole("dialog", { name: "Imported link fixture", exact: true }),
-  ).toBeVisible();
+  const preview = page.getByRole("dialog", {
+    name: "Imported link fixture",
+    exact: true,
+  });
+  const value = preview.locator(".metadata-grid dd").first();
+  await expect(preview).toBeVisible();
+  await expect(value).toHaveCSS("overflow-wrap", "anywhere");
+  await expect(value).toHaveCSS("margin-top", "0px");
 });
 
 test("compact Catalog filters preserve one draft across desktop and mobile layouts", async ({

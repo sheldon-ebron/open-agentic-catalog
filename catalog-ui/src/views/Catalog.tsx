@@ -8,6 +8,7 @@ import "./catalog-results.css";
 import { catalogOrders, type CatalogOrder } from "./catalog-order";
 import { SaveSearch, SaveResource, SavePersonal } from "./Personal";
 import { recordForRequest } from "./record-context";
+import { keyedOccurrences } from "./list-keys";
 import { RecordNavigation, localRecordSections } from "./RecordNavigation";
 import { LiveRefreshNotice } from "./LiveRefreshNotice";
 import { useNamespaceAccessState } from "./namespace-access";
@@ -1410,8 +1411,10 @@ function CatalogWorkspace({
             <details className="notice">
               <summary>Search diagnostics</summary>
               <ul>
-                {data.diagnostics.map((item, index) => (
-                  <li key={index}>
+                {keyedOccurrences(data.diagnostics, (item) =>
+                  JSON.stringify([item.sourceId, item.status, item.message]),
+                ).map(({ value: item, key }) => (
+                  <li key={key}>
                     <p>
                       {searchDiagnostics[item.status]}{" "}
                       <code>{item.status}</code>

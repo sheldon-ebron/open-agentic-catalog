@@ -1020,7 +1020,7 @@ function Reference({
               )}
               <ContractValue
                 document={document}
-                schema={selected.startsWith("#/components/schemas/")}
+                reference={selected}
                 value={referenceValue(document, selected)}
                 onReference={(reference) => showDefinition(reference)}
               />
@@ -1098,12 +1098,12 @@ function documentElement(id: string) {
 /** Render contract values as data with navigable local references, without executing requests. */
 function ContractValue({
   document,
-  schema,
+  reference,
   value,
   onReference,
 }: {
   document: Document;
-  schema: boolean;
+  reference: string;
   value: unknown;
   onReference: (ref: string) => void;
 }) {
@@ -1111,8 +1111,9 @@ function ContractValue({
     return <p>Definition unavailable in this contract.</p>;
   return (
     <>
-      {schema && (
+      {reference.startsWith("#/components/schemas/") && (
         <SchemaSummary
+          key={reference}
           document={document}
           value={value}
           onReference={onReference}

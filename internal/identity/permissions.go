@@ -8,6 +8,13 @@ import (
 )
 
 type Permission string
+
+const (
+	PermissionSourceRead          Permission = "source.read"
+	PermissionResourceReadHistory Permission = "resource.read_history"
+	PermissionResourceReadContent Permission = "resource.read_content"
+)
+
 type PermissionDescriptor struct {
 	Key             Permission   `json:"key"`
 	NamespaceScoped bool         `json:"namespaceScoped"`
@@ -39,15 +46,15 @@ var permissionRegistry = []PermissionDescriptor{
 	{Key: "ratings.moderate", Delegable: true, Requires: []Permission{}},
 	{Key: "ratings.sharing.manage", Delegable: true, Requires: []Permission{}},
 	{Key: "resource.read", NamespaceScoped: true, Delegable: true, Requires: []Permission{}},
-	{Key: "resource.read_history", NamespaceScoped: true, Delegable: true, Requires: []Permission{}},
-	{Key: "resource.read_content", NamespaceScoped: true, Delegable: true, Requires: []Permission{}},
+	{Key: PermissionResourceReadHistory, NamespaceScoped: true, Delegable: true, Requires: []Permission{}},
+	{Key: PermissionResourceReadContent, NamespaceScoped: true, Delegable: true, Requires: []Permission{}},
 	{Key: "resource.create", NamespaceScoped: true, Delegable: true, Requires: []Permission{"namespace.read"}},
-	{Key: "resource.edit", NamespaceScoped: true, Delegable: true, Requires: []Permission{"resource.read", "resource.read_history", "resource.read_content"}},
+	{Key: "resource.edit", NamespaceScoped: true, Delegable: true, Requires: []Permission{"resource.read", PermissionResourceReadHistory, PermissionResourceReadContent}},
 	{Key: "resource.delete_draft", NamespaceScoped: true, Delegable: true, Requires: []Permission{"resource.read"}},
-	{Key: "resource.validate", NamespaceScoped: true, Delegable: true, Requires: []Permission{"resource.read_content"}},
-	{Key: "review.submit", NamespaceScoped: true, Delegable: true, Requires: []Permission{"resource.read_history", "resource.read_content"}},
-	{Key: "review.decide", NamespaceScoped: true, Delegable: true, Requires: []Permission{"resource.read_history", "resource.read_content"}},
-	{Key: "release.publish", NamespaceScoped: true, Delegable: true, Requires: []Permission{"resource.read_history", "resource.read_content"}},
+	{Key: "resource.validate", NamespaceScoped: true, Delegable: true, Requires: []Permission{PermissionResourceReadContent}},
+	{Key: "review.submit", NamespaceScoped: true, Delegable: true, Requires: []Permission{PermissionResourceReadHistory, PermissionResourceReadContent}},
+	{Key: "review.decide", NamespaceScoped: true, Delegable: true, Requires: []Permission{PermissionResourceReadHistory, PermissionResourceReadContent}},
+	{Key: "release.publish", NamespaceScoped: true, Delegable: true, Requires: []Permission{PermissionResourceReadHistory, PermissionResourceReadContent}},
 	{Key: "release.transition", NamespaceScoped: true, Delegable: true, Requires: []Permission{"resource.read"}},
 	{Key: "namespace.read", NamespaceScoped: true, Delegable: true, Requires: []Permission{}},
 	{Key: "namespace.manage", NamespaceScoped: true, Delegable: true, Requires: []Permission{"namespace.read"}},
@@ -57,11 +64,11 @@ var permissionRegistry = []PermissionDescriptor{
 	{Key: "publisher.manage", NamespaceScoped: false, Delegable: true, Requires: []Permission{"publisher.read"}},
 	{Key: "publisher.approve_domain", NamespaceScoped: false, Delegable: true, Requires: []Permission{"publisher.read"}},
 	{Key: "federation.discover", NamespaceScoped: false, Delegable: true, Requires: []Permission{}},
-	{Key: "source.read", NamespaceScoped: false, Delegable: true, Requires: []Permission{}},
-	{Key: "source.inspect", NamespaceScoped: false, Delegable: true, Requires: []Permission{"source.read"}},
-	{Key: "source.manage", NamespaceScoped: false, Delegable: true, Requires: []Permission{"source.read", "source.inspect"}},
-	{Key: "source.sync", NamespaceScoped: false, Delegable: true, Requires: []Permission{"source.read"}},
-	{Key: "source.read_evidence", NamespaceScoped: false, Delegable: true, Requires: []Permission{"source.read"}},
+	{Key: PermissionSourceRead, NamespaceScoped: false, Delegable: true, Requires: []Permission{}},
+	{Key: "source.inspect", NamespaceScoped: false, Delegable: true, Requires: []Permission{PermissionSourceRead}},
+	{Key: "source.manage", NamespaceScoped: false, Delegable: true, Requires: []Permission{PermissionSourceRead, "source.inspect"}},
+	{Key: "source.sync", NamespaceScoped: false, Delegable: true, Requires: []Permission{PermissionSourceRead}},
+	{Key: "source.read_evidence", NamespaceScoped: false, Delegable: true, Requires: []Permission{PermissionSourceRead}},
 	{Key: "publication.read", NamespaceScoped: false, Delegable: true, Requires: []Permission{}},
 	{Key: "publication.generate", NamespaceScoped: false, Delegable: true, Requires: []Permission{"publication.read"}},
 	{Key: "publication.activate", NamespaceScoped: false, Delegable: true, Requires: []Permission{"publication.read"}},
@@ -84,19 +91,19 @@ var permissionRegistry = []PermissionDescriptor{
 	{Key: "access.manage", NamespaceScoped: false, Delegable: false, Requires: []Permission{}},
 }
 var builtinPermissions = map[string][]Permission{
-	"reader":            {"collection.read", "ratings.own", "resource.read", "resource.read_history", "resource.read_content", "namespace.read"},
-	"contributor":       {"collection.read", "collection.manage", "ratings.own", "resource.read", "resource.read_history", "resource.read_content", "namespace.read", "resource.create", "resource.edit", "resource.delete_draft", "resource.validate", "review.submit"},
-	"reviewer":          {"collection.read", "ratings.own", "resource.read", "resource.read_history", "resource.read_content", "namespace.read", "review.decide"},
-	"publisher":         {"collection.read", "ratings.own", "resource.read", "resource.read_history", "resource.read_content", "namespace.read", "release.publish", "release.transition"},
+	"reader":            {"collection.read", "ratings.own", "resource.read", PermissionResourceReadHistory, PermissionResourceReadContent, "namespace.read"},
+	"contributor":       {"collection.read", "collection.manage", "ratings.own", "resource.read", PermissionResourceReadHistory, PermissionResourceReadContent, "namespace.read", "resource.create", "resource.edit", "resource.delete_draft", "resource.validate", "review.submit"},
+	"reviewer":          {"collection.read", "ratings.own", "resource.read", PermissionResourceReadHistory, PermissionResourceReadContent, "namespace.read", "review.decide"},
+	"publisher":         {"collection.read", "ratings.own", "resource.read", PermissionResourceReadHistory, PermissionResourceReadContent, "namespace.read", "release.publish", "release.transition"},
 	"discovery_reader":  {"library.own", "ratings.own", "federation.discover", "discovery.read", "publisher.read", "job.read"},
 	"publisher_creator": {"publisher.read", "publisher.create"},
 	"publication_admin": {"publication.read", "publication.generate", "publication.activate", "publication.rollback", "publication.unpublish", "job.read", "job.cancel", "job.retry"},
-	"source_admin":      {"source.read", "source.inspect", "source.manage", "source.sync", "source.read_evidence", "federation.discover", "job.read", "job.cancel", "job.retry"},
+	"source_admin":      {PermissionSourceRead, "source.inspect", "source.manage", "source.sync", "source.read_evidence", "federation.discover", "job.read", "job.cancel", "job.retry"},
 	"security_reviewer": {"audit.read", "audit.export"},
 	"webhook_admin":     {"webhook.read", "webhook.manage", "webhook.test", "webhook.rotate", "webhook.read_evidence"},
 	"library_member":    {"library.own"},
 	"feedback_member":   {"feedback.own"},
-	"tenant_admin":      {"collection.read", "collection.manage", "library.own", "settings.read", "settings.manage", "ratings.moderate", "ratings.sharing.manage", "ratings.own", "resource.read", "resource.read_history", "resource.read_content", "resource.create", "resource.edit", "resource.delete_draft", "resource.validate", "review.submit", "review.decide", "release.publish", "release.transition", "namespace.read", "namespace.manage", "namespace.create", "publisher.read", "publisher.create", "publisher.manage", "publisher.approve_domain", "federation.discover", "source.read", "source.inspect", "source.manage", "source.sync", "source.read_evidence", "publication.read", "publication.generate", "publication.activate", "publication.rollback", "publication.unpublish", "discovery.read", "job.read", "job.cancel", "job.retry", "audit.read", "audit.export", "webhook.read", "webhook.manage", "webhook.test", "webhook.rotate", "webhook.read_evidence", "feedback.own", "feedback.moderate", "operations.reindex", "access.manage"},
+	"tenant_admin":      {"collection.read", "collection.manage", "library.own", "settings.read", "settings.manage", "ratings.moderate", "ratings.sharing.manage", "ratings.own", "resource.read", PermissionResourceReadHistory, PermissionResourceReadContent, "resource.create", "resource.edit", "resource.delete_draft", "resource.validate", "review.submit", "review.decide", "release.publish", "release.transition", "namespace.read", "namespace.manage", "namespace.create", "publisher.read", "publisher.create", "publisher.manage", "publisher.approve_domain", "federation.discover", PermissionSourceRead, "source.inspect", "source.manage", "source.sync", "source.read_evidence", "publication.read", "publication.generate", "publication.activate", "publication.rollback", "publication.unpublish", "discovery.read", "job.read", "job.cancel", "job.retry", "audit.read", "audit.export", "webhook.read", "webhook.manage", "webhook.test", "webhook.rotate", "webhook.read_evidence", "feedback.own", "feedback.moderate", "operations.reindex", "access.manage"},
 	"service_client":    {},
 }
 

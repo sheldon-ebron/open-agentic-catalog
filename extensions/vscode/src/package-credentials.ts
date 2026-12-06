@@ -70,8 +70,8 @@ export class PackageCredentials {
   private readonly indexKey = "openAgenticCatalog.package";
   private busy = false;
   constructor(
-    private secrets: Secrets,
-    private access: CredentialAccess,
+    private readonly secrets: Secrets,
+    private readonly access: CredentialAccess,
   ) {}
   private generation(keys: string[]): string | undefined {
     return keys.length ? JSON.stringify([...keys].sort()) : undefined;

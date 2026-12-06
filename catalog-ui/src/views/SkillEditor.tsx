@@ -2,6 +2,7 @@ import { controlIcons } from "../shell/Icon";
 import { useEffect, useRef, useState } from "react";
 import { Field } from "./workspace";
 import type { RepresentationDraft } from "./representations";
+import { useEditorRowKeys } from "./editor-row-keys";
 import {
   readSkillDocument,
   skillFieldError,
@@ -87,6 +88,7 @@ export default function SkillEditor({
   const { document, reason } = readSkillDocument(value.content);
   const [failure, setFailure] = useState<{ message: string; origin: number }>();
   const focus = useRef<string | undefined>(undefined);
+  const metadataRows = useEditorRowKeys(`${value.editorID}:${origin}`);
   useEffect(() => {
     if (focus.current) {
       globalThis.document.getElementById(focus.current)?.focus();
@@ -94,9 +96,10 @@ export default function SkillEditor({
     }
   }, [value.content]);
   const prefix = `${value.editorID}-skill`;
-  const change = (next: SkillDocument) => {
+  const change = (next: SkillDocument, onEncoded?: () => void) => {
     try {
       const content = writeSkillDocument(next);
+      onEncoded?.();
       setFailure(undefined);
       onChange({ ...value, content });
     } catch (cause) {
@@ -197,7 +200,7 @@ export default function SkillEditor({
               your consumer needs one.
             </p>
             {(document.metadata ?? []).map(([key, text], index) => (
-              <div key={index} className="workspace-fields">
+              <div key={metadataRows.key(index)} className="workspace-fields">
                 <SkillField
                   id={`${prefix}-metadata-${index}-key`}
                   label={`Skill metadata ${index + 1} key`}
@@ -229,13 +232,15 @@ export default function SkillEditor({
                 <button
                   type="button"
                   onClick={() => {
-                    focus.current = `${prefix}-metadata-add`;
                     const next = { ...document };
                     next.metadata = document.metadata!.filter(
                       (_, at) => at !== index,
                     );
                     if (!next.metadata.length) delete next.metadata;
-                    change(next);
+                    change(next, () => {
+                      metadataRows.remove(index);
+                      focus.current = `${prefix}-metadata-add`;
+                    });
                   }}
                 >
                   {controlIcons.remove} Remove Skill metadata {index + 1}
@@ -246,11 +251,15 @@ export default function SkillEditor({
               id={`${prefix}-metadata-add`}
               type="button"
               onClick={() => {
-                focus.current = `${prefix}-metadata-${document.metadata?.length ?? 0}-key`;
-                change({
-                  ...document,
-                  metadata: [...(document.metadata ?? []), ["", ""]],
-                });
+                change(
+                  {
+                    ...document,
+                    metadata: [...(document.metadata ?? []), ["", ""]],
+                  },
+                  () => {
+                    focus.current = `${prefix}-metadata-${document.metadata?.length ?? 0}-key`;
+                  },
+                );
               }}
             >
               {controlIcons.add} Add Skill metadata

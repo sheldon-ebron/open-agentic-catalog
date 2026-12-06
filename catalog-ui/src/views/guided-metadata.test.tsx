@@ -126,6 +126,59 @@ it("edits one literal value per row, bounds additions and removes explicitly wit
   change("Tag 1", "new,value");
   expect(observe).toHaveBeenLastCalledWith(["new,value"]);
 });
+
+it("keeps duplicate and empty rows distinct through edits and retires them on replacement or clear", () => {
+  function Rows() {
+    const [json, setJSON] = useState('["same","","same"]');
+    return (
+      <>
+        <button type="button" onClick={() => setJSON('["new","same"]')}>
+          Replace tags
+        </button>
+        <ValueList
+          id="tags"
+          label="Tags"
+          itemLabel="Tag"
+          value={JSON.parse(json) as string[]}
+          maximum={4}
+          length={80}
+          clearable
+          onChange={(next) => {
+            // A controlled parent can decline an edit.
+            if (!next.includes("refused")) setJSON(JSON.stringify(next));
+          }}
+        />
+      </>
+    );
+  }
+  render(<Rows />);
+  const first = screen.getByLabelText("Tag 1");
+  const blank = screen.getByLabelText("Tag 2");
+  const last = screen.getByLabelText("Tag 3");
+  change("Tag 3", "refused");
+  expect(last).toHaveProperty("value", "same");
+  click("Remove tag 1");
+  expect(document.activeElement).toBe(blank);
+  expect(screen.getByLabelText("Tag 1")).toBe(blank);
+  expect(screen.getByLabelText("Tag 2")).toBe(last);
+  expect(first.isConnected).toBe(false);
+  change("Tag 1", "typed");
+  expect(screen.getByLabelText("Tag 1")).toBe(blank);
+  click("Replace tags");
+  expect(blank.isConnected).toBe(false);
+  expect(last.isConnected).toBe(false);
+  const replacement = screen.getByLabelText("Tag 1");
+  expect(replacement).toHaveProperty("value", "new");
+  click("Clear tags");
+  expect(document.activeElement).toBe(
+    screen.getByRole("button", { name: "Add tag" }),
+  );
+  click("Add tag");
+  expect(document.activeElement).toBe(screen.getByLabelText("Tag 1"));
+  expect(screen.getByLabelText("Tag 1")).toHaveProperty("value", "");
+  expect(replacement.isConnected).toBe(false);
+});
+
 it("guided adoption and advanced JSON edit one value and preserve omissions versus explicit empty categories", () => {
   const observe = vi.fn();
   function Editor() {
