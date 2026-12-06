@@ -325,7 +325,7 @@ class Peers:
             publish.update(priorDisposition="superseded", priorReason="Owned peer listing update")
         item["release"] = mutate(self.publisher_client, path + ":publish", publish, 201, listing_etag)[0]["release"]
 
-    def connect(self, host=PUBLIC_A, credential=None):
+    def connect(self, host, credential=None):
         access = {"url": "https://" + host + ":8443/.well-known/ard.json", "networkProfile": "peer-catalog"}
         if credential:
             access["credentialBinding"] = credential
@@ -522,7 +522,7 @@ class Peers:
 
         self.phase("index")
         self.compose("stop", "--timeout", "10", "peer-archives")
-        source = self.connect()
+        source = self.connect(PUBLIC_A)
         indexed = self.synchronize(source)
         self.check_index(indexed, initial, ids, source)
         self.check_indexed_overview(indexed)
