@@ -4,7 +4,16 @@ Use the free, self-hosted SonarQube Community Build dashboard to review analyzer
 
 ## Start and scan
 
-Prerequisites: Linux AMD64, a local Unix-socket Docker engine with Compose, Python 3, Git and the locked UI dependencies installed through `make ui-install`. Allow at least 12 GiB of available container memory plus host headroom: the server is capped at 4 GiB and the scanner at 8 GiB with a 6 GiB Java heap. Other running environments need additional resources.
+Run on Linux AMD64 with a local Unix-socket Docker engine with Compose, Python 3 and Git. Allow at least 12 GiB of available container memory plus host headroom. The server is capped at 4 GiB and the scanner at 8 GiB with a 6 GiB Java heap. Other running environments need additional resources.
+
+Prepare the locked TypeScript dependencies with these commands from the repository root. The extension installer uses the locally packaged SDK archive.
+
+```sh
+make ui-install
+make sdk-tools-install SDK_LANGUAGE=typescript
+make sdk-package SDK_LANGUAGE=typescript
+make -C extensions/vscode tools-install
+```
 
 The image pins in [images.json](images.json) qualify Community Build 26.9.0.129388 and scanner CLI 8.3.1.16491; ARM emulation is not qualified.
 
@@ -34,7 +43,7 @@ The runner accepts the existing atomic Go profiles, deduplicates repeated blocks
 
 ### Native tooling reports
 
-Install the locked shared Python tools with `make dev-tools-install`. Measure the existing selections separately:
+Install the locked shared Python tools with `make dev-tools-install`. Stage new files before generating reports you intend to import. Measure the existing selections separately:
 
 ```sh
 make coverage-tooling-python
@@ -53,23 +62,55 @@ make sonarqube-scan SONAR_GO_COVERAGE=coverage/unit.out SONAR_JS_COVERAGE=output
 
 Receipts bind successful execution, native report hashes and the complete declared source/test inventory. Import rejects stale, incomplete, changed, outside-source or contradictory inputs. These local receipts detect mismatches; they are not signed attestations. Unobserved Node modules remain explicitly unobserved, with no fabricated counters.
 
-Select one Python receipt per scan. Native Node profiles must have disjoint observed source files: `ui-unit` and `compose` can cover the same modules with different native branch identities. Import them in separate scans. The common source manifests may overlap. Documentation units can accompany a UI or Compose report when their observed files are disjoint. The importer also rejects overlap with a caller-selected JavaScript report. It does not invent a cross-profile branch union.
+Select one Python receipt per profile. Python coverage profiles can accompany one another when they measure different source roots. Native Node profiles must have disjoint observed source files: `ui-unit` and `compose` can cover the same modules with different native branch identities. Import them in separate scans. The common source manifests may overlap. Documentation units can accompany a UI or Compose report when their observed files are disjoint. The importer also rejects overlap with a caller-selected JavaScript report.
+
+For VS Code core coverage, run `make -C extensions/vscode coverage-source` after preparing the locked extension build inputs. Add `output/vscode/source-coverage/manifest.json` to `SONAR_TOOLING_REPORTS` alongside the usual Go and UI inputs. The receipt binds the TypeScript and test sources, compiler settings, and locked build inputs to line and branch observations at original TypeScript locations. The separate extension unit and functional coverage gates keep their compiled reports and floors. See the [extension coverage guide](../vscode/README.md#typescript-coverage-for-sonarqube) for the measured scope.
+
+With the editor test tools installed, `make -C extensions/vscode coverage-source-functional` produces `output/vscode/source-unit-functional-coverage/manifest.json`. Use it in place of the unit-only receipt. For handwritten Rust coverage, select a current LLVM LCOV file through `SONAR_RUST_COVERAGE`. Paths in that report must resolve to Rust files in the snapshot.
+
+`make coverage-vscode-installed` measures native adapters and webviews during the existing packaged desktop journeys. Select `output/vscode/installed-coverage/manifest.json` alongside a core VS Code receipt. Its measured files are disjoint from core coverage. See the [extension coverage guide](../vscode/README.md#typescript-coverage-for-sonarqube) for setup and scope.
 
 Omitting all coverage variables imports no coverage. Sonar's line/condition denominator includes analyzable source without imported coverage, including tooling; it differs from Go weighted statement coverage and the frontend's own report. Use the existing coverage reports for regression floors and like-for-like comparisons.
 
 ## Scope and results
 
-Each scan applies [quality-profiles.json](quality-profiles.json) to project-specific `Open Agentic Catalog` profiles for Go, Python, JavaScript and TypeScript. These inherit `Sonar way` and override only cognitive complexity (`S3776`, maximum 40) and function parameter count (`S107`, maximum 15). Both rules remain enabled.
+Each scan applies [quality-profiles.json](quality-profiles.json) to project-specific `Open Agentic Catalog` profiles for Go, Python, JavaScript, TypeScript, Rust and Docker. These profiles inherit `Sonar way` with the following overrides.
 
-Security, reliability, other maintainability rules, severities, exclusions, the quality gate and server-wide default profiles are unchanged. Sonar's rule parameter names differ by language, so retain their exact spelling in the policy. Change the checked-in values rather than those eight parameters in the dashboard: the next scan restores the repository policy and verifies the values before analysis.
+| Rule | Override |
+| --- | --- |
+| Cognitive complexity (`S3776`) | Maximum 300 and Low maintainability severity in Go, Python, JavaScript, TypeScript and Rust. |
+| Duplicate string literals (`S1192`) | Report at 10 occurrences in Go and 20 in Python, with Medium severity in both languages. |
+| Regular expression complexity (`S5843`) | Maximum 30 and Medium severity in JavaScript, TypeScript and Python. |
+| Array membership checks (`S7776`) | Low severity in JavaScript and TypeScript. |
+| Nested functions (`S2004`) | Maximum 10 levels and Medium severity in JavaScript and TypeScript. |
+| Function parameter count (`S107`) | Maximum 15 in Go, Python, JavaScript and TypeScript. |
+| Nested conditional expressions (`S3358`) | Low severity in Python, JavaScript and TypeScript. The scanner omits this rule for `catalog-ui/src/**/*.tsx`. |
+| Nested template literals (`S4624`) | Low severity in JavaScript and TypeScript. |
+| Default parameter position (`S1788`) and inline array mutation (`S4043`) | Low severity in JavaScript. |
+| Assertion argument order (`S3415`) | Low severity in Python. |
+| Multiple calls in exception tests (`S5778`) | Info severity in Python. |
+| Repeated spaces in regular expressions (`S6326`) | Low severity in Python. |
+| Testing Library calls wrapped in `act()` (`S8980`) | Disabled in TypeScript so tests can coordinate async updates explicitly. |
+| Read-only React prop annotations (`S6759`) | Info severity in TypeScript. |
+| Native HTML preference over ARIA roles (`S6819`) | Low severity in TypeScript. |
+| Empty functions and methods (`S1186`) | Medium severity in JavaScript and Python. |
+| Re-raising process-exit exceptions (`S5754`) | Medium severity in Python. |
+| Regex shorthand (`S6353`) | Disabled in Python, JavaScript and TypeScript so validation patterns can use explicit character ranges. Python shorthand can broaden ASCII patterns to Unicode. |
+| Collection literal style (`S7498`) | Disabled in Python. Collection syntax is a style choice. |
+| Long `RUN` lines (`S7020`) | Maximum 240 characters and Low severity in Docker. |
+| Image references with both a tag and a digest (`S8431`) | Disabled in Docker. The tag identifies the intended version for review and the digest pins the image. |
+
+A fresh checkout applies the same overrides on its first `make sonarqube-scan`. The scanner verifies the parameters, maintainability severity and rule deactivations before analysis. Keep the analyzer's exact parameter names in `parameters`. Use `maintainabilitySeverity` for severity overrides and `enabled: false` to deactivate a rule. To restore a rule on a retained server, remove its override from the file and restore the inherited setting in the Catalog quality profile.
 
 Reports include the selected profile keys and overrides. No separate setup target is needed.
 
-The runner copies current tracked and nonignored untracked source into a per-run snapshot and records its digest, file count and Git commit. The commit alone does not identify uncommitted contents. It includes maintained Go, TypeScript/JavaScript, Python, CSS, shell, JSON/YAML and module inputs in the application, test, deployment and documentation roots.
+The runner selects first-party paths from the Git index and copies their current working-tree bytes into a per-run snapshot. Stage a new source file to include it. The scan records the source digest, file count and Git commit. Scope includes the application, UI, handwritten SDKs, VS Code extension, tests and their owned fixtures, scripts, examples, documentation tooling, migrations, deployment inputs, and GitHub workflows. Root inputs include the canonical Containerfile, Compose files, public environment template and tooling configuration.
 
-Sonar decides which languages/files its installed analyzers support. The snapshot excludes hidden paths, `.env`, `.git`, ignored outputs, dependencies, vendored standards and generated Go-client code. Generated A2A bindings and UI API declarations are excluded from issue analysis; the latter and read-only locked `catalog-ui/node_modules` remain available for TypeScript resolution.
+Sonar applies its installed language analyzers and text checks to supported files. Text and secret checks use a Git index built inside the snapshot from the selected files. The snapshot omits private environment files, checkout metadata and history, temporary output, downloaded test dependencies, tracked upstream copies, generated Go, Python and Rust bindings, and the duplicate compatibility Dockerfile. The generated UI and TypeScript SDK declarations and the read-only UI, SDK and extension dependencies are available for TypeScript resolution. Sonar excludes all of those from issue analysis.
 
-Test inclusion patterns are maintained in [sonar-project.properties](sonar-project.properties). Python analysis targets the supported 3.12, 3.13 and 3.14 versions, matching the root Python project. No rule is excluded across the test directory.
+The [scanner properties](sonar-project.properties) select tests and scope the nested-conditional rule to omit the React TSX files. Those files remain in the scan for all other rules. Python analysis targets the supported 3.12, 3.13 and 3.14 versions, matching the root Python project.
+
+Handwritten Rust uses the installed Rust analyzer. The scanner can also import JSON lines from the pinned SDK toolchain's `cargo clippy --frozen --all-targets --message-format=json`. Save the output under `output/` and pass its path as `SONAR_RUST_CLIPPY_REPORT` to `make sonarqube-scan`. Generate the report against current source. The importer keeps locations in the first-party snapshot and records the input hash and diagnostic count. The scanner runs without Cargo and the separate `make sdk-check SDK_LANGUAGE=rust` gate still runs Clippy with warnings treated as errors.
 
 Each scan uses a temporary project-scoped analysis token, passes it through stdin rather than command arguments, waits for server-side processing, and revokes the token during cleanup. Sources are mounted read-only; the scanner receives no Docker socket. The runner removes its temporary scanner container and snapshot on normal success or handled failure.
 

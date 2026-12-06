@@ -9,6 +9,28 @@ afterEach(() => {
   vi.useRealTimers();
 });
 describe("Catalog client boundaries", () => {
+  it.each([
+    [401, "invalid_login_state", "This sign-in attempt expired or is invalid."],
+    [
+      503,
+      "WEBHOOK_TEST_BUSY",
+      "The API test slot is busy. No request was sent.",
+    ],
+    [
+      403,
+      "WEBHOOK_TEST_BUSY",
+      "Your current access does not permit this action.",
+    ],
+    [500, "UNKNOWN_PROBLEM", "The request could not be completed."],
+  ] as const)(
+    "projects fixed copy for HTTP %s and %s",
+    (status, code, message) => {
+      const error = new APIError(status, code, "correlation");
+      expect(error).toMatchObject({ status, code, requestId: "correlation" });
+      expect(error.message).toContain(message);
+    },
+  );
+
   it("explains publication rejection without conflating it with a stale revision", () => {
     expect(new APIError(409, "PUBLICATION_NOT_READY").message).toContain(
       "approved publisher domain",

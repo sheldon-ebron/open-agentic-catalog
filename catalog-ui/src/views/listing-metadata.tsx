@@ -97,8 +97,8 @@ export function RelationshipEditor({
   value,
   onChange,
 }: {
-  value: RelationshipDraft[];
-  onChange: (value: RelationshipDraft[]) => void;
+  readonly value: RelationshipDraft[];
+  readonly onChange: (value: RelationshipDraft[]) => void;
 }) {
   const container = useRef<HTMLElement>(null);
   const addButton = useRef<HTMLButtonElement>(null);
@@ -228,7 +228,7 @@ export function RelationshipEditor({
 export function ListingMetadata({
   revision,
 }: {
-  revision:
+  readonly revision:
     | components["schemas"]["CreateListingRevision"]
     | components["schemas"]["ListingRevision"];
 }) {

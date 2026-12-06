@@ -63,11 +63,11 @@ export function CatalogPresentation({
   namespaceId,
   onNamespace,
 }: {
-  display: components["schemas"]["CatalogPresentation"] | undefined;
-  namespaceId?: string;
-  onNamespace?: ((namespaceId: string) => void) | undefined;
-  includePublisher?: boolean;
-  includeLicense?: boolean;
+  readonly display: components["schemas"]["CatalogPresentation"] | undefined;
+  readonly namespaceId?: string;
+  readonly onNamespace?: ((namespaceId: string) => void) | undefined;
+  readonly includePublisher?: boolean;
+  readonly includeLicense?: boolean;
 }) {
   if (!display) return null;
   return (

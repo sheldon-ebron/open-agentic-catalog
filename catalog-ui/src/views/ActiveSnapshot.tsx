@@ -7,7 +7,7 @@ import { ReadState, useRead, type WorkspaceProps } from "./workspace";
 import * as checks from "./responses";
 
 type Summary = components["schemas"]["PublicationSnapshotSummary"];
-export function SnapshotState({ state }: { state: Summary["state"] }) {
+export function SnapshotState({ state }: { readonly state: Summary["state"] }) {
   return (
     <span
       className="state-badge"
@@ -18,7 +18,7 @@ export function SnapshotState({ state }: { state: Summary["state"] }) {
   );
 }
 
-export function SnapshotFacts({ item }: { item: Summary }) {
+export function SnapshotFacts({ item }: { readonly item: Summary }) {
   return (
     <Facts
       rows={[

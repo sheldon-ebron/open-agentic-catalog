@@ -12,12 +12,17 @@ import {
   stat,
 } from "node:fs/promises";
 import assert from "node:assert/strict";
-import { resolve, join } from "node:path";
+import { resolve, join, dirname, delimiter } from "node:path";
 import { peers } from "./host-peers.mjs";
 import { createBlockedProxy } from "./listen.mjs";
 import { execFileSync } from "node:child_process";
-import { dirname, delimiter } from "node:path";
 import { developmentHost } from "./editor.mjs";
+
+const coverageModule = JSON.stringify(
+  resolve(import.meta.dirname, "installed-coverage.cjs"),
+);
+const captureHost = (phase) =>
+  `require(${coverageModule}).captureHost(${JSON.stringify(phase)});`;
 
 const localPeers = await peers();
 const root = resolve(import.meta.dirname, "../..");
@@ -270,7 +275,7 @@ try {
   const resultFile = join(work, "result.json");
   await writeFile(
     join(driver, "index.cjs"),
-    `const vscode=require('vscode');const fs=require('node:fs');exports.activate=()=>{void(async()=>{try {const observed=await require(${JSON.stringify(resolve(import.meta.dirname, "webview.cjs"))}).webview("observer");try {await require(${JSON.stringify(resolve(import.meta.dirname, "first-run-host-tests.cjs"))}).run();await require(${JSON.stringify(resolve(import.meta.dirname, "local-tools-host-tests.cjs"))}).run(await vscode.extensions.getExtension("open-agentic-catalog.open-agentic-catalog").activate());await require(${JSON.stringify(resolve(import.meta.dirname, "connections-host-tests.cjs"))}).run(await vscode.extensions.getExtension("open-agentic-catalog.open-agentic-catalog").activate());await require(${JSON.stringify(resolve(import.meta.dirname, "debug-host-tests.cjs"))}).run();await require(${JSON.stringify(resolve(import.meta.dirname, "identity-host-tests.cjs"))}).run(await vscode.extensions.getExtension("open-agentic-catalog.open-agentic-catalog").activate());await require(${JSON.stringify(resolve(import.meta.dirname, "discovery-host-tests.cjs"))}).run(await vscode.extensions.getExtension("open-agentic-catalog.open-agentic-catalog").activate());await require(${JSON.stringify(resolve(import.meta.dirname, "discovery-host-tests.cjs"))}).qualifyArtwork(await vscode.extensions.getExtension("open-agentic-catalog.open-agentic-catalog").activate());await require(${JSON.stringify(resolve(import.meta.dirname, "inspection-host-tests.cjs"))}).run(await vscode.extensions.getExtension("open-agentic-catalog.open-agentic-catalog").activate());await require(${JSON.stringify(resolve(import.meta.dirname, "consumer-host-tests.cjs"))}).run(await vscode.extensions.getExtension("open-agentic-catalog.open-agentic-catalog").activate());await require(${JSON.stringify(resolve(import.meta.dirname, "consumer-host-tests.cjs"))}).agent(await vscode.extensions.getExtension("open-agentic-catalog.open-agentic-catalog").activate());await require(${JSON.stringify(resolve(import.meta.dirname, "mcp-host-tests.cjs"))}).qualifyMcp(await vscode.extensions.getExtension("open-agentic-catalog.open-agentic-catalog").activate());await require(${JSON.stringify(resolve(import.meta.dirname, "skills-host-tests.cjs"))}).qualifySkills(await vscode.extensions.getExtension("open-agentic-catalog.open-agentic-catalog").activate());await require(${JSON.stringify(resolve(import.meta.dirname, "plugins-host-tests.cjs"))}).qualifyPlugins(await vscode.extensions.getExtension("open-agentic-catalog.open-agentic-catalog").activate());await require(${JSON.stringify(resolve(import.meta.dirname, "a2a-host-tests.cjs"))}).qualifyA2A(await vscode.extensions.getExtension("open-agentic-catalog.open-agentic-catalog").activate());}finally{await observed.finish();}fs.writeFileSync(${JSON.stringify(resultFile)},JSON.stringify({passed:true}));}catch(e){fs.writeFileSync(${JSON.stringify(resultFile)},JSON.stringify({passed:false,error:String(e.stack??e)}));}finally{await vscode.commands.executeCommand('workbench.action.quit');}})();};`,
+    `const vscode=require('vscode');const fs=require('node:fs');exports.activate=()=>{void(async()=>{try {const observed=await require(${JSON.stringify(resolve(import.meta.dirname, "webview.cjs"))}).webview("observer",undefined,undefined,"consent");try {await require(${JSON.stringify(resolve(import.meta.dirname, "first-run-host-tests.cjs"))}).run();await require(${JSON.stringify(resolve(import.meta.dirname, "local-tools-host-tests.cjs"))}).run(await vscode.extensions.getExtension("open-agentic-catalog.open-agentic-catalog").activate());await require(${JSON.stringify(resolve(import.meta.dirname, "connections-host-tests.cjs"))}).run(await vscode.extensions.getExtension("open-agentic-catalog.open-agentic-catalog").activate());await require(${JSON.stringify(resolve(import.meta.dirname, "debug-host-tests.cjs"))}).run();await require(${JSON.stringify(resolve(import.meta.dirname, "identity-host-tests.cjs"))}).run(await vscode.extensions.getExtension("open-agentic-catalog.open-agentic-catalog").activate());await require(${JSON.stringify(resolve(import.meta.dirname, "discovery-host-tests.cjs"))}).run(await vscode.extensions.getExtension("open-agentic-catalog.open-agentic-catalog").activate());await require(${JSON.stringify(resolve(import.meta.dirname, "discovery-host-tests.cjs"))}).qualifyArtwork(await vscode.extensions.getExtension("open-agentic-catalog.open-agentic-catalog").activate());await require(${JSON.stringify(resolve(import.meta.dirname, "inspection-host-tests.cjs"))}).run(await vscode.extensions.getExtension("open-agentic-catalog.open-agentic-catalog").activate());await require(${JSON.stringify(resolve(import.meta.dirname, "consumer-host-tests.cjs"))}).run(await vscode.extensions.getExtension("open-agentic-catalog.open-agentic-catalog").activate());await require(${JSON.stringify(resolve(import.meta.dirname, "consumer-host-tests.cjs"))}).agent(await vscode.extensions.getExtension("open-agentic-catalog.open-agentic-catalog").activate());await require(${JSON.stringify(resolve(import.meta.dirname, "mcp-host-tests.cjs"))}).qualifyMcp(await vscode.extensions.getExtension("open-agentic-catalog.open-agentic-catalog").activate());await require(${JSON.stringify(resolve(import.meta.dirname, "skills-host-tests.cjs"))}).qualifySkills(await vscode.extensions.getExtension("open-agentic-catalog.open-agentic-catalog").activate());await require(${JSON.stringify(resolve(import.meta.dirname, "plugins-host-tests.cjs"))}).qualifyPlugins(await vscode.extensions.getExtension("open-agentic-catalog.open-agentic-catalog").activate());await require(${JSON.stringify(resolve(import.meta.dirname, "a2a-host-tests.cjs"))}).qualifyA2A(await vscode.extensions.getExtension("open-agentic-catalog.open-agentic-catalog").activate());}finally{await observed.finish();}${captureHost("consent")}fs.writeFileSync(${JSON.stringify(resultFile)},JSON.stringify({passed:true}));}catch(e){fs.writeFileSync(${JSON.stringify(resultFile)},JSON.stringify({passed:false,error:String(e.stack??e)}));}finally{await vscode.commands.executeCommand('workbench.action.quit');}})();};`,
   );
   const [cli, ...args] = resolveCliArgsFromVSCodeExecutablePath(
     process.env.CATALOG_VSCODE_HOST,
@@ -289,7 +294,8 @@ try {
       ...args,
       ...profile,
       "--install-extension",
-      process.env.CATALOG_VSCODE_VSIX,
+      process.env.CATALOG_VSCODE_COVERAGE_VSIX ??
+        process.env.CATALOG_VSCODE_VSIX,
       "--force",
     ],
     {
@@ -336,7 +342,7 @@ try {
   await developmentHost(launchArgs, editorEnv, resultFile, 120000);
   await writeFile(
     join(driver, "index.cjs"),
-    `const vscode=require('vscode');const fs=require('node:fs');exports.activate=()=>{void(async()=>{try {const observed=await require(${JSON.stringify(resolve(import.meta.dirname, "webview.cjs"))}).webview("observer");try {await require(${JSON.stringify(resolve(import.meta.dirname, "capabilities-host-tests.cjs"))}).run(await vscode.extensions.getExtension("open-agentic-catalog.open-agentic-catalog").activate());await require(${JSON.stringify(resolve(import.meta.dirname, "a2a-host-tests.cjs"))}).qualifyRecovery(await vscode.extensions.getExtension("open-agentic-catalog.open-agentic-catalog").activate());}finally{await observed.finish();}fs.writeFileSync(${JSON.stringify(resultFile)},JSON.stringify({passed:true}));}catch(e){fs.writeFileSync(${JSON.stringify(resultFile)},JSON.stringify({passed:false,error:String(e.stack??e)}));}finally{await vscode.commands.executeCommand('workbench.action.quit');}})();};`,
+    `const vscode=require('vscode');const fs=require('node:fs');exports.activate=()=>{void(async()=>{try {const observed=await require(${JSON.stringify(resolve(import.meta.dirname, "webview.cjs"))}).webview("observer",undefined,undefined,"capabilities");try {await require(${JSON.stringify(resolve(import.meta.dirname, "capabilities-host-tests.cjs"))}).run(await vscode.extensions.getExtension("open-agentic-catalog.open-agentic-catalog").activate());await require(${JSON.stringify(resolve(import.meta.dirname, "a2a-host-tests.cjs"))}).qualifyRecovery(await vscode.extensions.getExtension("open-agentic-catalog.open-agentic-catalog").activate());}finally{await observed.finish();}${captureHost("capabilities")}fs.writeFileSync(${JSON.stringify(resultFile)},JSON.stringify({passed:true}));}catch(e){fs.writeFileSync(${JSON.stringify(resultFile)},JSON.stringify({passed:false,error:String(e.stack??e)}));}finally{await vscode.commands.executeCommand('workbench.action.quit');}})();};`,
   );
   await rm(resultFile, { force: true });
   await developmentHost(launchArgs, editorEnv, resultFile, 120000);
@@ -388,7 +394,7 @@ try {
     );
     await writeFile(
       join(driver, "index.cjs"),
-      `const vscode=require('vscode');const fs=require('node:fs');exports.activate=async()=>{try{await require(${JSON.stringify(resolve(import.meta.dirname, "workspace-tests.cjs"))}).run(${multiRoot});fs.writeFileSync(${JSON.stringify(result)},JSON.stringify({passed:true}));}catch(e){fs.writeFileSync(${JSON.stringify(result)},JSON.stringify({passed:false,error:String(e.stack??e)}));}finally{await vscode.commands.executeCommand('workbench.action.quit');}};`,
+      `const vscode=require('vscode');const fs=require('node:fs');exports.activate=async()=>{try{await require(${JSON.stringify(resolve(import.meta.dirname, "workspace-tests.cjs"))}).run(${multiRoot});${captureHost(multiRoot ? "multi" : "empty")}fs.writeFileSync(${JSON.stringify(result)},JSON.stringify({passed:true}));}catch(e){fs.writeFileSync(${JSON.stringify(result)},JSON.stringify({passed:false,error:String(e.stack??e)}));}finally{await vscode.commands.executeCommand('workbench.action.quit');}};`,
     );
     const args = launchArgs
       .filter((arg) => arg !== join(work, "workspace"))
@@ -431,7 +437,7 @@ try {
   const restrictedResult = join(work, "restricted-result.json");
   await writeFile(
     join(restrictedDriver, "index.cjs"),
-    `const vscode=require('vscode');const fs=require('node:fs');exports.activate=async()=>{try{await require(${JSON.stringify(resolve(import.meta.dirname, "mcp-restricted-tests.cjs"))}).run();fs.writeFileSync(${JSON.stringify(restrictedResult)},JSON.stringify({passed:true}));}catch(e){fs.writeFileSync(${JSON.stringify(restrictedResult)},JSON.stringify({passed:false,error:String(e.stack??e)}));}finally{await vscode.commands.executeCommand('workbench.action.quit');}};`,
+    `const vscode=require('vscode');const fs=require('node:fs');exports.activate=async()=>{try{await require(${JSON.stringify(resolve(import.meta.dirname, "mcp-restricted-tests.cjs"))}).run();${captureHost("restricted")}fs.writeFileSync(${JSON.stringify(restrictedResult)},JSON.stringify({passed:true}));}catch(e){fs.writeFileSync(${JSON.stringify(restrictedResult)},JSON.stringify({passed:false,error:String(e.stack??e)}));}finally{await vscode.commands.executeCommand('workbench.action.quit');}};`,
   );
   await developmentHost(
     [

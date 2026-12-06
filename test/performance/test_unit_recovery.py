@@ -11,10 +11,10 @@ class SupervisorRecovery(helpers.SupervisorRecoveryFixture, unittest.TestCase):
         directory = self.record()
         for name in ["grafana-password", "load-client", "keep-me"]:
             (directory / name).write_text("test-only")
-        with patch.object(runner, "cleanup") as cleanup:
+        environment = {"PATH": "/owned/bin"}
+        with patch.object(runner, "cleanup") as cleanup, patch.object(runner.local, "isolated_environment", return_value=environment):
             runner.clean(self.run_id)
-            cleanup.assert_called_once()
-            self.assertEqual((self.state, directory), cleanup.call_args.args[:2])
+            cleanup.assert_called_once_with(self.state, environment)
         self.assertEqual({"status": "incomplete", "cleanup": "passed"}, runner.local.safety.read_document(directory / "report.json"))
         for name in ["grafana-password", "load-client"]:
             self.assertFalse((directory / name).exists())
@@ -92,7 +92,7 @@ class SupervisorRecovery(helpers.SupervisorRecoveryFixture, unittest.TestCase):
                 return json.dumps([{"Config": {"Labels": {runner.OWNER_LABEL: self.state["nonce"]}}}]).encode()
             return b""
         with patch.object(runner, "engine_identity", return_value="engine"), patch.object(runner, "owned_resources", side_effect=[full, empty, empty]), patch.object(runner.time, "sleep"), patch.object(runner.local, "command", side_effect=command) as execute:
-            runner.cleanup(self.state, self.root, {})
+            runner.cleanup(self.state, {})
             deletions = [call.args[0] for call in execute.call_args_list if "rm" in call.args[0]]
             self.assertEqual([
                 ["docker", "container", "rm", "--force", "owned-container"],
@@ -104,7 +104,7 @@ class SupervisorRecovery(helpers.SupervisorRecoveryFixture, unittest.TestCase):
         empty = {"container": [], "volume": [], "network": []}
         with patch.object(runner, "engine_identity", return_value="engine"), patch.object(runner, "owned_resources", return_value=empty), patch.object(runner.time, "sleep"), patch.object(runner.local, "command", side_effect=[b"image\n", b'[{"Config":{"Labels":{}}}]']) as command:
             with self.assertRaisesRegex(runner.Failure, "foreign-image"):
-                runner.cleanup(self.state, self.root, {})
+                runner.cleanup(self.state, {})
             self.assertTrue(all("rm" not in call.args[0] for call in command.call_args_list))
     def test_owned_inventory_checks_every_resource_class_and_bounds_count(self):
         outputs = []

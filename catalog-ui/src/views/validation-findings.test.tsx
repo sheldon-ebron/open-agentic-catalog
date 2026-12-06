@@ -1,6 +1,6 @@
 // @vitest-environment jsdom
-import { afterEach, expect, it } from "vitest";
-import { cleanup, render, screen } from "@testing-library/react";
+import { afterEach, expect, it, vi } from "vitest";
+import { cleanup, fireEvent, render, screen } from "@testing-library/react";
 import { ValidationFindings, ReviewDecisions } from "./ValidationFindings";
 import { evidence, submission } from "../../tests/unit/responses";
 import type { components } from "../api/schema";
@@ -63,6 +63,64 @@ it("distinguishes submission-bound, expired and empty evidence", () => {
   expect(screen.queryByText(/This evidence is/)).toBeNull();
   expect(screen.getByText("2999-01-01T00:00:00Z")).toBeTruthy();
 });
+
+it("retires focused correction controls when new retained evidence replaces them", () => {
+  const correctName = vi.fn();
+  const correctVersion = vi.fn();
+  const fieldLinks = {
+    "/name": { label: "Correct name", activate: correctName },
+    "/version": { label: "Correct version", activate: correctVersion },
+  };
+  const name = {
+    severity: "error",
+    code: "name",
+    path: "/name",
+    message: "Check the name.",
+  } as const;
+  const version = {
+    severity: "error",
+    code: "version",
+    path: "/version",
+    message: "Check the version.",
+  } as const;
+  const note = {
+    severity: "info",
+    code: "note",
+    message: "Retained note.",
+  } as const;
+  const revisionId = "exact-revision";
+  const view = render(
+    <ValidationFindings
+      revisionId={revisionId}
+      evidence={{ ...e, findings: [name, version] }}
+      fieldLinks={fieldLinks}
+    />,
+  );
+  const prior = screen.getByRole("button", { name: "Correct name" });
+  prior.focus();
+  view.rerender(
+    <ValidationFindings
+      revisionId={revisionId}
+      evidence={{
+        ...e,
+        id: "fresh-evidence",
+        findings: [version, name, version, note],
+      }}
+      fieldLinks={fieldLinks}
+    />,
+  );
+  expect(prior.isConnected).toBe(false);
+  expect(document.activeElement).toBe(document.body);
+  expect(screen.getByText(note.message)).toBeTruthy();
+  const replacements = screen.getAllByRole("button", {
+    name: "Correct version",
+  });
+  expect(replacements).toHaveLength(2);
+  fireEvent.click(replacements[1]!);
+  expect(correctVersion).toHaveBeenCalledOnce();
+  expect(correctName).not.toHaveBeenCalled();
+});
+
 it("reads immutable reviewer reasons without inventing omitted reasons or rendering markup", () => {
   const view = render(<ReviewDecisions submission={s} />);
   expect(screen.getByText("No reviewer decision recorded.")).toBeTruthy();

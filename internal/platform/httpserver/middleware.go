@@ -299,9 +299,7 @@ func requiredOAuthScope(method, path string) string {
 		return ""
 	case strings.HasPrefix(path, "/api/v1/access/"):
 		return "tenant.admin"
-	case path == "/api/v1/tenant-settings":
-		return "tenant.admin"
-	case path == "/api/v1/catalog:reindex":
+	case path == "/api/v1/tenant-settings" || path == "/api/v1/catalog:reindex":
 		return "tenant.admin"
 	case path == "/api/v1/capabilities" || path == "/api/v1/me" || path == "/api/v1/service-information":
 		return ""

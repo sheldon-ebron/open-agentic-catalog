@@ -11,16 +11,16 @@ const providerID = "openAgenticCatalog.selectedMcp";
 type Definition =
   vscode.McpHttpServerDefinition | vscode.McpStdioServerDefinition;
 export class CatalogMcp implements vscode.Disposable {
-  private references: McpReferences;
-  private changed = new vscode.EventEmitter<void>();
+  private readonly references: McpReferences;
+  private readonly changed = new vscode.EventEmitter<void>();
   readonly onDidChangeSelections = this.changed.event;
   readonly selections: McpSelections;
-  private definitions = new WeakMap<Definition, string>();
-  private disposables: vscode.Disposable[];
+  private readonly definitions = new WeakMap<Definition, string>();
+  private readonly disposables: vscode.Disposable[];
   constructor(
     context: vscode.ExtensionContext,
-    private browser: Browser,
-    private session: Session,
+    private readonly browser: Browser,
+    private readonly session: Session,
   ) {
     this.references = new McpReferences(context.globalState);
     this.selections = new McpSelections({

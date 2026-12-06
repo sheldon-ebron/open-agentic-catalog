@@ -11,7 +11,6 @@ import re
 import ssl
 import stat
 import tempfile
-import urllib.error
 import urllib.parse
 import urllib.request
 
@@ -95,7 +94,7 @@ def main():
     args = parser.parse_args()
     try:
         acquire(args)
-    except (OSError, ValueError, KeyError, TypeError, urllib.error.URLError):
+    except (OSError, ValueError, KeyError, TypeError):
         raise SystemExit("Service-token acquisition failed; check the local issuer, private secret, client/audience and trust.") from None
 
 

@@ -18,6 +18,7 @@ import {
 } from "./contract-summary";
 import { CodeBlock, JSONBlock } from "./CodeBlock";
 import { CopyReference, CopyText } from "./CopyReference";
+import { keyedOccurrences } from "./list-keys";
 
 type Context = { document: Document; onReference: (reference: string) => void };
 
@@ -26,9 +27,9 @@ function ReferenceLinks({
   onReference,
   exclude = [],
 }: {
-  value: unknown;
-  onReference: Context["onReference"];
-  exclude?: string[];
+  readonly value: unknown;
+  readonly onReference: Context["onReference"];
+  readonly exclude?: string[];
 }) {
   const refs = references(value).filter((ref) => !exclude.includes(ref));
   return (
@@ -61,11 +62,11 @@ function CompleteData({
   exclude,
   label = "Complete decoded data",
 }: {
-  value: unknown;
-  onReference: Context["onReference"];
-  related?: unknown;
-  exclude?: string[];
-  label?: string;
+  readonly value: unknown;
+  readonly onReference: Context["onReference"];
+  readonly related?: unknown;
+  readonly exclude?: string[];
+  readonly label?: string;
 }) {
   const [open, setOpen] = useState(false);
   return (
@@ -91,7 +92,7 @@ function CompleteData({
   );
 }
 
-function Facts({ facts }: { facts: [string, string][] }) {
+function Facts({ facts }: { readonly facts: [string, string][] }) {
   return (
     <dl className="api-contract-facts">
       {facts.map(([key, value]) => (
@@ -104,7 +105,13 @@ function Facts({ facts }: { facts: [string, string][] }) {
   );
 }
 
-function Schema({ value, document }: { document: Document; value: unknown }) {
+function Schema({
+  value,
+  document,
+}: {
+  readonly document: Document;
+  readonly value: unknown;
+}) {
   if (value === undefined) return <p>No schema declared.</p>;
   const summary = schemaFacts(document, value);
   const declaration = object(localValue(document, value));
@@ -138,15 +145,16 @@ function Schema({ value, document }: { document: Document; value: unknown }) {
             current records.
           </p>
           {Array.isArray(declaration.examples) ? (
-            declaration.examples
-              .slice(0, summaryLimit)
-              .map((example: unknown, index: number) => (
-                <Example
-                  key={index}
-                  value={example}
-                  label={`schema example ${index + 1}`}
-                />
-              ))
+            keyedOccurrences(
+              declaration.examples.slice(0, summaryLimit) as unknown[],
+              (example) => JSON.stringify(example) ?? "",
+            ).map(({ value, key }, index) => (
+              <Example
+                key={key}
+                value={value}
+                label={`schema example ${index + 1}`}
+              />
+            ))
           ) : (
             <p>Schema example metadata unavailable; inspect complete data.</p>
           )}
@@ -169,7 +177,7 @@ function Description({ raw, value }: { raw: unknown; value: Document }) {
   return description ? <p className="api-description">{description}</p> : null;
 }
 
-function Required({ value }: { value: unknown }) {
+function Required({ value }: { readonly value: unknown }) {
   return (
     <p>
       {value === true
@@ -179,6 +187,11 @@ function Required({ value }: { value: unknown }) {
           : "Requiredness not declared or unavailable."}
     </p>
   );
+}
+
+// For identity, order the exact strings by code unit regardless of locale.
+function compareKeyText(left: string, right: string) {
+  return Number(left > right) - Number(left < right);
 }
 
 function Auth({ value, document, onReference }: Context & { value: unknown }) {
@@ -206,8 +219,19 @@ function Auth({ value, document, onReference }: Context & { value: unknown }) {
         </p>
       )}
       <ol className="api-auth-alternatives">
-        {auth.alternatives.slice(0, summaryLimit).map((schemes, index) => (
-          <li key={index}>
+        {keyedOccurrences(
+          auth.alternatives.slice(0, summaryLimit),
+          (schemes) => {
+            const requirements = schemes.map(({ name, values }) => {
+              const orderedValues = [...values];
+              orderedValues.sort(compareKeyText);
+              return [name, orderedValues] as const;
+            });
+            requirements.sort(([left], [right]) => compareKeyText(left, right));
+            return JSON.stringify(requirements);
+          },
+        ).map(({ value: schemes, key }) => (
+          <li key={key}>
             {!schemes.length ? (
               <span>No API credential required by this alternative.</span>
             ) : (
@@ -308,7 +332,13 @@ function Field({
   );
 }
 
-function Example({ value, label }: { value: unknown; label: string }) {
+function Example({
+  value,
+  label,
+}: {
+  readonly value: unknown;
+  readonly label: string;
+}) {
   const content = decodedText(value);
   if (content === undefined) return <p>Example content unavailable.</p>;
   const large = content.length > exampleCopyLimit;
@@ -338,8 +368,8 @@ function NamedExamples({
   value,
   document,
 }: {
-  document: Document;
-  value: unknown;
+  readonly document: Document;
+  readonly value: unknown;
 }) {
   if (!record(value))
     return <p>Named example metadata unavailable; inspect complete data.</p>;

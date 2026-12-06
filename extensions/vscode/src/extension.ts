@@ -19,6 +19,8 @@ import {
   bookmarkLabel,
   exactReference,
   consumerFamily,
+  query,
+  kinds,
 } from "./browse.js";
 import type { SkillSummary } from "./install.js";
 import { CatalogViews } from "./views.js";
@@ -29,7 +31,6 @@ import { CatalogMcp } from "./mcp-host.js";
 import { guidance } from "./panel.js";
 import { CatalogPackageCredentials } from "./package-credentials-host.js";
 import { CatalogOpinions } from "./opinions-host.js";
-import { query, kinds } from "./browse.js";
 import { helpAnchor, helpTopics } from "./help.js";
 
 export async function activate(context: vscode.ExtensionContext) {

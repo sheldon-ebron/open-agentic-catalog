@@ -229,7 +229,7 @@ These scans need their documented tools and advisory data. A clean source lint r
 
 ## Optional local SonarQube dashboard
 
-Run the digest-pinned [SonarQube Community Build](https://docs.sonarsource.com/sonarqube-community-build) to review source findings and imported coverage locally. It requires Linux AMD64, a local Unix-socket Docker engine with Compose, Python 3, Git and the locked UI dependencies installed through `make ui-install`. Allow at least 12 GiB of available container memory plus host headroom. Run the following commands separately from the repository root:
+Run the digest-pinned [SonarQube Community Build](https://docs.sonarsource.com/sonarqube-community-build) to review source findings and imported coverage locally. It requires Linux AMD64, a local Unix-socket Docker engine with Compose, Python 3, Git and the [locked TypeScript dependencies](../../../../../test/sonarqube/README.md#start-and-scan). Allow at least 12 GiB of available container memory plus host headroom. Run the following commands separately from the repository root:
 
 ```sh
 make sonarqube-tools-install
@@ -263,11 +263,11 @@ Retain the file with the analysis volumes across shutdowns.
 
 ### Scan and import coverage
 
-Each scan configures project-specific Go, Python, JavaScript and TypeScript profiles that inherit `Sonar way`. The [checked-in policy](../../../../../test/sonarqube/quality-profiles.json) permits cognitive complexity up to 40 (`S3776`) and up to 15 function parameters (`S107`). Both maintainability rules remain active.
+The scanner takes first-party paths from the Git index and uses their current working-tree contents. Stage new files to include them. Scope includes the application, UI, handwritten SDKs, VS Code extension, test harnesses, examples, deployment configuration and CI workflows. The scanner excludes upstream copies, downloaded test tools, generated bindings and installed dependencies from issue analysis. See the [complete scan scope](../../../../../test/sonarqube/README.md#scope-and-results) for language support and optional Rust diagnostic import.
 
-Other rules and their severities, security/reliability checks, source exclusions and the report-only quality gate are unchanged. These settings apply only to the Catalog project, not the server's default profiles. Edit the policy and rerun `make sonarqube-scan` to reproduce a threshold change.
+Each scan applies the checked-in policy to project-specific Go, Python, JavaScript, TypeScript, Rust and Docker profiles that inherit `Sonar way`. The code profiles use 150 and Low for cognitive complexity (`S3776`). Go and Python report duplicate string literals (`S1192`) at 10 occurrences with Medium severity. JavaScript and TypeScript allow 10 levels of nested functions (`S2004`) and report deeper nesting at Medium. The Docker profile reports `RUN` lines over 240 characters at Low and permits image references that include both a tag and a digest. See the [complete rule table](../../../../../test/sonarqube/README.md#scope-and-results) and [checked-in policy](../../../../../test/sonarqube/quality-profiles.json).
 
-Editing these parameters only in the dashboard is temporary. The scan report records the profiles and overrides used.
+The first `make sonarqube-scan` in a fresh checkout applies the same Catalog profiles. Other rules inherit their settings from `Sonar way`. Edit the checked-in policy and rerun the scan to apply its overrides. The scan report records the applied settings.
 
 Python analysis targets the supported 3.12, 3.13 and 3.14 versions. Security rules remain active for test tooling. Review a suspected false positive against its callers, credential use and network boundary. Fix real defects; otherwise select **False positive** on the individual issue and record why it is safe. Use **Accepted** for a valid issue deferred intentionally. Do not exclude a whole test directory or use a line-wide `NOSONAR` for one rule. See the [review procedure and persistence limits](../../../../../test/sonarqube/README.md#review-a-suspected-false-positive).
 
@@ -289,11 +289,14 @@ Native tooling coverage is also explicit:
 make coverage-tooling-python
 make coverage-tooling-node TOOLING_NODE_PROFILE=docs-unit
 make coverage-tooling-node TOOLING_NODE_PROFILE=ui-unit
+make -C extensions/vscode coverage-source
 ```
 
 The Python target needs the locked shared development tools. It instruments the existing owner-isolated units and emits conventional XML, including native zero-hit analysis for unexecuted modules. Node uses its installed native test runner and LCOV reporter. Its unit profiles preserve the owning native file selections; they do not replace Vitest. `TOOLING_NODE_PROFILE=compose` instead runs the complete existing disposable packaged browser gate and measures its Node scripts, including manual layout. Browser-evaluated callbacks remain browser execution.
 
-Each producer prints a successful receipt path. Select those exact paths through the space-separated `SONAR_TOOLING_REPORTS` variable on `sonarqube-scan`. Receipts bind source/test inventories and report hashes; stale, incomplete or contradictory inputs fail before scanner execution. Select one Python receipt and disjoint observed Node files. Native UI unit and Compose profiles can overlap with different branch identities; import them in separate scans. See [native tooling imports](../../../../../test/sonarqube/README.md#native-tooling-reports) for commands and limits. Omitting all coverage variables imports no coverage, even when older reports exist.
+The VS Code target requires the locked extension build tools. It reports the existing core unit selection at TypeScript source locations. Use its `output/vscode/source-coverage/manifest.json` alongside the Go and UI reports. The [extension coverage guide](../../../../../test/vscode/README.md#typescript-coverage-for-sonarqube) defines the measured scope.
+
+Each producer prints a successful receipt path. Select those exact paths through the space-separated `SONAR_TOOLING_REPORTS` variable on `sonarqube-scan`. Receipts bind source/test inventories and report hashes; stale, incomplete or contradictory inputs fail before scanner execution. Select one Python receipt per profile and disjoint observed Node files. Native UI unit and Compose profiles can overlap with different branch identities; import them in separate scans. See [native tooling imports](../../../../../test/sonarqube/README.md#native-tooling-reports) for commands and limits. Omitting all coverage variables imports no coverage, even when older reports exist.
 
 After successful ingestion, open the project's issues and measures to review source locations, rule explanations, duplication and coverage. Sonar's line/condition denominator includes tooling without imported coverage, so its percentage differs from Go weighted statement coverage and frontend-only coverage. Keep each test scope identified and never add percentages.
 
@@ -2680,6 +2683,8 @@ Add assertions to the existing owning workflow rather than duplicate a complete 
 ### Core coverage and tooling controls
 
 `vscode-check` enforces core floors of 85% lines, 80% branches and 90% functions. Local functional tests separately require 60%, 60% and 70%. Each scope writes `tests.xml`, `lcov.info` and a source/input-bound status manifest under `output/vscode/unit-coverage/` or `functional-coverage/`. Each report measures its loaded core modules; fixed Help-topic admission is covered by units and the native editor, not local transport tests. Native adapters, the entrypoint, renderer, dependencies and generated SDK code are excluded. Installed-editor assertions and Python tooling cases do not have a Node coverage percentage.
+
+`make coverage-vscode-installed` reruns the existing packaged desktop journeys with a private instrumented VSIX. Its separate receipt covers the native TypeScript adapters and webview JavaScript and can accompany the core report in SonarQube. Install the pinned VS Code test tools and UI tooling as described in the [extension coverage guide](../../../../../test/vscode/README.md#typescript-coverage-for-sonarqube).
 
 `test/vscode/test_functional_tooling.py` owns real Make/compiler/VSCE/watch tests. It copies the required inputs and installed build tools into a disposable checkout with spaces, without editor binaries or SDK maintainer fixtures. Controls cover root/local commands, poisoned workflow/npm/Node inputs, repeat/relocated builds, source changes, archive refusals, failed/interrupted builds, concurrent writers and scoped cleanup. It runs through `test-vscode`, independently of isolated Python units.
 

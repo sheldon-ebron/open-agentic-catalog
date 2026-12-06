@@ -120,7 +120,7 @@ class PerformanceOwnership(unittest.TestCase):
     def test_cleanup_has_an_independent_total_deadline(self):
         with patch.object(runner, "engine_identity", return_value="engine"), patch.object(runner.time, "monotonic", side_effect=[0, 91]), patch.object(runner.local, "command") as command:
             with self.assertRaisesRegex(runner.Failure, "cleanup-deadline"):
-                runner.cleanup({"engine": "engine", "project": "owned"}, Path("unused"), {})
+                runner.cleanup({"engine": "engine", "project": "owned"}, {})
             command.assert_not_called()
     def test_report_write_failure_does_not_skip_cleanup(self):
         original = runner.local.safety.write_document
@@ -141,14 +141,14 @@ class PerformanceOwnership(unittest.TestCase):
     def test_cleanup_refuses_changed_engine(self):
         with patch.object(runner, "engine_identity", return_value="other"), patch.object(runner.local, "command") as command:
             with self.assertRaisesRegex(runner.Failure, "engine-identity"):
-                runner.cleanup({"engine": "expected"}, Path("unused"), {})
+                runner.cleanup({"engine": "expected"}, {})
             command.assert_not_called()
     def test_cleanup_reaps_a_late_daemon_create(self):
         empty = {"container": [], "network": [], "volume": []}
         late = empty | {"container": ["late-owned-container"]}
         state = {"engine": "engine", "project": "owned", "nonce": "nonce"}
         with patch.object(runner, "engine_identity", return_value="engine"), patch.object(runner, "owned_resources", side_effect=[empty, late, empty, empty]), patch.object(runner.time, "sleep"), patch.object(runner.local, "command", return_value=b"") as command:
-            runner.cleanup(state, Path("unused"), {})
+            runner.cleanup(state, {})
             self.assertIn(["docker", "container", "rm", "--force", "late-owned-container"], [call.args[0] for call in command.call_args_list])
     def test_model_has_exact_bounds_and_ownership(self):
         plain = runner.model("nonce", False, "owned")

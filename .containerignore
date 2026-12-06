@@ -92,6 +92,10 @@ deployments/helm/open-agentic-catalog/examples/*
 !test/
 !test/interoperability/
 test/interoperability/*
+# The owned ANS and Directory tests compile the shared HTTPS router.
+!test/interoperability/agntcy/router/evidence.go
+!test/interoperability/agntcy/router/main.go
+!test/interoperability/agntcy/router/record.go
 !test/interoperability/publication-replay/
 test/interoperability/publication-replay/*
 !test/interoperability/publication-replay/README.md

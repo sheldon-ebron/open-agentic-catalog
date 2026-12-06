@@ -8,6 +8,7 @@ from pathlib import Path
 import tempfile
 import unittest
 from unittest.mock import patch
+from urllib.error import URLError
 
 
 def load(name, filename):
@@ -147,6 +148,18 @@ class CredentialFilesTests(unittest.TestCase):
             with self.assertRaises(ValueError):
                 service.acquire(args)
             provider.assert_not_called()
+
+    def test_service_token_cli_reports_url_failure_with_fixed_text(self):
+        argv = ["service-token.py", "--issuer", "https://identity.test/realms/catalog",
+                "--client-id", "automation", "--audience", "catalog",
+                "--secret-file", "private.secret", "--ca-file", "ca.pem",
+                "--output-stem", str(self.directory / "service")]
+        with patch("sys.argv", argv), patch.object(service, "acquire", side_effect=URLError("synthetic private detail")) as acquire:
+            with self.assertRaises(SystemExit) as caught:
+                service.main()
+        acquire.assert_called_once()
+        self.assertEqual(str(caught.exception), "Service-token acquisition failed; check the local issuer, private secret, client/audience and trust.")
+        self.assertFalse((self.directory / "service.token").exists())
 
     def test_preparation_refuses_checkout_and_symlink_redirect_before_generation(self):
         checkout = self.directory / "checkout"

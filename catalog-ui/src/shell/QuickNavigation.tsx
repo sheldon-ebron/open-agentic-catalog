@@ -8,8 +8,8 @@ export function QuickNavigation({
   access,
   basePath,
 }: {
-  access: Access;
-  basePath: string;
+  readonly access: Access;
+  readonly basePath: string;
 }) {
   const dialog = useRef<HTMLDialogElement>(null);
   const opener = useRef<HTMLButtonElement>(null);

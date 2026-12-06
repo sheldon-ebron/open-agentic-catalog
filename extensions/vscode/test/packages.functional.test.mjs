@@ -369,7 +369,7 @@ async function localRegistry(
         "www-authenticate":
           state.challenge === "malformed"
             ? 'Basic realm="owned"'
-            : `Bearer realm="${realm}",service="owned-registry",scope="repository:${state.challenge === "scope" ? "other/repository" : "skills/owned"}:pull"`,
+            : `bEaReR realm="${realm}",service="Owned-Registry",scope="repository:${state.challenge === "scope" ? "other/repository" : "skills/owned"}:pull"`,
       });
       res.end("owned challenge");
       return;
@@ -565,7 +565,7 @@ test("real private OCI authentication binds one token exchange to the selected o
   );
   assert.deepEqual(f.seen[1].query, {
     scope: "repository:skills/owned:pull",
-    service: "owned-registry",
+    service: "Owned-Registry",
   });
   assert.equal(f.seen[1].queryCount, 2);
   assert.equal(

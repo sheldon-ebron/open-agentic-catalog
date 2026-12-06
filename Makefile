@@ -162,7 +162,7 @@ $(error MCP Scanner targets must run alone)
 endif
 override CATALOG_ENV_FILE := /dev/null
 endif
-ifneq ($(filter vscode-tools-install vscode-check vscode-package test-vscode,$(MAKECMDGOALS)),)
+ifneq ($(filter vscode-tools-install vscode-check vscode-package test-vscode coverage-vscode-installed,$(MAKECMDGOALS)),)
 ifneq ($(words $(MAKECMDGOALS)),1)
 $(error VS Code targets must run alone)
 endif
@@ -949,14 +949,16 @@ security: ## Scan called Go symbols, source dependencies, secrets, and deploymen
 sonarqube-up sonarqube-scan sonarqube-status sonarqube-credentials sonarqube-down: export SONAR_PORT := $(SONAR_PORT)
 sonarqube-scan: export SONAR_GO_COVERAGE := $(SONAR_GO_COVERAGE)
 sonarqube-scan: export SONAR_JS_COVERAGE := $(SONAR_JS_COVERAGE)
+sonarqube-scan: export SONAR_RUST_COVERAGE := $(SONAR_RUST_COVERAGE)
 sonarqube-scan: export SONAR_TOOLING_REPORTS := $(SONAR_TOOLING_REPORTS)
+sonarqube-scan: export SONAR_RUST_CLIPPY_REPORT := $(SONAR_RUST_CLIPPY_REPORT)
 sonarqube-tools-install: ## Pull the pinned local SonarQube Community Build and scanner images
 	$(PYTHON) -B test/packaging/sonarqube.py install
 
 sonarqube-up: ## Start the local SonarQube dashboard; SONAR_PORT defaults to 19000
 	$(PYTHON) -B test/packaging/sonarqube.py up
 
-sonarqube-scan: ## Ingest current source and selected Go, frontend and native tooling coverage
+sonarqube-scan: ## Analyze first-party source and import selected coverage and Rust diagnostics
 	$(PYTHON) -B test/packaging/sonarqube.py scan
 
 sonarqube-status: ## Check the owned SonarQube server and print its dashboard URL
@@ -1702,7 +1704,7 @@ mcp-scanner-check: ## Test capture validation, owned subprocesses and the instal
 test-mcp-scanner-compose: ## Test real release-webhook delivery, native YARA and recovery in one owned Compose project
 	$(PYTHON) -B test/mcp-scanner/campaign.py run
 
-.PHONY: vscode-tools-install vscode-check vscode-package test-vscode
+.PHONY: vscode-tools-install vscode-check vscode-package test-vscode coverage-vscode-installed
 vscode-tools-install: ## Install pinned optional VS Code extension tools and test host
 	$(PYTHON) -B test/vscode/runner.py install
 
@@ -1714,6 +1716,9 @@ vscode-package: ## Build a self-contained local VSIX without tests or publicatio
 
 test-vscode: ## Qualify packaged extension discovery and native consumption with owned local peers
 	$(PYTHON) -B test/vscode/runner.py test
+
+coverage-vscode-installed: ## Measure first-party host and webview source in existing desktop journeys
+	$(PYTHON) -B test/vscode/runner.py coverage-installed
 
 # Package validation and real CLI reads; no assistant, model or external service.
 client-skill-check: ## Validate the portable discovery Skill and its service-free CLI workflows

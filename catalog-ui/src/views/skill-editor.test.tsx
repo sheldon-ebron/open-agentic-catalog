@@ -19,6 +19,7 @@ import {
 } from "./representations";
 import { readSkillDocument, writeSkillDocument } from "./skill-markdown";
 import { nativeStarters } from "./native-starters";
+import SkillEditor from "./SkillEditor";
 screenLifecycle("/unit/resources/new");
 const sample = nativeStarters("skill")[0]!.content;
 async function editor(content = "", media = "application/agent-skills+md") {
@@ -108,10 +109,16 @@ it("edits every optional field and string metadata, retains order and restores f
   change("Skill metadata 2 key", "version");
   expect(screen.getByRole("alert").textContent).toContain("different key");
   expect(test.document().metadata![1]![0]).toBe("author");
+  const survivingKey = screen.getByLabelText("Skill metadata 2 key");
+  const survivingValue = screen.getByLabelText("Skill metadata 2 value");
+  const removedKey = screen.getByLabelText("Skill metadata 1 key");
   click("Remove Skill metadata 1");
   expect(document.activeElement).toBe(
     screen.getByRole("button", { name: "Add Skill metadata" }),
   );
+  expect(screen.getByLabelText("Skill metadata 1 key")).toBe(survivingKey);
+  expect(screen.getByLabelText("Skill metadata 1 value")).toBe(survivingValue);
+  expect(removedKey.isConnected).toBe(false);
   expect(test.document().metadata).toEqual([["author", "Example team"]]);
   click("Remove Skill metadata 1");
   for (const field of [
@@ -122,6 +129,37 @@ it("edits every optional field and string metadata, retains order and restores f
     change(field, "");
   expect(test.document()).toEqual(readSkillDocument(sample).document);
   expect(test.value().content).not.toContain("compatibility:");
+});
+it("keeps metadata input identity during an edit and retires it when the source document is replaced", () => {
+  function source(origin: number, version: string) {
+    return (
+      <SkillEditor
+        value={{
+          ...newRepresentation("skill"),
+          editorID: "skill",
+          content: writeSkillDocument({
+            ...readSkillDocument(sample).document!,
+            metadata: [["version", version]],
+          }),
+        }}
+        origin={origin}
+        advanced={false}
+        onChange={vi.fn()}
+        onAdvanced={vi.fn()}
+      />
+    );
+  }
+  const view = render(source(0, "1"));
+  open("Optional Skill fields");
+  const input = screen.getByLabelText("Skill metadata 1 value");
+  view.rerender(source(0, "2"));
+  expect(screen.getByLabelText("Skill metadata 1 value")).toBe(input);
+  view.rerender(source(1, "2"));
+  expect(screen.getByLabelText("Skill metadata 1 value")).toHaveProperty(
+    "value",
+    "2",
+  );
+  expect(input.isConnected).toBe(false);
 });
 it("leaves untouched advanced values and Markdown intact, including the profiled Markdown media type", async () => {
   const original = writeSkillDocument({

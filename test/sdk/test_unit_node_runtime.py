@@ -72,7 +72,7 @@ class NodeRuntimeUnits(unittest.TestCase):
         with patch.object(runtime.urllib.request, "urlopen") as acquire:
             for version in ("latest", "^12.2.1", "12.2.1-beta.1", "12.2.1\n", "../12.2.1"):
                 with self.subTest(version=version), self.assertRaisesRegex(RuntimeError, "exact stable"):
-                    runtime.install_npm("/unused/bin/node", version, "/unused", env={})
+                    runtime.install_npm(version, "/unused")
             acquire.assert_not_called()
 
     def test_npm_installs_separately_reuses_receipt_and_refuses_drift(self):
@@ -84,24 +84,24 @@ class NodeRuntimeUnits(unittest.TestCase):
             node.write_bytes(b"reviewed Node")
             target = root / "npm"
             with patch.object(runtime, "NPM_PINS", pins), patch.object(runtime.urllib.request, "urlopen", return_value=response) as install:
-                selected = runtime.install_npm(node, "12.2.2", target, env={})
+                selected = runtime.install_npm("12.2.2", target)
                 self.assertEqual(selected, target / "npm-12.2.2/node_modules/npm/bin/npm-cli.js")
                 self.assertEqual(node.read_bytes(), b"reviewed Node")
                 self.assertFalse((selected.parents[3] / "package-lock.json").exists())
                 receipt = selected.parents[3] / ".catalog-npm.json"
                 self.assertEqual(json.loads(receipt.read_text())["archive"], asset)
-                self.assertEqual(runtime.install_npm(node, "12.2.2", target, env={}), selected)
+                self.assertEqual(runtime.install_npm("12.2.2", target), selected)
                 install.assert_called_once_with(asset["url"], timeout=60)
                 for path in (selected, selected.with_name("npx-cli.js")):
                     original = path.read_bytes()
                     path.write_text("changed")
                     with self.subTest(path=path), self.assertRaisesRegex(RuntimeError, "npm installation drift"):
-                        runtime.install_npm(node, "12.2.2", target, env={})
+                        runtime.install_npm("12.2.2", target)
                     path.write_bytes(original)
                 asset["sha256"] = "0" * 64
                 pins.write_text(json.dumps({"archives": {"npm": asset}}))
                 with self.assertRaisesRegex(RuntimeError, "npm installation drift"):
-                    runtime.install_npm(node, "12.2.2", target, env={})
+                    runtime.install_npm("12.2.2", target)
                 install.assert_called_once()
 
     def test_failed_npm_acquisition_cleans_staging_without_activation(self):
@@ -111,7 +111,7 @@ class NodeRuntimeUnits(unittest.TestCase):
             target = root / "target"
             with patch.object(runtime, "NPM_PINS", pins), patch.object(runtime.urllib.request, "urlopen", side_effect=OSError("download failed")):
                 with self.assertRaisesRegex(OSError, "download failed"):
-                    runtime.install_npm("/unused/bin/node", "12.2.2", target, env={})
+                    runtime.install_npm("12.2.2", target)
             self.assertEqual(list(target.iterdir()), [])
 
     def test_missing_or_inconsistent_npm_pin_stops_before_download(self):
@@ -123,13 +123,13 @@ class NodeRuntimeUnits(unittest.TestCase):
                 pins.write_text(json.dumps({"archives": {"npm": dict(asset, **change)}}))
                 with self.subTest(change=change), patch.object(runtime, "NPM_PINS", pins), patch.object(runtime.urllib.request, "urlopen") as acquire:
                     with self.assertRaisesRegex(RuntimeError, "No reviewed npm"):
-                        runtime.install_npm("/unused/bin/node", "12.2.2", root / "target", env={})
+                        runtime.install_npm("12.2.2", root / "target")
                     acquire.assert_not_called()
                     self.assertFalse((root / "target").exists())
             pins.unlink()
             with patch.object(runtime, "NPM_PINS", pins), patch.object(runtime.urllib.request, "urlopen") as acquire:
                 with self.assertRaisesRegex(RuntimeError, "No reviewed npm"):
-                    runtime.install_npm("/unused/bin/node", "12.2.2", root / "target", env={})
+                    runtime.install_npm("12.2.2", root / "target")
                 acquire.assert_not_called()
 
     def test_wrong_npm_bytes_fail_before_extraction(self):
@@ -144,7 +144,7 @@ class NodeRuntimeUnits(unittest.TestCase):
             retained.write_text("retained")
             with patch.object(runtime, "NPM_PINS", pins), patch.object(runtime.urllib.request, "urlopen", return_value=response), patch.object(runtime.tarfile, "open") as unpack:
                 with self.assertRaisesRegex(RuntimeError, "npm distribution checksum mismatch"):
-                    runtime.install_npm("/unused/bin/node", "12.2.2", target, env={})
+                    runtime.install_npm("12.2.2", target)
                 unpack.assert_not_called()
             self.assertEqual(list(target.iterdir()), [retained])
             self.assertEqual(retained.read_text(), "retained")
@@ -158,12 +158,12 @@ class NodeRuntimeUnits(unittest.TestCase):
             (outside / "retained").write_text("retained")
             with patch.object(runtime, "NPM_PINS", pins), patch.object(runtime.urllib.request, "urlopen", return_value=response):
                 with self.assertRaisesRegex(RuntimeError, "unexpected archive path"):
-                    runtime.install_npm("/unused/bin/node", "12.2.2", root / "target", env={})
+                    runtime.install_npm("12.2.2", root / "target")
             self.assertFalse((root / "target/escape").exists())
             self.assertEqual(list((root / "target").iterdir()), [])
             (root / "redirected").symlink_to(outside, target_is_directory=True)
             with patch.object(runtime, "NPM_PINS", pins), patch.object(runtime.urllib.request, "urlopen") as acquire:
                 with self.assertRaisesRegex(RuntimeError, "redirected path"):
-                    runtime.install_npm("/unused/bin/node", "12.2.2", root / "redirected", env={})
+                    runtime.install_npm("12.2.2", root / "redirected")
                 acquire.assert_not_called()
             self.assertEqual((outside / "retained").read_text(), "retained")

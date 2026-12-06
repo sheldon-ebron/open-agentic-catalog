@@ -247,7 +247,7 @@ export function locationMap(value: unknown): Record<string, boolean> {
 }
 /** VS Code exposes no compare-and-swap configuration API. Read immediately before each write. */
 export class PluginLocations {
-  constructor(private port: LocationsPort) {}
+  constructor(private readonly port: LocationsPort) {}
   private target(path: string): Record<string, boolean> {
     const state = this.port.read();
     if (state.shadowed)

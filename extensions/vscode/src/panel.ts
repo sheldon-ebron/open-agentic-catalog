@@ -1,6 +1,11 @@
 import { randomBytes } from "node:crypto";
-import type { Browser, Item } from "./browse.js";
-import { bookmarkLabel, consumerFamily, type DocumentRef } from "./browse.js";
+import {
+  type Browser,
+  type Item,
+  bookmarkLabel,
+  consumerFamily,
+  type DocumentRef,
+} from "./browse.js";
 import { mcpAlternatives } from "./mcp.js";
 import { a2aPlan, a2aSettings } from "./a2a.js";
 import { encodeProjection } from "./json.js";

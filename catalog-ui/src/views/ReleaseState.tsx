@@ -4,7 +4,7 @@ import type { components } from "../api/schema";
 export function ReleaseState({
   state,
 }: {
-  state: components["schemas"]["ListingRelease"]["state"];
+  readonly state: components["schemas"]["ListingRelease"]["state"];
 }) {
   const tones = {
     published: "success",

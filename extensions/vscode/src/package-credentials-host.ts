@@ -11,10 +11,10 @@ import type { PackageSource } from "./packages.js";
 import type { CredentialAccess } from "./host.js";
 
 export class CatalogPackageCredentials {
-  private credentials: PackageCredentials;
+  private readonly credentials: PackageCredentials;
   constructor(
     secrets: Secrets,
-    private session: Session,
+    private readonly session: Session,
     access: CredentialAccess,
   ) {
     this.credentials = new PackageCredentials(secrets, access);

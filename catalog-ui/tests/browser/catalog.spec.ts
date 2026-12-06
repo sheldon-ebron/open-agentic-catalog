@@ -2,6 +2,7 @@ import { writeFile } from "node:fs/promises";
 import { expectKindPalette } from "./kind-palette";
 import { array, object, text } from "./json";
 import { required } from "../required";
+import { tabTo } from "./keyboard";
 import {
   dismissNativeReload,
   test,
@@ -167,9 +168,14 @@ test("imported-resource card links remain independent pointer and keyboard targe
   await page
     .getByRole("button", { name: "Imported link fixture", exact: true })
     .click();
-  await expect(
-    page.getByRole("dialog", { name: "Imported link fixture", exact: true }),
-  ).toBeVisible();
+  const preview = page.getByRole("dialog", {
+    name: "Imported link fixture",
+    exact: true,
+  });
+  const value = preview.locator(".metadata-grid dd").first();
+  await expect(preview).toBeVisible();
+  await expect(value).toHaveCSS("overflow-wrap", "anywhere");
+  await expect(value).toHaveCSS("margin-top", "0px");
 });
 
 test("compact Catalog filters preserve one draft across desktop and mobile layouts", async ({
@@ -403,6 +409,21 @@ test("reader filters, previews, bookmarks and subpath hosting", async ({
     page.getByRole("button", { name: "Remove tag orders" }),
   ).toBeVisible();
   await page.getByRole("button", { name: "Table", exact: true }).click();
+  const tableRegion = page.getByRole("region", {
+    name: "Catalog results table",
+    exact: true,
+  });
+  const viewport = page.viewportSize();
+  if (!viewport) throw new Error("Expected a configured browser viewport");
+  await page.setViewportSize({ width: 360, height: viewport.height });
+  await expect(tableRegion).toHaveJSProperty("tagName", "SECTION");
+  await expect(tableRegion).toHaveAttribute("tabindex", "0");
+  await tabTo(page, tableRegion);
+  await page.keyboard.press("ArrowRight");
+  await expect
+    .poll(() => tableRegion.evaluate((region) => region.scrollLeft))
+    .toBeGreaterThan(0);
+  await page.setViewportSize(viewport);
   await page.locator(".table-scroll tbody tr button").first().click();
   await expect(page.getByRole("dialog")).toBeVisible();
   await page.keyboard.press("Escape");

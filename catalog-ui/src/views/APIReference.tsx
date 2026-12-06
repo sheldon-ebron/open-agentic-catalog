@@ -34,9 +34,9 @@ export default function APIReference({
   onFailure,
   basePath = "",
 }: {
-  client: Client;
-  basePath?: string;
-  onFailure: (e: unknown) => void;
+  readonly client: Client;
+  readonly basePath?: string;
+  readonly onFailure: (e: unknown) => void;
 }) {
   const contract = useRead(
     "reference",
@@ -82,9 +82,9 @@ function Reference({
   yaml,
   basePath,
 }: {
-  document: Document;
-  yaml: string;
-  basePath: string;
+  readonly document: Document;
+  readonly yaml: string;
+  readonly basePath: string;
 }) {
   const [query, setQuery] = useState("");
   const [tag, setTag] = useState("");
@@ -502,14 +502,15 @@ function Reference({
               {text(document.openapi)} · {items.length} operations
             </p>
           </div>
-          <a
-            className="button"
-            href={download?.yaml === yaml ? download.url : undefined}
-            aria-disabled={download?.yaml !== yaml}
-            download="control-v1.yaml"
-          >
-            {controlIcons["download"]} Download OpenAPI YAML
-          </a>
+          {download?.yaml === yaml && (
+            <a
+              className="button"
+              href={download.url}
+              download="control-v1.yaml"
+            >
+              {controlIcons["download"]} Download OpenAPI YAML
+            </a>
+          )}
           <div
             className="api-workspace-actions"
             role="group"
@@ -662,8 +663,10 @@ function Reference({
           {query.trim() ? JSON.stringify(query) : "any text"}; method{" "}
           {method || "any"}; API area {tag ? JSON.stringify(tag) : "all"}.
         </p>
-        <p role="status">
-          {filtered.length} of {items.length} operations
+        <p>
+          <output>
+            {filtered.length} of {items.length} operations
+          </output>
         </p>
         <p className="muted">
           Each endpoint appears in one section, under its last operation tag.
@@ -859,9 +862,11 @@ function Reference({
                 </button>
               </div>
             </div>
-            <p role="status">
-              {matching.length} of {definitions.length} definitions; page{" "}
-              {pageIndex + 1} of {pageCount}.
+            <p>
+              <output>
+                {matching.length} of {definitions.length} definitions; page{" "}
+                {pageIndex + 1} of {pageCount}.
+              </output>
             </p>
             {!matching.length && (
               <p>
@@ -1019,7 +1024,7 @@ function Reference({
               )}
               <ContractValue
                 document={document}
-                schema={selected.startsWith("#/components/schemas/")}
+                reference={selected}
                 value={referenceValue(document, selected)}
                 onReference={(reference) => showDefinition(reference)}
               />
@@ -1045,11 +1050,11 @@ function OperationDetail({
   open,
   onOpen,
 }: {
-  operation: Operation;
-  document: Document;
-  onReference: (ref: string) => void;
-  open: boolean;
-  onOpen: (open: boolean) => void;
+  readonly operation: Operation;
+  readonly document: Document;
+  readonly onReference: (ref: string) => void;
+  readonly open: boolean;
+  readonly onOpen: (open: boolean) => void;
 }) {
   return (
     <details
@@ -1097,21 +1102,22 @@ function documentElement(id: string) {
 /** Render contract values as data with navigable local references, without executing requests. */
 function ContractValue({
   document,
-  schema,
+  reference,
   value,
   onReference,
 }: {
-  document: Document;
-  schema: boolean;
-  value: unknown;
-  onReference: (ref: string) => void;
+  readonly document: Document;
+  readonly reference: string;
+  readonly value: unknown;
+  readonly onReference: (ref: string) => void;
 }) {
   if (value === undefined)
     return <p>Definition unavailable in this contract.</p>;
   return (
     <>
-      {schema && (
+      {reference.startsWith("#/components/schemas/") && (
         <SchemaSummary
+          key={reference}
           document={document}
           value={value}
           onReference={onReference}

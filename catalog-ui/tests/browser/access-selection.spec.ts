@@ -275,6 +275,10 @@ maintainedTest(
     await expect(page.getByRole("status")).toHaveText(
       "Showing 20 of 20 identities.",
     );
+    await expect(page.getByRole("status")).toHaveJSProperty(
+      "tagName",
+      "OUTPUT",
+    );
     const identitySearch = page.getByRole("searchbox", {
       name: "Find a development identity",
       exact: true,
@@ -301,6 +305,9 @@ maintainedTest(
     await page
       .getByRole("button", { name: "Clear identity search", exact: true })
       .click();
+    await expect(page.getByRole("status")).toHaveText(
+      "Showing 20 of 20 identities.",
+    );
     await identitySearch.focus();
     for (const alias of await page
       .locator(".login-users [data-login-alias]")
@@ -402,6 +409,11 @@ maintainedTest(
     await search.fill("namespace.read");
     await selectedOnly.check();
     await expect(permissionBoxes).toHaveCount(1);
+    const matches = page
+      .getByRole("status")
+      .filter({ hasText: /matching permissions?\./ });
+    await expect(matches).toHaveJSProperty("tagName", "OUTPUT");
+    await expect(matches).toHaveText("1 matching permission.");
     await expect(
       page.getByRole("checkbox", { name: "namespace.read", exact: true }),
     ).toBeChecked();
@@ -412,6 +424,7 @@ maintainedTest(
     await search.press("Enter");
     await expect(page.getByRole("dialog")).toHaveCount(0);
     await search.fill("rating summary sharing");
+    await expect(matches).toHaveText("0 matching permissions.");
     await expect(
       page.getByText(/No permissions match these filters/),
     ).toBeVisible();
@@ -427,6 +440,9 @@ maintainedTest(
     ).not.toBeChecked();
     await search.fill("");
     await expect(permissionBoxes).toHaveCount(descriptors.data.length);
+    await expect(matches).toHaveText(
+      `${descriptors.data.length} matching permissions.`,
+    );
     await expect(check).toBeChecked();
     expect(writes).toEqual([]);
     for (const [width, theme] of [

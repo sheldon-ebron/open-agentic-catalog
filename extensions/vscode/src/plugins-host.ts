@@ -37,22 +37,21 @@ export interface ToolIssueRow {
 }
 export class CatalogPlugins implements vscode.Disposable {
   private busy = false;
-  private changed = new vscode.EventEmitter<void>();
+  private readonly changed = new vscode.EventEmitter<void>();
   readonly onChange = this.changed.event;
-  private configurationChanged = vscode.workspace.onDidChangeConfiguration(
-    (event) => {
+  private readonly configurationChanged =
+    vscode.workspace.onDidChangeConfiguration((event) => {
       if (
         event.affectsConfiguration("chat.pluginLocations") ||
         event.affectsConfiguration("chat.plugins")
       )
         this.changed.fire();
-    },
-  );
+    });
   constructor(
-    private browser: Browser,
-    private session: Session,
-    private preview: (content: string) => Promise<void>,
-    private packageCredentials?: CatalogPackageCredentials,
+    private readonly browser: Browser,
+    private readonly session: Session,
+    private readonly preview: (content: string) => Promise<void>,
+    private readonly packageCredentials?: CatalogPackageCredentials,
   ) {}
   private trusted(): void {
     if (!vscode.workspace.isTrusted)

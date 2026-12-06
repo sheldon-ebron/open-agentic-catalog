@@ -11,12 +11,12 @@ import type { Session } from "./session.js";
 
 /** Native private editing; no comment or credential crosses the webview bridge. */
 export class CatalogOpinions implements vscode.Disposable {
-  private opinions: Opinions;
-  private subscription: vscode.Disposable;
+  private readonly opinions: Opinions;
+  private readonly subscription: vscode.Disposable;
   constructor(
-    private browser: Browser,
-    private session: Session,
-    private preview: (text: string, title: string) => Promise<void>,
+    private readonly browser: Browser,
+    private readonly session: Session,
+    private readonly preview: (text: string, title: string) => Promise<void>,
   ) {
     this.opinions = new Opinions(session);
     this.subscription = session.onChange(() => this.opinions.clear());

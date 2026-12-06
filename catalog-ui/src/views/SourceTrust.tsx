@@ -1,4 +1,12 @@
-import { commandSummary } from "./workspace";
+import {
+  commandSummary,
+  confirmDiscard,
+  Pager,
+  ReadState,
+  Reason,
+  useRead,
+  type WorkspaceProps,
+} from "./workspace";
 import { controlIcons } from "../shell/Icon";
 import { Facts } from "./Facts";
 // Private registration requests reuse current source policy and exact server evidence.
@@ -8,8 +16,6 @@ import { permits } from "../api/permissions";
 import { uncertain } from "../api/commands";
 import type { components } from "../api/schema";
 import { ActionForm } from "./authoring";
-import { confirmDiscard, Pager, ReadState, Reason, useRead } from "./workspace";
-import type { WorkspaceProps } from "./workspace";
 import * as checks from "./responses";
 import { characterText } from "./input-validation";
 import {

@@ -329,7 +329,12 @@ func TestConfiguredDemoCustomFileAndAdditiveParents(t *testing.T) {
 	added.Publisher = "additional"
 	manifest.Resources = append(manifest.Resources, added)
 	manifest.Namespaces = append(manifest.Namespaces, demodata.Namespace{Key: "additional", DisplayName: "Additional workspace"})
-	manifest.Publishers = append(manifest.Publishers, demodata.Publisher{Key: "additional", DisplayName: "Additional Publisher", Domains: []string{"extra.catalog.example.com", "other.catalog.example.com"}})
+	additionalPublisher := demodata.Publisher{
+		Key:         "additional",
+		DisplayName: "Additional Publisher",
+		Domains:     []string{"extra.catalog.example.com", "other.catalog.example.com"},
+	}
+	manifest.Publishers = append(manifest.Publishers, additionalPublisher)
 	manifest.Profiles["curated"] = append(manifest.Profiles["curated"], added.Key)
 	// JSON is also valid YAML and keeps all existing relative native asset references.
 	encoded, err = json.Marshal(manifest)
@@ -353,6 +358,13 @@ func TestConfiguredDemoCustomFileAndAdditiveParents(t *testing.T) {
 	result, err := executeConfiguredDemo(t.Context(), server.URL, path, origin, trust, true, extended)
 	if err != nil || len(result.Items) != 15 || len(result.Bindings.Namespaces) != 3 || len(result.Bindings.Publishers) != 2 {
 		t.Fatal("custom addition failed", err)
+	}
+	retained, found, err := readDemoReceipt(path, server.URL)
+	if err != nil || !found || retained.Bindings == nil {
+		t.Fatalf("read written sample receipt: %v", err)
+	}
+	if retained.Bindings.Parents["publisher:additional"] != demoHash(additionalPublisher) {
+		t.Fatal("written publisher digest did not use the exact retained key")
 	}
 	for _, item := range first.Items {
 		if !slices.Contains(result.Items, item) {

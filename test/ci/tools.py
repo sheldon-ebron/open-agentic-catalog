@@ -188,7 +188,7 @@ def node_install(project):
     # Keep separately selected npm outside the reviewed Node distribution.
     sys.path.insert(0, str(ROOT / "test/sdk"))
     import node_runtime  # noqa: E402
-    executable = node_runtime.install_npm(target / "bin/node", expected_npm, OWNED, env=dict(os.environ))
+    executable = node_runtime.install_npm(expected_npm, OWNED)
     aliases.mkdir(exist_ok=True)
     for name, entry in (("npm", executable), ("npx", executable.with_name("npx-cli.js"))):
         alias = aliases / name
@@ -203,7 +203,7 @@ def node_install(project):
     record_tool("npm", actual_npm)
 
 
-def python_install(profile):
+def python_install():
     venv = OWNED / "python"
     if venv.exists() or venv.is_symlink():
         raise ValueError("owned Python bootstrap exists; use a fresh environment rather than skip hash verification")
@@ -362,7 +362,7 @@ def install(profile):
             with Path(os.environ["GITHUB_ENV"]).open("a") as output:
                 output.write("JAVA_HOME=" + os.environ["JAVA_HOME"] + "\n")
     go_install()
-    python_install(profile)
+    python_install()
     if profile in NODE_PROJECT:
         node_install(NODE_PROJECT[profile])
     if profile in SOURCE_TOOLS:

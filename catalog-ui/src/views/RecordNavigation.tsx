@@ -25,7 +25,7 @@ function focusSection(id: string) {
 export function RecordNavigation({
   sections,
 }: {
-  sections: readonly { id: string; label: string }[];
+  readonly sections: readonly { id: string; label: string }[];
 }) {
   useEffect(() => {
     const arrive = () => {

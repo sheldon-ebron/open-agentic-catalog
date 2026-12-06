@@ -122,6 +122,26 @@ test("document export writes exact bytes only while the selected record is curre
   assert.equal(write.mock.callCount(), 1);
 });
 
+test("evidence document names preserve suffixes, fallback, and truncation", async (t) => {
+  const views = new CatalogViews(
+    {},
+    { onChange: () => ({ dispose() {} }) },
+    { onChange: changed.event, connection: () => ({}), guard: () => () => {} },
+  );
+  t.after(() => views.dispose());
+  const opened = t.mock.method(vscode.workspace, "openTextDocument");
+  for (const [label, language, expected] of [
+    [" .-Plugin  guide.MD-. ", "markdown", "Plugin-guide.MD"],
+    [".-.-", "json", "Catalog-document.json"],
+    ["command.-- options", "plaintext", "command.---options.txt"],
+    [`-${"a".repeat(90)}-.json`, "json", `${"a".repeat(80)}.json`],
+  ]) {
+    await views.preview("preview", label, language);
+    const [uri] = opened.mock.calls.at(-1).arguments;
+    assert.equal(new URL(uri.toString()).pathname.split("/").at(-1), expected);
+  }
+});
+
 test("evidence follows text and diff tab references and redacts on session change", async (t) => {
   const views = new CatalogViews(
     {},

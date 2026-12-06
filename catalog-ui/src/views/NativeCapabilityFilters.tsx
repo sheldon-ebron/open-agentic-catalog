@@ -12,9 +12,9 @@ export function NativeCapabilityFilters({
   onChange,
   prefix = "filter",
 }: {
-  prefix?: string;
-  value: NativeCapabilities | undefined;
-  onChange: (value: NativeCapabilities | undefined) => void;
+  readonly prefix?: string;
+  readonly value: NativeCapabilities | undefined;
+  readonly onChange: (value: NativeCapabilities | undefined) => void;
 }) {
   const heading = useId();
   function update(

@@ -25,13 +25,13 @@ function AgentField({
   multiline = false,
   hint,
 }: {
-  id: string;
-  label: string;
-  value: string;
-  onChange: (value: string) => void;
-  type?: "text" | "url" | "protocol" | "media";
-  multiline?: boolean;
-  hint?: string;
+  readonly id: string;
+  readonly label: string;
+  readonly value: string;
+  readonly onChange: (value: string) => void;
+  readonly type?: "text" | "url" | "protocol" | "media";
+  readonly multiline?: boolean;
+  readonly hint?: string;
 }) {
   const input = useRef<HTMLInputElement>(null);
   const textarea = useRef<HTMLTextAreaElement>(null);
@@ -88,11 +88,11 @@ function AgentValues({
   onChange,
   media = false,
 }: {
-  id: string;
-  label: string;
-  value: string[];
-  onChange: (value: string[]) => void;
-  media?: boolean;
+  readonly id: string;
+  readonly label: string;
+  readonly value: string[];
+  readonly onChange: (value: string[]) => void;
+  readonly media?: boolean;
 }) {
   const container = useRef<HTMLFieldSetElement>(null);
   const focus = useRef<number | undefined>(undefined);
@@ -187,13 +187,13 @@ export default function AgentCardEditor({
   onSignedChange,
   origin,
 }: {
-  value: RepresentationDraft;
-  onChange: (value: RepresentationDraft) => void;
-  version?: string | undefined;
-  advanced: boolean;
-  onAdvanced: () => void;
-  onSignedChange: (signed: boolean) => void;
-  origin: number;
+  readonly value: RepresentationDraft;
+  readonly onChange: (value: RepresentationDraft) => void;
+  readonly version?: string | undefined;
+  readonly advanced: boolean;
+  readonly onAdvanced: () => void;
+  readonly onSignedChange: (signed: boolean) => void;
+  readonly origin: number;
 }) {
   const parsed = readAgentCard(value.content, version);
   const card = parsed.card;

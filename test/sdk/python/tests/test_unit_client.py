@@ -456,6 +456,34 @@ class TransportUnits(unittest.IsolatedAsyncioTestCase):
         self.assertEqual(result.headers["Retry-After"], "5")
         self.assertNotIn("SECRET_BODY", repr(result))
 
+    async def test_request_body_encoding_precedes_credentials_and_transport(self):
+        provider = Mock(return_value="selected")
+        origin = "https://catalog.example.com"
+        boundary = HTTPBoundary(Config(origin=origin, token_provider=provider, request_bytes=64))
+        captured = []
+
+        def handler(request):
+            captured.append(request.content)
+            return httpx.Response(200, stream=Stream([b"{}"]))
+
+        with injected(boundary, handler):
+            for body, expected in ((b"\x00\xff", b"\x00\xff"), ("café", b"caf\xc3\xa9"),
+                                   (None, b""), ({"key": "é", "values": [False, None]}, b'{"key":"\xc3\xa9","values":[false,null]}')):
+                with self.subTest(body=body):
+                    await boundary.request("POST", origin, body=body)
+                    self.assertEqual(captured[-1], expected)
+            self.assertEqual(len(captured), 4)
+            self.assertEqual(provider.call_count, 4)
+            for body, post_params, code in (("\ud800", None, "request_failed"),
+                                            ({"n": float("inf")}, None, "request_failed"),
+                                            ("é" * 33, None, "request_too_large"),
+                                            ("\ud800", [("field", "value")], "unsupported_form_body")):
+                with self.subTest(code=code), self.assertRaises(SDKError) as caught:
+                    await boundary.request("POST", origin, body=body, post_params=post_params)
+                self.assertEqual(caught.exception.code, code)
+            self.assertEqual(len(captured), 4)
+            self.assertEqual(provider.call_count, 4)
+
     async def test_exact_body_limits_and_stream_closure(self):
         for size, code in ((32, None), (33, "response_too_large")):
             stream = Stream([b"x" * 16, b"x" * (size - 16)])

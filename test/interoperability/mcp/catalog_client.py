@@ -363,11 +363,14 @@ async def checks(fault):
     await failure(fixture["client"], "capabilities", {}, "busy")
     CASES["concurrency"] = True
     waiting.cancel()
-    try:
-        await asyncio.wait_for(waiting, 3)
+    # Observe the child state while preserving the harness deadline.
+    done, _ = await asyncio.wait((waiting,), timeout=3)
+    if not done:
+        waiting.cancel()
+        raise TimeoutError("cancelled call did not finish")
+    if not waiting.cancelled():
+        waiting.result()
         raise AssertionError("cancelled call succeeded")
-    except asyncio.CancelledError:
-        pass
     await cancelled()
     Fault.mode = "valid"
     envelope(await call(fixture["client"], "capabilities"))

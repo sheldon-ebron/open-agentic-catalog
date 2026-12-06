@@ -118,7 +118,7 @@ export async function reuseDraft(
         throw new Error(
           "The retained document exceeds the editor's supported text bounds.",
         );
-      const json = /(?:\+|\/)json$/.test(item.mediaType);
+      const json = /[+/]json$/.test(item.mediaType);
       if (json) reusableJSON(text);
       draft.mode = json ? "data" : "content";
       draft.content = text;

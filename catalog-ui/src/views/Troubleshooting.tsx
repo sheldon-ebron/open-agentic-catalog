@@ -12,11 +12,11 @@ import { diagnosticDetails, type DiagnosticError } from "./diagnostic-details";
 import * as checks from "./responses";
 
 type Props = {
-  client: Client;
-  runtime: Runtime;
-  access: Access | undefined;
-  onFailure: (cause: unknown) => void;
-  recent?: DiagnosticError | undefined;
+  readonly client: Client;
+  readonly runtime: Runtime;
+  readonly access: Access | undefined;
+  readonly onFailure: (cause: unknown) => void;
+  readonly recent?: DiagnosticError | undefined;
 };
 export default function Troubleshooting(props: Props) {
   const manual = documentationLink(props.runtime.documentationUrl);

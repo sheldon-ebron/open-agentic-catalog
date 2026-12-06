@@ -10,10 +10,10 @@ export function CopyReference({
   open = false,
   openLabel,
 }: {
-  label: string;
-  value: string;
-  open?: boolean;
-  openLabel?: string;
+  readonly label: string;
+  readonly value: string;
+  readonly open?: boolean;
+  readonly openLabel?: string;
 }) {
   const href =
     open &&
@@ -56,10 +56,10 @@ export function CopyText({
   disabled = false,
   fallback = "Copy unavailable. Select the text and copy it manually.",
 }: {
-  label: string;
-  text: string;
-  disabled?: boolean;
-  fallback?: string;
+  readonly label: string;
+  readonly text: string;
+  readonly disabled?: boolean;
+  readonly fallback?: string;
 }) {
   const [status, setStatus] = useState("");
   const generation = useRef(0);

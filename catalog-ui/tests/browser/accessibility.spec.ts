@@ -643,6 +643,9 @@ test("accessibility: login, results, preview and dark narrow filters", async ({
   await page.getByRole("button", { name: "View counts", exact: true }).click();
   await expect(
     page.getByRole("status", { name: "Matched releases" }),
+  ).toHaveJSProperty("tagName", "OUTPUT");
+  await expect(
+    page.getByRole("status", { name: "Matched releases" }),
   ).toHaveText("3 matching local releases");
   await page
     .getByRole("button", { name: "Filter by tag orders: 3", exact: true })

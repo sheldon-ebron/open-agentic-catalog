@@ -53,7 +53,7 @@ def install(version, destination):
     return target / "bin/node"
 
 
-def install_npm(node, version, destination, *, env):
+def install_npm(version, destination):
     """Acquire an exact npm separately, preserving reviewed Node distributions."""
     if not re.fullmatch(r"[0-9]+\.[0-9]+\.[0-9]+", version):
         raise RuntimeError("npm selection must be an exact stable version")

@@ -252,7 +252,7 @@ function Inventory(props: WorkspaceProps) {
   );
 }
 
-function RowFacts({ row }: { row: Row }) {
+function RowFacts({ row }: { readonly row: Row }) {
   return (
     <Facts
       rows={[

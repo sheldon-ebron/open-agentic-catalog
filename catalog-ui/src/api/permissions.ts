@@ -131,17 +131,23 @@ export function jobActionReason(
   job: { kind: string; state: string; cancellationRequested: boolean },
   action: "cancel" | "retry",
 ) {
-  const family =
-    job.kind === "source.sync"
-      ? "source.manage"
-      : job.kind === "source.trust_verify"
-        ? "source.read_evidence"
-        : job.kind === "publication.generate"
-          ? "publication.generate"
-          : job.kind === "semantic.reindex"
-            ? "operations.reindex"
-            : undefined;
-  if (!family) return "This Job kind has no supported browser command.";
+  let family: Access["permissions"][number];
+  switch (job.kind) {
+    case "source.sync":
+      family = "source.manage";
+      break;
+    case "source.trust_verify":
+      family = "source.read_evidence";
+      break;
+    case "publication.generate":
+      family = "publication.generate";
+      break;
+    case "semantic.reindex":
+      family = "operations.reindex";
+      break;
+    default:
+      return "This Job kind has no supported browser command.";
+  }
   if (access.scopeEnforcement && !access.scopes.includes("catalog.write"))
     return "The catalog.write OAuth scope is required.";
   if (!permits(access, family, "catalog.write"))
@@ -172,9 +178,15 @@ export function jobActionReason(
 
 /** Mirror release lifecycle eligibility for action visibility; the API enforces transitions. */
 export function releaseTransitionAllowed(state: string, action: string) {
-  return state === "published"
-    ? ["deprecate", "retire", "supersede", "revoke"].includes(action)
-    : state === "deprecated"
-      ? ["retire", "supersede", "revoke"].includes(action)
-      : ["retired", "superseded"].includes(state) && action === "revoke";
+  switch (state) {
+    case "published":
+      return ["deprecate", "retire", "supersede", "revoke"].includes(action);
+    case "deprecated":
+      return ["retire", "supersede", "revoke"].includes(action);
+    case "retired":
+    case "superseded":
+      return action === "revoke";
+    default:
+      return false;
+  }
 }

@@ -40,7 +40,7 @@ function validate(value: unknown): McpReference {
 /** Metadata only: no query, cursor, executable recipe, cached document or inputs. */
 export class McpReferences {
   private writes = Promise.resolve();
-  constructor(private store: Store) {}
+  constructor(private readonly store: Store) {}
   private all(): Record<string, McpReference[]> {
     const all = record(this.store.get("catalogMcpReferences") ?? {});
     if (Object.keys(all).length > 20)

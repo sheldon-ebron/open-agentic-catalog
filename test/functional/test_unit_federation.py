@@ -9,10 +9,29 @@ import runner
 import unittest
 from unittest import mock
 
-from federation import Client, check_job_completion, check_retry_wait, wait_job, wait_until
+from federation import Client, check_job_completion, check_retry_wait, source_problems, wait_job, wait_until
 
 
 class FederationEvidenceTests(unittest.TestCase):
+    def test_source_problems_accepts_extra_healthy_sources_and_refuses_possible_truncation(self):
+        api = mock.Mock()
+        source = {"id": "fixture-source", "tenantId": "fixture-tenant"}
+        overview = {
+            "tenantId": source["tenantId"],
+            "total": {"limited": False, "value": 10},
+            "problems": [],
+        }
+        api.request.return_value = (overview, {})
+        self.assertEqual(source_problems(api, source), [])
+
+        target = {"sourceId": source["id"]}
+        overview["problems"] = [{"sourceId": "other-source"}, target]
+        self.assertEqual(source_problems(api, source), [target])
+
+        overview["problems"] = [{"sourceId": f"other-source-{index}"} for index in range(5)]
+        with self.assertRaisesRegex(AssertionError, "problem list may be truncated"):
+            source_problems(api, source)
+
     def test_client_rejects_public_cursor_failure_with_only_a_fixed_diagnostic(self):
         for message, category in (("ARD hybrid pageToken is stale; restart the search", "PUBLIC_CURSOR_STALE"),
                                   ("ARD hybrid pageToken is stale; restart the search private-secret", "unclassified")):

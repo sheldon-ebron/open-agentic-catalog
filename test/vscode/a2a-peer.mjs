@@ -70,7 +70,7 @@ export async function a2aPeer(tls, work = join(root, "output/vscode")) {
       let body = "";
       for await (const chunk of req) {
         body += chunk;
-        if (body.length > 65536) throw Error("large request");
+        if (body.length > 65536) throw new Error("large request");
       }
       const request = JSON.parse(body);
       seen.at(-1).request = request;

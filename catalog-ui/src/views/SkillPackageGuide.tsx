@@ -3,8 +3,8 @@ export default function SkillPackageGuide({
   completePackage,
   onPrepareDiscovery,
 }: {
-  completePackage: boolean;
-  onPrepareDiscovery?: (() => void) | undefined;
+  readonly completePackage: boolean;
+  readonly onPrepareDiscovery?: (() => void) | undefined;
 }) {
   return (
     <div className="skill-package-choice">

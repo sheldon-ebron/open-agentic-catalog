@@ -8,6 +8,7 @@ import "./catalog-results.css";
 import { catalogOrders, type CatalogOrder } from "./catalog-order";
 import { SaveSearch, SaveResource, SavePersonal } from "./Personal";
 import { recordForRequest } from "./record-context";
+import { keyedOccurrences } from "./list-keys";
 import { RecordNavigation, localRecordSections } from "./RecordNavigation";
 import { LiveRefreshNotice } from "./LiveRefreshNotice";
 import { useNamespaceAccessState } from "./namespace-access";
@@ -112,13 +113,13 @@ function firstPage(query: components["schemas"]["CatalogSearch"]) {
 
 /** Own submitted search criteria, opaque cursor navigation and explicit record preview state. */
 type CatalogProps = {
-  stagedSearch?: components["schemas"]["PersonalCriteria"];
-  searchPath?: string;
-  managedNavigation?: boolean;
-  access?: components["schemas"]["CurrentAccess"];
-  client: Client;
-  runtime: Runtime;
-  onFailure: (error: unknown) => void;
+  readonly stagedSearch?: components["schemas"]["PersonalCriteria"];
+  readonly searchPath?: string;
+  readonly managedNavigation?: boolean;
+  readonly access?: components["schemas"]["CurrentAccess"];
+  readonly client: Client;
+  readonly runtime: Runtime;
+  readonly onFailure: (error: unknown) => void;
 };
 
 export default function Catalog(props: CatalogProps) {
@@ -1410,8 +1411,10 @@ function CatalogWorkspace({
             <details className="notice">
               <summary>Search diagnostics</summary>
               <ul>
-                {data.diagnostics.map((item, index) => (
-                  <li key={index}>
+                {keyedOccurrences(data.diagnostics, (item) =>
+                  JSON.stringify([item.sourceId, item.status, item.message]),
+                ).map(({ value: item, key }) => (
+                  <li key={key}>
                     <p>
                       {searchDiagnostics[item.status]}{" "}
                       <code>{item.status}</code>
@@ -1622,9 +1625,8 @@ function CatalogWorkspace({
               ))}
             </div>
           ) : (
-            <div
+            <section
               className="table-scroll catalog-table"
-              role="region"
               aria-label="Catalog results table"
               tabIndex={0}
             >
@@ -1725,7 +1727,7 @@ function CatalogWorkspace({
                   ))}
                 </tbody>
               </table>
-            </div>
+            </section>
           )}
           <div className="pagination">
             {request.cursor && (
@@ -1844,19 +1846,19 @@ function Preview({
   onCategory,
   documentationUrl,
 }: {
-  client: Client;
-  onFailure: (error: unknown) => void;
-  item: SearchResult;
-  searchRequest: components["schemas"]["CatalogSearch"];
-  access: components["schemas"]["CurrentAccess"] | undefined;
-  basePath: string;
-  close: () => void;
-  tags: string[];
-  onTag: (tag: string) => void;
-  onNamespace?: (namespaceId: string) => void;
-  categories: string[];
-  onCategory: (category: string) => void;
-  documentationUrl: string;
+  readonly client: Client;
+  readonly onFailure: (error: unknown) => void;
+  readonly item: SearchResult;
+  readonly searchRequest: components["schemas"]["CatalogSearch"];
+  readonly access: components["schemas"]["CurrentAccess"] | undefined;
+  readonly basePath: string;
+  readonly close: () => void;
+  readonly tags: string[];
+  readonly onTag: (tag: string) => void;
+  readonly onNamespace?: (namespaceId: string) => void;
+  readonly categories: string[];
+  readonly onCategory: (category: string) => void;
+  readonly documentationUrl: string;
 }) {
   const [item, setItem] = useState(initialItem);
   const artworkTarget = foreignArtworkTarget(item);

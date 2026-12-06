@@ -115,7 +115,7 @@ def install():
     runtimes = {version: node_runtime.install(version, TOOLS / "node") for version in json.loads((HERE / "node-runtimes.json").read_text())}
     node = runtimes[(SDK / ".nvmrc").read_text().strip()]
     npm_version = json.loads((SDK / "package.json").read_text())["packageManager"].removeprefix("npm@")
-    npm = node_runtime.install_npm(node, npm_version, TOOLS / "npm", env=environment())
+    npm = node_runtime.install_npm(npm_version, TOOLS / "npm")
     validate_runtime(run([node, "--version"], capture=True), run([node, npm, "--version"], capture=True))
     TOOLS.mkdir(parents=True, exist_ok=True)
     stamp = TOOLS / "installed.json"

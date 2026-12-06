@@ -1,5 +1,26 @@
 import { useLayoutEffect, useRef } from "react";
 import { Field } from "./workspace";
+import { useEditorRowKeys } from "./editor-row-keys";
+
+function sameValues(left: string[], right: string[]) {
+  return (
+    left === right ||
+    (left.length === right.length &&
+      left.every((value, i) => value === right[i]))
+  );
+}
+
+// A sibling control can append values or remove all occurrences of a value.
+function retainedRows(previous: string[], value: string[]) {
+  if (previous.length === value.length) return [];
+  const count = Math.min(previous.length, value.length);
+  const retained: number[] = [];
+  for (const [index, entry] of previous.entries()) {
+    if (retained.length === count) break;
+    if (entry === value[retained.length]) retained.push(index);
+  }
+  return retained.length === count ? retained : [];
+}
 
 /** One row is one value: commas and embedded whitespace are never separators. */
 export function ValueList({
@@ -13,30 +34,62 @@ export function ValueList({
   hint,
   clearable = false,
   required = true,
+  preserveExternalEdits = false,
 }: {
-  id: string;
-  label: string;
-  itemLabel: string;
-  value: string[];
-  onChange: (value: string[]) => void;
-  maximum: number;
-  length: number;
-  hint?: string;
-  clearable?: boolean;
-  required?: boolean;
+  readonly id: string;
+  readonly label: string;
+  readonly itemLabel: string;
+  readonly value: string[];
+  readonly onChange: (value: string[]) => void;
+  readonly maximum: number;
+  readonly length: number;
+  readonly hint?: string;
+  readonly clearable?: boolean;
+  readonly required?: boolean;
+  readonly preserveExternalEdits?: boolean;
 }) {
   const container = useRef<HTMLFieldSetElement>(null);
   const add = useRef<HTMLButtonElement>(null);
   const focus = useRef<number | null>(null);
+  const rows = useEditorRowKeys(id);
+  const previous = useRef(value);
+  const edit = useRef<
+    { next: string[]; remove?: number; focus?: number } | undefined
+  >(undefined);
+  // The parent can reparse the array or refuse an edit. Move tokens only when
+  // the controlled value reflects the requested change.
+  if (!sameValues(previous.current, value)) {
+    const pending = edit.current;
+    if (pending && sameValues(pending.next, value)) {
+      if (pending.remove !== undefined) rows.remove(pending.remove);
+      focus.current = pending.focus ?? null;
+      if (!value.length) rows.retain([]);
+    } else {
+      rows.retain(
+        preserveExternalEdits ? retainedRows(previous.current, value) : [],
+      );
+      focus.current = null;
+    }
+    previous.current = value;
+    edit.current = undefined;
+  }
   // Resolve a requested row against the DOM from the same commit, before a
   // subsequent interaction can replace that request.
   useLayoutEffect(() => {
+    edit.current = undefined;
     if (focus.current === null) return;
     const index = Math.min(focus.current, value.length - 1);
     if (index < 0) add.current!.focus();
     else container.current!.querySelectorAll("textarea").item(index).focus();
     focus.current = null;
-  }, [value.length]);
+  });
+  function change(
+    next: string[],
+    options: { remove?: number; focus?: number } = {},
+  ) {
+    edit.current = { next, ...options };
+    onChange(next);
+  }
   return (
     <fieldset ref={container} className="workspace-panel">
       <legend>{label}</legend>
@@ -46,7 +99,7 @@ export function ValueList({
         its value.
       </p>
       {value.map((item, index) => (
-        <div key={index} className="value-row">
+        <div key={rows.key(index)} className="value-row">
           <Field
             label={`${itemLabel} ${index + 1}`}
             hint="Commas are literal, not separators."
@@ -58,7 +111,7 @@ export function ValueList({
               maxLength={length * 2}
               value={item}
               onChange={(event) =>
-                onChange(
+                change(
                   value.map((old, at) =>
                     at === index ? event.target.value : old,
                   ),
@@ -69,8 +122,13 @@ export function ValueList({
           <button
             type="button"
             onClick={() => {
-              focus.current = Math.min(index, value.length - 2);
-              onChange(value.filter((_, at) => at !== index));
+              change(
+                value.filter((_, at) => at !== index),
+                {
+                  remove: index,
+                  focus: Math.min(index, value.length - 2),
+                },
+              );
             }}
           >
             Remove {itemLabel.toLowerCase()} {index + 1}
@@ -83,8 +141,7 @@ export function ValueList({
         id={value.length ? `${id}-add` : id}
         disabled={value.length >= maximum}
         onClick={() => {
-          focus.current = value.length;
-          onChange([...value, ""]);
+          change([...value, ""], { focus: value.length });
         }}
       >
         Add {itemLabel.toLowerCase()}
@@ -93,8 +150,7 @@ export function ValueList({
         <button
           type="button"
           onClick={() => {
-            focus.current = -1;
-            onChange([]);
+            change([], { focus: -1 });
           }}
         >
           Clear {label.toLowerCase()}

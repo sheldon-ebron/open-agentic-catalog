@@ -12,14 +12,14 @@ export function NativeChoice({
   validate,
   hint,
 }: {
-  id: string;
-  label: string;
-  customLabel: string;
-  value: string;
-  choices: readonly (readonly [string, string])[];
-  onChange: (value: string) => void;
-  validate: (value: string) => string;
-  hint?: string;
+  readonly id: string;
+  readonly label: string;
+  readonly customLabel: string;
+  readonly value: string;
+  readonly choices: readonly (readonly [string, string])[];
+  readonly onChange: (value: string) => void;
+  readonly validate: (value: string) => string;
+  readonly hint?: string;
 }) {
   const known = choices.some(([key]) => key === value);
   const [touched, setTouched] = useState(false);

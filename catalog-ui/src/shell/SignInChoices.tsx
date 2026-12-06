@@ -14,9 +14,9 @@ export function SignInChoices({
   busy,
   onSelect,
 }: {
-  users: LoginOptions["users"];
-  busy: boolean;
-  onSelect: (alias: string) => void;
+  readonly users: LoginOptions["users"];
+  readonly busy: boolean;
+  readonly onSelect: (alias: string) => void;
 }) {
   const [query, setQuery] = useState("");
   if (!users.length) return null;
@@ -59,8 +59,10 @@ export function SignInChoices({
           {controlIcons["close"]} Clear identity search
         </button>
       )}
-      <p role="status">
-        Showing {matching.length} of {users.length} identities.
+      <p>
+        <output>
+          Showing {matching.length} of {users.length} identities.
+        </output>
       </p>
       {!matching.length && (
         <p>

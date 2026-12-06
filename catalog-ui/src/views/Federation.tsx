@@ -1,5 +1,15 @@
 import { kindChoices } from "../resource-kinds";
-import { commandSummary } from "./workspace";
+import {
+  commandSummary,
+  type WorkspaceProps,
+  Field,
+  Heading,
+  Pager,
+  ReadState,
+  Reason,
+  confirmDiscard,
+  useRead,
+} from "./workspace";
 import { SourceState, retrievalLabels, stateLabel } from "./operational-labels";
 
 import { controlIcons } from "../shell/Icon";
@@ -25,16 +35,6 @@ import type { components } from "../api/schema";
 import { result, acknowledge } from "../api/client";
 import { permits } from "../api/permissions";
 import { ActionForm, EvidenceDetails } from "./authoring";
-import type { WorkspaceProps } from "./workspace";
-import {
-  Field,
-  Heading,
-  Pager,
-  ReadState,
-  Reason,
-  confirmDiscard,
-  useRead,
-} from "./workspace";
 
 import { SourceSnapshots } from "./SourceSnapshots";
 import { SourceTrust } from "./SourceTrust";
@@ -64,11 +64,11 @@ export function ScopeInput({
   hint,
   field: configuredField,
 }: {
-  value: string[];
-  onChange: (items: string[]) => void;
-  label: string;
-  hint: string;
-  field?: string;
+  readonly value: string[];
+  readonly onChange: (items: string[]) => void;
+  readonly label: string;
+  readonly hint: string;
+  readonly field?: string;
 }) {
   const field =
     configuredField ??
@@ -609,8 +609,8 @@ function SettingsFields({
   value,
   onChange,
 }: {
-  value: Settings;
-  onChange: (v: Settings) => void;
+  readonly value: Settings;
+  readonly onChange: (v: Settings) => void;
 }) {
   const change = <K extends keyof Settings>(key: K, next: Settings[K]) =>
     onChange({ ...value, [key]: next });

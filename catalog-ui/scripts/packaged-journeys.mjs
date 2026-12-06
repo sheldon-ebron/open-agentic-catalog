@@ -29,6 +29,14 @@ async function chooseNamedOption(select, name) {
   await select.selectOption(id);
 }
 
+async function switchDevelopmentIdentity(page, alias) {
+  const account = page.getByTitle("Account", { exact: true });
+  await account.click();
+  await page.getByRole("button", { name: "Sign out", exact: true }).click();
+  await page.locator(`[data-login-alias="${alias}"]`).click();
+  await expect(account).toBeVisible();
+}
+
 /** Exercise persisted source, governance and webhook workflows against the invocation-owned stack. */
 export async function packagedJourneys({
   page,
@@ -108,12 +116,6 @@ export async function packagedJourneys({
     }
     await expect(page.getByRole("dialog")).toHaveCount(0);
   };
-  const login = async (alias) => {
-    await page.getByTitle("Account", { exact: true }).click();
-    await button("Sign out").click();
-    await page.locator(`[data-login-alias="${alias}"]`).click();
-    await expect(page.getByTitle("Account", { exact: true })).toBeVisible();
-  };
   const waitJob = async (state) => {
     const reportedState = page
       .locator(".workspace-kv > dt")
@@ -151,7 +153,7 @@ export async function packagedJourneys({
       .toBe(state);
   };
   phase("compose-api-recovery");
-  await login("local-admin");
+  await switchDevelopmentIdentity(page, "local-admin");
   await visit("/overview");
   const publicationMetadata = await page.evaluate(async (endpoint) => {
     const response = await fetch(endpoint, {
@@ -640,7 +642,7 @@ export async function packagedJourneys({
     revision: 5,
     overrides: {},
   });
-  await login("local-reader");
+  await switchDevelopmentIdentity(page, "local-reader");
   await expect(link("Settings")).toHaveCount(0);
   network.expectFailure("GET", "/_catalog/api/v1/tenant-settings", 403);
   expect(
@@ -713,7 +715,7 @@ export async function packagedJourneys({
   }
   expect(endpointRequests).toBe(0);
   await page.unroute(endpointPattern, blockEndpoint);
-  await login("local-reader");
+  await switchDevelopmentIdentity(page, "local-reader");
   await expect(
     page.getByRole("link", {
       name: "Download client configuration",
@@ -744,7 +746,7 @@ export async function packagedJourneys({
   const download = await saved;
   expect((await readFile(await download.path())).equals(exact)).toBe(true);
   phase("compose-source-inspection");
-  await login("local-admin");
+  await switchDevelopmentIdentity(page, "local-admin");
   await visit("/sources/new");
   await field("Source URL").fill(
     "https://federation-fixture:8443/.well-known/ard.json",
@@ -1195,7 +1197,7 @@ export async function packagedJourneys({
     page.getByRole("status", { name: "Matched releases" }),
   ).toHaveText("3 matching local releases");
   // Connect-style discovery is a reader workflow, not an administrator privilege.
-  await login("local-reader");
+  await switchDevelopmentIdentity(page, "local-reader");
   await visit("/catalog");
   await page
     .getByRole("searchbox", { name: "Search Catalog", exact: true })
@@ -1531,7 +1533,7 @@ export async function packagedJourneys({
   await expect(
     page.getByRole("heading", { name: /Functional (One|Two)/ }),
   ).toBeVisible();
-  await login("local-admin");
+  await switchDevelopmentIdentity(page, "local-admin");
   phase("compose-source-artwork");
   await page.goto(indexedURL);
   const artworkRequestPath = `/_catalog/api/v1/federation/sources/${sourceID}/artwork`;
@@ -1684,7 +1686,7 @@ export async function packagedJourneys({
   expect(artworkReadAssignment.membershipId).toBe(readerMembershipID);
   expect(artworkReadAssignment.namespaceId).toBeUndefined();
   expect(artworkReadAssignment.state).toBe("active");
-  await login("local-template-discovery-reader");
+  await switchDevelopmentIdentity(page, "local-template-discovery-reader");
   const artworkReaderPermissions = await page.evaluate(async (url) => {
     const response = await fetch(url, {
       headers: { "X-Catalog-Request": "1" },
@@ -1749,7 +1751,7 @@ export async function packagedJourneys({
     { method: "GET", path: artworkPath + "/history" },
   ]);
   page.off("request", observeEvidence);
-  await login("local-admin");
+  await switchDevelopmentIdentity(page, "local-admin");
   await expect(button("Manage local artwork")).toBeVisible();
   await expect(
     page.getByText("Current artwork override", { exact: true }),
@@ -1785,7 +1787,7 @@ export async function packagedJourneys({
     grantedRead.headers()["etag"],
   );
   expect((await revokedRead.json()).state).toBe("revoked");
-  await login("local-template-discovery-reader");
+  await switchDevelopmentIdentity(page, "local-template-discovery-reader");
   evidenceRequests.length = 0;
   page.on("request", observeEvidence);
   await page.goto(indexedURL);
@@ -1808,7 +1810,7 @@ export async function packagedJourneys({
   ).toHaveCount(0);
   expect(evidenceRequests).toEqual([]);
   page.off("request", observeEvidence);
-  await login("local-admin");
+  await switchDevelopmentIdentity(page, "local-admin");
   await expect(button("Manage local artwork")).toBeVisible();
   const unchangedArtwork = await page.evaluate(async (url) => {
     const response = await fetch(url, {
@@ -2865,7 +2867,6 @@ export async function packagedJourneys({
     page,
     origin,
     visit,
-    login,
     button,
     field,
     link,
@@ -2876,7 +2877,6 @@ export async function packagedJourneys({
     page,
     origin,
     visit,
-    login,
     button,
     command,
   });
@@ -2887,7 +2887,6 @@ export async function packagedJourneys({
     origin,
     network,
     visit,
-    login,
     button,
     field,
     link,
@@ -2897,7 +2896,6 @@ export async function packagedJourneys({
   await declaredMCPToolsJourney({
     page,
     origin,
-    login,
     visit,
     button,
     remoteSearch,
@@ -3315,7 +3313,6 @@ async function publicationJourney({
   origin,
   network,
   visit,
-  login,
   button,
   field,
   link,
@@ -3329,7 +3326,7 @@ async function publicationJourney({
   );
   const agent = example.requests.find((r) => r.name === "Create Agent version")
     .body.representations[0].data;
-  await login("local-contributor");
+  await switchDevelopmentIdentity(page, "local-contributor");
   await visit("/resources/new");
   await chooseNamedOption(
     field("Namespace"),
@@ -3475,7 +3472,7 @@ async function publicationJourney({
       { exact: true },
     ),
   ).toBeVisible();
-  await login("local-reviewer");
+  await switchDevelopmentIdentity(page, "local-reviewer");
   await page.goto(reviewURL);
   await button("Inspect submitted evidence").click();
   await page
@@ -3493,7 +3490,7 @@ async function publicationJourney({
       { exact: true },
     ),
   ).toBeVisible();
-  await login("local-publisher");
+  await switchDevelopmentIdentity(page, "local-publisher");
   await page.goto(reviewURL);
   await command("Publish approved listing");
   await link("Open published release").click();
@@ -3501,7 +3498,7 @@ async function publicationJourney({
   const retiredReleaseId = new URL(releaseURL).pathname.split("/").pop();
   // Use the genuinely published Listing to qualify browser filters through
   // the packaged UI/API and real PostgreSQL, without response mocking.
-  await login("local-reader");
+  await switchDevelopmentIdentity(page, "local-reader");
   const request = browserControlRequest(page, origin);
   expect(orderAgent).toMatchObject({
     identifier: "urn:air:demo.catalog.example.com:demo:order-agent",
@@ -3588,7 +3585,7 @@ async function publicationJourney({
   await expect(
     page.getByRole("status", { name: "Matched releases" }),
   ).toHaveText("4 matching local releases");
-  await login("local-publisher");
+  await switchDevelopmentIdentity(page, "local-publisher");
   await page.goto(releaseURL);
   await expect(link("Public discovery snapshots")).toBeVisible();
   await link("Public discovery snapshots").click();
@@ -3684,7 +3681,7 @@ async function publicationJourney({
   await expect(
     page.getByText(/this screen does not establish that a snapshot is active/),
   ).toBeVisible();
-  await login("local-reader");
+  await switchDevelopmentIdentity(page, "local-reader");
   await page.goto(releaseURL);
   await expect(button("Change release disposition")).toHaveCount(0);
   await expect(
@@ -3730,7 +3727,7 @@ async function publicationJourney({
     ),
   ).toBeVisible();
   await expect(link("Public discovery snapshots")).toHaveCount(0);
-  await login("local-publisher");
+  await switchDevelopmentIdentity(page, "local-publisher");
   await page.goto(releaseURL);
   await page
     .getByRole("combobox", { name: "Disposition", exact: true })
@@ -3811,7 +3808,7 @@ async function publicationJourney({
   await expect(
     page.getByRole("heading", { name: "Release", exact: true }),
   ).toBeVisible();
-  await login("local-reader");
+  await switchDevelopmentIdentity(page, "local-reader");
   await checkFollowedListings(
     page,
     origin,
@@ -4122,12 +4119,6 @@ export async function privateFeedbackJourney({ page, origin, network, api }) {
   const button = (name) => page.getByRole("button", { name, exact: true });
   const field = (name) => page.getByRole("textbox", { name, exact: true });
   const visit = (path) => page.goto(origin + path);
-  const login = async (alias) => {
-    await page.getByTitle("Account", { exact: true }).click();
-    await button("Sign out").click();
-    await page.locator(`[data-login-alias="${alias}"]`).click();
-    await expect(page.getByTitle("Account", { exact: true })).toBeVisible();
-  };
   const comment = "Owned packaged feedback <script>inert report</script>";
   const responseText = "Owned moderator response retained after API restart";
   const responseParagraph = page
@@ -4151,7 +4142,7 @@ export async function privateFeedbackJourney({ page, origin, network, api }) {
   const resourceId = target.data.resource.id;
   const versionRevisionId = target.data.versionRevision.id;
   const releaseURL = origin + `/releases/${releaseId}`;
-  await login("local-template-library-member");
+  await switchDevelopmentIdentity(page, "local-template-library-member");
   const initialPermissions = await request("GET", "/api/v1/me");
   expect(initialPermissions.status).toBe(200);
   expect(initialPermissions.data.actorType).toBe("human");
@@ -4161,7 +4152,7 @@ export async function privateFeedbackJourney({ page, origin, network, api }) {
   expect(initialPermissions.data.availablePermissions).not.toContain(
     "resource.read",
   );
-  await login("local-admin");
+  await switchDevelopmentIdentity(page, "local-admin");
   const members = await request("GET", "/api/v1/memberships?limit=100");
   expect(members.status).toBe(200);
   expect(members.data.nextCursor).toBeFalsy();
@@ -4182,7 +4173,7 @@ export async function privateFeedbackJourney({ page, origin, network, api }) {
     reason: "Grant only the owned feedback moderation permission",
   });
   expect(assignment.status).toBe(201);
-  await login("local-reader");
+  await switchDevelopmentIdentity(page, "local-reader");
   await visit(`/catalog/${releaseId}`);
   await page.getByText("Item feedback", { exact: true }).click();
   const writes = [];
@@ -4274,7 +4265,7 @@ export async function privateFeedbackJourney({ page, origin, network, api }) {
       },
     });
 
-    await login("local-template-library-member");
+    await switchDevelopmentIdentity(page, "local-template-library-member");
     const permissions = await request("GET", "/api/v1/me");
     expect(permissions.status).toBe(200);
     expect(permissions.data.availablePermissions).toContain(
@@ -4332,7 +4323,7 @@ export async function privateFeedbackJourney({ page, origin, network, api }) {
     await expect(responseParagraph).toBeVisible();
     expect(await request("GET", path)).toEqual(persisted);
 
-    await login("local-contributor");
+    await switchDevelopmentIdentity(page, "local-contributor");
     const other = await request("GET", "/api/v1/me");
     expect(other.status).toBe(200);
     expect(other.data.availablePermissions).toContain("feedback.own");
@@ -4353,7 +4344,7 @@ export async function privateFeedbackJourney({ page, origin, network, api }) {
     await expect(page.getByText(responseText, { exact: true })).toHaveCount(0);
     await expect(button("Withdraw feedback")).toHaveCount(0);
     expect(writes).toHaveLength(2);
-    await login("local-reader");
+    await switchDevelopmentIdentity(page, "local-reader");
     await visit(`/my-feedback/${created.id}`);
     await expect(responseParagraph).toBeVisible();
     expect(await request("GET", path)).toEqual(persisted);
@@ -4392,7 +4383,7 @@ export async function privateFeedbackJourney({ page, origin, network, api }) {
     page.off("request", observe);
   }
   // Restore the exact template before later authorization journeys use it.
-  await login("local-admin");
+  await switchDevelopmentIdentity(page, "local-admin");
   const revoked = await request(
     "POST",
     `/api/v1/access/assignments/${assignment.data.id}:revoke`,
@@ -4416,12 +4407,12 @@ export async function privateFeedbackJourney({ page, origin, network, api }) {
   expect(retainedAssignment.status).toBe(200);
   expect(retainedAssignment.data.items).toEqual([revoked.data]);
   expect(retainedAssignment.data.nextCursor).toBeFalsy();
-  await login("local-template-library-member");
+  await switchDevelopmentIdentity(page, "local-template-library-member");
   const restored = await request("GET", "/api/v1/me");
   expect(restored.status).toBe(200);
   expect(restored.data.availablePermissions).toContain("library.own");
   expect(restored.data.availablePermissions).not.toContain("feedback.moderate");
-  await login("local-reader");
+  await switchDevelopmentIdentity(page, "local-reader");
   await page.goto(releaseURL);
 }
 
@@ -4430,7 +4421,6 @@ export async function privateFeedbackJourney({ page, origin, network, api }) {
 async function declaredMCPToolsJourney({
   page,
   origin,
-  login,
   visit,
   button,
   remoteSearch,
@@ -4466,7 +4456,7 @@ async function declaredMCPToolsJourney({
         key: method === "GET" ? undefined : randomUUID(),
       },
     );
-  await login("local-admin");
+  await switchDevelopmentIdentity(page, "local-admin");
   const createdNamespace = await request("POST", "/api/v1/namespaces", {
     slug: "declared-tool-qualification",
     displayName: "Declared tool qualification",
@@ -4549,7 +4539,7 @@ async function declaredMCPToolsJourney({
     {},
   );
   expect(submitted.status).toBe(201);
-  await login("local-reviewer");
+  await switchDevelopmentIdentity(page, "local-reviewer");
   expect(
     (
       await request(
@@ -4560,7 +4550,7 @@ async function declaredMCPToolsJourney({
       )
     ).status,
   ).toBe(200);
-  await login("local-publisher");
+  await switchDevelopmentIdentity(page, "local-publisher");
   const published = await request(
     "POST",
     `/api/v1/catalog-listings/${listing.data.id}:publish`,
@@ -4569,7 +4559,7 @@ async function declaredMCPToolsJourney({
   );
   expect(published.status).toBe(201);
   const query = { text: "packaged pdf tables", origins: ["local"] };
-  await login("local-reader");
+  await switchDevelopmentIdentity(page, "local-reader");
   const ordinary = await request("POST", "/api/v1/catalog/search", query);
   expect(ordinary.status).toBe(200);
   expect(ordinary.data.durableTotal).toBe(0);
@@ -4664,11 +4654,10 @@ async function validationMaintenanceJourney({
   page,
   origin,
   visit,
-  login,
   button,
   command,
 }) {
-  await login("local-contributor");
+  await switchDevelopmentIdentity(page, "local-contributor");
   const fixture = await page.evaluate(async (endpoint) => {
     const headers = { "X-Catalog-Request": "1" };
     const records = await fetch(
@@ -4748,13 +4737,12 @@ async function sharedCollectionsJourney({
   page,
   origin,
   visit,
-  login,
   button,
   field,
   link,
   command,
 }) {
-  await login("local-contributor");
+  await switchDevelopmentIdentity(page, "local-contributor");
   const record = await page.evaluate(async (endpoint) => {
     const reply = await fetch(endpoint, {
       headers: { "X-Catalog-Request": "1" },
@@ -4786,7 +4774,7 @@ async function sharedCollectionsJourney({
   await page.goto(collectionURL);
   await expect(link(record.listingRevision.displayName)).toBeVisible();
   await expect(page.locator(".resource-card")).toHaveCount(1);
-  await login("local-reader");
+  await switchDevelopmentIdentity(page, "local-reader");
   await page.goto(collectionURL);
   await expect(link(record.listingRevision.displayName)).toBeVisible();
   await expect(button("Remove from collection")).toHaveCount(0);
@@ -4836,7 +4824,7 @@ async function sharedCollectionsJourney({
   expect((await received).status()).toBe(200);
   await expect(page.locator(".resource-card")).toHaveCount(1);
 
-  await login("local-contributor");
+  await switchDevelopmentIdentity(page, "local-contributor");
   await page.goto(collectionURL);
   await command("Remove from collection");
   await expect(page.locator(".resource-card")).toHaveCount(0);

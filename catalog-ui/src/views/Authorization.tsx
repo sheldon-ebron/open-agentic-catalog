@@ -3,7 +3,17 @@ import {
   administrationDirectory,
   directorySearch,
 } from "./administration-filter-state";
-import { commandSummary } from "./workspace";
+import {
+  commandSummary,
+  Field,
+  Heading,
+  Pager,
+  ReadState,
+  Reason,
+  useRead,
+  confirmDiscard,
+  type WorkspaceProps,
+} from "./workspace";
 import { AccessState } from "./operational-labels";
 import { controlIcons } from "../shell/Icon";
 import {
@@ -23,16 +33,6 @@ import { acknowledged as commandAcknowledged } from "./audit-handoff";
 import { permits, availablePermission } from "../api/permissions";
 import { ActionForm, ChoiceField, EvidenceDetails } from "./authoring";
 import * as records from "./responses";
-import {
-  Field,
-  Heading,
-  Pager,
-  ReadState,
-  Reason,
-  useRead,
-  confirmDiscard,
-} from "./workspace";
-import type { WorkspaceProps } from "./workspace";
 import * as check from "./access-responses";
 
 type Role = components["schemas"]["RoleDefinition"];
@@ -379,9 +379,11 @@ function RoleEditor(
           Show selected permissions only
         </label>
       </div>
-      <p role="status">
-        {visiblePermissions?.length ?? 0} matching{" "}
-        {visiblePermissions?.length === 1 ? "permission" : "permissions"}.
+      <p>
+        <output>
+          {visiblePermissions?.length ?? 0} matching{" "}
+          {visiblePermissions?.length === 1 ? "permission" : "permissions"}.
+        </output>
       </p>
       {visiblePermissions?.length === 0 && (
         <p>

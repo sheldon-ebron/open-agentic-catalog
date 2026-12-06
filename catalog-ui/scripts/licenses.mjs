@@ -1,7 +1,12 @@
 // Preserve license/notice files for the locked runtime JavaScript closure.
 // Build-only packages and Node itself are not copied into the runtime image.
-import { readFile, readdir, mkdir, copyFile } from "node:fs/promises";
-import { writeFile } from "node:fs/promises";
+import {
+  readFile,
+  readdir,
+  mkdir,
+  copyFile,
+  writeFile,
+} from "node:fs/promises";
 import { createHash } from "node:crypto";
 import { join, resolve } from "node:path";
 import { pathToFileURL } from "node:url";

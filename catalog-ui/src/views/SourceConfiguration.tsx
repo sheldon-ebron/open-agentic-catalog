@@ -25,9 +25,9 @@ export function SourceConfiguration({
   proposed,
   remove = false,
 }: {
-  saved?: Schema["FederationSource"];
-  proposed: Configuration;
-  remove?: boolean;
+  readonly saved?: Schema["FederationSource"];
+  readonly proposed: Configuration;
+  readonly remove?: boolean;
 }) {
   const defaults: Configuration = {
     retrievalMode: "indexed",
@@ -117,8 +117,8 @@ function ConfigurationValue({
   label,
   value,
 }: {
-  label: string;
-  value: unknown;
+  readonly label: string;
+  readonly value: unknown;
 }) {
   if (value === undefined) return <>Deployment default / not configured</>;
   if (typeof value === "string") return <>{value || "(empty)"}</>;

@@ -7,6 +7,7 @@ import {
   readFile,
   rm,
   readdir,
+  symlink,
 } from "node:fs/promises";
 import { join, resolve, dirname } from "node:path";
 import { createServer, request as httpRequest } from "node:http";
@@ -14,21 +15,23 @@ import { createHash, randomUUID } from "node:crypto";
 import assert from "node:assert/strict";
 import { developmentHost } from "./editor.mjs";
 import { peers } from "./host-peers.mjs";
+import { systemExecutable } from "./system-executable.mjs";
 import { pathToFileURL } from "node:url";
 const digest = (bytes) =>
   "sha256:" + createHash("sha256").update(bytes).digest("hex");
 
 /** No public package/image or language-model account participates. */
-export async function qualifyRunners(parent, host, vsix, uvx, go) {
-  const work = await mkdtemp(join(parent, "runners-")),
-    fixtureID = randomUUID(),
-    tag = `oac-vscode-owned:${fixtureID}`;
-  let eventReader, eventResponse;
-  let built = false,
-    registry,
-    peer,
-    reference;
-  const reportPath = resolve("output/vscode/runner-qualification.json");
+export async function qualifyRunners(
+  parent,
+  host,
+  vsix,
+  uvx,
+  go,
+  { afterImageBuild } = {},
+) {
+  const docker = systemExecutable("/usr/bin/docker"),
+    python = systemExecutable("/usr/bin/python3");
+  const reportPath = join(parent, "runner-qualification.json");
   const packageSHA256 = createHash("sha256")
     .update(await readFile(vsix))
     .digest("hex");
@@ -40,10 +43,47 @@ export async function qualifyRunners(parent, host, vsix, uvx, go) {
       cleanup: "not_confirmed",
     }) + "\n",
   );
+  const work = await mkdtemp(join(parent, "runners-")),
+    fixtureID = randomUUID(),
+    tag = `oac-vscode-owned:${fixtureID}`;
+  let eventReader, eventResponse;
+  let built = false,
+    registry,
+    peer,
+    reference;
+  const fixtureHome = join(work, "home");
+  const env = {
+    ...process.env,
+    HOME: fixtureHome,
+    DONT_PROMPT_WSL_INSTALL: "1",
+    DOCKER_CONFIG: join(fixtureHome, ".docker"),
+    DOCKER_HOST: "unix:///var/run/docker.sock",
+    DOCKER_CONTEXT: "",
+    DOCKER_TLS_VERIFY: "",
+    DOCKER_CERT_PATH: "",
+    GOPROXY: "off",
+    GOSUMDB: "off",
+    GOTOOLCHAIN: "local",
+    CGO_ENABLED: "0",
+    GOWORK: "off",
+  };
+  const run = (command, args, timeout = 60000) =>
+    execFileSync(command, args, { env, cwd: work, timeout, stdio: "pipe" });
+  const removeImage = (image) => {
+    try {
+      run(docker, ["image", "rm", image], 10000);
+    } catch (error) {
+      if (
+        error.status !== 1 ||
+        error.stderr?.toString().trim() !==
+          `Error response from daemon: No such image: ${image}`
+      )
+        throw error;
+    }
+  };
   let passed = false;
   try {
-    const fixtureHome = join(work, "home"),
-      bin = join(work, "bin"),
+    const bin = join(work, "bin"),
       wheels = join(work, "wheels"),
       missingBin = join(work, "missing"),
       context = join(work, "image");
@@ -59,26 +99,9 @@ export async function qualifyRunners(parent, host, vsix, uvx, go) {
     await writeFile(join(fixtureHome, ".docker/config.json"), '{"auths":{}}', {
       mode: 0o600,
     });
-    const env = {
-      ...process.env,
-      HOME: fixtureHome,
-      DONT_PROMPT_WSL_INSTALL: "1",
-      DOCKER_CONFIG: join(fixtureHome, ".docker"),
-      DOCKER_HOST: "unix:///var/run/docker.sock",
-      DOCKER_CONTEXT: "",
-      DOCKER_TLS_VERIFY: "",
-      DOCKER_CERT_PATH: "",
-      GOPROXY: "off",
-      GOSUMDB: "off",
-      GOTOOLCHAIN: "local",
-      CGO_ENABLED: "0",
-      GOWORK: "off",
-    };
-    const run = (command, args, timeout = 60000) =>
-      execFileSync(command, args, { env, cwd: work, timeout, stdio: "pipe" });
     const uvVersion = run(uvx, ["--version"]).toString().trim();
     assert.deepEqual(uvVersion.split(/\s+/).slice(0, 2), ["uvx", "0.13.9"]);
-    const dockerVersion = run("docker", [
+    const dockerVersion = run(docker, [
       "version",
       "--format",
       "{{.Server.Version}}",
@@ -102,7 +125,7 @@ export async function qualifyRunners(parent, host, vsix, uvx, go) {
       join(context, "Dockerfile"),
       'FROM scratch\nCOPY runner /runner\nENTRYPOINT ["/runner"]\nUSER 65532:65532\n',
     );
-    run("docker", [
+    run(docker, [
       "build",
       "--network=none",
       "--pull=false",
@@ -111,8 +134,9 @@ export async function qualifyRunners(parent, host, vsix, uvx, go) {
       context,
     ]);
     built = true;
-    run("docker", ["image", "save", "--output", join(work, "image.tar"), tag]);
-    run("python3", [
+    await afterImageBuild?.(tag);
+    run(docker, ["image", "save", "--output", join(work, "image.tar"), tag]);
+    run(python, [
       "-c",
       `import tarfile,json,pathlib,sys
 root=pathlib.Path(sys.argv[2]);root.mkdir()
@@ -191,14 +215,14 @@ with tarfile.open(sys.argv[1]) as t:
     const { execFile } = await import("node:child_process");
     await new Promise((done, reject) =>
       execFile(
-        "docker",
+        docker,
         ["pull", "--quiet", reference],
         { env, timeout: 30000 },
         (error) =>
           error ? reject(new Error("Owned Docker digest pull failed")) : done(),
       ),
     );
-    run("python3", [
+    run(python, [
       "-c",
       `import zipfile,hashlib,base64,pathlib,csv,io,sys
 source=pathlib.Path(sys.argv[1]).read_bytes();root=pathlib.Path(sys.argv[2]);dist='catalog_owned_uv-1.0.0.dist-info'
@@ -216,9 +240,10 @@ with zipfile.ZipFile(root/'catalog_owned_uv-1.0.0-py3-none-any.whl','w') as z:
     // It never replaces protocol output or implements the runner itself.
     await writeFile(
       join(bin, "uvx"),
-      `#!/usr/bin/python3\nimport os,sys\nos.execv(${JSON.stringify(uvx)},[${JSON.stringify(uvx)},'--offline','--no-index','--find-links',${JSON.stringify(wheels)},'--python','/usr/bin/python3',*sys.argv[1:]])\n`,
+      `#!${python}\nimport os,sys\nos.execv(${JSON.stringify(uvx)},[${JSON.stringify(uvx)},'--offline','--no-index','--find-links',${JSON.stringify(wheels)},'--python',${JSON.stringify(python)},*sys.argv[1:]])\n`,
       { mode: 0o700 },
     );
+    await symlink(docker, join(bin, "docker"));
     let dockerStarts = 0,
       eventFailure;
     await new Promise((done, reject) => {
@@ -284,7 +309,7 @@ with zipfile.ZipFile(root/'catalog_owned_uv-1.0.0-py3-none-any.whl','w') as z:
       "owned-uvx",
     );
     const directDocker = execFileSync(
-      "docker",
+      docker,
       ["run", "--rm", "-i", reference, "--literal=$(never-run);literal"],
       { env, input: directInput, encoding: "utf8", timeout: 30000, cwd: work },
     );
@@ -482,44 +507,27 @@ with zipfile.ZipFile(root/'catalog_owned_uv-1.0.0-py3-none-any.whl','w') as z:
       registry.closeAllConnections();
       await new Promise((done) => registry.close(done));
     }
-    if (built) {
-      const env = {
-        ...process.env,
-        HOME: join(work, "home"),
-        DOCKER_CONFIG: join(work, "home/.docker"),
-        DOCKER_HOST: "unix:///var/run/docker.sock",
-        DOCKER_CONTEXT: "",
-        DOCKER_TLS_VERIFY: "",
-        DOCKER_CERT_PATH: "",
-      };
-      if (reference) {
-        const containers = execFileSync(
-          "docker",
+    try {
+      if (built && reference) {
+        const containers = run(
+          docker,
           ["ps", "-aq", "--filter", "ancestor=" + reference],
-          { env, encoding: "utf8" },
+          10000,
         )
+          .toString()
           .trim()
           .split(/\s+/u)
           .filter(Boolean);
-        for (const id of containers)
-          execFileSync("docker", ["rm", "--force", id], {
-            env,
-            stdio: "pipe",
-            timeout: 10000,
-          });
-        execFileSync("docker", ["image", "rm", reference], {
-          env,
-          stdio: "pipe",
-          timeout: 10000,
-        });
+        for (const id of containers) run(docker, ["rm", "--force", id], 10000);
+        removeImage(reference);
       }
-      execFileSync("docker", ["image", "rm", tag], {
-        env,
-        stdio: "pipe",
-        timeout: 10000,
-      });
+    } finally {
+      try {
+        if (built) removeImage(tag);
+      } finally {
+        await rm(work, { recursive: true, force: true });
+      }
     }
-    await rm(work, { recursive: true, force: true });
     const report = JSON.parse(await readFile(reportPath, "utf8"));
     report.status = passed ? "passed" : "failed";
     report.cleanup = "passed";

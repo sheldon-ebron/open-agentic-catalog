@@ -72,11 +72,7 @@ func verifyRestoreSchema(ctx context.Context, tx pgx.Tx, options RestoreVerifica
 		appendRestoreFinding(report, *integrityFinding("RESTORE_SCHEMA_OWNERSHIP_INVALID", "schema", "", "stop and restore the Catalog schema under its dedicated migration owner"))
 	}
 	schemaInventoryValid := true
-	if err := requireCatalogTables(ctx, tx, schema, migrationRole); err != nil {
-		usable = false
-		schemaInventoryValid = false
-		appendRestoreFinding(report, *integrityFinding("RESTORE_SCHEMA_INVENTORY_INVALID", "schema", "", "stop and investigate missing, additional, or incorrectly owned Catalog objects"))
-	} else if err := verifyRestoreTableInventory(ctx, tx, schema); err != nil {
+	if requireCatalogTables(ctx, tx, schema, migrationRole) != nil || verifyRestoreTableInventory(ctx, tx, schema) != nil {
 		usable = false
 		schemaInventoryValid = false
 		appendRestoreFinding(report, *integrityFinding("RESTORE_SCHEMA_INVENTORY_INVALID", "schema", "", "stop and investigate missing, additional, or incorrectly owned Catalog objects"))

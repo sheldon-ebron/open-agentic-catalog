@@ -3,6 +3,7 @@ import { readFile, writeFile, mkdir } from "node:fs/promises";
 import { join, resolve } from "node:path";
 import { execFileSync } from "node:child_process";
 import { createHash } from "node:crypto";
+import { systemExecutable } from "./system-executable.mjs";
 
 export async function lifecycle({
   work,
@@ -15,6 +16,7 @@ export async function lifecycle({
   profileSettings,
   root,
 }) {
+  const python = systemExecutable("/usr/bin/python3");
   const user = join(work, "lifecycle-user"),
     extensions = join(work, "lifecycle-extensions"),
     workspace = join(work, "lifecycle-workspace");
@@ -53,7 +55,7 @@ export async function lifecycle({
   ]) {
     const vsix = join(work, stage + ".vsix");
     execFileSync(
-      "python3",
+      python,
       [
         "-B",
         "-c",
@@ -132,7 +134,7 @@ with zipfile.ZipFile(source) as original, zipfile.ZipFile(target,'w',compression
       join(result.installedPath, "dist/extension.cjs"),
     );
     const expected = execFileSync(
-      "python3",
+      python,
       [
         "-B",
         "-c",

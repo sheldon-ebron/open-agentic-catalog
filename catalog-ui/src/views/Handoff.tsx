@@ -2,8 +2,7 @@
 import { Fragment } from "react";
 import { safeLink } from "../api/client";
 import type { Access, Client, RecordDetail, SearchResult } from "../api/client";
-import { permits } from "../api/permissions";
-import { permitsNamespace } from "../api/permissions";
+import { permits, permitsNamespace } from "../api/permissions";
 import { documentationGuideLink } from "../api/session";
 import type { useNamespaceAccessState } from "./namespace-access";
 import { CopyReference } from "./CopyReference";
@@ -26,9 +25,12 @@ export function LocalAssessment({
   compact = false,
   headingId,
 }: {
-  evidence: Pick<RecordDetail["evidence"], "state" | "trust" | "legalRights">;
-  compact?: boolean;
-  headingId?: string | undefined;
+  readonly evidence: Pick<
+    RecordDetail["evidence"],
+    "state" | "trust" | "legalRights"
+  >;
+  readonly compact?: boolean;
+  readonly headingId?: string | undefined;
 }) {
   const Heading = compact ? "h3" : "h2";
   const trust = {
@@ -72,10 +74,10 @@ export function IndexedProvenance({
   basePath,
   headingId,
 }: {
-  item: SearchResult;
-  access: Access | undefined;
-  basePath: string;
-  headingId?: string | undefined;
+  readonly item: SearchResult;
+  readonly access: Access | undefined;
+  readonly basePath: string;
+  readonly headingId?: string | undefined;
 }) {
   if (!item.indexed) return null;
   const evidence = item.indexed;
@@ -147,8 +149,8 @@ function DownloadAuthority({
   state,
   namespaceId,
 }: {
-  state?: ReturnType<typeof useNamespaceAccessState> | undefined;
-  namespaceId?: string | undefined;
+  readonly state?: ReturnType<typeof useNamespaceAccessState> | undefined;
+  readonly namespaceId?: string | undefined;
 }) {
   const permitted =
     state &&
@@ -226,12 +228,13 @@ export function RepresentationHandoff({
   permissionState,
   namespaceId,
 }: {
-  item: Representation;
-  client: Client;
-  onFailure: (error: unknown) => void;
-  compact?: boolean;
-  permissionState?: ReturnType<typeof useNamespaceAccessState> | undefined;
-  namespaceId?: string | undefined;
+  readonly item: Representation;
+  readonly client: Client;
+  readonly onFailure: (error: unknown) => void;
+  readonly compact?: boolean;
+  readonly permissionState?:
+    ReturnType<typeof useNamespaceAccessState> | undefined;
+  readonly namespaceId?: string | undefined;
 }) {
   const authentication = authenticationSummary(item);
   const display = representationDisplay(item);
@@ -357,13 +360,14 @@ export function LocalHandoff({
   permissionState,
   documentationUrl,
 }: {
-  record: RecordDetail;
-  client: Client;
-  onFailure: (error: unknown) => void;
-  compact?: boolean;
-  headingId?: string | undefined;
-  permissionState?: ReturnType<typeof useNamespaceAccessState> | undefined;
-  documentationUrl?: string | undefined;
+  readonly record: RecordDetail;
+  readonly client: Client;
+  readonly onFailure: (error: unknown) => void;
+  readonly compact?: boolean;
+  readonly headingId?: string | undefined;
+  readonly permissionState?:
+    ReturnType<typeof useNamespaceAccessState> | undefined;
+  readonly documentationUrl?: string | undefined;
 }) {
   const Heading = compact ? "h3" : "h2";
   const guidance = {
@@ -479,9 +483,9 @@ export function ExternalHandoff({
   headingId,
   documentationUrl,
 }: {
-  item: SearchResult;
-  headingId?: string | undefined;
-  documentationUrl?: string | undefined;
+  readonly item: SearchResult;
+  readonly headingId?: string | undefined;
+  readonly documentationUrl?: string | undefined;
 }) {
   const entry = object(item.live?.entry);
   const locator =

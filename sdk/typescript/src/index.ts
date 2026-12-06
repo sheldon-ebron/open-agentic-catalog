@@ -120,14 +120,14 @@ function originFor(config: Config): string {
       (u.port !== "" && Number(u.port) === 0) ||
       (config.token !== undefined && config.tokenProvider !== undefined)
     )
-      throw 0;
+      throw new Error("Invalid Catalog origin or credential configuration");
     const loopback =
       u.hostname === "[::1]" || /^127(?:\.\d{1,3}){3}$/u.test(u.hostname);
     if (
       u.protocol !== "https:" &&
       !(u.protocol === "http:" && config.allowLoopbackHTTP === true && loopback)
     )
-      throw 0;
+      throw new Error("Unsupported Catalog origin protocol");
     return u.origin;
   } catch {
     throw new SDKError("invalid_configuration");
@@ -335,12 +335,11 @@ export function createCatalogClient(
               upstream.headers.get("X-Request-ID") ?? undefined,
             )
           : error;
+      let code: ErrorCode = "request_failed";
+      if (expired) code = "deadline_exceeded";
+      else if (caller.aborted) code = "cancelled";
       throw new SDKError(
-        expired
-          ? "deadline_exceeded"
-          : caller.aborted
-            ? "cancelled"
-            : "request_failed",
+        code,
         upstream?.status,
         upstream?.headers.get("X-Request-ID") ?? undefined,
       );

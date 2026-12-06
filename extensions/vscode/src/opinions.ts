@@ -59,9 +59,9 @@ export class Opinions {
     | undefined;
   private sending = false;
   constructor(
-    private session: Session,
-    private now: () => number = () => performance.now(),
-    private wallNow: () => number = () => Date.now(),
+    private readonly session: Session,
+    private readonly now: () => number = () => performance.now(),
+    private readonly wallNow: () => number = () => Date.now(),
   ) {}
   hasPending(): boolean {
     if (!this.pending) return false;

@@ -318,7 +318,7 @@ export function decodeLoginOptions(
       typeof user.label !== "string" ||
       !user.label.trim() ||
       new TextEncoder().encode(user.label).length > 100 ||
-      /[\p{Cc}]/u.test(user.label) ||
+      /\p{Cc}/u.test(user.label) ||
       (user.profileGroup !== undefined &&
         user.profileGroup !== "bundle" &&
         user.profileGroup !== "template") ||
@@ -328,7 +328,7 @@ export function decodeLoginOptions(
       (user.description !== undefined &&
         (typeof user.description !== "string" ||
           new TextEncoder().encode(user.description).length > 300 ||
-          /[\p{Cc}]/u.test(user.description)))
+          /\p{Cc}/u.test(user.description)))
     )
       invalid();
     aliases.add(user.alias);

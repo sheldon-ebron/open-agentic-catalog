@@ -25,6 +25,8 @@ import (
 	"github.com/open-agentic-catalog/open-agentic-catalog/internal/safeerr"
 )
 
+const demoPublisherBindingPrefix = "publisher:"
+
 // The receipt binds inputs, never substitutes for current-authority API readback.
 type demoBindings struct {
 	Format        int               `json:"format"`
@@ -168,7 +170,7 @@ func validateConfiguredReceipt(r demoReceipt, base string) error {
 		}
 	}
 	for key, digest := range b.Parents {
-		if (strings.HasPrefix(key, "namespace:") && b.Namespaces[strings.TrimPrefix(key, "namespace:")] == "") || (strings.HasPrefix(key, "publisher:") && b.Publishers[strings.TrimPrefix(key, "publisher:")] == "") || !(strings.HasPrefix(key, "namespace:") || strings.HasPrefix(key, "publisher:")) || !demoDigestValid(digest) {
+		if (strings.HasPrefix(key, "namespace:") && b.Namespaces[strings.TrimPrefix(key, "namespace:")] == "") || (strings.HasPrefix(key, demoPublisherBindingPrefix) && b.Publishers[strings.TrimPrefix(key, demoPublisherBindingPrefix)] == "") || !(strings.HasPrefix(key, "namespace:") || strings.HasPrefix(key, demoPublisherBindingPrefix)) || !demoDigestValid(digest) {
 			return fail
 		}
 	}
@@ -248,7 +250,7 @@ func checkDemoBindings(plan demodata.Plan, r demoReceipt) (int, error) {
 		parents["namespace:"+ns.Key] = demoHash(ns)
 	}
 	for _, pub := range plan.Publishers {
-		parents["publisher:"+pub.Key] = demoHash(pub)
+		parents[demoPublisherBindingPrefix+pub.Key] = demoHash(pub)
 	}
 	for key, binding := range r.Bindings.Parents {
 		if parents[key] != binding {
@@ -489,11 +491,11 @@ func preflightConfiguredCollisions(ctx context.Context, c *smokeHTTPClient, p *d
 				allowed["namespace:"+key] = id
 			}
 			for key, id := range p.Original.Bindings.Publishers {
-				allowed["publisher:"+key] = id
+				allowed[demoPublisherBindingPrefix+key] = id
 			}
 		} else {
 			allowed["namespace:"+demoID] = p.Original.NamespaceID
-			allowed["publisher:demo"] = p.Original.PublisherID
+			allowed[demoPublisherBindingPrefix+"demo"] = p.Original.PublisherID
 			if p.Original.PluginNamespaceID != "" {
 				allowed["namespace:ide-plugins"] = p.Original.PluginNamespaceID
 			}
@@ -512,7 +514,7 @@ func preflightConfiguredCollisions(ctx context.Context, c *smokeHTTPClient, p *d
 		case "/api/v1/namespaces":
 			allowed["namespace:"+fmt.Sprint(body["slug"])] = fmt.Sprint(result["id"])
 		case "/api/v1/publishers":
-			allowed["publisher:"+fmt.Sprint(body["displayName"])] = fmt.Sprint(result["id"])
+			allowed[demoPublisherBindingPrefix+fmt.Sprint(body["displayName"])] = fmt.Sprint(result["id"])
 		}
 	}
 	capacity := len(plan.Namespaces) + len(plan.Publishers) + len(plan.Resources)
@@ -532,9 +534,9 @@ func preflightConfiguredCollisions(ctx context.Context, c *smokeHTTPClient, p *d
 			return safeerr.New("seed-demo: invalid publisher preflight")
 		}
 		steps = append(steps, demoStep{Path: "/api/v1/publishers", Body: raw})
-		bindings = append(bindings, "publisher:"+pub.Key)
-		if allowed["publisher:"+pub.DisplayName] != "" {
-			allowed["publisher:"+pub.Key] = allowed["publisher:"+pub.DisplayName]
+		bindings = append(bindings, demoPublisherBindingPrefix+pub.Key)
+		if allowed[demoPublisherBindingPrefix+pub.DisplayName] != "" {
+			allowed[demoPublisherBindingPrefix+pub.Key] = allowed[demoPublisherBindingPrefix+pub.DisplayName]
 		}
 	}
 	for _, item := range plan.Resources {
@@ -600,7 +602,7 @@ func populateConfiguredDemo(ctx context.Context, c *smokeHTTPClient, p *demoProg
 		r.Bindings.Namespaces[ns.Key] = value.ID
 	}
 	for _, pub := range plan.Publishers {
-		r.Bindings.Parents["publisher:"+pub.Key] = demoHash(pub)
+		r.Bindings.Parents[demoPublisherBindingPrefix+pub.Key] = demoHash(pub)
 		if r.Bindings.Publishers[pub.Key] != "" {
 			continue
 		}

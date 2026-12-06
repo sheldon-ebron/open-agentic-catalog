@@ -19,8 +19,8 @@ export function NativeAuthoringHelp({
   kind,
   documentationUrl,
 }: {
-  kind: Kind;
-  documentationUrl: string;
+  readonly kind: Kind;
+  readonly documentationUrl: string;
 }) {
   const guide = documentationGuideLink(documentationUrl, guides[kind]);
   return (

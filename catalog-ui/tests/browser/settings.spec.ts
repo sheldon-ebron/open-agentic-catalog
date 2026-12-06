@@ -5,6 +5,54 @@ import { tabTo } from "./keyboard";
 import { signOut } from "./fixtures";
 import type { components } from "../../src/api/schema";
 
+test("Settings comparison has a keyboard stop only for horizontal overflow", async ({
+  page,
+  catalog,
+}) => {
+  await page.setViewportSize({ width: 390, height: 844 });
+  await login(page, catalog, "local-admin", "/settings");
+  const reason = page.getByRole("textbox", { name: "Reason", exact: true });
+  const save = page.getByRole("button", { name: "Save settings", exact: true });
+  const comparison = page.getByRole("region", {
+    name: "Proposed settings changes",
+    exact: true,
+  });
+  await expect(
+    page.getByText("No override changes.", { exact: true }),
+  ).toBeVisible();
+  await expect(comparison.getByRole("table")).toHaveCount(0);
+  await expect(comparison).not.toHaveAttribute("tabindex", "0");
+  await reason.fill("Compare policy for review");
+  await reason.focus();
+  await page.keyboard.press("Tab");
+  await expect(save).toBeFocused();
+
+  await page
+    .getByRole("combobox", {
+      name: "New Job maximum attempts source",
+      exact: true,
+    })
+    .selectOption("override");
+  await page
+    .getByRole("spinbutton", { name: "New Job maximum attempts", exact: true })
+    .fill("7");
+  await expect(comparison).toHaveAttribute("tabindex", "0");
+  await reason.focus();
+  await page.keyboard.press("Tab");
+  await expect(comparison).toBeFocused();
+  await page.keyboard.press("ArrowRight");
+  await expect
+    .poll(() => comparison.evaluate((node) => node.scrollLeft))
+    .toBeGreaterThan(0);
+
+  await page.setViewportSize({ width: 1440, height: 900 });
+  await expect(comparison).not.toHaveAttribute("tabindex", "0");
+  await expect(comparison.getByRole("table")).toBeVisible();
+  await reason.focus();
+  await page.keyboard.press("Tab");
+  await expect(save).toBeFocused();
+});
+
 for (const deployment of ["root", "subpath"]) {
   test(`${deployment}: Settings keeps a draft through a failed reload and deliberately adopts a concurrent revision`, async ({
     page,
@@ -188,6 +236,9 @@ test("Administration keeps current tenant and realm separate from target context
     const context = page.getByRole("region", {
       name: "Current administration context",
     });
+    const summary = context.locator(".operation-summary");
+    await expect(context).toHaveCSS("display", "block");
+    await expect(summary).toHaveCSS("display", "flex");
     await expect(context).toContainText("Acting as local-admin");
     await expect(context.locator("details")).not.toHaveAttribute("open");
     await openDisclosure(page, "Context details");
@@ -214,6 +265,8 @@ test("Administration keeps current tenant and realm separate from target context
       }),
     ).toBeVisible();
     await page.setViewportSize({ width: 375, height: 812 });
+    await expect(context).toHaveCSS("display", "block");
+    await expect(summary).toHaveCSS("flex-wrap", "wrap");
     expect(
       await context.evaluate((node) => node.scrollWidth <= node.clientWidth),
     ).toBe(true);

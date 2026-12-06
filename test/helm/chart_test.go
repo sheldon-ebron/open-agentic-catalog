@@ -176,6 +176,38 @@ func TestDefaultRenderContract(t *testing.T) {
 	validateRenderedConfiguration(t, objects)
 }
 
+func TestRuntimeEphemeralStorageOverrides(t *testing.T) {
+	objects := renderChart(t, "--is-upgrade",
+		"--set-string", "api.resources.requests.cpu=150m",
+		"--set-string", "api.resources.limits.ephemeral-storage=512Mi",
+		"--set", "worker.resources.requests.ephemeral-storage=100663296",
+		"--set-string", "migration.resources.limits.ephemeral-storage=0.25Gi",
+		"--set-string", "migration.resources.limits.memory=320Mi",
+	)
+	for _, workload := range []struct {
+		kind, role, container string
+		request, limit        any
+	}{
+		{"Deployment", "api", "catalog-api", "64Mi", "512Mi"},
+		{"Deployment", "worker", "catalog-worker", 100663296, "256Mi"},
+		{"Job", "migration", "migrate", "64Mi", "0.25Gi"},
+	} {
+		pod := mapAt(t, oneObject(t, objects, workload.kind, workload.role), "spec", "template", "spec")
+		container := namedMap(t, asSlice(t, pod["containers"]), workload.container)
+		assertEphemeralStorage(t, container, workload.request, workload.limit)
+	}
+	api := oneObject(t, objects, "Deployment", "api")
+	apiContainer := namedMap(t, sliceAt(t, api, "spec", "template", "spec", "containers"), "catalog-api")
+	if got := stringAt(t, apiContainer, "resources", "requests", "cpu"); got != "150m" {
+		t.Errorf("API CPU request = %q, want 150m", got)
+	}
+	migration := oneObject(t, objects, "Job", "migration")
+	migrate := namedMap(t, sliceAt(t, migration, "spec", "template", "spec", "containers"), "migrate")
+	if got := stringAt(t, migrate, "resources", "limits", "memory"); got != "320Mi" {
+		t.Errorf("migration memory limit = %q, want 320Mi", got)
+	}
+}
+
 func TestSharedAndOptionalProfiles(t *testing.T) {
 	t.Run("only enabled API and worker mount the source credential directory", func(t *testing.T) {
 		for _, enabled := range []bool{false, true} {
@@ -389,6 +421,9 @@ func TestUnsafeValuesAreRejected(t *testing.T) {
 		"invalid database role bytes":      {"--set-string", "databaseRoles.api=" + longRole},
 		"invalid image digest":             {"--set-string", "image.digest=sha256:abcd"},
 		"invalid migration deadline":       {"--set", "migration.activeDeadlineSeconds=0"},
+		"missing API storage limit":        {"--set", "api.resources.limits.ephemeral-storage=null"},
+		"zero worker storage limit":        {"--set-string", "worker.resources.limits.ephemeral-storage=0Mi"},
+		"negative migration storage":       {"--set-string", "migration.resources.requests.ephemeral-storage=-1Mi"},
 		"invalid reference":                {"--set-string", "secrets.apiDatabase.name=" + longReference},
 		"invalid Version adoption opt-in":  {"--set-string", "configEnv.CATALOG_FEDERATION_VERSION_ADOPTION_ENABLED=yes"},
 		"invalid service type":             {"--set-string", "service.type=ExternalName"},
@@ -534,10 +569,22 @@ func assertPodSecurity(t *testing.T, pod map[string]any, containerName string) {
 	if len(asMap(t, container["resources"])) == 0 {
 		t.Errorf("%s has no resource settings", containerName)
 	}
+	assertEphemeralStorage(t, container, "64Mi", "256Mi")
 	volumes := asSlice(t, pod["volumes"])
 	tmp := namedMap(t, volumes, "tmp")
 	if got := stringAt(t, tmp, "emptyDir", "sizeLimit"); got != "64Mi" {
 		t.Errorf("%s temporary volume limit = %q", containerName, got)
+	}
+}
+
+func assertEphemeralStorage(t *testing.T, container map[string]any, request, limit any) {
+	t.Helper()
+	name := stringAt(t, container, "name")
+	if got := valueAt(t, container, "resources", "requests", "ephemeral-storage"); !reflect.DeepEqual(got, request) {
+		t.Errorf("%s ephemeral storage request = %#v, want %#v", name, got, request)
+	}
+	if got := valueAt(t, container, "resources", "limits", "ephemeral-storage"); !reflect.DeepEqual(got, limit) {
+		t.Errorf("%s ephemeral storage limit = %#v, want %#v", name, got, limit)
 	}
 }
 

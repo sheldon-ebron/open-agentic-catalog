@@ -23,6 +23,11 @@ test("local browse and combined facets use the published releases and link to ex
     });
     const row = page.locator(".workspace-toolbar").filter({ has: action });
     await expect(row).toHaveCount(1);
+    const namespace = row.locator(":scope > .filter-group");
+    const field = row.locator(":scope > .workspace-field").first();
+    await expect(namespace).toHaveCSS("display", "grid");
+    await expect(namespace).toHaveCSS("grid-template-rows", /^subgrid\b/);
+    await expect(field).toHaveCSS("grid-template-rows", /^subgrid\b/);
     const spacing = await row.evaluate((toolbar) => {
       const fields = Array.from(
         toolbar.querySelectorAll(

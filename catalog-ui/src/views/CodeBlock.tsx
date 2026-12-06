@@ -10,9 +10,9 @@ export function CodeBlock({
   original = false,
   rawText = false,
 }: {
-  text: string;
-  original?: boolean;
-  rawText?: boolean;
+  readonly text: string;
+  readonly original?: boolean;
+  readonly rawText?: boolean;
 }) {
   const document = useMemo(() => jsonDocument(text), [text]);
   const [formatted, setFormatted] = useState(!original);
@@ -80,7 +80,7 @@ export function CodeBlock({
 }
 
 /** Render a decoded value as JSON; use CodeBlock directly for exact retained text. */
-export function JSONBlock({ value }: { value: unknown }) {
+export function JSONBlock({ value }: { readonly value: unknown }) {
   const text = useMemo(() => JSON.stringify(value) ?? "", [value]);
   return <CodeBlock text={text} />;
 }

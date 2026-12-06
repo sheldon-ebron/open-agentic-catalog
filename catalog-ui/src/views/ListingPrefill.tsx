@@ -47,13 +47,13 @@ export function ListingPrefill({
   onFailure,
   onNativeIcons,
 }: {
-  client: Client;
-  revisionID: string;
-  name: string;
-  description: string;
-  onApply: (suggestion: ListingSuggestion) => void;
-  onFailure: (error: unknown) => void;
-  onNativeIcons?: (icons: NativeIcon[]) => void;
+  readonly client: Client;
+  readonly revisionID: string;
+  readonly name: string;
+  readonly description: string;
+  readonly onApply: (suggestion: ListingSuggestion) => void;
+  readonly onFailure: (error: unknown) => void;
+  readonly onNativeIcons?: (icons: NativeIcon[]) => void;
 }) {
   const [reply, setReply] = useState<{ data: Bundle; response: Response }>();
   const [selected, setSelected] = useState("");

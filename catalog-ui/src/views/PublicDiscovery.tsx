@@ -13,7 +13,11 @@ import {
 import "./public-discovery.css";
 
 /** Browse one page at a time; changing selection and refresh never merge generations. */
-export default function PublicDiscovery({ runtime }: { runtime: Runtime }) {
+export default function PublicDiscovery({
+  runtime,
+}: {
+  readonly runtime: Runtime;
+}) {
   const [text, setText] = useState("");
   const [size, setSize] = useState(20);
   const [allowProvider, setAllowProvider] = useState(false);
@@ -201,11 +205,13 @@ export default function PublicDiscovery({ runtime }: { runtime: Runtime }) {
       )}
       {page && (
         <section aria-label="Published entries">
-          <p role="status">
-            Showing {page.entries.length} entries on this page.
-            {page.pageToken
-              ? " More pages are available."
-              : " No further page was returned."}
+          <p>
+            <output>
+              Showing {page.entries.length} entries on this page.
+              {page.pageToken
+                ? " More pages are available."
+                : " No further page was returned."}
+            </output>
           </p>
           {!page.entries.length && (
             <p>No entries were returned on this page.</p>

@@ -20,11 +20,11 @@ export function ArtworkAssetFields({
   candidates = [],
   fieldId,
 }: {
-  fieldId?: string;
-  value: ArtworkAsset;
-  onChange: (value: ArtworkAsset) => void;
-  label: string;
-  candidates?: NativeIcon[];
+  readonly fieldId?: string;
+  readonly value: ArtworkAsset;
+  readonly onChange: (value: ArtworkAsset) => void;
+  readonly label: string;
+  readonly candidates?: NativeIcon[];
 }) {
   const generatedId = useId();
   const id = fieldId ?? generatedId;
@@ -149,10 +149,10 @@ export function ArtworkEditor({
   candidates = [],
   id = "listing-artwork",
 }: {
-  value: ArtworkDescriptor;
-  onChange: (value: ArtworkDescriptor) => void;
-  candidates?: NativeIcon[];
-  id?: string;
+  readonly value: ArtworkDescriptor;
+  readonly onChange: (value: ArtworkDescriptor) => void;
+  readonly candidates?: NativeIcon[];
+  readonly id?: string;
 }) {
   const container = useRef<HTMLDetailsElement>(null);
   const rowIds = useRef<string[]>([]);

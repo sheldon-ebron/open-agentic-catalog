@@ -79,7 +79,7 @@ export function writeSkillDocument(document: SkillDocument): string {
 function scalar(source: string): string {
   if (source.startsWith('"')) {
     // Escaped backslashes spell literal text, not YAML Unicode escapes.
-    if (/\\u[dD][89a-fA-F][0-9a-fA-F]{2}/u.test(source.replace(/\\\\/gu, "")))
+    if (/\\u[dD][89a-fA-F][0-9a-fA-F]{2}/u.test(source.replaceAll("\\\\", "")))
       throw new Error("unsupported YAML surrogate escape");
     const parsed: unknown = JSON.parse(source);
     if (typeof parsed === "string" && safeText(parsed)) return parsed;

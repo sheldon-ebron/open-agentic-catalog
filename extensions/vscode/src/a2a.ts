@@ -188,8 +188,8 @@ export function a2aPlan(bytes: Uint8Array, settings: A2ASettings): A2APlan {
       list(record(scopes).list ?? [], 20).forEach((scope) => text(scope, 256));
       const scheme = record(schemes[key]);
       if (
-        Object.keys(scheme).filter((k) => /SecurityScheme$/u.test(k)).length !==
-        1
+        Object.keys(scheme).filter((k) => k.endsWith("SecurityScheme"))
+          .length !== 1
       )
         throw new ClientError("invalid_a2a_card");
       if (
@@ -460,17 +460,17 @@ export class A2AConversation {
     connected: true,
     uncertain: false,
   };
-  private abort = new AbortController();
+  private readonly abort = new AbortController();
   private generation = 0;
   private activeSend: AbortController | undefined;
   private readAt = -Infinity;
   constructor(
     readonly plan: A2APlan,
-    private port: A2APort,
-    private authorize: () => Promise<void>,
-    private guard: () => void,
-    private changed: () => void = () => {},
-    private now = () => performance.now(),
+    private readonly port: A2APort,
+    private readonly authorize: () => Promise<void>,
+    private readonly guard: () => void,
+    private readonly changed: () => void = () => {},
+    private readonly now = () => performance.now(),
   ) {}
   private apply(value: unknown, first: boolean): void {
     const event = a2aEvent(value);

@@ -66,7 +66,7 @@ def strict_json(raw):
         # Reject invalid Unicode even inside open metadata, not just projected fields.
         json.dumps(value, ensure_ascii=False, allow_nan=False).encode("utf-8")
         return value
-    except (ValueError, UnicodeError, RecursionError, TypeError):
+    except (ValueError, RecursionError, TypeError):
         raise ARDError("invalid_json") from None
 
 

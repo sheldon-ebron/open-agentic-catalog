@@ -7,8 +7,8 @@
   "licenseDigest": "fb1bcb49a92dbee3691f57b63b7ed3fd545613a769f6ed414e68b211c4135ebd",
   "node": "22.23.4",
   "npm": "12.2.2",
-  "playwright": "1.64.1",
-  "chromiumRevision": "1248",
+  "playwright": "1.65.1",
+  "chromiumRevision": "1255",
   "platform": "linux-x64",
   "bounds": {
     "seconds": 300,

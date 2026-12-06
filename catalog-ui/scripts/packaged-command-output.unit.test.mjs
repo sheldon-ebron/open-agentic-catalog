@@ -2,7 +2,26 @@ import assert from "node:assert/strict";
 import { test } from "node:test";
 import { PassThrough } from "node:stream";
 import { finished } from "node:stream/promises";
-import { captureCommandOutput } from "./packaged-command-output.mjs";
+import {
+  captureCommandOutput,
+  parseComposePS,
+} from "./packaged-command-output.mjs";
+
+test("Compose ps preserves every row in JSON arrays and newline-delimited output", () => {
+  const api = { Service: "api", State: "running" };
+  const worker = { Service: "worker", State: "exited" };
+  const expected = [api, worker];
+  assert.deepEqual(parseComposePS(JSON.stringify(expected)), expected);
+  assert.deepEqual(parseComposePS(JSON.stringify(expected, null, 2)), expected);
+  assert.deepEqual(
+    parseComposePS(`${JSON.stringify(api)}\r\n${JSON.stringify(worker)}\r\n`),
+    expected,
+  );
+  assert.deepEqual(parseComposePS(JSON.stringify(api)), [api]);
+  assert.deepEqual(parseComposePS("\n"), []);
+  assert.deepEqual(parseComposePS("[]"), []);
+  assert.throws(() => parseComposePS(`${JSON.stringify(api)}\n{`), SyntaxError);
+});
 
 test("stdout and live stderr preserve independent split UTF-8 characters", async () => {
   const stdout = new PassThrough(),

@@ -136,6 +136,22 @@ it("keeps external inputs local and unsupported native input unchanged", () => {
 });
 
 it.each([
+  ["application/json", true],
+  ["application/vnd.open-agentic-catalog.agent+json", true],
+  ["application/JSON", false],
+  ["application/json; charset=utf-8", false],
+])("checks JSON suffixes in content mode for %s", (mediaType, json) => {
+  const content = "Plain text";
+  const document = nativeDocument("agent", {
+    mode: "content",
+    mediaType,
+    content,
+  });
+  expect(document).toMatchObject({ text: content, filename: "document.txt" });
+  expect(typeof document?.guidance).toBe(json ? "string" : "undefined");
+});
+
+it.each([
   [
     "application/mcp-server-card+json",
     "https://static.modelcontextprotocol.io/schemas/2025-12-11/server.schema.json",

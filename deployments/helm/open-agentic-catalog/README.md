@@ -26,6 +26,10 @@ Install the chart into a namespace on a dedicated or shared cluster; application
 
 Use the existing values for supported configuration; downstream operators may adapt manifests for their platform. Preserve the [runtime and deployment contract](../../../documentation/src/content/docs/operations/deployment.mdx#artifact-and-deployment-ownership), especially exact database roles, explicit migration ordering, restricted security, probes/drain and private worker operations. Record modified manifests and validate affected behavior: upstream tested-build evidence covers the shipped chart and recorded values, not arbitrary downstream changes. The same OCI image can be launched outside Kubernetes without this chart when an operator supplies equivalent process supervision and inputs; no separate platform package or test matrix is implied.
 
+### Local ephemeral storage
+
+The API, worker and migration Job each request `64Mi` of local ephemeral storage and have a `256Mi` limit. Each Pod also caps its disk-backed `/tmp` volume at `64Mi`. The kubelet accounts for that volume and container logs against the Pod's storage budget. Override `resources.requests.ephemeral-storage` and `resources.limits.ephemeral-storage` under `api`, `worker` or `migration` for cluster quotas, node capacity and log retention. Use positive quantities and keep the request at or below the limit. [Kubernetes local ephemeral storage](https://kubernetes.io/docs/concepts/storage/ephemeral-storage/).
+
 ### Pod resolver options
 
 `podDNSOptions` sets Kubernetes resolver options for API, worker, migration and enabled UI/PgBouncer Pods. Its default is an empty array. Each item requires `name` and accepts an optional string `value`. Changing these options changes the Pod template and requires new Pods.
@@ -289,6 +293,7 @@ Changing `configEnv.CATALOG_TRACING` rolls both API and worker Pods through thei
 | `terminationGracePeriodSeconds` | Bound Kubernetes termination for API and worker Pods; keep it above the application drain timeout. |
 | `api`, `worker` | Set replicas, resources, optional role-specific topology spread, and independently enabled disruption budgets. |
 | `migration` | Bound hook execution, retries, retained completion time, resources, and Pod annotations. |
+| `api.resources`, `worker.resources`, `migration.resources` | Set CPU, memory, and [local ephemeral storage](#local-ephemeral-storage) requests and limits for each workload. |
 | `databaseRoles.api`, `databaseRoles.worker` | Select the existing distinct PostgreSQL roles whose exact Catalog-schema manifests the migration hook reconciles; values are role names, not credentials. |
 | `pgbouncer` | Disabled-by-default private session pooler; explicit authentication/TLS references, writer endpoint/peers, per-role capacities, queue/connect/idle limits and resources. Enabling it never changes runtime DSN Secrets; owner operations remain direct. See the pooling runbook for the complete settings and prerequisites. |
 | `databaseTrustBundleConfigMap` | Optional existing public CA ConfigMap with `ca.pem`, mounted read-only into API, worker and the direct migration hook; DSNs explicitly select its path. It is independent of pooler enablement and is never mounted into the UI. |

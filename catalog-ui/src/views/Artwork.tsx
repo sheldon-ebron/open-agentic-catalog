@@ -159,14 +159,14 @@ function ArtworkImage({
   kind,
   onFailure,
 }: {
-  client: Client;
-  presentation: Presentation;
-  asset: ArtworkAsset;
-  slot: "icon" | "screenshot";
-  index?: number;
-  onFailure?: ((error: unknown) => void) | undefined;
-  lazy?: boolean;
-  kind?: ForeignArtworkTarget["kind"];
+  readonly client: Client;
+  readonly presentation: Presentation;
+  readonly asset: ArtworkAsset;
+  readonly slot: "icon" | "screenshot";
+  readonly index?: number;
+  readonly onFailure?: ((error: unknown) => void) | undefined;
+  readonly lazy?: boolean;
+  readonly kind?: ForeignArtworkTarget["kind"];
 }) {
   const element = useRef<HTMLDivElement>(null);
   const failure = useRef(onFailure);
@@ -315,10 +315,10 @@ export function ArtworkIcon({
   kind,
   onFailure,
 }: {
-  client: Client;
-  item: unknown;
-  kind: ForeignArtworkTarget["kind"];
-  onFailure?: ((error: unknown) => void) | undefined;
+  readonly client: Client;
+  readonly item: unknown;
+  readonly kind: ForeignArtworkTarget["kind"];
+  readonly onFailure?: ((error: unknown) => void) | undefined;
 }) {
   const presentation = artworkPresentation(item);
   if (!presentation?.descriptor.icon)
@@ -344,9 +344,9 @@ export function ArtworkGallery({
   item,
   onFailure,
 }: {
-  client: Client;
-  item: unknown;
-  onFailure?: ((error: unknown) => void) | undefined;
+  readonly client: Client;
+  readonly item: unknown;
+  readonly onFailure?: ((error: unknown) => void) | undefined;
 }) {
   const presentation = artworkPresentation(item);
   const [index, setIndex] = useState(0);

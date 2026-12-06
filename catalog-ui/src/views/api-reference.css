@@ -101,7 +101,7 @@
 }
 .api-definition-detail {
   border-top: 1px solid var(--line);
-  margin-top: 20px;
+  margin-top: 0;
   padding-top: 12px;
   scroll-margin-top: calc(var(--header-height, 56px) + 16px);
 }
@@ -317,9 +317,6 @@
 }
 .api-definition-index .workspace-field {
   min-width: 0;
-}
-.api-definition-detail {
-  margin-top: 0;
 }
 @media (max-width: 1099px) {
   .api-definition-layout {

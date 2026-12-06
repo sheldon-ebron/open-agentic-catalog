@@ -230,8 +230,8 @@ function Changes({
   label,
   changes,
 }: {
-  label: string;
-  changes: SnapshotChange[];
+  readonly label: string;
+  readonly changes: SnapshotChange[];
 }) {
   const [page, setPage] = useState(0);
   return (

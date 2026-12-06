@@ -49,8 +49,8 @@ export function ListingRevisionReview({
   changes,
   proposed,
 }: {
-  changes: ReturnType<typeof listingRevisionChanges>;
-  proposed: Input;
+  readonly changes: ReturnType<typeof listingRevisionChanges>;
+  readonly proposed: Input;
 }) {
   const advanced = new Set(["relationships", "extensions"]);
   return (

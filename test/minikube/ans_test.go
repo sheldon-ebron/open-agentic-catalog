@@ -29,7 +29,7 @@ func TestANSDevelopmentConfigurationKeepsProvidersLocal(t *testing.T) {
 	if !searchOK {
 		t.Fatal("missing native Search settings")
 	}
-	if search["source-url"] != ansOrigin || search["max-page-size"] != 1 || search["default-page-size"] != 1 {
+	if search["source-url"] != "https://finder-edge.ans-qualification.svc.cluster.local:8443" || search["max-page-size"] != 1 || search["default-page-size"] != 1 {
 		t.Fatal("origin or strict paging not bound")
 	}
 	for _, cfg := range []map[string]any{ra, tl, finder} {

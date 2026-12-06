@@ -28,6 +28,11 @@ for (const base of ["root", "subpath"]) {
     await page
       .getByRole("searchbox", { name: "Search API operations" })
       .fill("suspendMembership");
+    const operations = page
+      .getByRole("status")
+      .filter({ hasText: /of \d+ operations/ });
+    await expect(operations).toHaveJSProperty("tagName", "OUTPUT");
+    await expect(operations).toHaveText(/1 of \d+ operations/);
     const operation = page.locator(
       'details[data-operation-id="suspendMembership"]',
     );
@@ -43,11 +48,20 @@ for (const base of ["root", "subpath"]) {
       exact: true,
     });
     await expect(detail).toBeFocused();
+    await expect(detail).toHaveCSS("margin-top", "0px");
     const seen: string[] = [];
     const rows = page.locator(".api-definition-groups button");
-    for (let index = 0; index < Math.ceil(expected.length / 25); index++) {
+    const definitionCount = page
+      .getByRole("status")
+      .filter({ hasText: /definitions; page/ });
+    await expect(definitionCount).toHaveJSProperty("tagName", "OUTPUT");
+    const pages = Math.ceil(expected.length / 25);
+    for (let index = 0; index < pages; index++) {
+      await expect(definitionCount).toHaveText(
+        `${expected.length} of ${expected.length} definitions; page ${index + 1} of ${pages}.`,
+      );
       seen.push(...(await rows.allTextContents()));
-      if (index + 1 < Math.ceil(expected.length / 25))
+      if (index + 1 < pages)
         await page
           .getByRole("button", { name: "Next definitions", exact: true })
           .click();
@@ -166,6 +180,7 @@ for (const base of ["root", "subpath"]) {
     await page.setViewportSize({ width: 390, height: 844 });
     await doubleText(page);
     await expect(detail).toBeVisible();
+    await expect(detail).toHaveCSS("margin-top", "0px");
     expect(
       await page.evaluate(() => document.documentElement.scrollWidth),
     ).toBeLessThanOrEqual(390);

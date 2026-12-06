@@ -33,9 +33,9 @@ func (h *harness) captureANSTrust() error {
 		}
 	}
 	settings := map[string]any{"origin": ansOrigin, "tl_origin": ansTLOrigin, "key": h.ans.secrets[0], "output": output, "inputs": h.ans.report.Inputs}
-	for _, component := range []string{"ra", "tl", "finder", "finder-edge"} {
+	for _, component := range []string{"ra", "tl", "finder", ansFinderEdge} {
 		port, scheme := 8080, "http://"
-		if component == "finder-edge" {
+		if component == ansFinderEdge {
 			port, scheme = 8443, "https://"
 		}
 		address, err := h.startPortForwardIn(ansNamespace, "service/"+component, port)

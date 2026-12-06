@@ -5,10 +5,10 @@ export function ScrollableTable({
   label,
   children,
 }: {
-  label: string;
-  children: ReactNode;
+  readonly label: string;
+  readonly children: ReactNode;
 }) {
-  const ref = useRef<HTMLDivElement>(null);
+  const ref = useRef<HTMLElement>(null);
   const hint = useId();
   const [overflow, setOverflow] = useState(false);
   useEffect(() => {
@@ -34,16 +34,15 @@ export function ScrollableTable({
           keys, or scroll horizontally.
         </p>
       )}
-      <div
+      <section
         ref={ref}
         className="workspace-table-wrap"
-        role="region"
         aria-label={label}
         aria-describedby={overflow ? hint : undefined}
         tabIndex={overflow ? 0 : undefined}
       >
         {children}
-      </div>
+      </section>
     </>
   );
 }

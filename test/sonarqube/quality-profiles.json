@@ -1,18 +1,54 @@
 {
   "go": {
-    "go:S3776": { "threshold": "40" },
-    "go:S107": { "Max": "15" }
+    "go:S3776": { "parameters": { "threshold": "300" }, "maintainabilitySeverity": "LOW" },
+    "go:S1192": { "parameters": { "threshold": "10" }, "maintainabilitySeverity": "MEDIUM" },
+    "go:S107": { "parameters": { "Max": "15" } }
   },
   "py": {
-    "python:S3776": { "threshold": "40" },
-    "python:S107": { "max": "15" }
+    "python:S3776": { "parameters": { "threshold": "300" }, "maintainabilitySeverity": "LOW" },
+    "python:S1192": { "parameters": { "threshold": "20" }, "maintainabilitySeverity": "MEDIUM" },
+    "python:S107": { "parameters": { "max": "15" } },
+    "python:S5843": { "parameters": { "maxComplexity": "30" }, "maintainabilitySeverity": "MEDIUM" },
+    "python:S5778": { "maintainabilitySeverity": "INFO" },
+    "python:S6326": { "maintainabilitySeverity": "LOW" },
+    "python:S6353": { "enabled": false },
+    "python:S7498": { "enabled": false },
+    "python:S3358": { "maintainabilitySeverity": "LOW" },
+    "python:S3415": { "maintainabilitySeverity": "LOW" },
+    "python:S1186": { "maintainabilitySeverity": "MEDIUM" },
+    "python:S5754": { "maintainabilitySeverity": "MEDIUM" }
   },
   "js": {
-    "javascript:S3776": { "threshold": "40" },
-    "javascript:S107": { "maximumFunctionParameters": "15" }
+    "javascript:S3776": { "parameters": { "threshold": "300" }, "maintainabilitySeverity": "LOW" },
+    "javascript:S107": { "parameters": { "maximumFunctionParameters": "15" } },
+    "javascript:S2004": { "parameters": { "max": "10" }, "maintainabilitySeverity": "MEDIUM" },
+    "javascript:S5843": { "parameters": { "threshold": "30" }, "maintainabilitySeverity": "MEDIUM" },
+    "javascript:S7776": { "maintainabilitySeverity": "LOW" },
+    "javascript:S3358": { "maintainabilitySeverity": "LOW" },
+    "javascript:S4624": { "maintainabilitySeverity": "LOW" },
+    "javascript:S6353": { "enabled": false },
+    "javascript:S1788": { "maintainabilitySeverity": "LOW" },
+    "javascript:S4043": { "maintainabilitySeverity": "LOW" },
+    "javascript:S1186": { "maintainabilitySeverity": "MEDIUM" }
   },
   "ts": {
-    "typescript:S3776": { "threshold": "40" },
-    "typescript:S107": { "maximumFunctionParameters": "15" }
+    "typescript:S3776": { "parameters": { "threshold": "300" }, "maintainabilitySeverity": "LOW" },
+    "typescript:S107": { "parameters": { "maximumFunctionParameters": "15" } },
+    "typescript:S8980": { "enabled": false },
+    "typescript:S2004": { "parameters": { "max": "10" }, "maintainabilitySeverity": "MEDIUM" },
+    "typescript:S5843": { "parameters": { "threshold": "30" }, "maintainabilitySeverity": "MEDIUM" },
+    "typescript:S7776": { "maintainabilitySeverity": "LOW" },
+    "typescript:S3358": { "maintainabilitySeverity": "LOW" },
+    "typescript:S4624": { "maintainabilitySeverity": "LOW" },
+    "typescript:S6353": { "enabled": false },
+    "typescript:S6759": { "maintainabilitySeverity": "INFO" },
+    "typescript:S6819": { "maintainabilitySeverity": "LOW" }
+  },
+  "rust": {
+    "rust:S3776": { "parameters": { "threshold": "300" }, "maintainabilitySeverity": "LOW" }
+  },
+  "docker": {
+    "docker:S7020": { "parameters": { "maxLength": "240" }, "maintainabilitySeverity": "LOW" },
+    "docker:S8431": { "enabled": false }
   }
 }

@@ -20,7 +20,10 @@ afterEach(() => {
 });
 
 it("filters connected operations, resolves definitions locally and owns its download URL", async () => {
-  const create = vi.fn(() => "blob:unit-contract");
+  const create = vi.fn(() => {
+    expect(document.querySelector('a[download="control-v1.yaml"]')).toBeNull();
+    return "blob:unit-contract";
+  });
   const revoke = vi.fn();
   vi.stubGlobal(
     "URL",

@@ -20,10 +20,10 @@ export default function Access({
   client,
   onFailure,
 }: {
-  access: CurrentAccess;
-  runtime: Runtime;
-  client: Client;
-  onFailure: (error: unknown) => void;
+  readonly access: CurrentAccess;
+  readonly runtime: Runtime;
+  readonly client: Client;
+  readonly onFailure: (error: unknown) => void;
 }) {
   return (
     <SelfAccess
@@ -51,10 +51,10 @@ function SelfAccess({
   client,
   onFailure,
 }: {
-  access: CurrentAccess;
-  runtime: Runtime;
-  client: Client;
-  onFailure: (error: unknown) => void;
+  readonly access: CurrentAccess;
+  readonly runtime: Runtime;
+  readonly client: Client;
+  readonly onFailure: (error: unknown) => void;
 }) {
   const [assignmentCursor, setAssignmentCursor] = useState("");
   const assignments = useRead(

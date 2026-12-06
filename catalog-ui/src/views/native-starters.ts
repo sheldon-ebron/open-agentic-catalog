@@ -190,7 +190,7 @@ export function nativeDocument(
           ? "document.json"
           : "document.txt"),
   };
-  if (value.mode === "data" || /(?:\+|\/)json$/.test(value.mediaType)) {
+  if (value.mode === "data" || /[+/]json$/.test(value.mediaType)) {
     try {
       const data = parseJSONObject(value.content);
       if (

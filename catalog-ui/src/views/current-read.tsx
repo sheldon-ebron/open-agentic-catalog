@@ -54,11 +54,11 @@ export function CurrentRead<T>({
   refresh = read.refresh,
   children,
 }: {
-  read: ReturnType<typeof useCurrentRead<T>>;
-  label: string;
-  reload: string;
-  refresh?: () => void;
-  children?: ReactNode;
+  readonly read: ReturnType<typeof useCurrentRead<T>>;
+  readonly label: string;
+  readonly reload: string;
+  readonly refresh?: () => void;
+  readonly children?: ReactNode;
 }) {
   return (
     <>

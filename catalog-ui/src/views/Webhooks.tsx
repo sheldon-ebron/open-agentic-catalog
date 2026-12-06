@@ -4,7 +4,16 @@ import {
   webhookDirectoryURL,
   webhookDeliveryURL,
 } from "./webhook-filter-state";
-import { commandSummary } from "./workspace";
+import {
+  commandSummary,
+  type WorkspaceProps,
+  Field,
+  Heading,
+  Pager,
+  ReadState,
+  useRead,
+  useUnsaved,
+} from "./workspace";
 import { StatusLabel, WorkState, stateLabel } from "./operational-labels";
 
 import { Facts } from "./Facts";
@@ -30,15 +39,6 @@ import { object } from "../api/values";
 import { permits } from "../api/permissions";
 import { Icon, controlIcons } from "../shell/Icon";
 import { ActionForm, EvidenceDetails } from "./authoring";
-import type { WorkspaceProps } from "./workspace";
-import {
-  Field,
-  Heading,
-  Pager,
-  ReadState,
-  useRead,
-  useUnsaved,
-} from "./workspace";
 
 type SecretReply = components["schemas"]["WebhookSecretResult"];
 type RotationMode = "routine" | "emergency";
@@ -908,9 +908,9 @@ function WebhookEventChoices({
   events,
   onChange,
 }: {
-  choices: typeof commonWebhookChoices;
-  events: string;
-  onChange: (value: string) => void;
+  readonly choices: typeof commonWebhookChoices;
+  readonly events: string;
+  readonly onChange: (value: string) => void;
 }) {
   return (
     <div className="event-choices">
@@ -939,8 +939,8 @@ function RotationGuidance({
   item,
   receipt,
 }: {
-  item: components["schemas"]["Webhook"];
-  receipt: RotationReceipt | undefined;
+  readonly item: components["schemas"]["Webhook"];
+  readonly receipt: RotationReceipt | undefined;
 }) {
   if (!receipt && item.status !== "active") return null;
   return (
@@ -999,9 +999,9 @@ function SecretReplacement({
   accepted,
   onChange,
 }: {
-  value: SecretReply | undefined;
-  accepted: boolean;
-  onChange: (value: boolean) => void;
+  readonly value: SecretReply | undefined;
+  readonly accepted: boolean;
+  readonly onChange: (value: boolean) => void;
 }) {
   if (!value) return null;
   return (
@@ -1023,8 +1023,8 @@ function SigningSecret({
   value,
   onDismiss,
 }: {
-  value: SecretReply;
-  onDismiss: () => void;
+  readonly value: SecretReply;
+  readonly onDismiss: () => void;
 }) {
   const [reveal, setReveal] = useState(false);
   const [copyStatus, setCopyStatus] = useState("");
@@ -1647,7 +1647,7 @@ function Deliveries(props: WorkspaceProps) {
 function DeliveryOutcome({
   item,
 }: {
-  item: components["schemas"]["WebhookDelivery"];
+  readonly item: components["schemas"]["WebhookDelivery"];
 }) {
   return (
     <>

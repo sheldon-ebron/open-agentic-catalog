@@ -136,8 +136,8 @@ api:
     enabled: true
     maxUnavailable: 1
   resources:
-    requests: {cpu: 100m, memory: 128Mi}
-    limits: {cpu: "1", memory: 512Mi}
+    requests: {cpu: 100m, memory: 128Mi, ephemeral-storage: 64Mi}
+    limits: {cpu: "1", memory: 512Mi, ephemeral-storage: 256Mi}
 
 worker:
   replicas: 2
@@ -149,8 +149,8 @@ worker:
     enabled: true
     maxUnavailable: 1
   resources:
-    requests: {cpu: 100m, memory: 128Mi}
-    limits: {cpu: "2", memory: 1Gi}
+    requests: {cpu: 100m, memory: 128Mi, ephemeral-storage: 64Mi}
+    limits: {cpu: "2", memory: 1Gi, ephemeral-storage: 256Mi}
 
 migration:
   activeDeadlineSeconds: 900
@@ -158,8 +158,8 @@ migration:
   ttlSecondsAfterFinished: 3600
   podAnnotations: {}
   resources:
-    requests: {cpu: 50m, memory: 64Mi}
-    limits: {cpu: 500m, memory: 256Mi}
+    requests: {cpu: 50m, memory: 64Mi, ephemeral-storage: 64Mi}
+    limits: {cpu: 500m, memory: 256Mi, ephemeral-storage: 256Mi}
 
 databaseRoles:
   api: catalog_api

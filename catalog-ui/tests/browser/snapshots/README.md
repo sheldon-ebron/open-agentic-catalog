@@ -1,6 +1,6 @@
 # Reviewed visual baselines
 
-The API reference shows 221 operations and 481 definitions, including the shared `PersonalLabel` schema. The two light API screenshots show the totals. The local Catalog record screenshots show the relationship sections, Follow Listing control, assessment, consumer handoff and MCP client controls.
+The API reference shows 222 operations and 485 definitions, including the shared `PersonalLabel` schema. The two light API screenshots show the totals after the per-source sync interval and federation source health additions. The reviewed pixel differences are confined to those totals. The local Catalog record screenshots show the relationship sections, Follow Listing control, assessment, consumer handoff and MCP client controls.
 
 Release-withdrawal preview updates only `api-endpoints-light.png` and `api-definitions-light.png` for the added operation and its two response definitions. Reviewed differences contain only those contract totals. Layout and controls are unchanged.
 

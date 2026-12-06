@@ -261,7 +261,7 @@ def owned_resources(state, environment, execute=None):
     return found
 
 
-def cleanup(state, directory, environment):
+def cleanup(state, environment):
     deadline = time.monotonic() + 90
     def execute(arguments, selected_environment, seconds=15, capture=False):
         remaining = deadline - time.monotonic()
@@ -720,7 +720,7 @@ def validate_workload(value, profile):
         require(type(scale_case["items"]) is int and scale_case["items"] in scale.BUDGETS and scale_case["case"] in scale.CASES[:-1] + scale.PLUGIN_CASES + scale.ORDER_CASES)
         require(type(scale_case["publisher"]) is str and re.fullmatch(r"[0-9a-f]{8}(?:-[0-9a-f]{4}){3}-[0-9a-f]{12}", scale_case["publisher"]) is not None)
         require("cursor" not in scale_case or (scale_case["case"] in {"later", "terminal"} or scale_case["case"].endswith("-third")) and type(scale_case["cursor"]) is str and 0 < len(scale_case["cursor"]) <= 2048)
-        require(("cursor" in scale_case) == ((scale_case["case"] in {"later", "terminal"} or scale_case["case"].endswith("-third"))))
+        require(("cursor" in scale_case) == (scale_case["case"] in {"later", "terminal"} or scale_case["case"].endswith("-third")))
     else:
         require(profile.get("scenario") != "scale")
     if "mixedScaleItems" in profile:
@@ -1231,7 +1231,7 @@ def run(mode):
                         failure = Failure("scale-plans-incomplete")
                         report.update(status="incomplete", failureStage="scale-plans", failure=str(failure))
         try:
-            cleanup(state, directory, environment)
+            cleanup(state, environment)
             report["cleanup"] = "passed"
             for path in [directory / "grafana-password", directory / "load-client", directory / "scale-seed", directory / "scale-plans"]:
                 if path.exists():
@@ -1294,7 +1294,7 @@ def clean(run_id):
         validate_state(state, run_id)
         if local.safety.read_document(directory / "owned-compose.json") != state_model(state):
             raise Failure("owned-model-changed")
-        cleanup(state, directory, local.isolated_environment())
+        cleanup(state, local.isolated_environment())
         report_path = directory / "report.json"
         if report_path.exists() and not report_path.is_symlink():
             report = local.safety.read_document(report_path)

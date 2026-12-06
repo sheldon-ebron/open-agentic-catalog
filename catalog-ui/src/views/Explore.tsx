@@ -752,9 +752,11 @@ function Facets(props: WorkspaceProps & Controls<CountsState>) {
       <ReadState {...page} />
       {data && (
         <>
-          <p role="status" aria-label="Matched releases">
-            {data.matched} matching local{" "}
-            {data.matched === 1 ? "release" : "releases"}
+          <p>
+            <output aria-label="Matched releases">
+              {data.matched} matching local{" "}
+              {data.matched === 1 ? "release" : "releases"}
+            </output>
           </p>
           <SearchMode result={data} />
           <div className="facet-grid">

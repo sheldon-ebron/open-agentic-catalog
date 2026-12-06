@@ -449,6 +449,8 @@ describe("login inputs from the host", () => {
       { alias: "a", label: null },
       { alias: "a", label: "  " },
       { alias: "a", label: "é".repeat(51) },
+      { alias: "a", label: "Reader\u0000label" },
+      { alias: "a", label: "Reader\u0085label" },
       { alias: "a", label: "Reader", profileGroup: "administrator" },
       { alias: "a", label: "Reader", profileGroup: null },
       { alias: "a", label: "Reader", elevated: "true" },
@@ -490,6 +492,7 @@ describe("login inputs from the host", () => {
     "é".repeat(151),
     "line\ncontrol",
     "\u0007",
+    "Reader\u0085description",
   ])("rejects invalid login descriptions: %s", (description) => {
     expect(() =>
       decodeLoginOptions(

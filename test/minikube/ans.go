@@ -18,8 +18,9 @@ import (
 	"go.yaml.in/yaml/v4"
 )
 
+const ansFinderEdge = "finder-edge"
 const ansNamespace = "ans-qualification"
-const ansOrigin = "https://finder-edge." + ansNamespace + ".svc.cluster.local:8443"
+const ansOrigin = "https://" + ansFinderEdge + "." + ansNamespace + ".svc.cluster.local:8443"
 const ansTLOrigin = "https://tl." + ansNamespace + ".svc.cluster.local"
 
 type ansReport struct {
@@ -93,7 +94,7 @@ func (h *harness) ansPreflight() error {
 	state.report.Workloads = make(map[string]string)
 	state.report.Namespace = ansNamespace
 	state.report.Storage = []string{"ra-state", "tl-state", "finder-state"}
-	state.tls, err = serviceTLSMaterial(time.Now(), "owned-ans-ca", ansNamespace, []string{"finder-edge"}, net.ParseIP("127.0.0.1"))
+	state.tls, err = serviceTLSMaterial(time.Now(), "owned-ans-ca", ansNamespace, []string{ansFinderEdge}, net.ParseIP("127.0.0.1"))
 	if err != nil {
 		return err
 	}
@@ -104,7 +105,7 @@ func (h *harness) ansPreflight() error {
 		}
 		state.secrets = append(state.secrets, value)
 	}
-	state.secrets = append(state.secrets, state.tls["finder-edge.key"])
+	state.secrets = append(state.secrets, state.tls[ansFinderEdge+".key"])
 	h.ans, h.report.ANS = state, &state.report
 	return h.interopProgress("inputs-verified", nil, nil)
 }
@@ -235,7 +236,7 @@ func (h *harness) deployANS() error {
 	if err := h.applyObject("create owned ANS namespace", kubernetesObject{"apiVersion": "v1", "kind": "Namespace", "metadata": map[string]any{"name": ansNamespace, "labels": map[string]string{"pod-security.kubernetes.io/enforce": "baseline"}}}); err != nil {
 		return err
 	}
-	if err := h.interopPolicies("ans", ansNamespace, "finder-edge", []int{8080, 8443}); err != nil {
+	if err := h.interopPolicies("ans", ansNamespace, ansFinderEdge, []int{8080, 8443}); err != nil {
 		return err
 	}
 	if err := h.ansDeploy("ra", ""); err != nil {
@@ -251,12 +252,12 @@ func (h *harness) deployANS() error {
 	if err = h.ansDeploy("finder", ""); err != nil {
 		return err
 	}
-	tls := map[string]string{"finder.crt": h.ans.tls["finder-edge.crt"], "finder.key": h.ans.tls["finder-edge.key"]}
+	tls := map[string]string{"finder.crt": h.ans.tls[ansFinderEdge+".crt"], "finder.key": h.ans.tls[ansFinderEdge+".key"]}
 	if err = h.applyObject("create owned ANS edge TLS", kubernetesObject{"apiVersion": "v1", "kind": "Secret", "metadata": map[string]any{"name": "ans-tls", "namespace": ansNamespace}, "stringData": tls}); err != nil {
 		return err
 	}
-	definition := gatewayWorkload("finder-edge", h.ans.router, nil)
-	definition.object["metadata"] = map[string]any{"name": "finder-edge", "namespace": ansNamespace}
+	definition := gatewayWorkload(ansFinderEdge, h.ans.router, nil)
+	definition.object["metadata"] = map[string]any{"name": ansFinderEdge, "namespace": ansNamespace}
 	definition.container["args"] = []string{"--listen=:8443", "--upstream=http://finder:8080", "--cert=/tls/finder.crt", "--key=/tls/finder.key", "--record-requests"}
 	if h.options.ansTrust {
 		args, ok := definition.container["args"].([]string)
@@ -271,20 +272,20 @@ func (h *harness) deployANS() error {
 	if err = h.applyObject("deploy byte-preserving ANS HTTPS edge", definition.object); err != nil {
 		return err
 	}
-	if err = h.applyObject("create ANS HTTPS Service", kubernetesObject{"apiVersion": "v1", "kind": "Service", "metadata": map[string]any{"name": "finder-edge", "namespace": ansNamespace}, "spec": map[string]any{"selector": map[string]string{"component": "finder-edge"}, "ports": []any{map[string]any{"port": 8443, "targetPort": 8443}}}}); err != nil {
+	if err = h.applyObject("create ANS HTTPS Service", kubernetesObject{"apiVersion": "v1", "kind": "Service", "metadata": map[string]any{"name": ansFinderEdge, "namespace": ansNamespace}, "spec": map[string]any{"selector": map[string]string{"component": ansFinderEdge}, "ports": []any{map[string]any{"port": 8443, "targetPort": 8443}}}}); err != nil {
 		return err
 	}
-	_, err = h.kubectl("wait for ANS HTTPS edge", "-n", ansNamespace, "rollout", "status", "deployment/finder-edge", "--timeout=2m")
+	_, err = h.kubectl("wait for ANS HTTPS edge", "-n", ansNamespace, "rollout", "status", "deployment/"+ansFinderEdge, "--timeout=2m")
 	return err
 }
 func (h *harness) ansImageInventory() error {
-	for _, name := range []string{"ra", "tl", "finder", "finder-edge"} {
+	for _, name := range []string{"ra", "tl", "finder", ansFinderEdge} {
 		raw, err := h.kubectl("verify actual ANS "+name+" image", "-n", ansNamespace, "get", "pods", "-l", "component="+name, "-o", "json")
 		if err != nil {
 			return err
 		}
 		expected := h.ans.alias
-		if name == "finder-edge" {
+		if name == ansFinderEdge {
 			expected = agntcyImage{Reference: h.ans.router, ID: h.report.Images["ans-router"]}
 		}
 		if name == "ra" || name == "tl" && (h.options.ansCapture || h.options.ansTrust) { // Verify native and owned public-key utility separately.
@@ -359,16 +360,16 @@ func (h *harness) verifyANS(baseURL string) error {
 	if err := h.interopProgress("active-checks", nil, nil); err != nil {
 		return err
 	}
-	if err := h.verifyInteropIsolation("ans", ansNamespace, "ra", "finder-edge"); err != nil {
+	if err := h.verifyInteropIsolation("ans", ansNamespace, "ra", ansFinderEdge); err != nil {
 		return err
 	}
 	settings := map[string]any{"origin": ansOrigin, "tl_origin": ansTLOrigin, "key": h.ans.secrets[0], "output": filepath.Join(h.options.repositoryRoot, "output/interoperability/minikube-ans-"+h.suffix)}
 	if h.options.ansTrust {
 		settings["tl_origin"] = ansOrigin
 	}
-	for _, name := range []string{"ra", "tl", "finder", "finder-edge"} {
+	for _, name := range []string{"ra", "tl", "finder", ansFinderEdge} {
 		port := 8080
-		if name == "finder-edge" {
+		if name == ansFinderEdge {
 			port = 8443
 		}
 		value, err := h.startPortForwardIn(ansNamespace, "service/"+name, port)

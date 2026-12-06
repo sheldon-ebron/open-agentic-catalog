@@ -366,10 +366,10 @@ export interface McpSelection {
 /** Host-independent state. Provision is inert; resolution is the only start gate. */
 export class McpSelections {
   readonly selections = new Map<string, McpSelection>();
-  private removals = new Map<string, string[]>();
+  private readonly removals = new Map<string, string[]>();
   private writes: Promise<void> = Promise.resolve();
   private generation = 0;
-  constructor(private ports: McpPorts) {}
+  constructor(private readonly ports: McpPorts) {}
   private write<T>(action: () => Promise<T>): Promise<T> {
     const next = this.writes.then(action);
     this.writes = next.then(

@@ -17,13 +17,13 @@ export function ReleaseReplacement({
   onChange,
   required,
 }: {
-  props: WorkspaceProps;
-  namespaceId: string;
-  listingId: string;
-  releaseId: string;
-  value: string;
-  onChange: (value: string) => void;
-  required: boolean;
+  readonly props: WorkspaceProps;
+  readonly namespaceId: string;
+  readonly listingId: string;
+  readonly releaseId: string;
+  readonly value: string;
+  readonly onChange: (value: string) => void;
+  readonly required: boolean;
 }) {
   const [show, setShow] = useState(false);
   const allowed = permitsNamespace(

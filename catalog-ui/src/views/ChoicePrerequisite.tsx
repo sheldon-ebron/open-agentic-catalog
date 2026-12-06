@@ -10,12 +10,12 @@ export function ChoicePrerequisite({
   versionId,
   newTab = false,
 }: {
-  props: WorkspaceProps;
-  kind: "namespace" | "publisher" | "version" | "revision";
-  resourceId?: string;
-  namespaceId?: string;
-  versionId?: string;
-  newTab?: boolean;
+  readonly props: WorkspaceProps;
+  readonly kind: "namespace" | "publisher" | "version" | "revision";
+  readonly resourceId?: string;
+  readonly namespaceId?: string;
+  readonly versionId?: string;
+  readonly newTab?: boolean;
 }) {
   const choices = {
     namespace: {

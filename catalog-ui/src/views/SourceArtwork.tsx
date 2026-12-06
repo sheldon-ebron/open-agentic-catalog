@@ -1,4 +1,11 @@
-import { commandSummary } from "./workspace";
+import {
+  commandSummary,
+  Field,
+  ReadState,
+  useRead,
+  confirmDiscard,
+  Pager,
+} from "./workspace";
 import { controlIcons } from "../shell/Icon";
 // Retained artwork evidence and private edits have separate source permissions.
 import { useState } from "react";
@@ -6,7 +13,6 @@ import { APIError, result, type Access, type Client } from "../api/client";
 import { permits } from "../api/permissions";
 import { object } from "../api/values";
 import { CommandReceipt, ActionForm, EvidenceDetails } from "./authoring";
-import { Field, ReadState, useRead, confirmDiscard, Pager } from "./workspace";
 import { ArtworkEditor } from "./ArtworkEditor";
 import {
   artworkInput,
@@ -109,10 +115,10 @@ export function SourceArtworkControls({
   item,
   onFailure,
 }: {
-  client: Client;
-  access: Access | undefined;
-  item: unknown;
-  onFailure: (cause: unknown) => void;
+  readonly client: Client;
+  readonly access: Access | undefined;
+  readonly item: unknown;
+  readonly onFailure: (cause: unknown) => void;
 }) {
   // Private evidence and pending reads belong to one identity and exact target.
   return (
@@ -131,10 +137,10 @@ function ArtworkControls({
   item,
   onFailure,
 }: {
-  client: Client;
-  access: Access | undefined;
-  item: unknown;
-  onFailure: (cause: unknown) => void;
+  readonly client: Client;
+  readonly access: Access | undefined;
+  readonly item: unknown;
+  readonly onFailure: (cause: unknown) => void;
 }) {
   const [open, setOpen] = useState(false);
   const target = foreignArtworkTarget(item);
@@ -244,9 +250,9 @@ function AlternateSourceWorkspace({
   target,
   onFailure,
 }: {
-  client: Client;
-  target: ForeignArtworkTarget;
-  onFailure: (cause: unknown) => void;
+  readonly client: Client;
+  readonly target: ForeignArtworkTarget;
+  readonly onFailure: (cause: unknown) => void;
 }) {
   const read = useRead(
     target.sourceId,
@@ -293,11 +299,11 @@ function OverrideWorkspace({
   receipt,
   onFailure,
 }: {
-  writable: boolean;
-  client: Client;
-  target: ForeignArtworkTarget;
-  receipt?: string;
-  onFailure: (cause: unknown) => void;
+  readonly writable: boolean;
+  readonly client: Client;
+  readonly target: ForeignArtworkTarget;
+  readonly receipt?: string;
+  readonly onFailure: (cause: unknown) => void;
 }) {
   const [message, setMessage] = useState({ text: "", sequence: 0 });
   const [generation, setGeneration] = useState(0);
@@ -386,13 +392,13 @@ function OverrideForm({
   onFailure,
   onSaved,
 }: {
-  client: Client;
-  target: ForeignArtworkTarget;
-  receipt?: string;
-  initial: Override | undefined;
-  etag: string | undefined;
-  onFailure: (cause: unknown) => void;
-  onSaved: () => void;
+  readonly client: Client;
+  readonly target: ForeignArtworkTarget;
+  readonly receipt?: string;
+  readonly initial: Override | undefined;
+  readonly etag: string | undefined;
+  readonly onFailure: (cause: unknown) => void;
+  readonly onSaved: () => void;
 }) {
   const [iconMode, setIconMode] = useState<Mode>(
     initial?.icon.mode || "inherit",
@@ -554,10 +560,10 @@ function OverrideHistory({
   target,
   onFailure,
 }: {
-  generation: number;
-  client: Client;
-  target: ForeignArtworkTarget;
-  onFailure: (cause: unknown) => void;
+  readonly generation: number;
+  readonly client: Client;
+  readonly target: ForeignArtworkTarget;
+  readonly onFailure: (cause: unknown) => void;
 }) {
   const [open, setOpen] = useState(false);
   const [cursor, setCursor] = useState("");

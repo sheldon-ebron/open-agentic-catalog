@@ -6,6 +6,7 @@ const { join } = require("node:path");
 const assert = require("node:assert/strict");
 const DebuggerSocket = require("../../extensions/vscode/node_modules/ws");
 const { rendererErrors } = require("./renderer-errors.cjs");
+const { rendererCoverage } = require("./installed-coverage.cjs");
 const pause = () => new Promise((resolve) => setTimeout(resolve, 100));
 const contextGone = (error) =>
   error.message === "CDP session detached" ||
@@ -14,7 +15,7 @@ const contextGone = (error) =>
   );
 const setupGone = (error) =>
   contextGone(error) ||
-  /^CDP (?:Runtime\.enable|Network\.enable|Runtime\.runIfWaitingForDebugger|Target\.setAutoAttach) failed: Session with given id not found\.?$/u.test(
+  /^CDP (?:Runtime\.enable|Runtime\.addBinding|Network\.enable|Runtime\.runIfWaitingForDebugger|Target\.setAutoAttach) failed: Session with given id not found\.?$/u.test(
     error.message,
   );
 const ownedTarget = (info) => {
@@ -31,6 +32,7 @@ exports.webview = async (
   workbench = false,
   directory = process.env.CATALOG_VSCODE_DEBUG_DIR,
   Socket = DebuggerSocket,
+  coveragePhase,
 ) => {
   const endpoint = (
     await readFile(join(directory, "DevToolsActivePort"), "utf8")
@@ -49,6 +51,7 @@ exports.webview = async (
     detachedSessions = new Set();
   const errors = rendererErrors();
   const observer = workbench === "observer";
+  const coverage = observer ? rendererCoverage(coveragePhase) : undefined;
   const background = new Set();
   const attachedIds = new Set();
   const sessions = new Map();
@@ -80,6 +83,11 @@ exports.webview = async (
   socket.addEventListener("message", (event) => {
     const m = JSON.parse(event.data);
     errors.observe(m);
+    if (
+      m.method === "Runtime.bindingCalled" &&
+      m.params.name === coverage?.binding
+    )
+      coverage.receive(m.params.payload);
     if (m.id) {
       const pending = waiting.get(m.id);
       if (pending) {
@@ -157,11 +165,16 @@ exports.webview = async (
   let target;
   const ownedExpression =
     "typeof document !== 'undefined' && (document.getElementById('catalog') !== null || document.querySelector('h1')?.textContent === 'VS Code Catalog client')";
+  const observerExpression = coverage
+    ? `(globalThis.__catalogVSCodeCoverageFlush?.(), ${ownedExpression})`
+    : ownedExpression;
   const initialize = async (sessionId) => {
     let failure;
     try {
       await rpc("Runtime.enable", {}, sessionId);
       await rpc("Network.enable", {}, sessionId);
+      if (coverage)
+        await rpc("Runtime.addBinding", { name: coverage.binding }, sessionId);
       if (observer && !closing)
         await rpc(
           "Target.setAutoAttach",
@@ -235,7 +248,7 @@ exports.webview = async (
             "Runtime.evaluate",
             {
               expression: observer
-                ? ownedExpression
+                ? observerExpression
                 : workbench === "browser"
                   ? "typeof document !== 'undefined' && document.getElementById('owned-browser-login') !== null"
                   : workbench === true
@@ -327,6 +340,7 @@ exports.webview = async (
               expectedErrors,
               "Unexpected owned renderer errors",
             );
+            coverage?.finish();
           } finally {
             socket.close();
           }

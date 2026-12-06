@@ -1,9 +1,21 @@
-import { commandSummary } from "./workspace";
+import {
+  commandSummary,
+  CommandDialog,
+  Field,
+  Heading,
+  ReadState,
+  Reason,
+  useRead,
+  useUnsaved,
+  type Command,
+  type WorkspaceProps,
+} from "./workspace";
 import { controlIcons } from "../shell/Icon";
 import { useEffect, useRef, useState } from "react";
 import type { components } from "../api/schema";
 import { result } from "../api/client";
 import SettingsControls from "./SettingsControls";
+import { ScrollableTable } from "./ScrollableTable";
 import SettingsHistory from "./settings-history";
 import { acknowledged } from "./audit-handoff";
 import { InputError, atField, characterText } from "./input-validation";
@@ -18,16 +30,6 @@ import type { SettingsDraft as Draft } from "./settings-policy";
 import { permits } from "../api/permissions";
 import { object, number, timestamp } from "../api/values";
 import { CommandReceipt, EvidenceDetails } from "./authoring";
-import {
-  CommandDialog,
-  Field,
-  Heading,
-  ReadState,
-  Reason,
-  useRead,
-  useUnsaved,
-} from "./workspace";
-import type { Command, WorkspaceProps } from "./workspace";
 
 type Overrides = components["schemas"]["TenantSettingsOverrides"];
 type SettingsValue = components["schemas"]["TenantSettings"];
@@ -454,12 +456,7 @@ function SettingsEditor(props: WorkspaceProps) {
               </Field>
             </fieldset>
             <Reason id="settings-reason" value={reason} onChange={setReason} />
-            <div
-              className="workspace-table-wrap"
-              tabIndex={0}
-              role="group"
-              aria-label="Proposed settings changes"
-            >
+            <ScrollableTable label="Proposed settings changes">
               <p>
                 Comparison uses base revision {base.value.revision} and its API
                 defaults. Worker defaults can differ. A deployment-default
@@ -496,7 +493,7 @@ function SettingsEditor(props: WorkspaceProps) {
               ) : (
                 <p>Enter valid overrides to compare their effect.</p>
               )}
-            </div>
+            </ScrollableTable>
             {error && <p role="alert">{error}</p>}
             <div className="form-actions">
               <button

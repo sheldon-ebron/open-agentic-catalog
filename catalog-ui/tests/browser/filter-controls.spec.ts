@@ -51,7 +51,10 @@ test("filter drafts dismiss without requests and every clear operation preserves
     .getByRole("button", { name: "Clear filters", exact: true })
     .click();
   await page.getByRole("button", { name: "Add category", exact: true }).click();
-  const category = page.getByLabel("Category 1", { exact: true });
+  const category = page.getByRole("textbox", {
+    name: "Category 1",
+    exact: true,
+  });
   await category.fill("   ");
   await page
     .getByRole("button", { name: "Apply filters", exact: true })
@@ -60,6 +63,25 @@ test("filter drafts dismiss without requests and every clear operation preserves
     "categories needs 1 to 80 characters",
   );
   await expect(category).toBeFocused();
+  expect(requests).toEqual([]);
+  await category.fill("discarded");
+  await page.getByRole("button", { name: "Add category", exact: true }).click();
+  const surviving = page.getByRole("textbox", {
+    name: "Category 2",
+    exact: true,
+  });
+  await surviving.fill("retained");
+  await surviving.evaluate((input) => {
+    input.setAttribute("data-browser-row-identity", "retained");
+  });
+  await page
+    .getByRole("checkbox", { name: "discarded", exact: true })
+    .press("Space");
+  await expect(category).toHaveAttribute(
+    "data-browser-row-identity",
+    "retained",
+  );
+  await expect(category).toHaveValue("retained");
   expect(requests).toEqual([]);
   await page
     .getByRole("button", { name: "Clear filters", exact: true })

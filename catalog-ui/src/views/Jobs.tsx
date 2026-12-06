@@ -1,4 +1,17 @@
-import { commandSummary } from "./workspace";
+import {
+  commandSummary,
+  CommandDialog,
+  Heading,
+  Pager,
+  ReadState,
+  Reason,
+  Field,
+  useRead,
+  useUnsaved,
+  confirmDiscard,
+  type Command,
+  type WorkspaceProps as Props,
+} from "./workspace";
 import {
   StatusLabel,
   WorkState,
@@ -35,18 +48,6 @@ import {
 } from "../api/permissions";
 
 import { canReadTrust, trustID, trustResultHref } from "./trust-result";
-import {
-  CommandDialog,
-  Heading,
-  Pager,
-  ReadState,
-  Reason,
-  Field,
-  useRead,
-  useUnsaved,
-  confirmDiscard,
-} from "./workspace";
-import type { Command, WorkspaceProps as Props } from "./workspace";
 
 type Job = components["schemas"]["Job"];
 const knownKind = (kind: string) => jobKinds.some((value) => value === kind);

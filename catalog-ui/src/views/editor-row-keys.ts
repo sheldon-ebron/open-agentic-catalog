@@ -15,6 +15,12 @@ export function useEditorRowKeys(generation: number | string = 0) {
     remove(index: number) {
       rows.current.keys.splice(index, 1);
     },
+    retain(indices: number[]) {
+      const retained = new Set(indices);
+      rows.current.keys = rows.current.keys.filter((_, index) =>
+        retained.has(index),
+      );
+    },
   };
 }
 

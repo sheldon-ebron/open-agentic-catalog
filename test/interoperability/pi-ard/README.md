@@ -4,9 +4,9 @@ These optional checks run real Pi sessions with the unchanged pi-ard extension. 
 
 ## Inputs and setup
 
-[inputs.json](inputs.json) pins unchanged pi-ard 0.2.1 at `8a9db2d345b9978d60e182a652d72cc09ed94d83`. The upstream development lock remains unchanged. The separate first-party [runtime lock](runtime/package-lock.json) selects Pi 1.5.0 through the extension's supported peer dependencies. It contains 124 package paths and 123 distinct package/version identities. The runtime manifest overrides the Pi coding agent's exact minimatch dependency to 11.0.9 for CVE-2026-140008.
+[inputs.json](inputs.json) pins unchanged pi-ard 0.2.1 at `8a9db2d345b9978d60e182a652d72cc09ed94d83`. The upstream development lock remains unchanged. The separate first-party [runtime lock](runtime/package-lock.json) selects Pi 1.5.0 through the extension's supported peer dependencies. It contains 124 package paths and 123 distinct package/version identities. The runtime manifest overrides the Pi coding agent's exact minimatch dependency to 11.0.10 for CVE-2026-140008 and CVE-2026-141514.
 
-The runtime lock records each release date. Pi pins cross-spawn 7.0.6 in two packages; the runtime overrides both to the reviewed 7.1.0 archive for CVE-2026-137198 and CVE-2026-137199. The exact early-adoption approval is recorded in `inputs.json`. Source, manifest and lock digests bind the inputs used during acquisition.
+The runtime lock records each release date. The runtime overrides Pi's two cross-spawn 7.0.6 pins with 7.1.1 for CVE-2026-137197, CVE-2026-137198 and CVE-2026-137199. `inputs.json` records both early security updates with their archive integrity values. Source, manifest and lock digests bind the inputs used during acquisition.
 
 Use non-root Linux AMD64 with Python, GitHub CLI, bubblewrap and systemd. Use the repository's Node 22.23.4/npm 12.2.2 and Trivy pins from the [verification tool setup](../../ci/README.md). Reuse already installed matching tools. For a fresh Linux AMD64/Python 3.12 workflow environment, the `security` profile supplies both Node/npm and Trivy; do not run multiple profiles into an existing tool destination. Execution needs noninteractive permission for `sudo systemd-run` and `sudo systemctl` on the invocation-owned transient services. The launcher does not change sudo policy, enable user services or change host settings.
 

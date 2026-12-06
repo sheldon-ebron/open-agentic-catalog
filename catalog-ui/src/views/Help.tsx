@@ -17,12 +17,12 @@ export default function Help({
   onFailure,
   recent,
 }: {
-  page: "about" | "getting-started" | "troubleshooting";
-  runtime: Runtime;
-  client: Client;
-  access: Access | undefined;
-  onFailure: (error: unknown) => void;
-  recent?: DiagnosticError | undefined;
+  readonly page: "about" | "getting-started" | "troubleshooting";
+  readonly runtime: Runtime;
+  readonly client: Client;
+  readonly access: Access | undefined;
+  readonly onFailure: (error: unknown) => void;
+  readonly recent?: DiagnosticError | undefined;
 }) {
   if (page === "troubleshooting")
     return (
@@ -112,9 +112,9 @@ function BuildObservations({
   runtime,
   onFailure,
 }: {
-  client: Client;
-  runtime: Runtime;
-  onFailure: (error: unknown) => void;
+  readonly client: Client;
+  readonly runtime: Runtime;
+  readonly onFailure: (error: unknown) => void;
 }) {
   const api = useRead(
     "about-api-build",
@@ -178,8 +178,8 @@ function GettingStarted({
   runtime,
   access,
 }: {
-  runtime: Runtime;
-  access: Access | undefined;
+  readonly runtime: Runtime;
+  readonly access: Access | undefined;
 }) {
   const guide = documentationLink(runtime.documentationUrl);
   const workflows = [

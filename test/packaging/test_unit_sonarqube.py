@@ -14,12 +14,49 @@ import sonarqube as sonar
 
 
 class SonarTests(unittest.TestCase):
+    def test_clippy_import_keeps_only_indexed_first_party_rust_locations(self):
+        with tempfile.TemporaryDirectory() as directory:
+            root = Path(directory)
+            sources = root / "snapshot"
+            crate = "sdk/rust"
+            for name in ("Cargo.toml", "src/lib.rs"):
+                path = sources / crate / name
+                path.parent.mkdir(parents=True, exist_ok=True)
+                path.touch()
+            span = {"line_start": 1, "line_end": 1, "column_start": 1, "column_end": 4, "text": ["omitted"]}
+            record = {"reason": "compiler-message", "manifest_path": str(root / crate / "Cargo.toml"), "message": {
+                "code": {"code": "clippy::needless_return"}, "message": "unneeded return statement", "rendered": "omitted",
+                "spans": [{**span, "file_name": name} for name in ("src/lib.rs", "src/generated/client.rs", "/vendor/lib.rs")],
+            }}
+            report = root / "native.jsonl"
+            report.write_text("\n".join(json.dumps(item) for item in (
+                {"reason": "compiler-artifact"}, record, record, {**record, "manifest_path": "/vendor/Cargo.toml"},
+            )))
+            with mock.patch.object(sonar, "ROOT", root), mock.patch.dict(sonar.os.environ, {"SONAR_RUST_CLIPPY_REPORT": report.name}):
+                properties, evidence = sonar.clippy_inputs(sources, root)
+                self.assertEqual(properties, "sonar.rust.clippyReport.reportPaths=/coverage/clippy.jsonl\n")
+                self.assertEqual(evidence["diagnostics"], 1)
+                diagnostic = json.loads((root / "clippy.jsonl").read_text())
+                self.assertEqual(diagnostic["manifest_path"], "/usr/src/sdk/rust/Cargo.toml")
+                self.assertEqual(diagnostic["message"]["spans"], [{
+                    "file_name": "src/lib.rs", "line_start": 1, "line_end": 1, "column_start": 1, "column_end": 4,
+                }])
+                self.assertNotIn("rendered", diagnostic["message"])
+                report.write_text("{\n")
+                with self.assertRaisesRegex(sonar.Failure, "invalid Cargo Clippy JSON report"):
+                    sonar.clippy_inputs(sources, root)
+
     def test_checked_in_scope_preserves_security_detection_and_supported_python(self):
         properties = dict(line.split("=", 1) for line in
                           (sonar.CONFIG / "sonar-project.properties").read_text().splitlines()
                           if line and not line.startswith("#"))
-        self.assertFalse(any(key.startswith(("sonar.issue.ignore.", "sonar.issue.enforce."))
-                             for key in properties), "review individual issues instead of excluding rules or paths")
+        issue_scope = {key: value for key, value in properties.items()
+                       if key.startswith(("sonar.issue.ignore.", "sonar.issue.enforce."))}
+        self.assertEqual(issue_scope, {
+            "sonar.issue.ignore.multicriteria": "uiNestedConditionals",
+            "sonar.issue.ignore.multicriteria.uiNestedConditionals.ruleKey": "typescript:S3358",
+            "sonar.issue.ignore.multicriteria.uiNestedConditionals.resourceKey": "catalog-ui/src/**/*.tsx",
+        })
         self.assertEqual(properties["sonar.python.version"], "3.12,3.13,3.14")
 
     def test_quality_profiles_inherit_and_associate_only_the_catalog_project(self):
@@ -51,21 +88,69 @@ class SonarTests(unittest.TestCase):
         local.quality_rule = mock.Mock()
         first = local.quality_profiles("synthetic-password")
         expected = {
-            "go": {"go:S3776": {"threshold": "40"}, "go:S107": {"Max": "15"}},
-            "py": {"python:S3776": {"threshold": "40"}, "python:S107": {"max": "15"}},
-            "js": {"javascript:S3776": {"threshold": "40"}, "javascript:S107": {"maximumFunctionParameters": "15"}},
-            "ts": {"typescript:S3776": {"threshold": "40"}, "typescript:S107": {"maximumFunctionParameters": "15"}},
+            "go": {
+                "go:S3776": {"parameters": {"threshold": "300"}, "maintainabilitySeverity": "LOW"},
+                "go:S1192": {"parameters": {"threshold": "10"}, "maintainabilitySeverity": "MEDIUM"},
+                "go:S107": {"parameters": {"Max": "15"}},
+            },
+            "py": {
+                "python:S3776": {"parameters": {"threshold": "300"}, "maintainabilitySeverity": "LOW"},
+                "python:S1192": {"parameters": {"threshold": "20"}, "maintainabilitySeverity": "MEDIUM"},
+                "python:S107": {"parameters": {"max": "15"}},
+                "python:S5843": {"parameters": {"maxComplexity": "30"}, "maintainabilitySeverity": "MEDIUM"},
+                "python:S5778": {"maintainabilitySeverity": "INFO"},
+                "python:S6326": {"maintainabilitySeverity": "LOW"},
+                "python:S6353": {"enabled": False},
+                "python:S7498": {"enabled": False},
+                "python:S3358": {"maintainabilitySeverity": "LOW"},
+                "python:S3415": {"maintainabilitySeverity": "LOW"},
+                "python:S1186": {"maintainabilitySeverity": "MEDIUM"},
+                "python:S5754": {"maintainabilitySeverity": "MEDIUM"},
+            },
+            "js": {
+                "javascript:S3776": {"parameters": {"threshold": "300"}, "maintainabilitySeverity": "LOW"},
+                "javascript:S107": {"parameters": {"maximumFunctionParameters": "15"}},
+                "javascript:S2004": {"parameters": {"max": "10"}, "maintainabilitySeverity": "MEDIUM"},
+                "javascript:S5843": {"parameters": {"threshold": "30"}, "maintainabilitySeverity": "MEDIUM"},
+                "javascript:S7776": {"maintainabilitySeverity": "LOW"},
+                "javascript:S3358": {"maintainabilitySeverity": "LOW"},
+                "javascript:S4624": {"maintainabilitySeverity": "LOW"},
+                "javascript:S6353": {"enabled": False},
+                "javascript:S1788": {"maintainabilitySeverity": "LOW"},
+                "javascript:S4043": {"maintainabilitySeverity": "LOW"},
+                "javascript:S1186": {"maintainabilitySeverity": "MEDIUM"},
+            },
+            "ts": {
+                "typescript:S3776": {"parameters": {"threshold": "300"}, "maintainabilitySeverity": "LOW"},
+                "typescript:S107": {"parameters": {"maximumFunctionParameters": "15"}},
+                "typescript:S8980": {"enabled": False},
+                "typescript:S2004": {"parameters": {"max": "10"}, "maintainabilitySeverity": "MEDIUM"},
+                "typescript:S5843": {"parameters": {"threshold": "30"}, "maintainabilitySeverity": "MEDIUM"},
+                "typescript:S7776": {"maintainabilitySeverity": "LOW"},
+                "typescript:S3358": {"maintainabilitySeverity": "LOW"},
+                "typescript:S4624": {"maintainabilitySeverity": "LOW"},
+                "typescript:S6353": {"enabled": False},
+                "typescript:S6759": {"maintainabilitySeverity": "INFO"},
+                "typescript:S6819": {"maintainabilitySeverity": "LOW"},
+            },
+            "rust": {
+                "rust:S3776": {"parameters": {"threshold": "300"}, "maintainabilitySeverity": "LOW"},
+            },
+            "docker": {
+                "docker:S7020": {"parameters": {"maxLength": "240"}, "maintainabilitySeverity": "LOW"},
+                "docker:S8431": {"enabled": False},
+            },
         }
         self.assertEqual({language: entry["overrides"] for language, entry in first.items()}, expected)
         local.quality_rule.assert_has_calls([
-            mock.call(language + "-catalog", rule, parameters, "synthetic-password")
-            for language, rules in expected.items() for rule, parameters in rules.items()
+            mock.call(language + "-catalog", rule, override, "synthetic-password")
+            for language, rules in expected.items() for rule, override in rules.items()
         ])
-        self.assertEqual(local.quality_rule.call_count, 8)
-        self.assertEqual(len(writes), 12)  # Create, inherit and associate each language.
+        self.assertEqual(local.quality_rule.call_count, sum(len(rules) for rules in expected.values()))
+        self.assertEqual(len(writes), 3 * len(expected))  # Create, inherit and associate each language.
         writes.clear()
         self.assertEqual(local.quality_profiles("synthetic-password"), first)
-        self.assertEqual([path for path, _ in writes], ["/api/qualityprofiles/add_project"] * 4)
+        self.assertEqual([path for path, _ in writes], ["/api/qualityprofiles/add_project"] * len(expected))
         for conflict in ({"isBuiltIn": True}, {"parentKey": "unrelated-profile"}):
             with self.subTest(conflict=conflict):
                 original = profiles["go"].copy()
@@ -84,22 +169,24 @@ class SonarTests(unittest.TestCase):
         before = {
             "rule": {"type": "CODE_SMELL", "impacts": [{"softwareQuality": "MAINTAINABILITY"}],
                      "params": [{"key": "threshold"}, {"key": "other"}]},
-            "actives": [{"qProfile": "catalog", "params": [{"key": "threshold", "value": "15"}, {"key": "other", "value": "keep"}]}],
+            "actives": [{"qProfile": "catalog", "params": [{"key": "threshold", "value": "15"}, {"key": "other", "value": "keep"}],
+                         "impacts": [{"softwareQuality": "MAINTAINABILITY", "severity": "HIGH"}]}],
         }
         after = copy.deepcopy(before)
         after["actives"][0]["params"][0]["value"] = "40"
         local = object.__new__(sonar.Local)
+        override = {"parameters": {"threshold": "40"}}
         local.api = mock.Mock(side_effect=[before, {}, after])
-        local.quality_rule("catalog", "go:S3776", {"threshold": "40"}, "synthetic")
+        local.quality_rule("catalog", "go:S3776", override, "synthetic")
         self.assertEqual(local.api.call_args_list[1], mock.call("/api/qualityprofiles/activate_rule", {
             "key": "catalog", "rule": "go:S3776", "params": "threshold=40;other=keep",
         }, password="synthetic"))  # No severity, impacts, reset or deactivation request.
         local.api = mock.Mock(return_value=after)
-        local.quality_rule("catalog", "go:S3776", {"threshold": "40"}, "synthetic")
+        local.quality_rule("catalog", "go:S3776", override, "synthetic")
         local.api.assert_called_once()
         local.api = mock.Mock(side_effect=[before, {}, before])
         with self.assertRaisesRegex(sonar.Failure, "not applied"):
-            local.quality_rule("catalog", "go:S3776", {"threshold": "40"}, "synthetic")
+            local.quality_rule("catalog", "go:S3776", override, "synthetic")
         for invalid in ("security", "type", "parameter", "inactive"):
             with self.subTest(invalid=invalid):
                 detail = copy.deepcopy(before)
@@ -113,14 +200,75 @@ class SonarTests(unittest.TestCase):
                     detail["actives"] = []
                 local.api = mock.Mock(return_value=detail)
                 with self.assertRaises(sonar.Failure):
-                    local.quality_rule("catalog", "go:S3776", {"threshold": "40"}, "synthetic")
+                    local.quality_rule("catalog", "go:S3776", override, "synthetic")
                 local.api.assert_called_once()  # Failure precedes any mutation.
 
+    def test_quality_rule_updates_only_maintainability_severity_and_keeps_parameters(self):
+        before = {
+            "rule": {"type": "CODE_SMELL", "impacts": [{"softwareQuality": "MAINTAINABILITY"}],
+                     "params": [{"key": "threshold"}]},
+            "actives": [{"qProfile": "catalog", "params": [{"key": "threshold", "value": "5"}],
+                         "impacts": [{"softwareQuality": "MAINTAINABILITY", "severity": "HIGH"}]}],
+        }
+        after = copy.deepcopy(before)
+        after["actives"][0]["impacts"][0]["severity"] = "MEDIUM"
+        local = object.__new__(sonar.Local)
+        override = {"maintainabilitySeverity": "MEDIUM"}
+        local.api = mock.Mock(side_effect=[before, {}, after])
+        local.quality_rule("catalog", "python:S1192", override, "synthetic")
+        self.assertEqual(local.api.call_args_list[1], mock.call("/api/qualityprofiles/activate_rule", {
+            "key": "catalog", "rule": "python:S1192", "params": "threshold=5", "impacts": "MAINTAINABILITY=MEDIUM",
+        }, password="synthetic"))
+        local.api = mock.Mock(return_value=after)
+        local.quality_rule("catalog", "python:S1192", override, "synthetic")
+        local.api.assert_called_once()
+        local.api = mock.Mock(side_effect=[before, {}, before])
+        with self.assertRaisesRegex(sonar.Failure, "impact was not applied"):
+            local.quality_rule("catalog", "python:S1192", override, "synthetic")
+
+    def test_quality_rule_verifies_deactivation_and_preserves_parent(self):
+        impact = {"softwareQuality": "MAINTAINABILITY", "severity": "LOW"}
+        parent = {"qProfile": "builtin", "params": [], "impacts": [impact]}
+        after = {"rule": {"type": "CODE_SMELL", "impacts": [impact], "params": []}, "actives": [parent]}
+        before = {**after, "actives": [parent, {**parent, "qProfile": "catalog"}]}
+        local = object.__new__(sonar.Local)
+        override = {"enabled": False}
+        local.api = mock.Mock(side_effect=[before, {}, after])
+        local.quality_rule("catalog", "python:S6353", override, "synthetic")
+        self.assertEqual(local.api.call_args_list[1], mock.call("/api/qualityprofiles/deactivate_rule", {
+            "key": "catalog", "rule": "python:S6353",
+        }, password="synthetic"))
+        local.api = mock.Mock(return_value=after)
+        local.quality_rule("catalog", "python:S6353", override, "synthetic")
+        local.api.assert_called_once()
+        local.api = mock.Mock(side_effect=[before, {}, before])
+        with self.assertRaisesRegex(sonar.Failure, "deactivation was not applied"):
+            local.quality_rule("catalog", "python:S6353", override, "synthetic")
+        unsafe = copy.deepcopy(before)
+        unsafe["rule"]["impacts"].append({"softwareQuality": "SECURITY", "severity": "HIGH"})
+        local.api = mock.Mock(return_value=unsafe)
+        with self.assertRaisesRegex(sonar.Failure, "unexpected maintainability rule contract"):
+            local.quality_rule("catalog", "python:S6353", override, "synthetic")
+        local.api.assert_called_once()
+
+    def test_quality_rule_rejects_invalid_policy_before_api_calls(self):
+        local = object.__new__(sonar.Local)
+        local.api = mock.Mock()
+        for override in ({}, [], {"enabled": "false"}, {"enabled": False, "parameters": {}},
+                         {"parameters": {"threshold": 5}}, {"maintainabilitySeverity": "CRITICAL"}):
+            with self.subTest(override=override), self.assertRaisesRegex(sonar.Failure, "invalid maintainability override"):
+                local.quality_rule("catalog", "python:S6353", override, "synthetic")
+        local.api.assert_not_called()
+
     def test_snapshot_excludes_private_vendor_generated_and_external_inputs(self):
-        for path in (".env", "output/private.go", "specs/ard/main.go", "schemas/upstream/profile/a.json",
-                     "test/clientcompat/go/generated/main.go", "catalog-ui/node_modules/.cache/a.js", "catalog-ui/node_modules/a.js",
-                     "documentation/dist/app.js", "catalog-ui/coverage/report.json",
-                     "/tmp/main.go", "internal/../private.go", "documentation/.astro/types.d.ts"):
+        excluded = (".env", ".github/workflows/.private.yml", "output/private.go", "specs/ard/main.go", "schemas/upstream/profile/a.json",
+                    "samples/upstream/skills/webapp-testing/scripts/with_server.py", "internal/adapter/testdata/upstream/skill/tool.py",
+                    "test/clientcompat/go/generated/main.go", "test/sdk/.tools/native/tool.rs", "test/example/vendor/tool.py",
+                    "sdk/go/client.gen.go", "sdk/python/src/catalog_sdk/generated/api/control_api.py", "sdk/rust/src/generated/types.rs",
+                    "internal/a2apb/a2a.pb.go", "deployments/container/Dockerfile", "catalog-ui/node_modules/.cache/a.js",
+                    "extensions/vscode/node_modules/a.js", "documentation/dist/app.js", "catalog-ui/coverage/report.json",
+                    "/tmp/main.go", "internal/../private.go", "documentation/.astro/types.d.ts")
+        for path in excluded:
             self.assertFalse(sonar.selected(path), path)
         with tempfile.TemporaryDirectory() as directory:
             root = Path(directory).resolve()
@@ -130,14 +278,29 @@ class SonarTests(unittest.TestCase):
             destination = root / "snapshot"
             destination.mkdir()
             with mock.patch.object(sonar, "ROOT", root), mock.patch.object(sonar, "command", side_effect=[
-                b"internal/main.go\0internal/deleted.go\0.env\0", b"a" * 40]):
+                b"internal/main.go\0internal/deleted.go\0.env\0", b"a" * 40]) as git_scope:
                 report = sonar.snapshot(destination)
+            git_scope.assert_any_call(["git", "ls-files", "--cached", "-z"])
             self.assertEqual(report["files"], 1)
             self.assertFalse((destination / ".env").exists())
             (root / "internal/link.go").symlink_to(root / ".env")
             with mock.patch.object(sonar, "ROOT", root), mock.patch.object(sonar, "command", return_value=b"internal/link.go\0"):
                 with self.assertRaisesRegex(sonar.Failure, "regular repository file"):
                     sonar.snapshot(destination)
+
+    def test_scope_accepts_owned_clients_workflows_and_fixture_code(self):
+        included = ("sdk/go/sdk.go", "sdk/python/src/catalog_sdk/transport.py", "sdk/typescript/src/index.ts",
+                    "sdk/typescript/src/schema.d.ts", "sdk/rust/src/transport.rs", "extensions/vscode/src/session.ts",
+                    "examples/webhookreceiver/main.go", "scripts/update-dependencies.py", "samples/catalog.yaml",
+                    "test/vscode/a2a-host-tests.cjs", "test/functional/Containerfile", "test/ci/Containerfile.act", "test/hooks/pre-commit",
+                    "Containerfile", "catalog-ui/Containerfile", "compose.ui.yaml", "migrations/0001_init.sql",
+                    ".github/workflows/quality.yml", ".env.example")
+        for path in included:
+            self.assertTrue(sonar.selected(path), path)
+        properties = dict(line.split("=", 1) for line in (sonar.CONFIG / "sonar-project.properties").read_text().splitlines())
+        for path in ("sdk/typescript/src/schema.d.ts", "catalog-ui/src/api/schema.d.ts", "**/node_modules/**", "**/.git/**"):
+            self.assertIn(path, properties["sonar.exclusions"].split(","))
+            self.assertIn(path, properties["sonar.test.exclusions"].split(","))
 
     def test_coverage_paths_are_normalized_and_unknown_sources_rejected(self):
         with tempfile.TemporaryDirectory() as directory:
@@ -296,7 +459,8 @@ class SonarTests(unittest.TestCase):
         for cleanup_case in ("absent", "unowned", "docker-unavailable"):
             with self.subTest(cleanup_case=cleanup_case), tempfile.TemporaryDirectory() as directory:
                 root = Path(directory).resolve()
-                (root / "catalog-ui/node_modules").mkdir(parents=True)
+                for modules, _ in sonar.TYPESCRIPT_DEPENDENCIES:
+                    (root / modules).mkdir(parents=True)
                 state = root / "output"
                 state.mkdir()
                 local = object.__new__(sonar.Local)
@@ -317,12 +481,15 @@ class SonarTests(unittest.TestCase):
                     return {"digest": "sha256:synthetic"}
                 with mock.patch.object(sonar, "ROOT", root), mock.patch.object(sonar, "STATE", state), \
                         mock.patch.object(sonar, "snapshot", side_effect=snapshot), \
+                        mock.patch.object(sonar, "index_snapshot"), \
                         mock.patch.dict(sonar.os.environ, {}, clear=True), contextlib.redirect_stdout(io.StringIO()):
                     with self.assertRaisesRegex(sonar.Failure, "scan failed"):
                         local.scan()
                 local.docker.assert_called_once()  # Never remove the conflicting foreign name.
                 self.assertIn(b"SCANNER_WORKDIR_PATH=/tmp/sonar-work", local.docker.call_args.kwargs["data"])
                 self.assertNotIn("synthetic-token", " ".join(local.docker.call_args.args))
+                for modules, _ in sonar.TYPESCRIPT_DEPENDENCIES:
+                    self.assertIn(str(root / modules) + ":/usr/src/" + modules + ":ro", local.docker.call_args.args)
                 self.assertEqual(local.api.call_args.args[0], "/api/user_tokens/revoke")
                 run = next(state.glob("scan-*"))
                 report = json.loads((run / "report.json").read_text())

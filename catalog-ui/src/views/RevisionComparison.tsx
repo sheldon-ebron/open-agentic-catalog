@@ -216,7 +216,7 @@ export function metadataChanges(before: Metadata, after: Metadata) {
 export function ChangeLabel({
   change,
 }: {
-  change: "Added" | "Removed" | "Changed";
+  readonly change: "Added" | "Removed" | "Changed";
 }) {
   return (
     <span
@@ -241,10 +241,10 @@ export function MetadataChanges({
   afterLabel = "After",
   emptyMessage = "No metadata changes.",
 }: {
-  changes: ReturnType<typeof metadataChanges>;
-  beforeLabel?: string;
-  afterLabel?: string;
-  emptyMessage?: string;
+  readonly changes: ReturnType<typeof metadataChanges>;
+  readonly beforeLabel?: string;
+  readonly afterLabel?: string;
+  readonly emptyMessage?: string;
 }) {
   return (
     <>
@@ -642,8 +642,8 @@ function DeclarationSummary({
   summary,
   profile,
 }: {
-  summary: ReturnType<typeof declarationChanges>;
-  profile: ReturnType<typeof cardProfile>;
+  readonly summary: ReturnType<typeof declarationChanges>;
+  readonly profile: ReturnType<typeof cardProfile>;
 }) {
   return (
     <section aria-label="Declared capability and connection changes">

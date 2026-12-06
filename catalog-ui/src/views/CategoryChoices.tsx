@@ -16,12 +16,12 @@ export function CategoryChoices({
   onChange,
   onFailure,
 }: {
-  client: Client;
-  query: Query;
-  identityKey: string;
-  selected: string[];
-  onChange: (values: string[]) => void;
-  onFailure: (error: unknown) => void;
+  readonly client: Client;
+  readonly query: Query;
+  readonly identityKey: string;
+  readonly selected: string[];
+  readonly onChange: (values: string[]) => void;
+  readonly onFailure: (error: unknown) => void;
 }) {
   const key = JSON.stringify(query);
   const countId = useId();

@@ -8,8 +8,8 @@ export function KindSelection({
   value,
   onChange,
 }: {
-  value: Kind[];
-  onChange: (value: Kind[]) => void;
+  readonly value: Kind[];
+  readonly onChange: (value: Kind[]) => void;
 }) {
   return (
     <fieldset className="filter-group kind-selection">

@@ -299,7 +299,13 @@ function AssessmentRead(
   );
 }
 
-function AssessmentRecord({ data, jobId }: { data: Response; jobId: string }) {
+function AssessmentRecord({
+  data,
+  jobId,
+}: {
+  readonly data: Response;
+  readonly jobId: string;
+}) {
   const r = data.result;
   const a = r.assessment;
   return (
@@ -459,7 +465,7 @@ function AssessmentRecord({ data, jobId }: { data: Response; jobId: string }) {
 }
 
 /** This viewer uses only entry bytes already checksum-verified by the audited read. */
-function AssessedEntry({ encoded }: { encoded: string }) {
+function AssessedEntry({ encoded }: { readonly encoded: string }) {
   const [open, setOpen] = useState(false);
   return (
     <details onToggle={(event) => setOpen(event.currentTarget.open)}>
@@ -473,7 +479,7 @@ function AssessedEntry({ encoded }: { encoded: string }) {
   );
 }
 
-function EntryText({ encoded }: { encoded: string }) {
+function EntryText({ encoded }: { readonly encoded: string }) {
   const bytes = evidenceBytes(encoded);
   if (bytes.byteLength > 128 * 1024)
     return (
@@ -503,9 +509,9 @@ function EvidenceDownload({
   encoded,
   jobId,
 }: {
-  name: keyof typeof evidenceLabels;
-  encoded: string;
-  jobId: string;
+  readonly name: keyof typeof evidenceLabels;
+  readonly encoded: string;
+  readonly jobId: string;
 }) {
   const [href, setHref] = useState("");
   useEffect(() => {

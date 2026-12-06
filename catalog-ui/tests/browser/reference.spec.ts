@@ -2,6 +2,7 @@ import { operationCountLabel } from "./reference-inventory";
 import { object, array, text } from "./json";
 import { readFile } from "node:fs/promises";
 import { test, expect, login } from "./fixtures";
+import { tabTo } from "./keyboard";
 
 test("API reference recovers from unavailable and malformed replies and service details stay read-only", async ({
   page,
@@ -550,10 +551,13 @@ test("reader browses the live API reference and downloads its exact contract und
       "No operations match. Change or clear search, HTTP method or API area.",
     ),
   ).toBeVisible();
+  const downloadLink = page.getByRole("link", {
+    name: "Download OpenAPI YAML",
+    exact: true,
+  });
+  await tabTo(page, downloadLink, "Shift+Tab");
   const downloaded = page.waitForEvent("download");
-  await page
-    .getByRole("link", { name: "Download OpenAPI YAML", exact: true })
-    .click();
+  await page.keyboard.press("Enter");
   const download = await downloaded;
   expect(download.suggestedFilename()).toBe("control-v1.yaml");
   const path = await download.path();

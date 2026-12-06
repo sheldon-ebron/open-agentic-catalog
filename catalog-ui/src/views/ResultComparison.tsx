@@ -33,11 +33,11 @@ export default function ResultComparison({
   access,
   basePath,
 }: {
-  items: SearchResult[];
-  close: () => void;
-  returnFocus: string;
-  access: Access | undefined;
-  basePath: string;
+  readonly items: SearchResult[];
+  readonly close: () => void;
+  readonly returnFocus: string;
+  readonly access: Access | undefined;
+  readonly basePath: string;
 }) {
   const dialog = useRef<HTMLDialogElement>(null);
   const title = useId();

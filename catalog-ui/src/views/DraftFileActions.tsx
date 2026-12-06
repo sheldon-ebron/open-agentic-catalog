@@ -22,13 +22,14 @@ export function DraftFileActions({
   read,
   apply,
 }: {
-  locked: boolean;
-  dirty: boolean;
-  downloadLocked?: boolean;
-  target?: { kind: DraftFile["kind"]; canonicalIdentifier: string } | undefined;
-  documentationUrl?: string | undefined;
-  read: () => DraftFile;
-  apply: (file: DraftFile, listing: ListingChoice) => void;
+  readonly locked: boolean;
+  readonly dirty: boolean;
+  readonly downloadLocked?: boolean;
+  readonly target?:
+    { kind: DraftFile["kind"]; canonicalIdentifier: string } | undefined;
+  readonly documentationUrl?: string | undefined;
+  readonly read: () => DraftFile;
+  readonly apply: (file: DraftFile, listing: ListingChoice) => void;
 }) {
   const [candidate, setCandidate] = useState<DraftFile>();
   const guide = documentationGuideLink(

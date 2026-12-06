@@ -5,8 +5,8 @@ function Node({
   node,
   onReference,
 }: {
-  node: SchemaNode;
-  onReference: (ref: string) => void;
+  readonly node: SchemaNode;
+  readonly onReference: (ref: string) => void;
 }) {
   return (
     <div className="api-schema-node">
@@ -28,7 +28,11 @@ function Node({
       )}
       {node.reference &&
         (node.reference.startsWith("#/") ? (
-          <button type="button" onClick={() => onReference(node.reference)}>
+          <button
+            key={node.reference}
+            type="button"
+            onClick={() => onReference(node.reference)}
+          >
             Inspect schema reference {node.reference}
           </button>
         ) : (
@@ -49,8 +53,8 @@ function Node({
           decoded data.
         </p>
       )}
-      {node.children.map((child, index) => (
-        <Node key={index} node={child} onReference={onReference} />
+      {node.children.map((child) => (
+        <Node key={child.key} node={child} onReference={onReference} />
       ))}
       {node.omitted && (
         <p className="notice">
@@ -68,9 +72,9 @@ export function SchemaSummary({
   value,
   onReference,
 }: {
-  document: Document;
-  value: unknown;
-  onReference: (ref: string) => void;
+  readonly document: Document;
+  readonly value: unknown;
+  readonly onReference: (ref: string) => void;
 }) {
   return (
     <section aria-label="Readable schema summary">
