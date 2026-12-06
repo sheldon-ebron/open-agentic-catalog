@@ -720,7 +720,7 @@ def validate_workload(value, profile):
         require(type(scale_case["items"]) is int and scale_case["items"] in scale.BUDGETS and scale_case["case"] in scale.CASES[:-1] + scale.PLUGIN_CASES + scale.ORDER_CASES)
         require(type(scale_case["publisher"]) is str and re.fullmatch(r"[0-9a-f]{8}(?:-[0-9a-f]{4}){3}-[0-9a-f]{12}", scale_case["publisher"]) is not None)
         require("cursor" not in scale_case or (scale_case["case"] in {"later", "terminal"} or scale_case["case"].endswith("-third")) and type(scale_case["cursor"]) is str and 0 < len(scale_case["cursor"]) <= 2048)
-        require(("cursor" in scale_case) == ((scale_case["case"] in {"later", "terminal"} or scale_case["case"].endswith("-third"))))
+        require(("cursor" in scale_case) == (scale_case["case"] in {"later", "terminal"} or scale_case["case"].endswith("-third")))
     else:
         require(profile.get("scenario") != "scale")
     if "mixedScaleItems" in profile:

@@ -165,7 +165,7 @@ def verify_documents(origin, baseline, request):
         etag = next((value for name, value in headers.items() if name.lower() == "etag"), "")
         if value != saved["document"] or etag != saved["etag"]:
             raise RuntimeError("semantic-restore-authoritative-document-changed")
-        if path.startswith("/api/v1/resources/") or path.startswith("/api/v1/catalog/resources/"):
+        if path.startswith(("/api/v1/resources/", "/api/v1/catalog/resources/")):
             request(origin, path, token="other-tenant-admin", expected=404)
 
 

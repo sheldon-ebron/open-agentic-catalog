@@ -22,6 +22,7 @@ from catalog_control import validate_search_record
 from contextforge.handoff_checks import TAG, classify_prompt_failure, endpoint, select_record, validate_record, validate_runtime
 
 GUIDE = ROOT / "documentation/src/content/docs/guides/contextforge.mdx"
+OWNER_STATE_FILENAME = "owner.json"
 SOURCE = (tools.INPUTS, Path(__file__), ROOT / "Makefile", ROOT / "VERSION", ROOT / "config/postgres.json",
           ROOT / "test/packaging/versioning.py", ROOT / "test/functional/fixture", ROOT / "test/functional/Containerfile",
           ROOT / "Containerfile", ROOT / "deployments/postgres/init.sql",
@@ -43,7 +44,7 @@ def owner(directory):
         raise ValueError("select an owned ContextForge run directory")
     if not re.fullmatch(r"catalog-contextforge-[0-9a-f]{12}", directory.name):
         raise ValueError("invalid ContextForge project name")
-    state = json.loads((directory / "owner.json").read_text())
+    state = json.loads((directory / OWNER_STATE_FILENAME).read_text())
     if state.get("project") != directory.name or state.get("directory") != str(directory.resolve()):
         raise ValueError("ContextForge ownership marker does not match")
     return state
@@ -98,7 +99,7 @@ def prepare():
     state = dict(project=project, directory=str(directory.resolve()), source=fingerprint(SOURCE), retained=retained,
                  scope="contextforge-native-catalog-proxy-and-governed-handoff", phase="prepared", success=False, cleanup=False,
                  installation=cf, clients={"pythonMCP": client, "everything": everything}, cases={})
-    json_file(directory / "owner.json", state)
+    json_file(directory / OWNER_STATE_FILENAME, state)
     build = directory / "build"
     build.mkdir(mode=0o700)
     try:
@@ -151,13 +152,13 @@ def prepare():
         json_file(directory / "environment.json", values)
         update_env(directory)
         compose(directory, "config", "--quiet", timeout=15)
-        json_file(directory / "owner.json", state)
+        json_file(directory / OWNER_STATE_FILENAME, state)
         json_file(directory / "report.json", state)
         return directory
     except BaseException as error:
         shutil.rmtree(private)
         state.update(phase="prepare-failed", errorType=type(error).__name__, privateRemoved=True, cleanup=True)
-        json_file(directory / "owner.json", state)
+        json_file(directory / OWNER_STATE_FILENAME, state)
         json_file(directory / "report.json", state)
         print("ContextForge preparation report: " + str(directory / "report.json"), file=sys.stderr)
         raise
@@ -239,7 +240,7 @@ def start(directory):
         if service == "contextforge":
             assert data["Config"]["User"] == "10001:10001", "ContextForge native runtime user changed"
     state["phase"] = "started"
-    json_file(directory / "owner.json", state)
+    json_file(directory / OWNER_STATE_FILENAME, state)
     connection_info(directory)
     json_file(directory / "report.json", state)
 
@@ -271,7 +272,7 @@ def native(directory):
     assert fingerprint(SOURCE) == state["source"], "source inputs changed during native qualification"
     for image in state["builds"].values():
         assert docker("image", "inspect", image["reference"], "--format", "{{.Id}}").stdout.strip() == image["id"], "test image changed during qualification"
-    json_file(directory / "owner.json", state)
+    json_file(directory / OWNER_STATE_FILENAME, state)
     json_file(directory / "report.json", state)
 
 
@@ -316,32 +317,32 @@ def browser(directory):
     assert outcome == dict.fromkeys(("login", "servers", "gateways", "logout", "localRequestsOnly"), True), "incomplete browser checks"
     state = owner(directory)
     state["browser"] = outcome
-    json_file(directory / "owner.json", state)
+    json_file(directory / OWNER_STATE_FILENAME, state)
     json_file(directory / "report.json", state)
 
 
 def proxy(directory):
     state = owner(directory)
     state.update(success=False, phase="catalog-proxy")
-    json_file(directory / "owner.json", state)
+    json_file(directory / OWNER_STATE_FILENAME, state)
     state["dataset"] = client_command(directory, "dataset", timeout=120)
     assert state["dataset"] == {"aLocal": 2, "bLocal": 1, "indexed": 1, "independentReview": True}, "incomplete governed proxy dataset"
-    json_file(directory / "owner.json", state)
+    json_file(directory / OWNER_STATE_FILENAME, state)
     state["proxy"] = client_command(directory, "proxy", timeout=240)
     validate_proxy(state["proxy"])
-    json_file(directory / "owner.json", state)
+    json_file(directory / OWNER_STATE_FILENAME, state)
     state["beforeOutage"] = client_command(directory, "availability-ready")
     assert state["beforeOutage"] == {"forwardedRead": True}, "missing forwarded availability control"
     compose(directory, "stop", "--timeout", "20", "api", timeout=30)
     state["outage"] = client_command(directory, "availability-down", timeout=45)
     assert state["outage"].get("translation") in ("tool_error", "rpc_error") and state["outage"].get("boundedFailure") is True and state["outage"].get("upstream502") is True, "incomplete upstream outage control"
-    json_file(directory / "owner.json", state)
+    json_file(directory / OWNER_STATE_FILENAME, state)
     compose(directory, "up", "-d", "--pull", "never", "--no-build", "--wait", "--wait-timeout", "60", "api", timeout=90)
     state["recovery"] = client_command(directory, "availability-ready")
     assert state["recovery"] == {"forwardedRead": True}, "missing forwarded recovery control"
     assert fingerprint(SOURCE) == state["source"], "source inputs changed during proxy qualification"
     state.update(success=False, phase="catalog-proxy-complete")
-    json_file(directory / "owner.json", state)
+    json_file(directory / OWNER_STATE_FILENAME, state)
     json_file(directory / "report.json", state)
 
 
@@ -386,7 +387,7 @@ def cli(directory, action, *arguments):
 def handoff(directory):
     state = owner(directory)
     state.update(success=False, phase="governed-handoff")
-    json_file(directory / "owner.json", state)
+    json_file(directory / OWNER_STATE_FILENAME, state)
     expected = client_command(directory, "handoff-publish", timeout=90)
     state["selection"] = {k: v for k, v in expected.items() if k not in ("listingBody", "metadataBaseline")}
     query = cli(directory, "search", "--kind", "mcp_server", "--tag", TAG, "--limit", "2")
@@ -413,7 +414,7 @@ def handoff(directory):
     state["handoffConnection"] = client_command(directory, "handoff-map")
     assert state["handoffConnection"] == {"url": endpoint(expected["server"]), "server": expected["server"], "metadataOnly": True,
                                            "deniedReads": ["missing", "invalid", "wrong-tenant"], "separateCredential": True}, "complete governed mapping"
-    json_file(directory / "owner.json", state)
+    json_file(directory / OWNER_STATE_FILENAME, state)
     started = datetime.now(timezone.utc).isoformat()
     runtime = client_command(directory, "handoff-runtime", timeout=120)
     logs = compose(directory, "logs", "--no-color", "--since", started, "--tail", "200", "contextforge", "federation-fixture", check=False, timeout=20)
@@ -430,7 +431,7 @@ def handoff(directory):
     state["handoffRefusals"] = client_command(directory, "handoff-refusals")
     assert state["handoffRefusals"] == {"missing": 401, "wrongTeam": 403, "noInvocation": True}, "runtime refusal controls"
     state["guideExample"] = guide_echo(directory)
-    json_file(directory / "owner.json", state)
+    json_file(directory / OWNER_STATE_FILENAME, state)
     state["handoffLifecycle"] = {}
     for service in ("everything", "contextforge"):
         before = client_command(directory, "handoff-ready")
@@ -447,10 +448,10 @@ def handoff(directory):
         assert recovered["echo"] and recovered["forwarded"] and recovered["sameServer"], "same endpoint recovers after restart"
         assert cli(directory, "record", "--id", expected["release"])["data"] == retained, "recovery changed sealed metadata"
         state["handoffLifecycle"][service] = {"boundedFailure": True, "recovered": True, "sameServer": True, "catalogReady": True, "sealedUnchanged": True}
-        json_file(directory / "owner.json", state)
+        json_file(directory / OWNER_STATE_FILENAME, state)
     assert fingerprint(SOURCE) == state["source"], "source inputs changed during governed handoff"
     state.update(success=True, phase="governed-handoff-complete")
-    json_file(directory / "owner.json", state)
+    json_file(directory / OWNER_STATE_FILENAME, state)
     json_file(directory / "report.json", state)
 
 
@@ -481,7 +482,7 @@ def stop(directory):
             state["privateRemoved"] = not (directory / "private").exists()
             state["cleanup"] = state["cleanup"] and state["privateRemoved"]
             state["success"] = state["success"] and state["cleanup"]
-            json_file(directory / "owner.json", state)
+            json_file(directory / OWNER_STATE_FILENAME, state)
             json_file(directory / "report.json", state)
 
 
@@ -533,7 +534,7 @@ def main():
             state["errorType"] = type(error).__name__
             state["errorLocation"] = [{"file": Path(frame.filename).name, "line": frame.lineno} for frame in traceback.extract_tb(error.__traceback__)]
             state["success"] = False
-            json_file(directory / "owner.json", state)
+            json_file(directory / OWNER_STATE_FILENAME, state)
             try:
                 failure = directory / "private/client-state/client-failure.json"
                 if failure.exists():
@@ -559,7 +560,7 @@ print(json.dumps(result))'''
                                            capture_output=True, text=True, timeout=15, env=environment(), check=False)
                     if probe.returncode == 0:
                         state["nativeAuthenticationProbe"] = json.loads(probe.stdout)
-                json_file(directory / "owner.json", state)
+                json_file(directory / OWNER_STATE_FILENAME, state)
                 # Native service logs can contain credentials. Keep redacted diagnostics only.
                 result = compose(directory, "logs", "--no-color", "--tail", "60", check=False, timeout=20)
                 diagnostic = result.stdout + result.stderr + "\n" + str(error)
@@ -571,7 +572,7 @@ print(json.dumps(result))'''
                 (directory / "failure.log").chmod(0o600)
             except Exception as diagnostic:
                 state["diagnosticFailure"] = type(diagnostic).__name__
-            json_file(directory / "owner.json", state)
+            json_file(directory / OWNER_STATE_FILENAME, state)
         raise
     finally:
         if directory is not None and (action == "check" or not completed):

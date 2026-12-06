@@ -103,9 +103,18 @@ class RestoredRuntimeTests(unittest.TestCase):
                 restore.verify_search("owned", self.baseline, bad, self.control_page)
 
     def test_document_comparison_preserves_payload_etag_and_cross_tenant_denial(self):
-        request = mock.Mock(side_effect=self.response)
-        restore.verify_documents("owned", self.baseline, request)
-        request.assert_called_with("owned", "/api/v1/resources/resource", token="other-tenant-admin", expected=404)
+        saved = self.baseline["documents"]["/api/v1/resources/resource"]
+        for path, requires_denial in (("/api/v1/resources/resource", True),
+                                      ("/api/v1/catalog/resources/release", True),
+                                      ("/api/v1/catalog/resources-backup/release", False)):
+            with self.subTest(path=path):
+                baseline = {"documents": {path: saved}}
+                request = mock.Mock(return_value=(saved["document"], {"ETag": saved["etag"]}))
+                restore.verify_documents("owned", baseline, request)
+                expected = [mock.call("owned", path)]
+                if requires_denial:
+                    expected.append(mock.call("owned", path, token="other-tenant-admin", expected=404))
+                self.assertEqual(request.call_args_list, expected)
         for value, headers in (({"id": "changed"}, {"ETag": '"rev-1"'}), ({"id": "resource"}, {"ETag": '"rev-2"'})):
             with self.subTest(value=value, headers=headers), self.assertRaisesRegex(RuntimeError, "document-changed"):
                 restore.verify_documents("owned", self.baseline, mock.Mock(return_value=(value, headers)))

@@ -110,7 +110,7 @@ class Handoff:
         require(self.get(HR)["spec"]["suspend"] and history[-1]["status"] in ("deployed", "failed"),
                 "release is not suspended with a completed Helm operation")
         wait_for("owner migration Job or Pod still pending", self.owner_idle)
-        self.report["suspensionReconciles"] = [*self.report.get("suspensionReconciles", []), sorted(receipt)[0]]
+        self.report["suspensionReconciles"] = [*self.report.get("suspensionReconciles", []), min(receipt)]
         return history[-1]["revision"]
 
     def suspend(self):
