@@ -2,7 +2,7 @@
 
 This record preserves the evidence for individual issue decisions across SonarQube instances. Paths and lines refer to commit `3a6d19828676e14bf815ba91946fcdc4c7e374f0` unless a section specifies its own revision.
 
-On a fresh instance, run `make sonarqube-scan` and find each occurrence by rule, path and source context. Compare the current code and its callers with the evidence below. Apply **False positive** in the issue's status menu and include the reason. Review any changed or ambiguous occurrence before changing its status. See the [Catalog review procedure](README.md#review-a-suspected-false-positive).
+On a fresh instance, run `make sonarqube-scan` and find each occurrence by rule, path and source context. Compare the current code and its callers with the evidence below. Apply the recorded status in the issue's menu and include the reason. Review any changed or ambiguous occurrence before changing its status. See the [Catalog review procedure](README.md#review-a-suspected-false-positive).
 
 ## PostgreSQL password literals
 
@@ -749,3 +749,34 @@ The Python decisions identify the call that can raise the expected exception. Th
 | `python:S5778` | `test/search-relevance/test_unit_comparison.py` | 259 | The dictionary and path constructors prepare fixed fixture arguments. The qualification routine raises the matched single/batch or parity error. |
 | `python:S5778` | `test/search-relevance/test_unit_runner.py` | 54 | The signal callback defers the interrupt while the cleanup scope is active. The body raises the matched cleanup error, and the assertion verifies that the scope preserves it. |
 | `python:S5778` | `test/search-relevance/test_unit_runner.py` | 238 | The path resolution supplies a filename inside the temporary fixture. Constructing the nonfinite float is deliberate, and the report writer raises the expected JSON value error. |
+
+## Accepted Medium maintainability findings December 6, 2026
+
+This review covers 24 findings at commit `cfa975ff39d82554ed1ce3187cd85a91dd7eaafc`. Apply **Accepted** for the listed occurrences. Recheck the rationale when the owning code or contract changes.
+
+| Rule | File | Line | Reason for Accepted |
+| --- | --- | --- | --- |
+| `go:S1192` | `cmd/catalogctl/main.go` | 181 | Keep each command's help beside its flag declaration. The repeated prose does not encode a receipt or wire identity. |
+| `go:S1192` | `internal/platform/database/restore_verify.go` | 116 | The inline SQL phrase exposes the trigger timing and event set beside the independent restore inventory entry. |
+| `go:S1192` | `internal/platform/database/restore_verify.go` | 118 | The inline SQL phrase exposes the trigger timing and event set beside the independent restore inventory entry. |
+| `go:S1192` | `internal/platform/database/restore_verify.go` | 125 | The inline SQL phrase exposes the trigger timing and event set beside the independent restore inventory entry. |
+| `go:S1192` | `internal/platform/database/restore_verify.go` | 156 | The inline SQL phrase exposes the trigger timing and event set beside the independent restore inventory entry. |
+| `javascript:S7721` | `catalog-ui/scripts/local-password-journey.mjs` | 150 | Keep the login helper beside the owned password journey that sets up the browser and verifies access. |
+| `javascript:S7721` | `catalog-ui/scripts/local-password-journey.mjs` | 161 | Keep the browser Control API helper scoped to the password journey and its owned requests. |
+| `javascript:S7721` | `catalog-ui/scripts/local-password-journey.mjs` | 185 | Keep the Reader grant helper in the journey that verifies the resulting access through the browser. |
+| `javascript:S7785` | `catalog-ui/scripts/mutation.mjs` | 266 | The guarded mutation CLI handles errors and exit status at its entry point. Its Promise handler keeps module imports synchronous. |
+| `javascript:S7785` | `test/validation/runner.mjs` | 212 | The direct-run guard and Promise handler keep validation commands, typed exit codes and error reporting local to the CLI entry point. |
+| `python:S1066` | `examples/langgraph/ard_client.py` | 106 | The outer HTTPS check and inner loopback exception read as two distinct stages of the endpoint policy. |
+| `python:S1192` | `test/monitoring/queries.py` | 62 | The promtool notation is sample data and is easiest to compare with the neighboring time series inline. |
+| `python:S1192` | `test/sdk/rust_runner.py` | 101 | Cargo.toml is the standard filename. The name is recognizable inline across distinct manifests and package member checks. |
+| `python:S5843` | `test/monitoring/helm.py` | 20 | The SemVer expression keeps release and prerelease numbering rules and build metadata syntax explicit. |
+| `python:S5843` | `test/packaging/sonarqube.py` | 175 | The LCOV expression lists the allowed record forms and keeps line and branch counter syntax explicit. |
+| `python:S7483` | `examples/langgraph/agent.py` | 253 | The Catalog example validates the caller-selected budget, applies it around the graph invocation and translates timeout to a typed result. |
+| `python:S7483` | `examples/langgraph/ard_agent.py` | 125 | The ARD example validates the caller-selected budget and owns the graph invocation timeout and typed result. |
+| `python:S7483` | `sdk/python/src/catalog_sdk/transport.py` | 161 | The exchange applies the remaining caller budget after credential preparation and retains response status and request ID on a timeout. |
+| `typescript:S5843` | `catalog-ui/src/views/code-document.ts` | 16 | The token expression keeps original JSON number and string spellings for display. It follows JSON validation and uses a bounded source length. |
+| `typescript:S5843` | `extensions/vscode/src/mcp.ts` | 81 | The expression shows the reserved environment variable names and prefixes together at the input boundary. |
+| `typescript:S5843` | `extensions/vscode/src/packages.ts` | 170 | The OCI reference expression shows the host and repository grammar alongside the required SHA-256 digest. The input length is bounded. |
+| `typescript:S6481` | `catalog-ui/src/views/audit-handoff.tsx` | 77 | Revisit memoization if profiling shows avoidable consumer renders. The provider updates pending handoffs and callbacks with the current policy key. |
+| `typescript:S6481` | `catalog-ui/src/views/operation-context.tsx` | 69 | Revisit memoization if profiling shows avoidable consumer renders. The current acknowledgment callback binds receipts to the active scope. |
+| `typescript:S7721` | `catalog-ui/src/views/artwork.ts` | 119 | Keep the asset validator inside artwork preparation, beside field-path handling and removal of sealed backend facts. |

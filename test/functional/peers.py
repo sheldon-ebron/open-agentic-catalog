@@ -23,6 +23,8 @@ from journeys import header
 from runner import Failure, command, http_failure_details, read_document, record_scenario_failure, write_document
 
 
+ARD_SEARCH_PATH = "/ard/v1/search"
+CONTROL_SEARCH_PATH = "/api/v1/catalog/search"
 TENANT = "00000000-0000-7000-8000-000000000001"
 KINDS = ["agent", "mcp_server", "skill", "plugin"]
 PUBLIC_B = "peer-b.test"
@@ -491,7 +493,7 @@ class Peers:
                 assert entry["type"] == media[kind] and entry["version"] == "1.0.0", "native publication kind or version mismatch"
                 assert entry["metadata"]["license"] == "Apache-2.0" and set(entry[SUBJECT_IRI]) == {"integration", kind}, "reviewed listing declarations missing"
             query = {"@context": {"topic.example": "http://purl.org/dc/terms/"}, "text": "peer", "filter": {"topic.example:subject": "integration", "metadata.license": "Apache-2.0"}}
-            selected = client.request("POST", "/ard/v1/search", {"query": query, "federation": "none", "pageSize": 20})[0]
+            selected = client.request("POST", ARD_SEARCH_PATH, {"query": query, "federation": "none", "pageSize": 20})[0]
             assert {x["identifier"] for x in selected["results"]} == {x["resource"]["canonicalIdentifier"] for x in inventory}, "listing filters disclosed private/draft data or omitted a kind"
             explored = client.request("POST", "/ard/v1/explore", {"query": query, "resultType": {"facets": [{"field": SUBJECT_IRI}, {"field": "metadata.license"}]}})[0]
             assert {x["value"]: x["count"] for x in explored["facets"][SUBJECT_IRI]["buckets"]} == {"integration": 4, **dict.fromkeys(KINDS, 1)}, "topic facet counts mismatch"
@@ -504,7 +506,7 @@ class Peers:
             for kind, filters in native_cases:
                 native_query = {"@context": {"native.body": "https://agenticresourcediscovery.org/ns#data"}, "text": "peer",
                                 "filter": {"native.body" + field[4:]: value for field, value in filters.items()}}
-                matched = client.request("POST", "/ard/v1/search", {"query": native_query, "federation": "none"})[0]
+                matched = client.request("POST", ARD_SEARCH_PATH, {"query": native_query, "federation": "none"})[0]
                 expected_id = next(x["resource"]["canonicalIdentifier"] for x in inventory if x["resource"]["kind"] == kind)
                 assert [x["identifier"] for x in matched["results"]] == [expected_id], "native filters omitted a card or invented Skill/Plugin facts"
                 native_facets = client.request("POST", "/ard/v1/explore", {"query": native_query,
@@ -544,7 +546,7 @@ class Peers:
         self.passed("unchanged")
         self.phase("scope")
         source = self.change_source(source, {"scope": {"kinds": ["skill"]}})
-        search = self.b.request("POST", "/api/v1/catalog/search", {"tags": ["peers"], "origins": ["indexed"], "limit": 20})[0]
+        search = self.b.request("POST", CONTROL_SEARCH_PATH, {"tags": ["peers"], "origins": ["indexed"], "limit": 20})[0]
         skills = [item for item in indexed if item["kind"] == "skill"]
         check_indexed_search(search, skills, source["id"])
         self.check_indexed_overview(skills)
@@ -552,14 +554,14 @@ class Peers:
                                 ({"identifiers": [items[0]["resource"]["canonicalIdentifier"]]}, [x for x in indexed if x["kind"] == "agent"]),
                                 ({"tags": ["skill"]}, [x for x in indexed if x["kind"] == "skill"])):
             source = self.change_source(source, {"scope": scope})
-            page = self.b.request("POST", "/api/v1/catalog/search", {"origins": ["indexed"], "tags": ["peers"], "limit": 20})[0]
+            page = self.b.request("POST", CONTROL_SEARCH_PATH, {"origins": ["indexed"], "tags": ["peers"], "limit": 20})[0]
             check_indexed_search(page, selected, source["id"])
             self.check_no_adoption()
         retained = {row["id"]: self.b.request("GET", "/api/v1/observations/" + row["id"] + "/raw")[0] for row in indexed}
         for excluded in ([row["identifier"]] for row in indexed):
             source = self.change_source(source, {"scope": {"kinds": KINDS, "excludedIdentifiers": excluded}})
             selected = [row for row in indexed if row["identifier"] not in excluded]
-            page = self.b.request("POST", "/api/v1/catalog/search", {"origins": ["indexed"], "tags": ["peers"], "limit": 20})[0]
+            page = self.b.request("POST", CONTROL_SEARCH_PATH, {"origins": ["indexed"], "tags": ["peers"], "limit": 20})[0]
             check_indexed_search(page, selected, source["id"])
             legacy = self.b.request("POST", "/api/v1/observations:search", {"tags": ["peers"], "limit": 20})[0]
             assert {row["observation"]["identifier"] for row in legacy["items"]} == {row["identifier"] for row in selected}, "observation Search bypassed current scope"
@@ -568,7 +570,7 @@ class Peers:
             previous_headers = None
             for page_number in range(1, len(indexed) + 1):
                 page, previous_headers = peer_pagination.request_page(
-                    self.b, "/api/v1/catalog/search", query, page_number,
+                    self.b, CONTROL_SEARCH_PATH, query, page_number,
                     previous_headers=previous_headers)
                 identifiers = {row["identifier"] for row in page["items"]}
                 assert not identifiers & set(excluded) and not identifiers & seen, "excluded or repeated entry on a later page"
@@ -578,18 +580,18 @@ class Peers:
                 query["cursor"] = page["nextCursor"]
             assert seen == {row["identifier"] for row in selected}, "exclusion pagination lost eligible entries"
         source = self.change_source(source, {"scope": {"kinds": KINDS, "excludedIdentifiers": sorted(ids)}})
-        empty = self.b.request("POST", "/api/v1/catalog/search", {"origins": ["indexed"], "limit": 20})[0]
+        empty = self.b.request("POST", CONTROL_SEARCH_PATH, {"origins": ["indexed"], "limit": 20})[0]
         assert not empty["items"] and empty["durableTotal"] == 0 and not empty["partial"], "excluded inventory is not a healthy empty view"
         for observation_id, raw in retained.items():
             assert self.b.request("GET", "/api/v1/observations/" + observation_id + "/raw")[0] == raw, "exclusion changed administrative evidence"
         withdrawn = self.synchronize(source)
         assert not any(row["freshness"] == "current" for row in withdrawn), "excluded synchronization retained current members"
         source = self.change_source(source, {"scope": {"kinds": KINDS, "excludedIdentifiers": []}})
-        absent = self.b.request("POST", "/api/v1/catalog/search", {"origins": ["indexed"], "limit": 20})[0]
+        absent = self.b.request("POST", CONTROL_SEARCH_PATH, {"origins": ["indexed"], "limit": 20})[0]
         assert absent["items"] == [], "clearing exclusions invented current evidence"
         recovered = self.synchronize(source)
         assert {row["identifier"] for row in recovered if row["freshness"] == "current"} == ids, "resync did not restore all four kinds"
-        restored = self.b.request("POST", "/api/v1/catalog/search", {"origins": ["indexed"], "tags": ["peers"], "limit": 20})[0]
+        restored = self.b.request("POST", CONTROL_SEARCH_PATH, {"origins": ["indexed"], "tags": ["peers"], "limit": 20})[0]
         check_indexed_search(restored, indexed, source["id"])
         self.passed("scope")
         self.phase("update")
@@ -696,7 +698,7 @@ class Peers:
             self.check_combined(observations(self.b, source["id"]))
             self.check_outage_readers(source["id"], remaining_index, peer_online=False)
             self.check_indexed_overview(remaining_index)
-            control = self.b.request("POST", "/api/v1/catalog/search", {"text": "peer", "tags": ["peers"], "origins": ["local", "indexed", "live"], "limit": 100})[0]
+            control = self.b.request("POST", CONTROL_SEARCH_PATH, {"text": "peer", "tags": ["peers"], "origins": ["local", "indexed", "live"], "limit": 100})[0]
             assert control["partial"] and control["diagnostics"] and {x["identifier"] for x in control["items"]} == self.b_native | remaining, "Control outage lost retained results or diagnostics"
         self.failure_recovery(source, unavailable, lambda: (self.compose("start", "api-a"), self.wait(ready)))
         self.check_outage_readers(source["id"], remaining_index, peer_online=True)
@@ -721,16 +723,16 @@ class Peers:
         before_exclusions = observations(self.b, source["id"])
         for excluded in ([identifier] for identifier in sorted(fresh_ids)):
             source = self.change_source(source, {"scope": {"kinds": KINDS, "excludedIdentifiers": excluded}})
-            control = self.b.request("POST", "/api/v1/catalog/search", {"text": "freshpeer", "origins": ["live"], "limit": 20})[0]
+            control = self.b.request("POST", CONTROL_SEARCH_PATH, {"text": "freshpeer", "origins": ["live"], "limit": 20})[0]
             assert {row["identifier"] for row in control["items"]} == fresh_ids - set(excluded) and not control["partial"], "live exclusion lost other kinds or reported failure"
         source = self.change_source(source, {"scope": {"kinds": KINDS, "excludedIdentifiers": sorted(fresh_ids)}})
-        empty = self.b.request("POST", "/api/v1/catalog/search", {"text": "freshpeer", "origins": ["live"], "limit": 20})[0]
+        empty = self.b.request("POST", CONTROL_SEARCH_PATH, {"text": "freshpeer", "origins": ["live"], "limit": 20})[0]
         assert not empty["items"] and not empty["partial"], "all-excluded live response is not healthy"
-        public = self.b_private.request("POST", "/ard/v1/search", {"query": {"text": "freshpeer"}, "federation": "auto", "pageSize": 20})[0]
+        public = self.b_private.request("POST", ARD_SEARCH_PATH, {"query": {"text": "freshpeer"}, "federation": "auto", "pageSize": 20})[0]
         assert public["results"] == [], "public live Search bypassed exclusions"
         assert observations(self.b, source["id"]) == before_exclusions, "live exclusions changed indexed evidence"
         source = self.change_source(source, {"scope": {"kinds": KINDS}})
-        restored = self.b.request("POST", "/api/v1/catalog/search", {"text": "freshpeer", "origins": ["live"], "limit": 20})[0]
+        restored = self.b.request("POST", CONTROL_SEARCH_PATH, {"text": "freshpeer", "origins": ["live"], "limit": 20})[0]
         assert {row["identifier"] for row in restored["items"]} == fresh_ids and not restored["partial"], "live exclusion clearing did not recover"
         self.check_no_adoption()
         self.passed("live")
@@ -773,11 +775,11 @@ class Peers:
         reverse_source = reverse.change_source(reverse_source, {"retrievalMode": "hybrid", "live": {"enabled": True, "queryPrivacyAcknowledged": True, "federationMode": "none"},
             "discoveryAssignments": [{"host": PRIVATE_A, "audience": "authenticated"}]})
         before = self.stats()
-        reciprocal = HostClient(self.a.base_url, "peer-local-reader", PRIVATE_A).request("POST", "/ard/v1/search", {"query": {"text": "peer-b"}, "federation": "auto", "pageSize": 20})[0]
+        reciprocal = HostClient(self.a.base_url, "peer-local-reader", PRIVATE_A).request("POST", ARD_SEARCH_PATH, {"query": {"text": "peer-b"}, "federation": "auto", "pageSize": 20})[0]
         assert {x["identifier"] for x in reciprocal["results"]} == self.b_native, "reciprocal live mismatch"
         self.assert_contacts(before, PUBLIC_B, 1)
         before = self.stats()
-        reciprocal_back = self.b_private.request("POST", "/ard/v1/search", {"query": {"text": "freshpeer"}, "federation": "auto", "pageSize": 20})[0]
+        reciprocal_back = self.b_private.request("POST", ARD_SEARCH_PATH, {"query": {"text": "freshpeer"}, "federation": "auto", "pageSize": 20})[0]
         assert {x["identifier"] for x in reciprocal_back["results"]} == fresh_ids, "reciprocal B live mismatch"
         self.assert_contacts(before, PUBLIC_A, 1)
         self.passed("reciprocal")
@@ -816,7 +818,7 @@ class Peers:
             assert item["sourceId"] == source["id"] and item["freshness"] == "current" and item["version"] == expected[item["identifier"]]["version"], "peer identity or provenance mismatch"
             raw = self.b.request("GET", "/api/v1/observations/" + item["id"] + "/raw")[0]
             assert raw == expected[item["identifier"]], "peer ingestion changed published entry"
-        search = self.b.request("POST", "/api/v1/catalog/search", {"tags": ["peers"], "origins": ["indexed"], "limit": 20})[0]
+        search = self.b.request("POST", CONTROL_SEARCH_PATH, {"tags": ["peers"], "origins": ["indexed"], "limit": 20})[0]
         check_indexed_search(search, indexed, source["id"])
 
     def check_indexed_overview(self, expected):
@@ -839,7 +841,7 @@ class Peers:
     def check_indexed_reader(self, source_id, indexed):
         before = self.stats()
         reader = Client(self.b.base_url, "local-reader")
-        page, _ = reader.request("POST", "/api/v1/catalog/search", {"origins": ["indexed"], "tags": ["peers"], "limit": 20})
+        page, _ = reader.request("POST", CONTROL_SEARCH_PATH, {"origins": ["indexed"], "tags": ["peers"], "limit": 20})
         check_indexed_search(page, indexed, source_id)
         self.assert_contacts(before, PUBLIC_A, 0)
 
@@ -852,7 +854,7 @@ class Peers:
             (self.b_public, self.b_native, False, 0),
         ):
             before = self.stats()
-            page, headers = client.request("POST", "/ard/v1/search", query)
+            page, headers = client.request("POST", ARD_SEARCH_PATH, query)
             assert sorted(item["identifier"] for item in page["results"]) == sorted(expected), "ARD reader saw the wrong audience or peer entries"
             assert not page.get("pageToken"), "ARD reader recovery check did not cover the full result"
             assert ("partial" in (header(headers, "Server-Timing") or "")) == partial, "ARD reader received the wrong federation status"
@@ -906,7 +908,7 @@ class Peers:
         previous_headers = None
         query = {"origins": ["local", "indexed"], "tags": ["peers"], "limit": 2}
         for page_number in range(1, 13):
-            page, headers = peer_pagination.request_page(self.b, "/api/v1/catalog/search", query, page_number, previous_headers=previous_headers)
+            page, headers = peer_pagination.request_page(self.b, CONTROL_SEARCH_PATH, query, page_number, previous_headers=previous_headers)
             assert page["durableTotal"] == len(expected) and not page["partial"], "combined Search total mismatch"
             assert len(page["items"]) <= 2, "combined Search page exceeds limit"
             for item in page["items"]:
@@ -923,10 +925,10 @@ class Peers:
         else:
             raise Failure("peer-search-page-limit")
         for kind in KINDS:
-            page = self.b.request("POST", "/api/v1/catalog/search", {"origins": ["local", "indexed"], "kinds": [kind], "tags": ["peers"], "limit": 20})[0]
+            page = self.b.request("POST", CONTROL_SEARCH_PATH, {"origins": ["local", "indexed"], "kinds": [kind], "tags": ["peers"], "limit": 20})[0]
             selected = {x["resource"]["canonicalIdentifier"] for x in self.b_items if x["resource"]["kind"] == kind} | {x["identifier"] for x in indexed if x["kind"] == kind}
             assert {x["identifier"] for x in page["items"]} == selected, "combined Search kind filter mismatch"
-        page = self.b.request("POST", "/api/v1/catalog/search", {"origins": ["local", "indexed"], "tags": ["peer-b"], "limit": 20})[0]
+        page = self.b.request("POST", CONTROL_SEARCH_PATH, {"origins": ["local", "indexed"], "tags": ["peer-b"], "limit": 20})[0]
         assert {x["identifier"] for x in page["items"]} == self.b_native, "peer-specific tag filter mismatch"
 
     def check_control_declarations(self, indexed):
@@ -936,7 +938,7 @@ class Peers:
         seen, cursors = [], set()
         previous_headers = None
         for page_number in range(1, 13):
-            page, headers = peer_pagination.request_page(self.b, "/api/v1/catalog/search", query, page_number, previous_headers=previous_headers)
+            page, headers = peer_pagination.request_page(self.b, CONTROL_SEARCH_PATH, query, page_number, previous_headers=previous_headers)
             assert page["durableTotal"] == len(expected) and not page["partial"], "declaration-filtered total mismatch"
             assert len(page["items"]) == 1 and page["liveCount"] == 0, "filtered stored page admission mismatch"
             item = page["items"][0]
@@ -954,17 +956,17 @@ class Peers:
         assert set(seen) == expected and len(seen) == len(expected), "filtered traversal lost or duplicated identities"
         for kind in KINDS:
             request = {"license": "Apache-2.0", "categories": ["INTEGRATION", kind], "origins": ["indexed"], "tags": ["peers"], "limit": 20}
-            page = self.b.request("POST", "/api/v1/catalog/search", request)[0]
+            page = self.b.request("POST", CONTROL_SEARCH_PATH, request)[0]
             selected = {x["identifier"] for x in indexed if x["kind"] == kind}
             assert {x["identifier"] for x in page["items"]} == selected and page["durableTotal"] == len(selected), "indexed category conjunction mismatch"
-            absent = self.b.request("POST", "/api/v1/catalog/search", {**request, "license": "apache-2.0"})[0]
+            absent = self.b.request("POST", CONTROL_SEARCH_PATH, {**request, "license": "apache-2.0"})[0]
             assert absent["items"] == [] and absent["durableTotal"] == 0, "license case was coerced"
 
     def check_live(self, source, fresh_ids):
         query = {"query": {"@context": {"client.topic": "http://purl.org/dc/terms/"}, "text": "freshpeer", "filter": {"client.topic:subject": "integration", "metadata.license": "Apache-2.0"}}, "federation": "auto", "pageSize": 20}
         before_index = observations(self.b, source["id"])
         before = self.stats()
-        live = self.b_private.request("POST", "/ard/v1/search", query)[0]
+        live = self.b_private.request("POST", ARD_SEARCH_PATH, query)[0]
         assert {x["identifier"] for x in live["results"]} == fresh_ids and len(live["results"]) == len(fresh_ids), "all-kind peer live membership mismatch"
         assert all(x["source"].startswith("https://" + PUBLIC_A + ":8443/") for x in live["results"]), "peer live source mismatch"
         assert all("integration" in x[SUBJECT_IRI] and x["metadata"]["license"] == "Apache-2.0" for x in live["results"]), "live merge lost reviewed declarations"
@@ -976,39 +978,39 @@ class Peers:
         for field, value, kind in (("data.capabilities.streaming", "false", "agent"),
                                    ("data.remotes.supportedProtocolVersions", "2025-11-25", "mcp_server")):
             before = self.stats()
-            native = self.b_private.request("POST", "/ard/v1/search", {
+            native = self.b_private.request("POST", ARD_SEARCH_PATH, {
                 "query": {"@context": {"native.body": "https://agenticresourcediscovery.org/ns#data"},
                           "text": "freshpeer", "filter": {"native.body" + field[4:]: value}}, "federation": "auto", "pageSize": 20})[0]
             expected = {x for x in fresh_ids if x.endswith(":freshpeer-" + kind)}
             assert {x["identifier"] for x in native["results"]} == expected and len(expected) == 1, "live native filters lost a card or invented URL-only facts"
             self.assert_contacts(before, PUBLIC_A, 1)
-        assert self.b_public.request("POST", "/ard/v1/search", query)[0]["results"] == [], "private peer exposed anonymously"
-        none = self.b_private.request("POST", "/ard/v1/search", {**query, "federation": "none"})[0]
+        assert self.b_public.request("POST", ARD_SEARCH_PATH, query)[0]["results"] == [], "private peer exposed anonymously"
+        none = self.b_private.request("POST", ARD_SEARCH_PATH, {**query, "federation": "none"})[0]
         assert none["results"] == [], "unsynchronized peer became local"
         source = self.change_source(source, {"referrals": {"enabled": True}})
         before = self.stats()
-        referrals = self.b_private.request("POST", "/ard/v1/search", {**query, "query": {"text": "peer"}, "federation": "referrals"})[0]
+        referrals = self.b_private.request("POST", ARD_SEARCH_PATH, {**query, "query": {"text": "peer"}, "federation": "referrals"})[0]
         assert {x["identifier"] for x in referrals["results"]} == self.b_private_native and len(referrals.get("referrals", [])) == 1, "peer referral membership mismatch"
         self.assert_contacts(before, PUBLIC_A, 0)
         source = self.change_source(source, {"referrals": {"enabled": False}, "live": {"enabled": True, "queryPrivacyAcknowledged": True, "federationMode": "none"}})
         # Client pages replay the unchanged peer window until it is exhausted.
         from peer_pagination import walk
         expected = self.b_private_native | fresh_ids | {x["identifier"] for x in before_index}
-        walk(self, self.b_private, "/ard/v1/search", {"query": {"text": "peer"}, "federation": "auto", "pageSize": 2}, expected, public=True, tier="core")
+        walk(self, self.b_private, ARD_SEARCH_PATH, {"query": {"text": "peer"}, "federation": "auto", "pageSize": 2}, expected, public=True, tier="core")
         before = self.stats()
-        control = self.b.request("POST", "/api/v1/catalog/search", {"text": "freshpeer", "origins": ["local", "indexed", "live"], "limit": 20})[0]
+        control = self.b.request("POST", CONTROL_SEARCH_PATH, {"text": "freshpeer", "origins": ["local", "indexed", "live"], "limit": 20})[0]
         assert {x["identifier"] for x in control["items"]} == fresh_ids and all(x["type"] == "live" for x in control["items"]), "Control transient live projection mismatch"
         assert control["durableTotal"] == 0 and not control["partial"], "Control live durable count mismatch"
         self.assert_contacts(before, PUBLIC_A, 1)
         for kind in KINDS:
             before = self.stats()
-            filtered = self.b.request("POST", "/api/v1/catalog/search", {"text": "freshpeer", "origins": ["live"], "license": "Apache-2.0", "categories": [" INTEGRATION ", kind.upper()], "limit": 20})[0]
+            filtered = self.b.request("POST", CONTROL_SEARCH_PATH, {"text": "freshpeer", "origins": ["live"], "license": "Apache-2.0", "categories": [" INTEGRATION ", kind.upper()], "limit": 20})[0]
             selected = {identifier for identifier in fresh_ids if identifier.endswith(":freshpeer-" + kind)}
             assert {row["identifier"] for row in filtered["items"]} == selected and len(selected) == 1, "live category conjunction lost or invented a kind"
             assert filtered["liveCount"] == 1 and filtered["durableTotal"] == 0 and not filtered["partial"], "filtered live counts or health mismatch"
             self.assert_contacts(before, PUBLIC_A, 1)
-        walk(self, self.b, "/api/v1/catalog/search", {"text": "peer", "origins": ["local", "indexed", "live"], "limit": 2}, expected, tier="core")
-        live_pages = walk(self, self.b, "/api/v1/catalog/search", {"text": "freshpeer", "origins": ["live"], "limit": 2}, fresh_ids, tier="core")
+        walk(self, self.b, CONTROL_SEARCH_PATH, {"text": "peer", "origins": ["local", "indexed", "live"], "limit": 2}, expected, tier="core")
+        live_pages = walk(self, self.b, CONTROL_SEARCH_PATH, {"text": "freshpeer", "origins": ["live"], "limit": 2}, fresh_ids, tier="core")
         assert len(live_pages) == 2 and all(page["durableTotal"] == 0 and page["liveCount"] == 2 and not page["partial"] for page in live_pages), "live-only pages lost counts or completeness"
         before = self.stats()
         diagnostic_body = {"text": "freshpeer", "pageSize": 2, "sourceIds": [source["id"]], "reason": "Qualify bounded upstream continuation diagnostics"}
@@ -1031,13 +1033,13 @@ class Peers:
         self.continuation_fault(False, page_size=1)
         before_index = observations(self.b, source["id"])
         direct_body = {"query": {"text": "freshpeer"}, "federation": "none", "pageSize": 1}
-        first = self.public.request("POST", "/ard/v1/search", direct_body)[0]
+        first = self.public.request("POST", ARD_SEARCH_PATH, direct_body)[0]
         assert len(first["results"]) == 1 and first.get("pageToken"), "direct peer control lacks continuation"
-        second = self.public.request("POST", "/ard/v1/search", {**direct_body, "pageToken": first["pageToken"]})[0]
+        second = self.public.request("POST", ARD_SEARCH_PATH, {**direct_body, "pageToken": first["pageToken"]})[0]
         assert len(second["results"]) == 1 and second.get("pageToken"), "direct later-page control missing"
         target = second["results"][0]["identifier"]
         assert target in fresh_ids and first["results"][0]["identifier"] != target, "direct peer target is not a distinct later result"
-        third = self.public.request("POST", "/ard/v1/search", {**direct_body, "pageToken": second["pageToken"]})[0]
+        third = self.public.request("POST", ARD_SEARCH_PATH, {**direct_body, "pageToken": second["pageToken"]})[0]
         assert len(third["results"]) == 1, "direct third-page control missing"
         third_target = third["results"][0]["identifier"]
         assert third_target in fresh_ids and third_target not in {target, first["results"][0]["identifier"]}, "direct third-page target is not distinct"
@@ -1047,11 +1049,11 @@ class Peers:
             # Private-network sources cannot participate anonymously. The
             # public ARD protocol is qualified on its exact authenticated host.
             before = self.stats()
-            assert self.b_public.request("POST", "/ard/v1/search", ard_body)[0]["results"] == [], "private-network paging leaked anonymously"
+            assert self.b_public.request("POST", ARD_SEARCH_PATH, ard_body)[0]["results"] == [], "private-network paging leaked anonymously"
             self.assert_contacts(before, PUBLIC_A, 0)
             diagnostic_body = {"text": "freshpeer", "pageSize": 1, "sourceIds": [source["id"]], "reason": "Qualify scoped peer pages"}
-            cases = [(self.b_private, "/ard/v1/search", ard_body, "results"),
-                     (self.b, "/api/v1/catalog/search", {"text": "freshpeer", "origins": ["live"], "limit": 1}, "items"),
+            cases = [(self.b_private, ARD_SEARCH_PATH, ard_body, "results"),
+                     (self.b, CONTROL_SEARCH_PATH, {"text": "freshpeer", "origins": ["live"], "limit": 1}, "items"),
                      (self.b, "/api/v1/federation/sources:live-search", diagnostic_body, "results")]
             for client, path, body, field in cases:
                 before, pages = self.stats(), self.page_stats()
@@ -1082,7 +1084,7 @@ class Peers:
 
             source = self.change_source(source, {"scope": {"identifiers": [third_target]}})
             before, pages = self.stats(), self.page_stats()
-            reached = self.b_private.request("POST", "/ard/v1/search", ard_body)[0]
+            reached = self.b_private.request("POST", ARD_SEARCH_PATH, ard_body)[0]
             assert [x["identifier"] for x in reached["results"]] == [third_target], "configured three-page allowance was not delivered"
             self.assert_contacts(before, PUBLIC_A, 3)
             self.assert_page_contacts(pages, continuations=2)
@@ -1091,16 +1093,16 @@ class Peers:
             # continuation. A failed continuation must retain the first entry.
             self.continuation_fault(False, page_size=2)
             direct_body = {"query": {"text": "peer"}, "federation": "none", "pageSize": 2}
-            first = self.public.request("POST", "/ard/v1/search", direct_body)[0]
+            first = self.public.request("POST", ARD_SEARCH_PATH, direct_body)[0]
             assert len(first["results"]) == 2 and first.get("pageToken"), "direct outage control lacks continuation"
-            second = self.public.request("POST", "/ard/v1/search", {**direct_body, "pageToken": first["pageToken"]})[0]
+            second = self.public.request("POST", ARD_SEARCH_PATH, {**direct_body, "pageToken": first["pageToken"]})[0]
             assert len(second["results"]) == 2, "direct outage continuation missing"
             retained = first["results"][0]["identifier"]
             later = second["results"][0]["identifier"]
             assert later not in {x["identifier"] for x in first["results"]}, "outage target appeared on the first page"
             source = self.change_source(source, {"scope": {"identifiers": [retained, later]}})
-            cases = [(self.b_private, "/ard/v1/search", {**direct_body, "federation": "auto"}, "results"),
-                     (self.b, "/api/v1/catalog/search", {"text": "peer", "origins": ["live"], "limit": 2}, "items"),
+            cases = [(self.b_private, ARD_SEARCH_PATH, {**direct_body, "federation": "auto"}, "results"),
+                     (self.b, CONTROL_SEARCH_PATH, {"text": "peer", "origins": ["live"], "limit": 2}, "items"),
                      (self.b, "/api/v1/federation/sources:live-search", {"text": "peer", "pageSize": 2, "sourceIds": [source["id"]], "reason": "Qualify later peer outage"}, "results")]
             for client, path, body, field in cases:
                 self.continuation_fault(True, page_size=2)
@@ -1110,7 +1112,7 @@ class Peers:
                 identifiers = {x["identifier"] for x in document[field]}
                 local = self.b_private_native if client is self.b_private else set()
                 assert retained in identifiers and later not in identifiers and identifiers <= local | {retained}, "peer outage erased a valid earlier entry or admitted an unavailable result"
-                if path == "/ard/v1/search":
+                if path == ARD_SEARCH_PATH:
                     assert identifiers & local and "partial" in header(response_headers, "Server-Timing"), "later-page outage lost local discovery or its partial signal"
                     assert not any(name in document for name in ("diagnostics", "partial", "sourceIds")), "public discovery exposed private diagnostics"
                 else:
@@ -1118,10 +1120,10 @@ class Peers:
                 self.assert_contacts(before, PUBLIC_A, 2)
                 self.assert_page_contacts(pages, failed=True)
             # Mixed Control Search separately retains its durable local view.
-            local = self.b.request("POST", "/api/v1/catalog/search", {"text": "peer", "origins": ["local"], "limit": 100})[0]
+            local = self.b.request("POST", CONTROL_SEARCH_PATH, {"text": "peer", "origins": ["local"], "limit": 100})[0]
             assert {x["identifier"] for x in local["items"]} == self.b_private_native and local["durableTotal"] == len(self.b_private_native), "local-only Control baseline omitted authorized tenant-visible releases"
             mixed_body = {"text": "peer", "origins": ["local", "live"], "limit": 2}
-            mixed = self.b.request("POST", "/api/v1/catalog/search", mixed_body)[0]
+            mixed = self.b.request("POST", CONTROL_SEARCH_PATH, mixed_body)[0]
             assert mixed["partial"] and mixed["durableTotal"] == local["durableTotal"] and any(x["type"] == "local" for x in mixed["items"]), "later-page outage lost the durable Control view"
             seen = [x["identifier"] for x in mixed["items"] if x["type"] == "local"]
             before, cursors = self.stats(), set()
@@ -1130,7 +1132,7 @@ class Peers:
                 cursor = mixed["nextCursor"]
                 assert cursor not in cursors and len(cursors) < 12, "outage continuation repeated a cursor"
                 cursors.add(cursor)
-                mixed = self.b.request("POST", "/api/v1/catalog/search", {**mixed_body, "cursor": cursor})[0]
+                mixed = self.b.request("POST", CONTROL_SEARCH_PATH, {**mixed_body, "cursor": cursor})[0]
                 assert mixed["durableTotal"] == local["durableTotal"] and all(x["type"] == "local" for x in mixed["items"]), "outage continuation changed the durable view or repeated live results"
                 seen.extend(x["identifier"] for x in mixed["items"])
             assert len(seen) == len(self.b_private_native) and set(seen) == self.b_private_native, "outage continuation lost or repeated local releases"
@@ -1141,7 +1143,7 @@ class Peers:
                 headers = {"Idempotency-Key": key("peer-page-recovery")} if path.endswith(":live-search") else None
                 document = client.request("POST", path, body, headers=headers)[0]
                 assert {retained, later} <= {x["identifier"] for x in document[field]}, "fresh peer query failed recovery"
-                if path != "/ard/v1/search":
+                if path != ARD_SEARCH_PATH:
                     assert not any(x["status"] == "failed" for x in document["diagnostics"]), "fresh peer query retained an earlier failure"
                 requests = 2 if headers else 3
                 self.assert_contacts(before, PUBLIC_A, requests)
@@ -1429,7 +1431,7 @@ class Peers:
         assert {x["id"] for x in snapshot_items(self.b, source["id"])} == snapshot_ids, "paused manual sync created a snapshot"
         self.assert_contacts(before, PUBLIC_A, 0)
         before = self.stats()
-        page = self.b_private.request("POST", "/ard/v1/search", {"query": {"text": "freshpeer"}, "federation": "auto", "pageSize": 20})[0]
+        page = self.b_private.request("POST", ARD_SEARCH_PATH, {"query": {"text": "freshpeer"}, "federation": "auto", "pageSize": 20})[0]
         assert page["results"] == [], "paused peer participated in live discovery"
         self.assert_contacts(before, PUBLIC_A, 0)
         snapshot_ids = {x["id"] for x in snapshot_items(self.b, source["id"])}
@@ -1447,7 +1449,7 @@ class Peers:
         resumed, _ = self.b.request("GET", path + "?includeSyncInterval=true")
         assert resumed["syncInterval"] == resumed["effectiveSyncInterval"] == "1m5s", "resume lost the stored interval"
         before = self.stats()
-        live = self.b_private.request("POST", "/ard/v1/search", {"query": {"text": "freshpeer"}, "federation": "auto", "pageSize": 20})[0]
+        live = self.b_private.request("POST", ARD_SEARCH_PATH, {"query": {"text": "freshpeer"}, "federation": "auto", "pageSize": 20})[0]
         assert {x["identifier"] for x in live["results"]} == fresh_ids, "resumed source failed live recovery"
         self.assert_contacts(before, PUBLIC_A, 1)
         return self.b.request("GET", path)[0]
@@ -1485,10 +1487,10 @@ class Peers:
             raw_path = "/api/v1/observations/" + observation["id"] + "/raw"
             assert self.b.request("GET", raw_path)[0] == retained_raw[observation["id"]], "source removal changed retained raw evidence"
             self.other.request("GET", raw_path, expected=(404,))
-        page = self.b.request("POST", "/api/v1/catalog/search", {"origins": ["indexed"], "limit": 100})[0]
+        page = self.b.request("POST", CONTROL_SEARCH_PATH, {"origins": ["indexed"], "limit": 100})[0]
         assert all(source["id"] not in x["indexed"]["sourceIds"] for x in page["items"]), "removed source still contributed to Search"
         before = self.stats()
-        self.b_private.request("POST", "/ard/v1/search", {"query": {"text": "freshpeer"}, "federation": "auto", "pageSize": 20})
+        self.b_private.request("POST", ARD_SEARCH_PATH, {"query": {"text": "freshpeer"}, "federation": "auto", "pageSize": 20})
         self.assert_contacts(before, PUBLIC_A, 0)
         self.check_adopted(adopted)
 
@@ -1499,7 +1501,7 @@ class Peers:
         assert all(self.b.request("GET", "/api/v1/listing-releases/" + value["id"])[0] == value for value in self.baseline_releases), "federation modified B releases"
         manifest = self.b_public.request("GET", "/.well-known/ard.json")[0]
         assert {x["identifier"]: x for x in manifest["entries"] if x["type"] != "application/ai-registry+json"} == self.baseline_entries, "peer sync changed publication or re-exported observations"
-        local = self.b_private.request("POST", "/ard/v1/search", {"query": {"text": "peer"}, "federation": "none", "pageSize": 100})[0]
+        local = self.b_private.request("POST", ARD_SEARCH_PATH, {"query": {"text": "peer"}, "federation": "none", "pageSize": 100})[0]
         assert {x["identifier"] for x in local["results"]} == self.b_private_native, "local-only discovery leaked observations or drafts"
 
 
@@ -1520,7 +1522,7 @@ def run_observed(scenario):
         try:
             return original(method, path, status, headers, body, expected)
         except ClientFailure as error:
-            if method != "POST" or path != "/api/v1/catalog/search" or str(error) != "functional response contract mismatch":
+            if method != "POST" or path != CONTROL_SEARCH_PATH or str(error) != "functional response contract mismatch":
                 raise
             document = json.loads(body)
             # Fixed contract identity and boolean only: no response contents.

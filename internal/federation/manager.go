@@ -47,6 +47,7 @@ type ObservationAdopter interface {
 }
 
 const (
+	jsonMediaType                = "application/json"
 	ardProfileID                 = "ard-0.91-aa3e598"
 	ardDocumentMediaType         = "application/ard+json"
 	aiCatalogDocumentMediaType   = "application/ai-catalog+json"
@@ -621,7 +622,7 @@ func (m *Manager) discover(ctx context.Context, endpoint string, access sourceAc
 		base, baseErr := urlBase(endpoint)
 		if baseErr == nil {
 			normativeWellKnown = base + "/.well-known/ard.json"
-			result, accept, fetchErr := m.fetchForParsing(ctx, access, normativeWellKnown, profileID, fetcher.Request{Accept: []string{ardDocumentMediaType, aiCatalogDocumentMediaType, "application/json"}}, true, false)
+			result, accept, fetchErr := m.fetchForParsing(ctx, access, normativeWellKnown, profileID, fetcher.Request{Accept: []string{ardDocumentMediaType, aiCatalogDocumentMediaType, jsonMediaType}}, true, false)
 			switch {
 			case fetchErr != nil:
 				failures.recordPrimary(classifyOutboundOutcome(fetchErr), fetchErr)
@@ -646,7 +647,7 @@ func (m *Manager) discover(ctx context.Context, endpoint string, access sourceAc
 			}
 		}
 	}
-	initial, acceptInitial, err := m.fetchForParsing(ctx, access, endpoint, profileID, fetcher.Request{Accept: []string{ardDocumentMediaType, aiCatalogDocumentMediaType, "application/json", "text/html;q=0.5"}}, true, false)
+	initial, acceptInitial, err := m.fetchForParsing(ctx, access, endpoint, profileID, fetcher.Request{Accept: []string{ardDocumentMediaType, aiCatalogDocumentMediaType, jsonMediaType, "text/html;q=0.5"}}, true, false)
 	if err != nil {
 		outcome := classifyOutboundOutcome(err)
 		code := catalog.CodeDependencyUnavailable
@@ -699,11 +700,11 @@ func (m *Manager) discover(ctx context.Context, endpoint string, access sourceAc
 	candidates = append(candidates, discoveryLinks(initial.Links, initial.FinalURL)...)
 	candidates = append(candidates, htmlLinks...)
 	if base, parseErr := urlBase(discoveryBaseURL); parseErr == nil {
-		candidates = append(candidates, discoveryLocation{URL: base + "/.well-known/ai-catalog.json", MediaType: "application/json"})
+		candidates = append(candidates, discoveryLocation{URL: base + "/.well-known/ai-catalog.json", MediaType: jsonMediaType})
 	}
 	candidates = uniqueDiscoveryLocations(candidates, endpoint, normativeWellKnown)
 	for _, candidate := range candidates {
-		result, acceptCandidate, fetchErr := m.fetchForParsing(ctx, access, candidate.URL, profileID, fetcher.Request{Accept: []string{ardDocumentMediaType, aiCatalogDocumentMediaType, "application/json"}}, true, false)
+		result, acceptCandidate, fetchErr := m.fetchForParsing(ctx, access, candidate.URL, profileID, fetcher.Request{Accept: []string{ardDocumentMediaType, aiCatalogDocumentMediaType, jsonMediaType}}, true, false)
 		if fetchErr != nil {
 			failures.record(classifyOutboundOutcome(fetchErr), fetchErr)
 			continue
@@ -734,8 +735,7 @@ func (m *Manager) discover(ctx context.Context, endpoint string, access sourceAc
 			acceptInitial(true)
 			embeddedResult := initial
 			embeddedResult.Body = embedded.Body
-			sum := sha256.Sum256(embedded.Body)
-			embeddedResult.BodyDigest = "sha256:" + hex.EncodeToString(sum[:])
+			embeddedResult.BodyDigest = digestBytes(embedded.Body)
 			embeddedResult.MediaType = embedded.MediaType
 			return completeDiscovery(access, discovery{result: embeddedResult, document: document, warnings: []catalog.Finding{{Code: "ARD_DISCOVERED_IN_HTML", Severity: catalog.SeverityInfo, Message: "ARD metadata was discovered in the source page."}}})
 		} else {
@@ -769,7 +769,7 @@ func (m *Manager) discover(ctx context.Context, endpoint string, access sourceAc
 // its outcome with an unrelated same-origin manifest.
 func (m *Manager) probeRegistrySearch(ctx context.Context, endpoint string, access sourceAccess) (discovery, error) {
 	probeBody := []byte(`{"query":{"text":"catalog capability probe"},"federation":"none","pageSize":1}`)
-	result, probeErr := m.fetchWithAccess(ctx, access, endpoint, fetcher.Request{Method: http.MethodPost, Body: probeBody, ContentType: "application/json", Accept: []string{"application/json"}})
+	result, probeErr := m.fetchWithAccess(ctx, access, endpoint, fetcher.Request{Method: http.MethodPost, Body: probeBody, ContentType: jsonMediaType, Accept: []string{jsonMediaType}})
 	switch {
 	case probeErr != nil:
 		var probeFailure discoveryFailure
@@ -892,7 +892,7 @@ func discoveryRelationMediaType(parameters string) string {
 				}
 			}
 		}
-		return "application/json"
+		return jsonMediaType
 	}
 	return ""
 }
@@ -993,7 +993,7 @@ func htmlDiscovery(body []byte, baseURL string) (embeddedDiscovery, []discoveryL
 			} else if hasAICatalog {
 				mediaType = canonicalMediaType(attributes["type"])
 				if mediaType != aiCatalogDocumentMediaType && mediaType != ardDocumentMediaType {
-					mediaType = "application/json"
+					mediaType = jsonMediaType
 				}
 			}
 			if mediaType != "" {
@@ -1090,11 +1090,11 @@ func uniqueDiscoveryLocations(values []discoveryLocation, excluded ...string) []
 			order = append(order, value.URL)
 			continue
 		}
-		if (previous.MediaType == "" || previous.MediaType == "application/json") && value.MediaType != "" {
+		if (previous.MediaType == "" || previous.MediaType == jsonMediaType) && value.MediaType != "" {
 			seen[value.URL] = value
 			continue
 		}
-		if value.MediaType == "" || value.MediaType == "application/json" || previous.MediaType == value.MediaType {
+		if value.MediaType == "" || value.MediaType == jsonMediaType || previous.MediaType == value.MediaType {
 			continue
 		}
 		conflicting[value.URL] = struct{}{}
@@ -1131,7 +1131,7 @@ func discoveryURLMediaType(value string) string {
 	case "/.well-known/ard.json":
 		return ardDocumentMediaType
 	case "/.well-known/ai-catalog.json":
-		return "application/json"
+		return jsonMediaType
 	default:
 		return ""
 	}
@@ -1481,8 +1481,7 @@ func (m *Manager) PreviewChange(ctx context.Context, sourceID string, input Patc
 	if err != nil {
 		return ChangePreview{}, catalog.Wrap(catalog.CodeInternal, "encode source change preview", err)
 	}
-	digestValue := sha256.Sum256(digestInput)
-	preview := ChangePreview{ArtworkOverridesAffected: artworkAffected, ID: idValue, TenantID: actor.TenantID, SourceID: source.ID, SourceRevision: source.Revision, Intent: intent, CurrentMatched: currentMatched, ProposedMatched: proposedMatched, ExcludedObservations: max(0, currentMatched-proposedMatched), SendsQueriesUpstream: intent == ChangeUpdate && (proposed.Live.Enabled || proposed.Nesting.Enabled), ConfigurationDigest: configurationDigest, ObservationSetDigest: observationSet.Digest, Digest: "sha256:" + hex.EncodeToString(digestValue[:]), CreatedAt: now, ExpiresAt: expiresAt}
+	preview := ChangePreview{ArtworkOverridesAffected: artworkAffected, ID: idValue, TenantID: actor.TenantID, SourceID: source.ID, SourceRevision: source.Revision, Intent: intent, CurrentMatched: currentMatched, ProposedMatched: proposedMatched, ExcludedObservations: max(0, currentMatched-proposedMatched), SendsQueriesUpstream: intent == ChangeUpdate && (proposed.Live.Enabled || proposed.Nesting.Enabled), ConfigurationDigest: configurationDigest, ObservationSetDigest: observationSet.Digest, Digest: digestBytes(digestInput), CreatedAt: now, ExpiresAt: expiresAt}
 	evidence, err := m.mutationEvidence(ctx, actor, audit.ActionSourceChangePreviewCreated, "source_change_preview", preview.ID, "", sourcePreviewFacts{SourceID: source.ID, SourceRevision: source.Revision, Intent: intent, ConfigurationDigest: configurationDigest, ObservationSetDigest: observationSet.Digest, PreviewDigest: preview.Digest, CurrentMatched: currentMatched, ProposedMatched: proposedMatched, ExcludedObservations: preview.ExcludedObservations, SendsQueriesUpstream: preview.SendsQueriesUpstream, ExpiresAt: expiresAt.UTC().Format(time.RFC3339Nano)}, "", preview.Digest, "", "", now)
 	if err != nil {
 		return ChangePreview{}, err
@@ -2352,8 +2351,7 @@ func sourceConfigurationDigest(source Source) (string, error) {
 	if err != nil {
 		return "", err
 	}
-	digest := sha256.Sum256(raw)
-	return "sha256:" + hex.EncodeToString(digest[:]), nil
+	return digestBytes(raw), nil
 }
 
 // ValidateRetainedInspectionIntegrity verifies immutable inspection evidence
@@ -2429,8 +2427,7 @@ func ValidateChangePreviewIntegrity(preview ChangePreview) error {
 	if err != nil {
 		return catalog.Wrap(catalog.CodeInternal, "encode source change preview", err)
 	}
-	digestValue := sha256.Sum256(digestInput)
-	if preview.Digest != "sha256:"+hex.EncodeToString(digestValue[:]) {
+	if preview.Digest != digestBytes(digestInput) {
 		return catalog.E(catalog.CodeDependencyUnavailable, "source change preview digest is inconsistent")
 	}
 	return nil
@@ -3170,8 +3167,7 @@ func catalogLiveResult(result LiveResult, query catalog.SearchQuery) (catalog.Ca
 	if query.Text != "" && score == 0 {
 		return catalog.CatalogSearchResult{}, false
 	}
-	digest := sha256.Sum256(result.Entry)
-	entryDigest := "sha256:" + hex.EncodeToString(digest[:])
+	entryDigest := digestBytes(result.Entry)
 	return catalog.CatalogSearchResult{
 		ID: catalog.LiveSearchResultID(result.Source, identifier.String(), result.Version, result.VersionPresent, entryDigest), Type: catalog.SearchResultLive,
 		Identifier: identifier.String(), Version: result.Version, VersionPresent: result.VersionPresent, Kind: kind, DisplayName: displayName, Description: description, Tags: tags, Publisher: identifier.Publisher, Score: score,
@@ -3767,7 +3763,7 @@ func (m *Manager) enumerate(ctx context.Context, source Source) ([]sourceEntry, 
 			result = discovered.result
 			document = discovered.document
 		} else {
-			fetched, acceptFetched, fetchErr := m.fetchForParsing(ctx, access, endpoint, source.ProfileID, fetcher.Request{Accept: []string{ardDocumentMediaType, aiCatalogDocumentMediaType, "application/json"}}, true, false)
+			fetched, acceptFetched, fetchErr := m.fetchForParsing(ctx, access, endpoint, source.ProfileID, fetcher.Request{Accept: []string{ardDocumentMediaType, aiCatalogDocumentMediaType, jsonMediaType}}, true, false)
 			if fetchErr != nil {
 				return fetchErr
 			}
@@ -3804,8 +3800,7 @@ func (m *Manager) enumerate(ctx context.Context, source Source) ([]sourceEntry, 
 		}
 		digest := result.BodyDigest
 		if digest == "" {
-			sum := sha256.Sum256(result.Body)
-			digest = "sha256:" + hex.EncodeToString(sum[:])
+			digest = digestBytes(result.Body)
 		}
 		if depth == 0 {
 			rootDigest = digest
@@ -3848,8 +3843,7 @@ func (m *Manager) enumerate(ctx context.Context, source Source) ([]sourceEntry, 
 				continue
 			}
 			if hasData {
-				digestBytes := sha256.Sum256(entry.Data)
-				digest := "sha256:" + hex.EncodeToString(digestBytes[:])
+				digest := digestBytes(entry.Data)
 				if _, seen := visitedDigests[digest]; seen {
 					addFinding(catalog.Finding{Code: "NESTED_CATALOG_CYCLE", Severity: catalog.SeverityWarning, Message: "A repeated inline nested Catalog document was skipped."})
 					continue
@@ -4018,8 +4012,7 @@ func (m *Manager) observation(tenantID string, source Source, snapshotID string,
 			return Observation{}, err
 		}
 	}
-	sum := sha256.Sum256(raw)
-	exactDigest := "sha256:" + hex.EncodeToString(sum[:])
+	exactDigest := digestBytes(raw)
 	identityDigest := observationIdentityDigest(exactDigest, entry.NormalizationInputDigest)
 	normalizedDigest := ""
 	var normalizedEntry []byte

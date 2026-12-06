@@ -80,6 +80,8 @@ Each scan applies [quality-profiles.json](quality-profiles.json) to project-spec
 | --- | --- |
 | Cognitive complexity (`S3776`) | Maximum 300 and Low maintainability severity in Go, Python, JavaScript, TypeScript and Rust. |
 | Duplicate string literals (`S1192`) | Report at 10 occurrences in Go and 20 in Python, with Medium severity in both languages. |
+| Regular expression complexity (`S5843`) | Maximum 30 and Medium severity in JavaScript, TypeScript and Python. |
+| Array membership checks (`S7776`) | Low severity in JavaScript and TypeScript. |
 | Nested functions (`S2004`) | Maximum 10 levels and Medium severity in JavaScript and TypeScript. |
 | Function parameter count (`S107`) | Maximum 15 in Go, Python, JavaScript and TypeScript. |
 | Nested conditional expressions (`S3358`) | Low severity in Python, JavaScript and TypeScript. The scanner omits this rule for `catalog-ui/src/**/*.tsx`. |
