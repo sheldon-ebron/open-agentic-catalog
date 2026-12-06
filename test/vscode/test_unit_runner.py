@@ -168,6 +168,10 @@ class VSCodeRunnerUnits(unittest.TestCase):
                     desktop.side_effect = qualify
                     def phase(args, **kwargs):
                         script = str(args[-1])
+                        if script.endswith("system-executable.functional.test.mjs"):
+                            self.assertEqual(args[:2], ["node", "--test"])
+                            check_runtime(kwargs["env"])
+                            return
                         runners = script.endswith("runners.mjs")
                         if not runners:
                             return
@@ -192,7 +196,9 @@ class VSCodeRunnerUnits(unittest.TestCase):
                     self.assertEqual(len(set(runtime_paths)), 1)
                     self.assertTrue(all(not path.exists() for path in runtime_paths))
                     self.assertEqual(actual["scope"], scope)
-                    self.assertEqual(tooling.call_count, (1 if scope == "all" else 0) + (0 if failure in ("local", "desktop", "remote", "remote-cleanup") else 1))
+                    expected_commands = int(scope == "all") + int(failure != "local")
+                    expected_commands += int(failure not in ("local", "desktop", "remote", "remote-cleanup"))
+                    self.assertEqual(tooling.call_count, expected_commands)
                     if scope == "runtime":
                         self.assertEqual(full_report.read_bytes(), b"prior full-scope evidence")
                     self.assertEqual(actual["status"], "failed" if failure else "passed")

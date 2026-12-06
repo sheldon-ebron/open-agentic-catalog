@@ -1,6 +1,15 @@
 import { canBrowseUpstream, SelectedUpstreamChange } from "./UpstreamChanges";
 import { AdoptVersion } from "./AdoptVersion";
-import { commandSummary } from "./workspace";
+import {
+  commandSummary,
+  type WorkspaceProps,
+  Field,
+  Heading,
+  Pager,
+  ReadState,
+  confirmDiscard,
+  useRead,
+} from "./workspace";
 import {
   CompletenessState,
   StructureState,
@@ -30,18 +39,9 @@ import {
 } from "../api/permissions";
 import { CurrentRead, useCurrentRead } from "./current-read";
 import type { components, operations } from "../api/schema";
-import type { WorkspaceProps } from "./workspace";
 import type { FetchResponse } from "openapi-fetch";
 import { CodeBlock } from "./CodeBlock";
 import { ActionForm, ChoiceField, EvidenceDetails } from "./authoring";
-import {
-  Field,
-  Heading,
-  Pager,
-  ReadState,
-  confirmDiscard,
-  useRead,
-} from "./workspace";
 import { parseObject } from "./representations";
 import { useNamespaceAccess } from "./namespace-access";
 

@@ -1,7 +1,11 @@
 // Session-bound typed transport is shared by workflow reads, commands and host authentication.
 import createClient from "openapi-fetch";
-import { isUIProcessInfo, type UIProcessInfo, isBuildInfo } from "./build-info";
-import type { BuildInfo } from "./build-info";
+import {
+  isUIProcessInfo,
+  type UIProcessInfo,
+  isBuildInfo,
+  type BuildInfo,
+} from "./build-info";
 import type { Check } from "./values";
 import { retryAfter } from "./retry-after";
 import {
@@ -45,6 +49,31 @@ function sessionChanged(): never {
   throw new DOMException("Session changed", "AbortError");
 }
 
+function failureMessage(status: number, code: string): string {
+  const login = loginFailureMessage(code);
+  if (login) return login;
+  if (code === "WEBHOOK_TEST_BUSY" && status === 503)
+    return "The API test slot is busy. No request was sent. Return to the form and prepare a later test with a new key.";
+  if (code === "PUBLICATION_NOT_READY")
+    return "Publication requirements are not met. Check current validation, the approved publisher domain, and two to five representative queries for a public listing.";
+  switch (status) {
+    case 401:
+      return "Your session is unavailable. Sign in again.";
+    case 403:
+      return "Your current access does not permit this action.";
+    case 412:
+      return "The record changed. Reload it before trying again.";
+    case 409:
+      return "This action conflicts with the current state. Check the record and the action requirements.";
+    case 404:
+      return "This record is unavailable with your current access. Check the reference or return to its list.";
+    case 400:
+      return "The request is no longer valid. Start a new search or check your input.";
+    default:
+      return "The request could not be completed. Please try again.";
+  }
+}
+
 /** Expose fixed user-facing failure text while retaining status, code and request ID. */
 export class APIError extends Error {
   status: number;
@@ -52,26 +81,7 @@ export class APIError extends Error {
   requestId: string;
   retryAt: number | undefined;
   constructor(status: number, code: string, requestId = "", retryAt?: number) {
-    super(
-      loginFailureMessage(code) ||
-        (code === "WEBHOOK_TEST_BUSY" && status === 503
-          ? "The API test slot is busy. No request was sent. Return to the form and prepare a later test with a new key."
-          : code === "PUBLICATION_NOT_READY"
-            ? "Publication requirements are not met. Check current validation, the approved publisher domain, and two to five representative queries for a public listing."
-            : status === 401
-              ? "Your session is unavailable. Sign in again."
-              : status === 403
-                ? "Your current access does not permit this action."
-                : status === 412
-                  ? "The record changed. Reload it before trying again."
-                  : status === 409
-                    ? "This action conflicts with the current state. Check the record and the action requirements."
-                    : status === 404
-                      ? "This record is unavailable with your current access. Check the reference or return to its list."
-                      : status === 400
-                        ? "The request is no longer valid. Start a new search or check your input."
-                        : "The request could not be completed. Please try again."),
-    );
+    super(failureMessage(status, code));
     this.status = status;
     this.code = /^[A-Za-z][A-Za-z0-9_]{0,79}$/.test(code) ? code : "";
     this.requestId = /^[A-Za-z0-9._-]{1,128}$/.test(requestId) ? requestId : "";

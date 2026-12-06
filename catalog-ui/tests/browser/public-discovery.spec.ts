@@ -233,6 +233,13 @@ test.describe("public discovery", () => {
         .getByRole("button", { name: "Browse directory", exact: true })
         .click();
       await expect(page.locator("article.public-entry")).toHaveCount(5);
+      const count = page
+        .getByRole("region", { name: "Published entries" })
+        .getByRole("status");
+      await expect(count).toHaveJSProperty("tagName", "OUTPUT");
+      await expect(count).toHaveText(
+        "Showing 5 entries on this page. More pages are available.",
+      );
       const firstPage = await page
         .locator("article.public-entry h2")
         .allTextContents();
@@ -279,6 +286,9 @@ test.describe("public discovery", () => {
         .getByRole("button", { name: "Next page", exact: true })
         .click();
       await expect(page.locator("article.public-entry")).toHaveCount(1);
+      await expect(count).toHaveText(
+        "Showing 1 entries on this page. No further page was returned.",
+      );
       await expect(
         page.getByRole("button", { name: "Next page", exact: true }),
       ).toHaveCount(0);

@@ -335,12 +335,11 @@ export function createCatalogClient(
               upstream.headers.get("X-Request-ID") ?? undefined,
             )
           : error;
+      let code: ErrorCode = "request_failed";
+      if (expired) code = "deadline_exceeded";
+      else if (caller.aborted) code = "cancelled";
       throw new SDKError(
-        expired
-          ? "deadline_exceeded"
-          : caller.aborted
-            ? "cancelled"
-            : "request_failed",
+        code,
         upstream?.status,
         upstream?.headers.get("X-Request-ID") ?? undefined,
       );

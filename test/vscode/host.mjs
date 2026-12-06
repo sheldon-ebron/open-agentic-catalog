@@ -12,11 +12,10 @@ import {
   stat,
 } from "node:fs/promises";
 import assert from "node:assert/strict";
-import { resolve, join } from "node:path";
+import { resolve, join, dirname, delimiter } from "node:path";
 import { peers } from "./host-peers.mjs";
 import { createBlockedProxy } from "./listen.mjs";
 import { execFileSync } from "node:child_process";
-import { dirname, delimiter } from "node:path";
 import { developmentHost } from "./editor.mjs";
 
 const coverageModule = JSON.stringify(

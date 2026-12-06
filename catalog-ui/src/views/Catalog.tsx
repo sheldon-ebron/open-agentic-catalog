@@ -1625,9 +1625,8 @@ function CatalogWorkspace({
               ))}
             </div>
           ) : (
-            <div
+            <section
               className="table-scroll catalog-table"
-              role="region"
               aria-label="Catalog results table"
               tabIndex={0}
             >
@@ -1728,7 +1727,7 @@ function CatalogWorkspace({
                   ))}
                 </tbody>
               </table>
-            </div>
+            </section>
           )}
           <div className="pagination">
             {request.cursor && (

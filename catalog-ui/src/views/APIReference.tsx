@@ -663,8 +663,10 @@ function Reference({
           {query.trim() ? JSON.stringify(query) : "any text"}; method{" "}
           {method || "any"}; API area {tag ? JSON.stringify(tag) : "all"}.
         </p>
-        <p role="status">
-          {filtered.length} of {items.length} operations
+        <p>
+          <output>
+            {filtered.length} of {items.length} operations
+          </output>
         </p>
         <p className="muted">
           Each endpoint appears in one section, under its last operation tag.
@@ -860,9 +862,11 @@ function Reference({
                 </button>
               </div>
             </div>
-            <p role="status">
-              {matching.length} of {definitions.length} definitions; page{" "}
-              {pageIndex + 1} of {pageCount}.
+            <p>
+              <output>
+                {matching.length} of {definitions.length} definitions; page{" "}
+                {pageIndex + 1} of {pageCount}.
+              </output>
             </p>
             {!matching.length && (
               <p>

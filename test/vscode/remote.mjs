@@ -17,6 +17,7 @@ import assert from "node:assert/strict";
 import { createHash } from "node:crypto";
 import { build } from "../../extensions/vscode/node_modules/esbuild/lib/main.js";
 import { peers } from "./host-peers.mjs";
+import { systemExecutable } from "./system-executable.mjs";
 const { webview } = createRequire(import.meta.url)("./webview.cjs");
 const root = resolve(import.meta.dirname, "../..");
 const pause = () => new Promise((done) => setTimeout(done, 100));
@@ -54,6 +55,11 @@ async function stop(child) {
 }
 /** Real SSH remoting and real browser dispatch, all on the owned Linux host. */
 export async function qualifyRemote(parent, tools, host, vsix) {
+  const python = systemExecutable("/usr/bin/python3"),
+    sshKeygen = systemExecutable("/usr/bin/ssh-keygen"),
+    ssh = systemExecutable("/usr/bin/ssh"),
+    sshd = systemExecutable("/usr/sbin/sshd"),
+    ps = systemExecutable("/usr/bin/ps");
   const reportPath = join(root, "output/vscode/remote-qualification.json");
   const packageSHA256 = createHash("sha256")
     .update(await readFile(vsix))
@@ -99,7 +105,7 @@ export async function qualifyRemote(parent, tools, host, vsix) {
     ])
       await mkdir(directory, { recursive: true, mode: 0o700 });
     execFileSync(
-      "python3",
+      python,
       [
         "-c",
         "import tarfile,zipfile,sys,pathlib; tarfile.open(sys.argv[1]).extractall(sys.argv[2], filter='data'); z=zipfile.ZipFile(sys.argv[3]); z.extractall(sys.argv[4]); [(pathlib.Path(sys.argv[4])/i.filename).chmod((i.external_attr>>16)&511 or 448) for i in z.infolist() if not i.is_dir()]",
@@ -206,11 +212,9 @@ exit 91
     const key = join(work, "client-key"),
       hostKey = join(work, "host-key");
     for (const path of [key, hostKey])
-      execFileSync(
-        "ssh-keygen",
-        ["-q", "-t", "ed25519", "-N", "", "-f", path],
-        { timeout: 10000 },
-      );
+      execFileSync(sshKeygen, ["-q", "-t", "ed25519", "-N", "", "-f", path], {
+        timeout: 10000,
+      });
     const portServer = createServer();
     await new Promise((done) => portServer.listen(0, "127.0.0.1", done));
     const port = portServer.address().port;
@@ -253,11 +257,11 @@ exit 91
         });
       return child;
     };
-    launch("/usr/sbin/sshd", ["-D", "-e", "-f", sshdConfig], process.env);
+    launch(sshd, ["-D", "-e", "-f", sshdConfig], process.env);
     let ready = false;
     for (let trial = 0; trial < 30; trial++) {
       try {
-        execFileSync("ssh", ["-F", sshConfig, alias, "true"], {
+        execFileSync(ssh, ["-F", sshConfig, alias, "true"], {
           stdio: "pipe",
           timeout: 1000,
         });
@@ -315,6 +319,7 @@ exit 91
     const userSettings = {
       "openAgenticCatalog.packageTools": { gitPath: uiGit, timeoutMs: 10000 },
       "remote.SSH.configFile": sshConfig,
+      "remote.SSH.path": ssh,
       "remote.SSH.serverInstallPath": { [alias]: remoteHome },
       "remote.SSH.remotePlatform": { [alias]: "linux" },
       "remote.SSH.useLocalServer": false,
@@ -539,8 +544,9 @@ exit 91
     browser?.close();
     for (const child of children.toReversed()) await stop(child);
     // The remote server detaches from SSH. Match only executable/arguments inside this invocation.
-    for (const line of execFileSync("ps", ["-eo", "pid=,args="], {
+    for (const line of execFileSync(ps, ["-eo", "pid=,args="], {
       encoding: "utf8",
+      timeout: 10000,
     }).split("\n")) {
       const match = /^\s*(\d+)\s+/u.exec(line);
       if (

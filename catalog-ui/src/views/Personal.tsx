@@ -8,13 +8,12 @@ import { catalogOrders } from "./catalog-order";
 import { kindLabel } from "../resource-kinds";
 import type { components } from "../api/schema";
 import { result } from "../api/client";
-import { object } from "../api/values";
+import { object, page as checkedPage } from "../api/values";
 import {
   permits,
   permitsNamespace,
   availablePermission,
 } from "../api/permissions";
-import { page as checkedPage } from "../api/values";
 import * as checks from "./responses";
 import { ActionForm, CommandReceipt } from "./authoring";
 import {

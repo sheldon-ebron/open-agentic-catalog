@@ -1,5 +1,15 @@
 import { kindChoices } from "../resource-kinds";
-import { commandSummary } from "./workspace";
+import {
+  commandSummary,
+  type WorkspaceProps,
+  Field,
+  Heading,
+  Pager,
+  ReadState,
+  Reason,
+  confirmDiscard,
+  useRead,
+} from "./workspace";
 import { SourceState, retrievalLabels, stateLabel } from "./operational-labels";
 
 import { controlIcons } from "../shell/Icon";
@@ -25,16 +35,6 @@ import type { components } from "../api/schema";
 import { result, acknowledge } from "../api/client";
 import { permits } from "../api/permissions";
 import { ActionForm, EvidenceDetails } from "./authoring";
-import type { WorkspaceProps } from "./workspace";
-import {
-  Field,
-  Heading,
-  Pager,
-  ReadState,
-  Reason,
-  confirmDiscard,
-  useRead,
-} from "./workspace";
 
 import { SourceSnapshots } from "./SourceSnapshots";
 import { SourceTrust } from "./SourceTrust";

@@ -277,11 +277,15 @@ The runtime selection runs `remote.mjs` serially after desktop checks. Explicit 
 
 Install OpenSSH client/server, Xvfb and the recorded Linux prerequisites before `test-tools-install`. The fixture uses owned keys, strict host checking, an unprivileged loopback SSH server and a fresh editor/server/browser profile. It does not use your SSH agent or edit OS URL associations. The real remote extension process must live under the owned server tree; remote API filesystem URIs translate to `file:` inside that process. Tool lookup and file writes must use that execution host.
 
+Before creating resources, the fixture checks the system executables for archive preparation, SSH setup, readiness and process cleanup. The readiness check and the owned editor's `remote.SSH.path` use the same SSH client. The installed VSIX lifecycle also uses one checked system Python for fixture creation and payload verification.
+
 The fixture explicitly opens the returned authorization URL in its browser. The issuer's redirect reaches the actual editor `--open-url` dispatcher and remote URI handler. A wrong-session callback makes no token exchange. Successful login performs one exchange, then survives a real remote-host PID change and SecretStorage restoration after reload. Sign-out prevents further private reads. This is same-machine loopback SSH, not different-machine, default-browser-launcher or production OS-keychain qualification. Require `output/vscode/remote-qualification.json` to match the current VSIX and report successful status and cleanup.
 
 ### Offline native MCP runners
 
 The runtime selection also runs `runners.mjs` serially. Install uvx 0.13.9 explicitly before test installation; its absolute executable and hash join the tool stamp. Docker must already be available on the local `/var/run/docker.sock`. The fixture selects that socket explicitly, uses isolated Docker/uvx configuration and never contacts a remote Docker context.
+
+The Docker fixture checks `/usr/bin/docker` and `/usr/bin/python3` before setup. Docker commands and cleanup use the same checked executable, and the normal editor profile links to it from the fixture's private tool directory. A separate control interrupts setup after image creation and verifies that the fixture removes its image even when an inert Docker command is earlier on `PATH`.
 
 An owned dependency-free Python wheel runs through the actual uvx binary with offline/no-index flags and a local wheel directory. A fixture launcher supplies only those offline flags; it does not emulate MCP. An owned Go echo server becomes a local non-root scratch image. A loopback registry supplies its digest-addressed bytes to Docker. No public resource package/image, model subscription or external publication participates. Existing desktop checks retain the separate offline npm/npx runner.
 

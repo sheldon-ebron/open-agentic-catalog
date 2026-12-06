@@ -2,7 +2,20 @@ import {
   administrationParameter,
   moderationSearch,
 } from "./administration-filter-state";
-import { commandSummary } from "./workspace";
+import {
+  commandSummary,
+  Field,
+  RequiredFields,
+  Pager,
+  ReadState,
+  useRead,
+  CommandDialog,
+  Heading,
+  useUnsaved,
+  confirmDiscard,
+  type WorkspaceProps,
+  type Command,
+} from "./workspace";
 import { controlIcons } from "../shell/Icon";
 import { StatusLabel, stateLabel } from "./operational-labels";
 import { DateValue } from "./date-value";
@@ -21,18 +34,6 @@ import {
   availablePermission,
   permitsNamespace,
 } from "../api/permissions";
-import {
-  Field,
-  RequiredFields,
-  Pager,
-  ReadState,
-  useRead,
-  CommandDialog,
-  Heading,
-  useUnsaved,
-  confirmDiscard,
-} from "./workspace";
-import type { WorkspaceProps, Command } from "./workspace";
 
 import { useNamespaceAccessState } from "./namespace-access";
 

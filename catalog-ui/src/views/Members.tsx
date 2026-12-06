@@ -3,7 +3,17 @@ import {
   administrationDirectory,
   directorySearch,
 } from "./administration-filter-state";
-import { commandSummary } from "./workspace";
+import {
+  commandSummary,
+  type WorkspaceProps,
+  Field,
+  Heading,
+  Pager,
+  ReadState,
+  Reason,
+  confirmDiscard,
+  useRead,
+} from "./workspace";
 import { AccessState } from "./operational-labels";
 import { controlIcons } from "../shell/Icon";
 import { builtinHelp } from "./access-labels";
@@ -26,16 +36,6 @@ import { result } from "../api/client";
 import { acknowledged } from "./audit-handoff";
 import { permits } from "../api/permissions";
 import { ActionForm, EvidenceDetails } from "./authoring";
-import type { WorkspaceProps } from "./workspace";
-import {
-  Field,
-  Heading,
-  Pager,
-  ReadState,
-  Reason,
-  confirmDiscard,
-  useRead,
-} from "./workspace";
 
 export const catalogRoles = {
   reader: [

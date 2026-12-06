@@ -59,8 +59,10 @@ export function SignInChoices({
           {controlIcons["close"]} Clear identity search
         </button>
       )}
-      <p role="status">
-        Showing {matching.length} of {users.length} identities.
+      <p>
+        <output>
+          Showing {matching.length} of {users.length} identities.
+        </output>
       </p>
       {!matching.length && (
         <p>

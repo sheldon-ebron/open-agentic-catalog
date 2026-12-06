@@ -275,6 +275,7 @@ def functional(*, scope="all"):
             report["phases"]["toolingFunctional"] = "passed"
         report["phases"]["localFunctional"] = "running"
         core.coverage(stamp, "functional", env=env)
+        run([stamp["node"], "--test", HERE / "system-executable.functional.test.mjs"], env=env, timeout=120)
         report["phases"]["localFunctional"] = "passed"
         report["phases"]["packagedDesktop"] = "running"
         qualify_desktop(test_stamp, env)

@@ -53,6 +53,7 @@ for (const [location, theme] of [
         await page.getByText(/^Inspect ARD entries/).click();
       const region = page.getByRole("region", { name: label, exact: true });
       await expect(region.locator("table")).toBeVisible();
+      await expect(region).toHaveJSProperty("tagName", "SECTION");
       await doubleText(page);
       await expect(region).toHaveAttribute("tabindex", "0");
       await expect(

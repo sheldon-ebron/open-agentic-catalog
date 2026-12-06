@@ -1,4 +1,11 @@
-import { commandSummary } from "./workspace";
+import {
+  commandSummary,
+  Field,
+  ReadState,
+  useRead,
+  confirmDiscard,
+  Pager,
+} from "./workspace";
 import { controlIcons } from "../shell/Icon";
 // Retained artwork evidence and private edits have separate source permissions.
 import { useState } from "react";
@@ -6,7 +13,6 @@ import { APIError, result, type Access, type Client } from "../api/client";
 import { permits } from "../api/permissions";
 import { object } from "../api/values";
 import { CommandReceipt, ActionForm, EvidenceDetails } from "./authoring";
-import { Field, ReadState, useRead, confirmDiscard, Pager } from "./workspace";
 import { ArtworkEditor } from "./ArtworkEditor";
 import {
   artworkInput,

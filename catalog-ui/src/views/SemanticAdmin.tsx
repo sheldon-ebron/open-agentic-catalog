@@ -1,4 +1,4 @@
-import { commandSummary } from "./workspace";
+import { commandSummary, Field, Reason } from "./workspace";
 import { WorkState } from "./operational-labels";
 import { Facts } from "./Facts";
 import * as checks from "./responses";
@@ -8,11 +8,9 @@ import { result } from "../api/client";
 import { acknowledged } from "./audit-handoff";
 import type { Access, Client, Runtime } from "../api/client";
 import { permits } from "../api/permissions";
-import { ActionForm } from "./authoring";
-import { ChoiceField } from "./authoring";
+import { ActionForm, ChoiceField } from "./authoring";
 import { ActiveSnapshot } from "./ActiveSnapshot";
 import type { components } from "../api/schema";
-import { Field, Reason } from "./workspace";
 type Snapshot = components["schemas"]["PublicationSnapshotSummary"];
 
 /** Rebuild one tenant-local search population without exposing model or database settings. */

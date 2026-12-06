@@ -2,8 +2,7 @@
 import { Fragment } from "react";
 import { safeLink } from "../api/client";
 import type { Access, Client, RecordDetail, SearchResult } from "../api/client";
-import { permits } from "../api/permissions";
-import { permitsNamespace } from "../api/permissions";
+import { permits, permitsNamespace } from "../api/permissions";
 import { documentationGuideLink } from "../api/session";
 import type { useNamespaceAccessState } from "./namespace-access";
 import { CopyReference } from "./CopyReference";

@@ -99,7 +99,7 @@ class HTTPBoundary:
         try:
             self.ssl_context = ssl.create_default_context(cafile=config.ca_file)
             self.ssl_context.minimum_version = ssl.TLSVersion.TLSv1_2
-        except (OSError, ValueError, ssl.SSLError):
+        except (OSError, ValueError):
             raise SDKError("invalid_tls_configuration") from None
         self.origin = httpx.URL(config.origin)
 
@@ -116,7 +116,14 @@ class HTTPBoundary:
                 raise SDKError("origin_mismatch")
             if post_params:
                 raise SDKError("unsupported_form_body")
-            data = body if isinstance(body, bytes) else body.encode("utf-8") if isinstance(body, str) else b"" if body is None else json.dumps(body, ensure_ascii=False, allow_nan=False, separators=(",", ":")).encode("utf-8")
+            if isinstance(body, bytes):
+                data = body
+            elif isinstance(body, str):
+                data = body.encode("utf-8")
+            elif body is None:
+                data = b""
+            else:
+                data = json.dumps(body, ensure_ascii=False, allow_nan=False, separators=(",", ":")).encode("utf-8")
             if len(data) > self.config.request_bytes:
                 raise SDKError("request_too_large")
             selected = {k: v for k, v in (headers or {}).items() if k.lower() not in ("authorization", "cookie", "proxy-authorization", "host", "accept-encoding", "content-length", "transfer-encoding")}

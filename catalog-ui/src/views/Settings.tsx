@@ -1,4 +1,15 @@
-import { commandSummary } from "./workspace";
+import {
+  commandSummary,
+  CommandDialog,
+  Field,
+  Heading,
+  ReadState,
+  Reason,
+  useRead,
+  useUnsaved,
+  type Command,
+  type WorkspaceProps,
+} from "./workspace";
 import { controlIcons } from "../shell/Icon";
 import { useEffect, useRef, useState } from "react";
 import type { components } from "../api/schema";
@@ -19,16 +30,6 @@ import type { SettingsDraft as Draft } from "./settings-policy";
 import { permits } from "../api/permissions";
 import { object, number, timestamp } from "../api/values";
 import { CommandReceipt, EvidenceDetails } from "./authoring";
-import {
-  CommandDialog,
-  Field,
-  Heading,
-  ReadState,
-  Reason,
-  useRead,
-  useUnsaved,
-} from "./workspace";
-import type { Command, WorkspaceProps } from "./workspace";
 
 type Overrides = components["schemas"]["TenantSettingsOverrides"];
 type SettingsValue = components["schemas"]["TenantSettings"];

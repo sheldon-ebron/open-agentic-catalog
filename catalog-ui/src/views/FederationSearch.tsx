@@ -1,4 +1,14 @@
-import { commandSummary } from "./workspace";
+import {
+  commandSummary,
+  type WorkspaceProps,
+  Field,
+  Heading,
+  Pager,
+  ReadState,
+  Reason,
+  useRead,
+  confirmDiscard,
+} from "./workspace";
 import {
   CompletenessState,
   StructureState,
@@ -15,17 +25,7 @@ import { useState } from "react";
 import { result } from "../api/client";
 import { permits } from "../api/permissions";
 import type { components } from "../api/schema";
-import type { WorkspaceProps } from "./workspace";
 import { ActionForm, EvidenceDetails } from "./authoring";
-import {
-  Field,
-  Heading,
-  Pager,
-  ReadState,
-  Reason,
-  useRead,
-  confirmDiscard,
-} from "./workspace";
 import { parseObject } from "./representations";
 import { sourceValues } from "./federation-inputs";
 import { kindLabel } from "../resource-kinds";

@@ -4,7 +4,16 @@ import {
   webhookDirectoryURL,
   webhookDeliveryURL,
 } from "./webhook-filter-state";
-import { commandSummary } from "./workspace";
+import {
+  commandSummary,
+  type WorkspaceProps,
+  Field,
+  Heading,
+  Pager,
+  ReadState,
+  useRead,
+  useUnsaved,
+} from "./workspace";
 import { StatusLabel, WorkState, stateLabel } from "./operational-labels";
 
 import { Facts } from "./Facts";
@@ -30,15 +39,6 @@ import { object } from "../api/values";
 import { permits } from "../api/permissions";
 import { Icon, controlIcons } from "../shell/Icon";
 import { ActionForm, EvidenceDetails } from "./authoring";
-import type { WorkspaceProps } from "./workspace";
-import {
-  Field,
-  Heading,
-  Pager,
-  ReadState,
-  useRead,
-  useUnsaved,
-} from "./workspace";
 
 type SecretReply = components["schemas"]["WebhookSecretResult"];
 type RotationMode = "routine" | "emergency";

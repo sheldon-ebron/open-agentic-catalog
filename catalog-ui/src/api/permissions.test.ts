@@ -97,15 +97,22 @@ describe("Workspace permission hints", () => {
       ),
     ).toBeUndefined();
   });
-  it("retains revocation for retired and superseded releases", () => {
-    for (const state of ["published", "deprecated", "retired", "superseded"])
-      expect(releaseTransitionAllowed(state, "revoke")).toBe(true);
-    expect(releaseTransitionAllowed("revoked", "revoke")).toBe(false);
-    expect(releaseTransitionAllowed("retired", "supersede")).toBe(false);
-    expect(releaseTransitionAllowed("deprecated", "deprecate")).toBe(false);
-    expect(releaseTransitionAllowed("unknown", "revoke")).toBe(false);
-    expect(releaseTransitionAllowed("published", "deprecate")).toBe(true);
-  });
+  it.each([
+    ["published", ["deprecate", "retire", "supersede", "revoke"]],
+    ["deprecated", ["retire", "supersede", "revoke"]],
+    ["retired", ["revoke"]],
+    ["superseded", ["revoke"]],
+    ["revoked", []],
+    ["unknown", []],
+  ])(
+    "exposes only the supported release transitions from %s",
+    (state, allowed) => {
+      const actions = ["deprecate", "retire", "supersede", "revoke", "unknown"];
+      expect(
+        actions.filter((action) => releaseTransitionAllowed(state, action)),
+      ).toEqual(allowed);
+    },
+  );
   it.each([
     ["review.decide", "catalog.review"],
     ["release.publish", "catalog.publish"],
