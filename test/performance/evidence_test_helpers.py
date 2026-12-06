@@ -8,7 +8,7 @@ def profile():
 def report():
     empty = {"count": 0, "successfulResponseBytes": 0, "succeeded": 0, "failed": 0, "elapsedSeconds": 0,
              "latencySecondsTotal": 0, "latencyBuckets": [0] * 12, "latencyOverflow": 0,
-             "outcomes": {key: 0 for key in ["timeout", "transport", "status", "body", "correctness", "canceled"]}, "httpFailureStatuses": {},
+             "outcomes": dict.fromkeys(("timeout", "transport", "status", "body", "correctness", "canceled"), 0), "httpFailureStatuses": {},
              "startedAtUnixMillis": 0, "issuanceEndedAtUnixMillis": 0, "finishedAtUnixMillis": 0, "complete": True, "clockAdjustmentMillis": 0}
     measured = copy.deepcopy(empty)
     measured.update(successfulResponseBytes=600, count=3, succeeded=3, elapsedSeconds=1, latencySecondsTotal=.03,

@@ -118,7 +118,8 @@ exports.run = async () => {
           let body = "";
           response.on("data", (chunk) => {
             body += chunk;
-            if (body.length > 65536) request.destroy(Error("Stats body limit"));
+            if (body.length > 65536)
+              request.destroy(new Error("Stats body limit"));
           });
           response.on("end", () => {
             try {
@@ -131,7 +132,9 @@ exports.run = async () => {
           response.on("error", reject);
         },
       );
-      request.setTimeout(5000, () => request.destroy(Error("Stats deadline")));
+      request.setTimeout(5000, () =>
+        request.destroy(new Error("Stats deadline")),
+      );
       request.on("error", reject);
     });
     assert.equal(seen.length, 1);
