@@ -603,6 +603,18 @@ This review covers commit `8b08b2b9b5b9a8fb8656812a5762364821967fdc`. The first 
 | `typescript:S7765` | `catalog-ui/src/views/SettingsControls.tsx` | 105 | The task definitions retain several distinct readonly tuple types. The includes call on their union requires an argument common to all the tuples, which TypeScript infers as never. The predicate compares each candidate against the navigation path without weakening the tuples. |
 | `typescript:S7765` | `extensions/vscode/src/archive.ts` | 163 | The tar reader needs the byte offset of the first NUL to bound the subarray it decodes. includes can report presence but cannot supply that offset. |
 
+## Low findings reviewed on commit 8dca0da
+
+This review of commit `8dca0dac8c13b6b7b208b74c1c8e96bf2c098474` covered all 419 open Low findings in analysis `f4cb46f9-7f11-44db-8ab0-d21f62e17d18`. Three were marked false positive. The other 416 stayed open, including 402 Maintainability and 14 Security findings.
+
+| Rule | File | Line | Reason for False positive |
+| --- | --- | --- | --- |
+| `typescript:S5906` | `catalog-ui/tests/browser/public-discovery.spec.ts` | 262 | The request ledger retains Authorization and Cookie values and request bodies to detect credential forwarding. The count-only assertion keeps those fields out of failure output. With synthetic credentials, the suggested toHaveLength matcher prints the received entries on failure. |
+| `typescript:S5906` | `catalog-ui/tests/browser/shell-recovery.spec.ts` | 66 | This check counts the retained browser session cookies after a failed sign-out. The count-only assertion keeps cookie values out of the failure output. A synthetic cookie value appeared in the diagnostic from the suggested toHaveLength matcher. |
+| `typescript:S6819` | `catalog-ui/src/views/SourceTrust.tsx` | 431 | The status paragraph combines a queued Job notice with independent copy buttons, navigation links, and guidance about where to read the assessment. The paragraph is an advisory live region for those follow-up actions. A single output element would present the entire group as the assessment action result. |
+
+The role decision follows the [HTML output element](https://html.spec.whatwg.org/multipage/form-elements.html#the-output-element) and the [WAI-ARIA status role](https://www.w3.org/TR/wai-aria-1.2/#status).
+
 ## Info findings reviewed December 6, 2026
 
 This review covers commit `8b08b2b9b5b9a8fb8656812a5762364821967fdc`. The first pass confirmed 183 false positives among 493 open Info findings. The second pass confirmed 36 more. The other 274 findings stayed open, including three Python exception-test findings and 271 React prop findings. All Info findings affect Maintainability.
