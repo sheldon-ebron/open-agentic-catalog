@@ -14,13 +14,13 @@ export function MetadataEditor<T>({
   children,
   initiallyAdvanced = false,
 }: {
-  id: string;
-  value: string;
-  onChange: (value: string) => void;
-  label: string;
-  validate: (value: Record<string, unknown>) => T;
-  children: (value: T, update: (value: T) => void) => ReactNode;
-  initiallyAdvanced?: boolean;
+  readonly id: string;
+  readonly value: string;
+  readonly onChange: (value: string) => void;
+  readonly label: string;
+  readonly validate: (value: Record<string, unknown>) => T;
+  readonly children: (value: T, update: (value: T) => void) => ReactNode;
+  readonly initiallyAdvanced?: boolean;
 }) {
   const [advanced, setAdvanced] = useState(initiallyAdvanced);
   const [error, setError] = useState("");

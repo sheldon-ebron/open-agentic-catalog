@@ -382,9 +382,9 @@ function ComparisonMember({
   label,
   basePath,
 }: {
-  member: Member;
-  label: string;
-  basePath: string;
+  readonly member: Member;
+  readonly label: string;
+  readonly basePath: string;
 }) {
   return (
     <section>

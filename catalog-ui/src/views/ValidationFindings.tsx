@@ -11,10 +11,10 @@ export function ValidationFindings({
   submitted = false,
   fieldLinks,
 }: {
-  evidence: Evidence;
-  revisionId: string;
-  submitted?: boolean;
-  fieldLinks?:
+  readonly evidence: Evidence;
+  readonly revisionId: string;
+  readonly submitted?: boolean;
+  readonly fieldLinks?:
     Record<string, { label: string; activate: () => void }> | undefined;
 }) {
   const expired =
@@ -110,7 +110,7 @@ export function ValidationFindings({
 export function ReviewDecisions({
   submission,
 }: {
-  submission: components["schemas"]["ReviewSubmission"];
+  readonly submission: components["schemas"]["ReviewSubmission"];
 }) {
   return (
     <section aria-label="Reviewer decisions">

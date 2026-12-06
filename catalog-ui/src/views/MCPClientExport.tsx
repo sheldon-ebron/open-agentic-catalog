@@ -20,11 +20,12 @@ import {
 import type { MCPClientFormat } from "./mcp-client-export";
 
 type Props = {
-  record: RecordDetail;
-  client: Client;
-  onFailure: (error: unknown) => void;
-  permissionState?: ReturnType<typeof useNamespaceAccessState> | undefined;
-  compact?: boolean;
+  readonly record: RecordDetail;
+  readonly client: Client;
+  readonly onFailure: (error: unknown) => void;
+  readonly permissionState?:
+    ReturnType<typeof useNamespaceAccessState> | undefined;
+  readonly compact?: boolean;
 };
 type ArtifactReply = {
   data?: ArrayBuffer;

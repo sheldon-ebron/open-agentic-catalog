@@ -49,12 +49,12 @@ function TextField({
   required = false,
   error = "",
 }: {
-  label: string;
-  value: string;
-  onChange: (value: string) => void;
-  hint?: string;
-  required?: boolean;
-  error?: string;
+  readonly label: string;
+  readonly value: string;
+  readonly onChange: (value: string) => void;
+  readonly hint?: string;
+  readonly required?: boolean;
+  readonly error?: string;
 }) {
   const id = useId();
   const control = useRef<HTMLInputElement>(null);
@@ -96,13 +96,13 @@ function JSONFields<T>({
   onReplace,
   children,
 }: {
-  filename: string;
-  label: string;
-  source: string;
-  read: (source: string) => T;
-  onChange: (source: string) => void;
-  onReplace?: (source: string) => void;
-  children: (value: T, update: (value: T) => void) => React.ReactNode;
+  readonly filename: string;
+  readonly label: string;
+  readonly source: string;
+  readonly read: (source: string) => T;
+  readonly onChange: (source: string) => void;
+  readonly onReplace?: (source: string) => void;
+  readonly children: (value: T, update: (value: T) => void) => React.ReactNode;
 }) {
   const [advanced, setAdvanced] = useState(false);
   const control = useRef<HTMLTextAreaElement>(null);
@@ -150,9 +150,9 @@ function StringRows({
   rows,
   onChange,
 }: {
-  label: string;
-  rows: string[];
-  onChange: (next: string[]) => void;
+  readonly label: string;
+  readonly rows: string[];
+  readonly onChange: (next: string[]) => void;
 }) {
   const inputs = useRemovableInputRows();
   return (
@@ -198,9 +198,9 @@ function Pairs({
   value,
   onChange,
 }: {
-  label: string;
-  value: Record<string, string>;
-  onChange: (next: Record<string, string>) => void;
+  readonly label: string;
+  readonly value: Record<string, string>;
+  readonly onChange: (next: Record<string, string>) => void;
 }) {
   const [error, setError] = useState("");
   const order = useRef<string[]>([]);
@@ -274,10 +274,10 @@ function PluginSkill({
   onChange,
   onRemove,
 }: {
-  id: string;
-  content: string;
-  onChange: (content: string) => void;
-  onRemove: () => void;
+  readonly id: string;
+  readonly content: string;
+  readonly onChange: (content: string) => void;
+  readonly onRemove: () => void;
 }) {
   const [advanced, setAdvanced] = useState(false);
   const [origin, setOrigin] = useState(0);
@@ -341,10 +341,10 @@ export default function PluginAuthoring({
   version,
   origin = 0,
 }: {
-  value: RepresentationDraft;
-  onChange: (value: RepresentationDraft) => void;
-  version?: string | undefined;
-  origin?: number;
+  readonly value: RepresentationDraft;
+  readonly onChange: (value: RepresentationDraft) => void;
+  readonly version?: string | undefined;
+  readonly origin?: number;
 }) {
   const preparation = value.pluginPreparation ?? newPluginPreparation();
   const [mcpGeneration, setMCPGeneration] = useState(0);

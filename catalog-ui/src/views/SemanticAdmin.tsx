@@ -21,11 +21,11 @@ export default function SemanticAdmin({
   onFailure,
   ready = true,
 }: {
-  client: Client;
-  access: Access;
-  runtime: Runtime;
-  onFailure: (e: unknown) => void;
-  ready?: boolean;
+  readonly client: Client;
+  readonly access: Access;
+  readonly runtime: Runtime;
+  readonly onFailure: (e: unknown) => void;
+  readonly ready?: boolean;
 }) {
   const [scope, setScope] = useState("control");
   const [snapshot, setSnapshot] = useState("");
@@ -235,11 +235,11 @@ export default function SemanticAdmin({
 
 /** One bounded host inventory, then one explicitly selected active summary; never scan history. */
 function ReindexSnapshotChoice(props: {
-  client: Client;
-  access: Access;
-  runtime: Runtime;
-  onFailure: (e: unknown) => void;
-  onChoose: (item: Snapshot) => void;
+  readonly client: Client;
+  readonly access: Access;
+  readonly runtime: Runtime;
+  readonly onFailure: (e: unknown) => void;
+  readonly onChoose: (item: Snapshot) => void;
 }) {
   const [host, setHost] = useState("");
   return (

@@ -3,8 +3,8 @@ export function SearchMode({
   result,
   browsing = false,
 }: {
-  browsing?: boolean;
-  result: {
+  readonly browsing?: boolean;
+  readonly result: {
     profile?: string;
     tier?: string;
     fallbackReason?: string;

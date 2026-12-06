@@ -16,12 +16,12 @@ export function ResourceIdentity({
   id = "resource-identifier",
   onDraftChange,
 }: {
-  value: string;
-  onChange: (value: string) => void;
-  itemName?: string | undefined;
-  disabled?: boolean | undefined;
-  id?: string;
-  onDraftChange?: (dirty: boolean) => void;
+  readonly value: string;
+  readonly onChange: (value: string) => void;
+  readonly itemName?: string | undefined;
+  readonly disabled?: boolean | undefined;
+  readonly id?: string;
+  readonly onDraftChange?: (dirty: boolean) => void;
 }) {
   const [publisher, setPublisher] = useState("");
   const [namespace, setNamespace] = useState("");

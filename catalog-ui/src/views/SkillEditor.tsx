@@ -19,13 +19,13 @@ function SkillField({
   multiline = false,
   hint,
 }: {
-  id: string;
-  label: string;
-  field: string;
-  value: string;
-  onChange: (value: string) => void;
-  multiline?: boolean;
-  hint?: string;
+  readonly id: string;
+  readonly label: string;
+  readonly field: string;
+  readonly value: string;
+  readonly onChange: (value: string) => void;
+  readonly multiline?: boolean;
+  readonly hint?: string;
 }) {
   const control = useRef<HTMLInputElement & HTMLTextAreaElement>(null);
   const [touched, setTouched] = useState(false);
@@ -79,11 +79,11 @@ export default function SkillEditor({
   onAdvanced,
   origin,
 }: {
-  value: RepresentationDraft;
-  onChange: (value: RepresentationDraft) => void;
-  advanced: boolean;
-  origin: number;
-  onAdvanced: (open: boolean) => void;
+  readonly value: RepresentationDraft;
+  readonly onChange: (value: RepresentationDraft) => void;
+  readonly advanced: boolean;
+  readonly origin: number;
+  readonly onAdvanced: (open: boolean) => void;
 }) {
   const { document, reason } = readSkillDocument(value.content);
   const [failure, setFailure] = useState<{ message: string; origin: number }>();

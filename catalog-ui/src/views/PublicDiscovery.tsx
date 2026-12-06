@@ -13,7 +13,11 @@ import {
 import "./public-discovery.css";
 
 /** Browse one page at a time; changing selection and refresh never merge generations. */
-export default function PublicDiscovery({ runtime }: { runtime: Runtime }) {
+export default function PublicDiscovery({
+  runtime,
+}: {
+  readonly runtime: Runtime;
+}) {
   const [text, setText] = useState("");
   const [size, setSize] = useState(20);
   const [allowProvider, setAllowProvider] = useState(false);

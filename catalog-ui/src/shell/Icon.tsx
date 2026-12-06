@@ -130,7 +130,13 @@ const shapes = {
 
 export type IconName = keyof typeof shapes;
 /** Render a decorative local SVG; surrounding text or the control supplies its accessible name. */
-export function Icon({ name, size = 18 }: { name: IconName; size?: number }) {
+export function Icon({
+  name,
+  size = 18,
+}: {
+  readonly name: IconName;
+  readonly size?: number;
+}) {
   const shape = shapes[name];
   return (
     <svg

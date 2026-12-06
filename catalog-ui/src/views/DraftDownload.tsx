@@ -9,13 +9,13 @@ import { Field } from "./workspace";
 import { maximumDraftFileBytes, readDraftFile } from "./draft-file";
 
 type Props = {
-  client: Client;
-  access: components["schemas"]["CurrentAccess"];
-  namespaceId: string;
-  revisionId: string;
-  listingRevisionId?: string | undefined;
-  onFailure: (cause: unknown) => void;
-  heading?: "h2" | "h3";
+  readonly client: Client;
+  readonly access: components["schemas"]["CurrentAccess"];
+  readonly namespaceId: string;
+  readonly revisionId: string;
+  readonly listingRevisionId?: string | undefined;
+  readonly onFailure: (cause: unknown) => void;
+  readonly heading?: "h2" | "h3";
 };
 export function DraftDownload(props: Props) {
   return permitsNamespace(

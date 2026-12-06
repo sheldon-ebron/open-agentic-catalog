@@ -26,10 +26,10 @@ export default function Service({
   access,
   onFailure,
 }: {
-  client: Client;
-  runtime: Runtime;
-  access: Access;
-  onFailure: (e: unknown) => void;
+  readonly client: Client;
+  readonly runtime: Runtime;
+  readonly access: Access;
+  readonly onFailure: (e: unknown) => void;
 }) {
   const version = useRead(
     "service-information",
@@ -507,9 +507,9 @@ function ProcessTiming({
   displayTime,
   label,
 }: {
-  info: ProcessInfo & { receivedAt: number; version: string };
-  displayTime: number;
-  label: string;
+  readonly info: ProcessInfo & { receivedAt: number; version: string };
+  readonly displayTime: number;
+  readonly label: string;
 }) {
   const ageMinutes = Math.max(
     0,

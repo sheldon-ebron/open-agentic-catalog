@@ -19,10 +19,10 @@ export function LocalPreview({
   preview = true,
   actions,
 }: {
-  content: string;
-  filename: string;
-  preview?: boolean;
-  actions?: ReactNode;
+  readonly content: string;
+  readonly filename: string;
+  readonly preview?: boolean;
+  readonly actions?: ReactNode;
 }) {
   const [download, setDownload] = useState<{ content: string; href: string }>();
   useEffect(() => {

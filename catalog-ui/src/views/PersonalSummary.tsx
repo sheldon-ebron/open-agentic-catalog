@@ -108,8 +108,8 @@ export function PersonalSummary({
   input,
   referenceOnly = false,
 }: {
-  input: Input;
-  referenceOnly?: boolean;
+  readonly input: Input;
+  readonly referenceOnly?: boolean;
 }) {
   const facts = referenceOnly
     ? referenceFacts(input.reference!)

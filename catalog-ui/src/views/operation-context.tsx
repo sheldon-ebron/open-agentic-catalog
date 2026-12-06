@@ -39,10 +39,10 @@ export function OperationProvider({
   runtime,
   children,
 }: {
-  access: Access;
-  view: string;
-  runtime?: Runtime;
-  children: ReactNode;
+  readonly access: Access;
+  readonly view: string;
+  readonly runtime?: Runtime;
+  readonly children: ReactNode;
 }) {
   const scopeKey = JSON.stringify([access, view]);
   const [stored, setStored] = useState<{

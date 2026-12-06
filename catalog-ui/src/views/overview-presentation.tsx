@@ -1,5 +1,9 @@
 import type { ReactNode } from "react";
-export function Observation({ data }: { data: { observedAt: string } }) {
+export function Observation({
+  data,
+}: {
+  readonly data: { observedAt: string };
+}) {
   return (
     <p className="muted overview-observation">
       Updated{" "}
@@ -23,11 +27,11 @@ export function Panel({
   compact = false,
   value,
 }: {
-  title: string;
-  children: ReactNode;
-  wide?: boolean;
-  compact?: boolean;
-  value?: ReactNode;
+  readonly title: string;
+  readonly children: ReactNode;
+  readonly wide?: boolean;
+  readonly compact?: boolean;
+  readonly value?: ReactNode;
 }) {
   return (
     <section
@@ -49,8 +53,8 @@ export function CategoryBars({
   title,
   rows,
 }: {
-  title: string;
-  rows: { label: ReactNode; count: number; tone?: string }[];
+  readonly title: string;
+  readonly rows: { label: ReactNode; count: number; tone?: string }[];
 }) {
   const max = Math.max(1, ...rows.map((row) => row.count));
   return (

@@ -41,7 +41,7 @@ import { CurrentRead, useCurrentRead } from "./current-read";
 import { ExternalHandoff, IndexedProvenance } from "./Handoff";
 type Input = components["schemas"]["PersonalInput"];
 type SavedItem = components["schemas"]["PersonalItem"];
-function SavedRowSummary({ input }: { input: SavedItem }) {
+function SavedRowSummary({ input }: { readonly input: SavedItem }) {
   if (input.type === "follow")
     return <span>Local Listing {input.listingId}</span>;
   if (input.reference)

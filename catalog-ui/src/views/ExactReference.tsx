@@ -7,9 +7,9 @@ export function ExactReference({
   path,
   label,
 }: {
-  basePath: string;
-  path: string;
-  label: string;
+  readonly basePath: string;
+  readonly path: string;
+  readonly label: string;
 }) {
   const [id, setId] = useState("");
   return (

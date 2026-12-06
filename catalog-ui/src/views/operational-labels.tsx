@@ -109,8 +109,8 @@ export function StatusLabel({
   state,
   tone,
 }: {
-  state: string;
-  tone: "neutral" | "info" | "success" | "warning" | "danger";
+  readonly state: string;
+  readonly tone: "neutral" | "info" | "success" | "warning" | "danger";
 }) {
   return (
     <span className="workspace-status" data-state={state} data-tone={tone}>
@@ -120,7 +120,7 @@ export function StatusLabel({
 }
 
 /** Job and delivery outcomes describe the recorded work, not its target's health. */
-export function WorkState({ state }: { state: string }) {
+export function WorkState({ state }: { readonly state: string }) {
   return (
     <StatusLabel
       state={state}
@@ -140,7 +140,7 @@ export function WorkState({ state }: { state: string }) {
 }
 
 /** A retained active policy record is not proof of effective permission. */
-export function AccessState({ state }: { state: string }) {
+export function AccessState({ state }: { readonly state: string }) {
   return (
     <StatusLabel
       state={state}
@@ -156,7 +156,7 @@ export function AccessState({ state }: { state: string }) {
 }
 
 /** Active source configuration is informational, not remote availability. */
-export function SourceState({ state }: { state: string }) {
+export function SourceState({ state }: { readonly state: string }) {
   return (
     <StatusLabel
       state={state}
@@ -173,7 +173,7 @@ export function SourceState({ state }: { state: string }) {
   );
 }
 /** Complete evidence does not approve its contents. */
-export function CompletenessState({ state }: { state: string }) {
+export function CompletenessState({ state }: { readonly state: string }) {
   return (
     <StatusLabel
       state={state}
@@ -188,7 +188,7 @@ export function CompletenessState({ state }: { state: string }) {
   );
 }
 /** A structural check has its own outcome, separate from native support or trust. */
-export function StructureState({ state }: { state: string }) {
+export function StructureState({ state }: { readonly state: string }) {
   return (
     <StatusLabel
       state={state}
@@ -203,7 +203,7 @@ export function StructureState({ state }: { state: string }) {
   );
 }
 /** Failed or incomplete synchronization preserves the last complete source view. */
-export function SourceSnapshotState({ state }: { state: string }) {
+export function SourceSnapshotState({ state }: { readonly state: string }) {
   return (
     <StatusLabel
       state={state}

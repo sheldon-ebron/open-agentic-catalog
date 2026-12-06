@@ -27,9 +27,9 @@ function ReferenceLinks({
   onReference,
   exclude = [],
 }: {
-  value: unknown;
-  onReference: Context["onReference"];
-  exclude?: string[];
+  readonly value: unknown;
+  readonly onReference: Context["onReference"];
+  readonly exclude?: string[];
 }) {
   const refs = references(value).filter((ref) => !exclude.includes(ref));
   return (
@@ -62,11 +62,11 @@ function CompleteData({
   exclude,
   label = "Complete decoded data",
 }: {
-  value: unknown;
-  onReference: Context["onReference"];
-  related?: unknown;
-  exclude?: string[];
-  label?: string;
+  readonly value: unknown;
+  readonly onReference: Context["onReference"];
+  readonly related?: unknown;
+  readonly exclude?: string[];
+  readonly label?: string;
 }) {
   const [open, setOpen] = useState(false);
   return (
@@ -92,7 +92,7 @@ function CompleteData({
   );
 }
 
-function Facts({ facts }: { facts: [string, string][] }) {
+function Facts({ facts }: { readonly facts: [string, string][] }) {
   return (
     <dl className="api-contract-facts">
       {facts.map(([key, value]) => (
@@ -105,7 +105,13 @@ function Facts({ facts }: { facts: [string, string][] }) {
   );
 }
 
-function Schema({ value, document }: { document: Document; value: unknown }) {
+function Schema({
+  value,
+  document,
+}: {
+  readonly document: Document;
+  readonly value: unknown;
+}) {
   if (value === undefined) return <p>No schema declared.</p>;
   const summary = schemaFacts(document, value);
   const declaration = object(localValue(document, value));
@@ -171,7 +177,7 @@ function Description({ raw, value }: { raw: unknown; value: Document }) {
   return description ? <p className="api-description">{description}</p> : null;
 }
 
-function Required({ value }: { value: unknown }) {
+function Required({ value }: { readonly value: unknown }) {
   return (
     <p>
       {value === true
@@ -326,7 +332,13 @@ function Field({
   );
 }
 
-function Example({ value, label }: { value: unknown; label: string }) {
+function Example({
+  value,
+  label,
+}: {
+  readonly value: unknown;
+  readonly label: string;
+}) {
   const content = decodedText(value);
   if (content === undefined) return <p>Example content unavailable.</p>;
   const large = content.length > exampleCopyLimit;
@@ -356,8 +368,8 @@ function NamedExamples({
   value,
   document,
 }: {
-  document: Document;
-  value: unknown;
+  readonly document: Document;
+  readonly value: unknown;
 }) {
   if (!record(value))
     return <p>Named example metadata unavailable; inspect complete data.</p>;

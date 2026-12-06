@@ -138,7 +138,7 @@ const APIReference = lazy(() => import("../views/APIReference"));
 
 /** Own session changes, route selection and preferences. Screens receive the
  * current access context and report failures here; they never handle tokens. */
-export function App({ runtime }: { runtime: Runtime }) {
+export function App({ runtime }: { readonly runtime: Runtime }) {
   const client = useMemo(() => makeAPI(runtime), [runtime]);
   const [tabID] = useState(() => crypto.randomUUID());
   const refreshingAccess = useRef<AbortSignal | undefined>(undefined);
@@ -1156,7 +1156,7 @@ function remember(name: string, value: string) {
 }
 
 /** Public links use only the validated host destination and fixed local pages. */
-function PublicLinks({ runtime }: { runtime: Runtime }) {
+function PublicLinks({ runtime }: { readonly runtime: Runtime }) {
   const documentation = documentationLink(runtime.documentationUrl);
   return (
     <nav className="public-links" aria-label="Public Help">

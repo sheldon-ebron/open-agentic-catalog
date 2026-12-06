@@ -3,7 +3,7 @@ import type { Kind } from "../api/client";
 import { kindLabel } from "../resource-kinds";
 import { controlIcons } from "../shell/Icon";
 
-export function KindBadge({ kind }: { kind: Kind }) {
+export function KindBadge({ kind }: { readonly kind: Kind }) {
   return (
     <span className={`badge catalog-kind-badge ${kind}`}>
       {controlIcons[kind]}

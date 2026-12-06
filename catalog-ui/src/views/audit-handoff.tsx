@@ -66,8 +66,8 @@ export function InvestigationProvider({
   children,
   policyKey = "",
 }: {
-  children: ReactNode;
-  policyKey?: string;
+  readonly children: ReactNode;
+  readonly policyKey?: string;
 }) {
   const [stored, setStored] = useState<{ key: string; value: Handoff }>();
   const pending = stored?.key === policyKey ? stored.value : undefined;
@@ -94,9 +94,9 @@ export function AdministrationAcknowledgement({
   access,
   runtime,
 }: {
-  receipt: AdministrationReceipt;
-  access: Access;
-  runtime: Runtime;
+  readonly receipt: AdministrationReceipt;
+  readonly access: Access;
+  readonly runtime: Runtime;
 }) {
   const handoff = useInvestigation();
   return (

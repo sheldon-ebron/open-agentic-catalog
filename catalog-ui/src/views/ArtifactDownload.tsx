@@ -51,9 +51,9 @@ export function ArtifactDownload({
   id,
   onFailure,
 }: {
-  client: Client;
-  id: string;
-  onFailure: (error: unknown) => void;
+  readonly client: Client;
+  readonly id: string;
+  readonly onFailure: (error: unknown) => void;
 }) {
   const [href, setHref] = useState("");
   const [error, setError] = useState("");

@@ -23,8 +23,8 @@ export function PublicationExclusion({
   item,
   props,
 }: {
-  item: components["schemas"]["PublicationSnapshot"]["exclusions"][number];
-  props: WorkspaceProps;
+  readonly item: components["schemas"]["PublicationSnapshot"]["exclusions"][number];
+  readonly props: WorkspaceProps;
 }) {
   return (
     <section>

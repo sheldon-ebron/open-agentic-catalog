@@ -5,8 +5,8 @@ function Node({
   node,
   onReference,
 }: {
-  node: SchemaNode;
-  onReference: (ref: string) => void;
+  readonly node: SchemaNode;
+  readonly onReference: (ref: string) => void;
 }) {
   return (
     <div className="api-schema-node">
@@ -72,9 +72,9 @@ export function SchemaSummary({
   value,
   onReference,
 }: {
-  document: Document;
-  value: unknown;
-  onReference: (ref: string) => void;
+  readonly document: Document;
+  readonly value: unknown;
+  readonly onReference: (ref: string) => void;
 }) {
   return (
     <section aria-label="Readable schema summary">

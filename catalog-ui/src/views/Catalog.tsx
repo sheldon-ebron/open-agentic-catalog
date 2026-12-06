@@ -113,13 +113,13 @@ function firstPage(query: components["schemas"]["CatalogSearch"]) {
 
 /** Own submitted search criteria, opaque cursor navigation and explicit record preview state. */
 type CatalogProps = {
-  stagedSearch?: components["schemas"]["PersonalCriteria"];
-  searchPath?: string;
-  managedNavigation?: boolean;
-  access?: components["schemas"]["CurrentAccess"];
-  client: Client;
-  runtime: Runtime;
-  onFailure: (error: unknown) => void;
+  readonly stagedSearch?: components["schemas"]["PersonalCriteria"];
+  readonly searchPath?: string;
+  readonly managedNavigation?: boolean;
+  readonly access?: components["schemas"]["CurrentAccess"];
+  readonly client: Client;
+  readonly runtime: Runtime;
+  readonly onFailure: (error: unknown) => void;
 };
 
 export default function Catalog(props: CatalogProps) {
@@ -1846,19 +1846,19 @@ function Preview({
   onCategory,
   documentationUrl,
 }: {
-  client: Client;
-  onFailure: (error: unknown) => void;
-  item: SearchResult;
-  searchRequest: components["schemas"]["CatalogSearch"];
-  access: components["schemas"]["CurrentAccess"] | undefined;
-  basePath: string;
-  close: () => void;
-  tags: string[];
-  onTag: (tag: string) => void;
-  onNamespace?: (namespaceId: string) => void;
-  categories: string[];
-  onCategory: (category: string) => void;
-  documentationUrl: string;
+  readonly client: Client;
+  readonly onFailure: (error: unknown) => void;
+  readonly item: SearchResult;
+  readonly searchRequest: components["schemas"]["CatalogSearch"];
+  readonly access: components["schemas"]["CurrentAccess"] | undefined;
+  readonly basePath: string;
+  readonly close: () => void;
+  readonly tags: string[];
+  readonly onTag: (tag: string) => void;
+  readonly onNamespace?: (namespaceId: string) => void;
+  readonly categories: string[];
+  readonly onCategory: (category: string) => void;
+  readonly documentationUrl: string;
 }) {
   const [item, setItem] = useState(initialItem);
   const artworkTarget = foreignArtworkTarget(item);

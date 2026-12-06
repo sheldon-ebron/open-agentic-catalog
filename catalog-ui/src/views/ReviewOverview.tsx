@@ -119,7 +119,7 @@ function PendingAge({ data }: { data: Summary }) {
     </p>
   );
 }
-function ReviewActivity({ data }: { data: Summary }) {
+function ReviewActivity({ data }: { readonly data: Summary }) {
   const id = useId();
   const [daily, setDaily] = useState(false);
   const complete = !data.submissions.limited && !data.decisions.limited;

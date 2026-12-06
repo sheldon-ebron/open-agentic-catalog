@@ -64,11 +64,11 @@ export function ScopeInput({
   hint,
   field: configuredField,
 }: {
-  value: string[];
-  onChange: (items: string[]) => void;
-  label: string;
-  hint: string;
-  field?: string;
+  readonly value: string[];
+  readonly onChange: (items: string[]) => void;
+  readonly label: string;
+  readonly hint: string;
+  readonly field?: string;
 }) {
   const field =
     configuredField ??
@@ -609,8 +609,8 @@ function SettingsFields({
   value,
   onChange,
 }: {
-  value: Settings;
-  onChange: (v: Settings) => void;
+  readonly value: Settings;
+  readonly onChange: (v: Settings) => void;
 }) {
   const change = <K extends keyof Settings>(key: K, next: Settings[K]) =>
     onChange({ ...value, [key]: next });

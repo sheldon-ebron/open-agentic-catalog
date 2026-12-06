@@ -5,8 +5,8 @@ export function Facts({
   rows,
   className = "workspace-kv",
 }: {
-  className?: string;
-  rows: readonly (readonly [
+  readonly className?: string;
+  readonly rows: readonly (readonly [
     label: string,
     value: ReactNode,
     valueClass?: string,

@@ -71,32 +71,32 @@ export function ActionForm({
   onFailure,
   validation,
 }: {
-  title: string;
-  description: string;
-  intent?: ActionIntent;
-  icon?: IconName;
-  allowed: boolean;
+  readonly title: string;
+  readonly description: string;
+  readonly intent?: ActionIntent;
+  readonly icon?: IconName;
+  readonly allowed: boolean;
   /** Editing authority is separate from readiness; prerequisite inputs may remain usable. */
-  editable?: boolean;
+  readonly editable?: boolean;
   /** The parent retains actual unsent input across readback remounts. */
-  retainDraft?: boolean;
-  unavailableReason?: string | undefined;
-  resultLink?: { href: string; label: string };
-  another?: { label: string; reset: () => void; allowed?: boolean };
+  readonly retainDraft?: boolean;
+  readonly unavailableReason?: string | undefined;
+  readonly resultLink?: { href: string; label: string };
+  readonly another?: { label: string; reset: () => void; allowed?: boolean };
   /** A parent may own the receipt when explicit readback replaces this editor. */
-  onAcknowledged?: (message: string) => void;
-  resetToken?: number;
-  focusAfterReset?: readonly string[] | undefined;
-  onPendingChange?: (pending: boolean) => void;
+  readonly onAcknowledged?: (message: string) => void;
+  readonly resetToken?: number;
+  readonly focusAfterReset?: readonly string[] | undefined;
+  readonly onPendingChange?: (pending: boolean) => void;
   /** Reactive disclosure may hide private explanation without replacing a prepared command. */
-  liveConfirmationDetails?: ReactNode;
-  dirty?: boolean;
-  requiredMarkers?: boolean;
-  children?: ReactNode;
-  prepare: () =>
+  readonly liveConfirmationDetails?: ReactNode;
+  readonly dirty?: boolean;
+  readonly requiredMarkers?: boolean;
+  readonly children?: ReactNode;
+  readonly prepare: () =>
     Command["run"] | Pick<Command, "run" | "summary" | "details" | "expiresAt">;
-  onFailure: (e: unknown) => void;
-  validation?: RefObject<ActionValidation | null>;
+  readonly onFailure: (e: unknown) => void;
+  readonly validation?: RefObject<ActionValidation | null>;
 }) {
   const [command, setCommand] = useState<Command>();
   const previousReset = useRef(resetToken);
@@ -338,8 +338,8 @@ export function EvidenceDetails({
   title,
   value,
 }: {
-  title: string;
-  value: unknown;
+  readonly title: string;
+  readonly value: unknown;
 }) {
   return (
     <details className="workspace-panel">
@@ -352,21 +352,21 @@ export function EvidenceDetails({
 export type Choice = { id: string; label: string };
 /** A page selector, not an eager tenant-wide inventory. Selected IDs stay explicit. */
 type ChoiceProps = {
-  label: string;
-  value: string;
-  onChange: (id: string) => void;
-  load: (
+  readonly label: string;
+  readonly value: string;
+  readonly onChange: (id: string) => void;
+  readonly load: (
     cursor: string,
     signal: AbortSignal,
     search: string,
   ) => Promise<{ items: Choice[]; nextCursor?: string | undefined }>;
-  onFailure: (e: unknown) => void;
-  queryKey?: string;
-  manualLabel?: string;
-  pagerLabel?: string;
-  required?: boolean;
-  nextSteps?: ReactNode;
-  searchLabel?: string;
+  readonly onFailure: (e: unknown) => void;
+  readonly queryKey?: string;
+  readonly manualLabel?: string;
+  readonly pagerLabel?: string;
+  readonly required?: boolean;
+  readonly nextSteps?: ReactNode;
+  readonly searchLabel?: string;
 };
 
 export function ChoiceField(props: ChoiceProps) {

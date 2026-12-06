@@ -34,9 +34,9 @@ export default function APIReference({
   onFailure,
   basePath = "",
 }: {
-  client: Client;
-  basePath?: string;
-  onFailure: (e: unknown) => void;
+  readonly client: Client;
+  readonly basePath?: string;
+  readonly onFailure: (e: unknown) => void;
 }) {
   const contract = useRead(
     "reference",
@@ -82,9 +82,9 @@ function Reference({
   yaml,
   basePath,
 }: {
-  document: Document;
-  yaml: string;
-  basePath: string;
+  readonly document: Document;
+  readonly yaml: string;
+  readonly basePath: string;
 }) {
   const [query, setQuery] = useState("");
   const [tag, setTag] = useState("");
@@ -1050,11 +1050,11 @@ function OperationDetail({
   open,
   onOpen,
 }: {
-  operation: Operation;
-  document: Document;
-  onReference: (ref: string) => void;
-  open: boolean;
-  onOpen: (open: boolean) => void;
+  readonly operation: Operation;
+  readonly document: Document;
+  readonly onReference: (ref: string) => void;
+  readonly open: boolean;
+  readonly onOpen: (open: boolean) => void;
 }) {
   return (
     <details
@@ -1106,10 +1106,10 @@ function ContractValue({
   value,
   onReference,
 }: {
-  document: Document;
-  reference: string;
-  value: unknown;
-  onReference: (ref: string) => void;
+  readonly document: Document;
+  readonly reference: string;
+  readonly value: unknown;
+  readonly onReference: (ref: string) => void;
 }) {
   if (value === undefined)
     return <p>Definition unavailable in this contract.</p>;

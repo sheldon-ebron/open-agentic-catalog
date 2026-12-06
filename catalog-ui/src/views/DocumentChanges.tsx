@@ -6,8 +6,8 @@ export function DocumentChanges({
   before,
   after,
 }: {
-  before: string;
-  after: string;
+  readonly before: string;
+  readonly after: string;
 }) {
   const diff = useMemo(() => documentChanges(before, after), [before, after]);
   const [current, setCurrent] = useState<number>();

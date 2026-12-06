@@ -88,11 +88,11 @@ export function RepresentationList({
   version,
   onVersionChange,
 }: {
-  kind: Kind;
-  value: RepresentationDraft[];
-  onChange: Dispatch<SetStateAction<RepresentationDraft[]>>;
-  version?: string | undefined;
-  onVersionChange?: ((value: string) => void) | undefined;
+  readonly kind: Kind;
+  readonly value: RepresentationDraft[];
+  readonly onChange: Dispatch<SetStateAction<RepresentationDraft[]>>;
+  readonly version?: string | undefined;
+  readonly onVersionChange?: ((value: string) => void) | undefined;
 }) {
   const rows = useRef<HTMLDivElement>(null);
   const add = useRef<HTMLButtonElement>(null);
@@ -311,14 +311,14 @@ export function RepresentationEditor({
   version,
   onVersionChange,
 }: {
-  kind: Kind;
-  index: number;
-  value: RepresentationDraft;
-  onChange: (draft: RepresentationDraft) => void;
-  onRemove?: (() => void) | undefined;
-  onPrepareDiscovery?: (() => void) | undefined;
-  version?: string | undefined;
-  onVersionChange?: ((value: string) => void) | undefined;
+  readonly kind: Kind;
+  readonly index: number;
+  readonly value: RepresentationDraft;
+  readonly onChange: (draft: RepresentationDraft) => void;
+  readonly onRemove?: (() => void) | undefined;
+  readonly onPrepareDiscovery?: (() => void) | undefined;
+  readonly version?: string | undefined;
+  readonly onVersionChange?: ((value: string) => void) | undefined;
 }) {
   const [error, setError] = useState("");
   const [loading, setLoading] = useState(false);

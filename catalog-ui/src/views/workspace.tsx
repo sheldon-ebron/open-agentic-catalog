@@ -26,13 +26,13 @@ import type { CommandOutcome } from "./audit-handoff";
 
 /** Context passed by the shell to routed workflow screens. */
 export type WorkspaceProps = {
-  client: Client;
-  runtime: Runtime;
-  access: Access;
+  readonly client: Client;
+  readonly runtime: Runtime;
+  readonly access: Access;
   /** Route segment: empty for a list, otherwise an ID or screen-owned action. */
-  id: string;
+  readonly id: string;
   /** Report request failures to the shell for session/access reconciliation. */
-  onFailure: (error: unknown) => void;
+  readonly onFailure: (error: unknown) => void;
 };
 
 /** Keep confirmation rows compact without changing exact labels, values or order. */
@@ -122,11 +122,11 @@ export function Heading({
   help,
   children,
 }: {
-  title: string;
-  description: string;
-  icon: IconName;
-  help?: ReactNode;
-  children?: ReactNode;
+  readonly title: string;
+  readonly description: string;
+  readonly icon: IconName;
+  readonly help?: ReactNode;
+  readonly children?: ReactNode;
 }) {
   const titleNode = (
     <h1 className="workspace-title">
@@ -159,10 +159,10 @@ export function ReadState({
   refresh,
   problem,
 }: {
-  problem?: APIError | undefined;
-  busy: boolean;
-  error: string;
-  refresh: () => void;
+  readonly problem?: APIError | undefined;
+  readonly busy: boolean;
+  readonly error: string;
+  readonly refresh: () => void;
 }) {
   return (
     <>
@@ -207,11 +207,11 @@ export function Pager({
   onPage,
   busy = false,
 }: {
-  label?: string;
-  cursor: string;
-  nextCursor?: string | undefined;
-  onPage: (cursor: string) => void | boolean;
-  busy?: boolean;
+  readonly label?: string;
+  readonly cursor: string;
+  readonly nextCursor?: string | undefined;
+  readonly onPage: (cursor: string) => void | boolean;
+  readonly busy?: boolean;
 }) {
   const focus = useRef<HTMLDivElement>(null);
   const changePage = (value: string) => {
@@ -306,14 +306,14 @@ export function CommandDialog({
   onDone,
   onFailure,
 }: {
-  command: Command;
+  readonly command: Command;
   /** Permission-sensitive explanation only; never changes the captured request or key. */
-  liveDetails?: ReactNode;
+  readonly liveDetails?: ReactNode;
   /** Reactive readiness affects new sends; uncertain exact-command recovery remains available. */
-  allowed?: boolean;
-  onClose: () => void;
-  onDone: (message: string) => void;
-  onFailure: (e: unknown) => void;
+  readonly allowed?: boolean;
+  readonly onClose: () => void;
+  readonly onDone: (message: string) => void;
+  readonly onFailure: (e: unknown) => void;
 }) {
   // Facts and execution belong to one prepared lifetime, even if the parent rerenders.
   const context = useOperationContext();
@@ -487,9 +487,9 @@ export function PermissionDenied({
   runtime,
   description = "You do not have access to this page.",
 }: {
-  title: string;
-  runtime: Runtime;
-  description?: string;
+  readonly title: string;
+  readonly runtime: Runtime;
+  readonly description?: string;
 }) {
   return (
     <div role="alert">
@@ -513,8 +513,8 @@ export function RequiredFields({
   children,
   legend = true,
 }: {
-  children: ReactNode;
-  legend?: boolean;
+  readonly children: ReactNode;
+  readonly legend?: boolean;
 }) {
   return (
     <RequiredMarkerContext value={true}>
@@ -535,11 +535,11 @@ export function Field({
   help,
   error: suppliedError,
 }: {
-  label: string;
-  children: ReactNode;
-  hint?: string;
-  help?: string;
-  error?: string;
+  readonly label: string;
+  readonly children: ReactNode;
+  readonly hint?: string;
+  readonly help?: string;
+  readonly error?: string;
 }) {
   const id = useId();
   const markers = useContext(RequiredMarkerContext);
@@ -645,12 +645,12 @@ export function Reason({
   readOnly = false,
   id,
 }: {
-  value: string;
-  onChange: (value: string) => void;
-  label?: string;
-  required?: boolean;
-  readOnly?: boolean;
-  id?: string;
+  readonly value: string;
+  readonly onChange: (value: string) => void;
+  readonly label?: string;
+  readonly required?: boolean;
+  readonly readOnly?: boolean;
+  readonly id?: string;
 }) {
   const control = useRef<HTMLTextAreaElement>(null);
   const length = [...value].length;

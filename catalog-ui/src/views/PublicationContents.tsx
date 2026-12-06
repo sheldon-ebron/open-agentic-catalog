@@ -9,7 +9,7 @@ type Entry = { identifier: string; type: string; version?: string };
 export function PublicationContents({
   snapshot,
 }: {
-  snapshot: Pick<
+  readonly snapshot: Pick<
     components["schemas"]["PublicationSnapshot"],
     "ard" | "aiCatalog" | "ardProfile" | "aiCatalogProfile"
   >;
@@ -44,7 +44,13 @@ export function PublicationContents({
   );
 }
 
-function EntryInventory({ name, entries }: { name: string; entries: Entry[] }) {
+function EntryInventory({
+  name,
+  entries,
+}: {
+  readonly name: string;
+  readonly entries: Entry[];
+}) {
   const sortHint = useId();
   const [open, setOpen] = useState(false);
   const [page, setPage] = useState(0);

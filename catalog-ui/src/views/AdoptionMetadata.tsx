@@ -92,8 +92,8 @@ export function AdoptionMetadata({
   value,
   onChange,
 }: {
-  value: string;
-  onChange: (value: string) => void;
+  readonly value: string;
+  readonly onChange: (value: string) => void;
 }) {
   return (
     <MetadataEditor

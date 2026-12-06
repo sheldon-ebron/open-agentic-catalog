@@ -6,8 +6,8 @@ export function DeclaredToolMatch({
   item,
   onInspect,
 }: {
-  item: SearchResult;
-  onInspect: () => void;
+  readonly item: SearchResult;
+  readonly onInspect: () => void;
 }) {
   const match = item.toolMatch;
   if (!match || !item.local) return null;

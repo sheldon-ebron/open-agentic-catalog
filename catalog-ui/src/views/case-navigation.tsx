@@ -128,8 +128,8 @@ export function CaseLookup({
   kind,
   open,
 }: {
-  kind: "feedback" | "rating";
-  open: (id: string) => void;
+  readonly kind: "feedback" | "rating";
+  readonly open: (id: string) => void;
 }) {
   const [id, setId] = useState("");
   return (

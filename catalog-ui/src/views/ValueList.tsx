@@ -36,17 +36,17 @@ export function ValueList({
   required = true,
   preserveExternalEdits = false,
 }: {
-  id: string;
-  label: string;
-  itemLabel: string;
-  value: string[];
-  onChange: (value: string[]) => void;
-  maximum: number;
-  length: number;
-  hint?: string;
-  clearable?: boolean;
-  required?: boolean;
-  preserveExternalEdits?: boolean;
+  readonly id: string;
+  readonly label: string;
+  readonly itemLabel: string;
+  readonly value: string[];
+  readonly onChange: (value: string[]) => void;
+  readonly maximum: number;
+  readonly length: number;
+  readonly hint?: string;
+  readonly clearable?: boolean;
+  readonly required?: boolean;
+  readonly preserveExternalEdits?: boolean;
 }) {
   const container = useRef<HTMLFieldSetElement>(null);
   const add = useRef<HTMLButtonElement>(null);

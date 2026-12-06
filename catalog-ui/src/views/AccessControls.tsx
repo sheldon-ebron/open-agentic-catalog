@@ -16,8 +16,8 @@ export function BuiltinRoleHelp({
   role,
   namespaceEligible = role.namespaceCapable,
 }: {
-  role: Role;
-  namespaceEligible?: boolean | undefined;
+  readonly role: Role;
+  readonly namespaceEligible?: boolean | undefined;
 }) {
   const help = templateHelp(role);
   if (!help) return null;
@@ -51,10 +51,10 @@ export function DirectoryFilters({
   applied,
   onApply,
 }: {
-  members?: boolean;
-  groups?: boolean;
-  applied?: DirectoryQuery;
-  onApply: (query: DirectoryQuery) => void;
+  readonly members?: boolean;
+  readonly groups?: boolean;
+  readonly applied?: DirectoryQuery;
+  readonly onApply: (query: DirectoryQuery) => void;
 }) {
   const [name, setName] = useState(applied?.subject ?? applied?.name ?? "");
   const [state, setState] = useState<string>(applied?.state ?? "");
@@ -174,12 +174,12 @@ export function AccessReference({
   realmId,
   compact = false,
 }: {
-  workspace: WorkspaceProps;
-  refreshToken?: object;
-  realmId?: string;
-  compact?: boolean;
-  kind: "role" | "member" | "group" | "namespace";
-  id: string;
+  readonly workspace: WorkspaceProps;
+  readonly refreshToken?: object;
+  readonly realmId?: string;
+  readonly compact?: boolean;
+  readonly kind: "role" | "member" | "group" | "namespace";
+  readonly id: string;
 }) {
   const allowed =
     identifier(id) &&
@@ -289,10 +289,10 @@ export function GrantPreview({
   namespaceId,
   namespaceEligible = role?.namespaceCapable,
 }: {
-  role?: Role | null | undefined;
-  scope: string;
-  namespaceId: string;
-  namespaceEligible?: boolean | undefined;
+  readonly role?: Role | null | undefined;
+  readonly scope: string;
+  readonly namespaceId: string;
+  readonly namespaceEligible?: boolean | undefined;
 }) {
   return (
     <section className="notice" aria-label="Proposed grant permissions">

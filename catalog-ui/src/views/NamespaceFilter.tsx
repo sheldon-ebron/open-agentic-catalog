@@ -14,11 +14,11 @@ export function NamespaceFilter({
   onFailure,
   onChoices,
 }: {
-  client: Client;
-  value: string | undefined;
-  onChange: (value: string | undefined) => void;
-  onFailure: (error: unknown) => void;
-  onChoices?: (items: Page["items"]) => void;
+  readonly client: Client;
+  readonly value: string | undefined;
+  readonly onChange: (value: string | undefined) => void;
+  readonly onFailure: (error: unknown) => void;
+  readonly onChoices?: (items: Page["items"]) => void;
 }) {
   const [page, setPage] = useState<Page>();
   const [selection, setSelection] = useState<{ id: string; name: string }>();

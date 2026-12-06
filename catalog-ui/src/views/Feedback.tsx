@@ -355,8 +355,8 @@ function ExactResourceFilter({
   value,
   onChange,
 }: {
-  value: string;
-  onChange: (value: string) => boolean;
+  readonly value: string;
+  readonly onChange: (value: string) => boolean;
 }) {
   const [draft, setDraft] = useState(value);
   useEffect(() => setDraft(value), [value]);
@@ -1434,11 +1434,11 @@ function FeedbackForm({
   editable = true,
   readable = true,
 }: {
-  editable?: boolean;
-  readable?: boolean;
-  title: string;
-  item?: Item;
-  prepare: (category: Category, comment: string) => void;
+  readonly editable?: boolean;
+  readonly readable?: boolean;
+  readonly title: string;
+  readonly item?: Item;
+  readonly prepare: (category: Category, comment: string) => void;
 }) {
   const [category, setCategory] = useState<Category>(
     item?.category || "problem",

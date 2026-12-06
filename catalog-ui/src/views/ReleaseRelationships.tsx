@@ -9,12 +9,12 @@ import { Pager, ReadState, useRead } from "./workspace";
 type Declaration = components["schemas"]["Relationship"];
 type View = "outgoing" | "incoming" | "dependencies";
 type Props = {
-  client: Client;
-  basePath: string;
-  onFailure: (error: unknown) => void;
-  releaseId: string;
-  view: View;
-  declarations?: Declaration[] | undefined;
+  readonly client: Client;
+  readonly basePath: string;
+  readonly onFailure: (error: unknown) => void;
+  readonly releaseId: string;
+  readonly view: View;
+  readonly declarations?: Declaration[] | undefined;
 };
 
 const headings = {

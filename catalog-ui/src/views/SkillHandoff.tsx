@@ -176,9 +176,9 @@ export function SkillHandoffEditor({
   value,
   onChange,
 }: {
-  id?: string;
-  value: string;
-  onChange: (value: string) => void;
+  readonly id?: string;
+  readonly value: string;
+  readonly onChange: (value: string) => void;
 }) {
   return (
     <>

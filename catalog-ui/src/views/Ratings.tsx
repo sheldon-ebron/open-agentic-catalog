@@ -90,9 +90,9 @@ function RatingTargetDetails({
   ratingId,
   copy = false,
 }: {
-  target: Target;
-  ratingId?: string | undefined;
-  copy?: boolean;
+  readonly target: Target;
+  readonly ratingId?: string | undefined;
+  readonly copy?: boolean;
 }) {
   return (
     <>
@@ -275,8 +275,8 @@ export function RatingLabels({
   item,
   basePath,
 }: {
-  item: SearchResult;
-  basePath: string;
+  readonly item: SearchResult;
+  readonly basePath: string;
 }) {
   return (
     <>
@@ -345,13 +345,13 @@ export function normalizedRatingIdentifier(value: string) {
 }
 
 export function RatingEntry(props: {
-  client: Client;
-  access?: Access | undefined;
-  onFailure: (error: unknown) => void;
-  request: Request | undefined;
-  namespaceId?: string | undefined;
-  live?: boolean | undefined;
-  refreshProof?:
+  readonly client: Client;
+  readonly access?: Access | undefined;
+  readonly onFailure: (error: unknown) => void;
+  readonly request: Request | undefined;
+  readonly namespaceId?: string | undefined;
+  readonly live?: boolean | undefined;
+  readonly refreshProof?:
     ((signal: AbortSignal) => Promise<Request | undefined>) | undefined;
 }) {
   const [open, setOpen] = useState(false);
@@ -415,14 +415,14 @@ function ReadableRatingPanel(
   );
 }
 function RatingPanel(props: {
-  client: Client;
-  access?: Access | undefined;
-  actionAccess?: Access | undefined;
-  onFailure: (error: unknown) => void;
-  request: Request;
-  namespaceId?: string | undefined;
-  live?: boolean | undefined;
-  refreshProof?:
+  readonly client: Client;
+  readonly access?: Access | undefined;
+  readonly actionAccess?: Access | undefined;
+  readonly onFailure: (error: unknown) => void;
+  readonly request: Request;
+  readonly namespaceId?: string | undefined;
+  readonly live?: boolean | undefined;
+  readonly refreshProof?:
     ((signal: AbortSignal) => Promise<Request | undefined>) | undefined;
 }) {
   const [proof, setProof] = useState<Request>();
@@ -1328,11 +1328,11 @@ function isSharing(
   );
 }
 export function RatingSharing(props: {
-  client: Client;
-  access: Access;
-  host: string;
-  audience: "anonymous" | "authenticated";
-  onFailure: (error: unknown) => void;
+  readonly client: Client;
+  readonly access: Access;
+  readonly host: string;
+  readonly audience: "anonymous" | "authenticated";
+  readonly onFailure: (error: unknown) => void;
 }) {
   const [open, setOpen] = useState(false);
   const currentAllowed = permits(
@@ -1370,11 +1370,11 @@ export function RatingSharing(props: {
   );
 }
 function SharingControls(props: {
-  access: Access;
-  client: Client;
-  host: string;
-  audience: "anonymous" | "authenticated";
-  onFailure: (error: unknown) => void;
+  readonly access: Access;
+  readonly client: Client;
+  readonly host: string;
+  readonly audience: "anonymous" | "authenticated";
+  readonly onFailure: (error: unknown) => void;
 }) {
   const [reason, setReason] = useState("");
   const [command, setCommand] = useState<Command>();

@@ -29,14 +29,14 @@ function MCPField({
   hint,
   multiline = false,
 }: {
-  id: string;
-  label: string;
-  value: string;
-  onChange: (value: string) => void;
-  required?: boolean;
-  error?: string;
-  hint?: string;
-  multiline?: boolean;
+  readonly id: string;
+  readonly label: string;
+  readonly value: string;
+  readonly onChange: (value: string) => void;
+  readonly required?: boolean;
+  readonly error?: string;
+  readonly hint?: string;
+  readonly multiline?: boolean;
 }) {
   const control = useRef<HTMLInputElement & HTMLTextAreaElement>(null);
   const [touched, setTouched] = useState(false);
@@ -86,11 +86,11 @@ function Requirements({
   onChange,
   environment = false,
 }: {
-  id: string;
-  label: string;
-  value: MCPRequirement[];
-  onChange: (value: MCPRequirement[]) => void;
-  environment?: boolean;
+  readonly id: string;
+  readonly label: string;
+  readonly value: MCPRequirement[];
+  readonly onChange: (value: MCPRequirement[]) => void;
+  readonly environment?: boolean;
 }) {
   const focus = useRef<string | undefined>(undefined);
   const rowKeys = useEditorRowKeys();
@@ -191,10 +191,10 @@ function ProtocolVersions({
   value,
   onChange,
 }: {
-  id: string;
-  label: string;
-  value: string[];
-  onChange: (value: string[]) => void;
+  readonly id: string;
+  readonly label: string;
+  readonly value: string[];
+  readonly onChange: (value: string[]) => void;
 }) {
   const focus = useRef<string | undefined>(undefined);
   const rowKeys = useEditorRowKeys();
@@ -266,13 +266,13 @@ export default function MCPMetadataEditor({
   advanced,
   onAdvanced,
 }: {
-  value: RepresentationDraft;
-  onChange: (value: RepresentationDraft) => void;
-  onReplace: (value: RepresentationDraft) => void;
-  version?: string | undefined;
-  origin: number;
-  advanced: boolean;
-  onAdvanced: (open: boolean) => void;
+  readonly value: RepresentationDraft;
+  readonly onChange: (value: RepresentationDraft) => void;
+  readonly onReplace: (value: RepresentationDraft) => void;
+  readonly version?: string | undefined;
+  readonly origin: number;
+  readonly advanced: boolean;
+  readonly onAdvanced: (open: boolean) => void;
 }) {
   const format = mcpFormat(value.mediaType);
   const parsed = readMCPDocument(value.content, value.mediaType, version);

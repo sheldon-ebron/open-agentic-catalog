@@ -43,19 +43,19 @@ export default function SearchFilters({
   onRefresh,
   refreshDisabled = false,
 }: {
-  client?: Client;
-  onFailure?: (error: unknown) => void;
-  value: FilterValues;
-  tags: string[];
-  publishers: PublisherSuggestion[];
-  onApply: (filters: FilterValues) => void;
-  externalAllowed?: boolean;
-  namespaceAllowed?: boolean;
-  searchText?: string;
-  identityKey?: string;
-  suggestionsAllowed?: boolean;
-  onRefresh?: () => void;
-  refreshDisabled?: boolean;
+  readonly client?: Client;
+  readonly onFailure?: (error: unknown) => void;
+  readonly value: FilterValues;
+  readonly tags: string[];
+  readonly publishers: PublisherSuggestion[];
+  readonly onApply: (filters: FilterValues) => void;
+  readonly externalAllowed?: boolean;
+  readonly namespaceAllowed?: boolean;
+  readonly searchText?: string;
+  readonly identityKey?: string;
+  readonly suggestionsAllowed?: boolean;
+  readonly onRefresh?: () => void;
+  readonly refreshDisabled?: boolean;
 }) {
   const descriptionID = useId();
   const [open, setOpen] = useState(false);

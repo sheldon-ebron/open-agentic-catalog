@@ -34,13 +34,13 @@ export function LocalDocument({
   onStagedChange,
   editorId,
 }: {
-  editorId?: string;
-  content: string;
-  format: string;
-  json: boolean;
-  validate?: ((text: string) => unknown) | undefined;
-  onLoad: (text: string) => void;
-  onStagedChange?: ((staged: boolean) => void) | undefined;
+  readonly editorId?: string;
+  readonly content: string;
+  readonly format: string;
+  readonly json: boolean;
+  readonly validate?: ((text: string) => unknown) | undefined;
+  readonly onLoad: (text: string) => void;
+  readonly onStagedChange?: ((staged: boolean) => void) | undefined;
 }) {
   const [candidate, setCandidate] = useState<{ name: string; text: string }>();
   const [error, setError] = useState("");

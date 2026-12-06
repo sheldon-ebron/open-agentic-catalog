@@ -5,8 +5,8 @@ export function ScrollableTable({
   label,
   children,
 }: {
-  label: string;
-  children: ReactNode;
+  readonly label: string;
+  readonly children: ReactNode;
 }) {
   const ref = useRef<HTMLElement>(null);
   const hint = useId();

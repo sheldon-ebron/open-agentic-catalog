@@ -14,10 +14,10 @@ export function CatalogDirectoryFilters({
   applied,
   onApply,
 }: {
-  kind: "namespace" | "publisher";
-  busy: boolean;
-  applied: DirectoryFilters;
-  onApply: (filters: DirectoryFilters) => void;
+  readonly kind: "namespace" | "publisher";
+  readonly busy: boolean;
+  readonly applied: DirectoryFilters;
+  readonly onApply: (filters: DirectoryFilters) => void;
 }) {
   const [name, setName] = useState("");
   const [key, setKey] = useState("");
