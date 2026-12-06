@@ -146,7 +146,10 @@ test("A2A Card selection validates settings, binding, text modes and declared au
     bytes({
       ...card,
       securitySchemes: {
-        bearer: { httpAuthSecurityScheme: { scheme: "Bearer" } },
+        bearer: {
+          httpAuthSecurityScheme: { scheme: "Bearer" },
+          "extensionSecurityScheme\n": {},
+        },
         key: {
           apiKeySecurityScheme: { location: "header", name: "X-Agent-Key" },
         },
@@ -163,6 +166,26 @@ test("A2A Card selection validates settings, binding, text modes and declared au
   });
   for (const value of ["\r\nInjected:x", " token", "a b", ""])
     assert.throws(() => a2aHeaders(authPlan.auth[0], [value, "key"]));
+  for (const scheme of [
+    { httpAuthsecurityscheme: { scheme: "Bearer" } },
+    {
+      httpAuthSecurityScheme: { scheme: "Bearer" },
+      apiKeySecurityScheme: { location: "header", name: "X-Agent-Key" },
+    },
+  ]) {
+    assert.throws(
+      () =>
+        a2aPlan(
+          bytes({
+            ...card,
+            securitySchemes: { s: scheme },
+            securityRequirements: [{ schemes: { s: { list: [] } } }],
+          }),
+          settings,
+        ),
+      { code: "invalid_a2a_card" },
+    );
+  }
   for (const scheme of [
     { oauth2SecurityScheme: {} },
     { apiKeySecurityScheme: { location: "query", name: "key" } },

@@ -177,6 +177,12 @@ it.each([
     '{ "n": 1.25, "name": "Literal <script> text" }',
     "data",
   ],
+  [
+    "application/vnd.open-agentic-catalog.agent+json",
+    '{ "name": "Exact retained JSON" }',
+    "data",
+  ],
+  ["application/JSON", "Literal text", "content"],
   ["text/markdown", "# Exact\r\ntext\n", "content"],
 ])(
   "verifies authenticated retained %s bytes before staging",

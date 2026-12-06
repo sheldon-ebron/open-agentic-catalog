@@ -577,7 +577,7 @@ async function acquirePrivateOci(
       await response.body?.cancel();
       // Closed, deliberately bounded challenge grammar. No quoted escapes or extra scopes.
       const match =
-        /^Bearer realm="([^"\\]{1,2048})"(?:,\s*service="([A-Za-z0-9._:-]{1,128})")?(?:,\s*scope="([^"\\]{1,512})")?$/iu.exec(
+        /^Bearer realm="([^"\\]{1,2048})"(?:,\s*service="([a-z0-9._:-]{1,128})")?(?:,\s*scope="([^"\\]{1,512})")?$/iu.exec(
           challenge,
         );
       if (!match) return packageFail("unsupported_oci_authentication");

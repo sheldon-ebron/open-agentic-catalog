@@ -188,8 +188,8 @@ export function a2aPlan(bytes: Uint8Array, settings: A2ASettings): A2APlan {
       list(record(scopes).list ?? [], 20).forEach((scope) => text(scope, 256));
       const scheme = record(schemes[key]);
       if (
-        Object.keys(scheme).filter((k) => /SecurityScheme$/u.test(k)).length !==
-        1
+        Object.keys(scheme).filter((k) => k.endsWith("SecurityScheme"))
+          .length !== 1
       )
         throw new ClientError("invalid_a2a_card");
       if (
