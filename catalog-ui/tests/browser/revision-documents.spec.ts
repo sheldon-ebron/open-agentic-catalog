@@ -108,11 +108,12 @@ test("subpath: compare selected retained documents without normalizing their exa
   const historyPath = `/api/v1/resource-versions/${versionId}/revisions?limit=100`;
   const historyBefore = await catalog.admin("GET", historyPath);
   expect(historyBefore.data.nextCursor).toBeUndefined();
+  // History is UUID-ordered. Keep the comparison choices in creation order.
   expect(
     array(historyBefore.data.items).map((revision) =>
       text(object(revision).id),
     ),
-  ).toEqual(revisionIds);
+  ).toEqual([...revisionIds].sort());
   const versionBefore = await catalog.admin(
     "GET",
     `/api/v1/resource-versions/${versionId}`,

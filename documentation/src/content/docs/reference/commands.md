@@ -19,6 +19,7 @@ Provide credentials through a protected environment or secret mount. Do not put 
 | Private library backup | `catalogctl personal export`, `preview`, `apply`, `resume` | Current human's bookmarks, followed Listings and saved searches; [backup and restore](#back-up-and-restore-your-private-library). |
 | Selected API clients | `catalogctl remote capabilities`, `search`, `record`, `job`, `reindex`, `trust-request`, `trust-result` | Explicit API origin and credentials; [remote commands](#remote-catalog-reads). Reindex and trust-request mutate. |
 | MCP host connection | `catalogctl mcp serve` | Explicit API bearer input; [MCP host](#use-the-catalog-from-an-mcp-host). Stdio only; tools read metadata. |
+| Listing tags and categories | `catalogctl metadata preview`, `apply`, `resume` | Exact-Namespace reads and a private plan. Mutations require edit authority. See [preview](#preview-listing-metadata-corrections) and [apply and recovery](#apply-and-resume-listing-metadata-corrections). |
 | Draft import | `catalogctl import preview`, `apply`, `resume` | Offline preview, explicit destination and private recovery; [reusable JSON](#import-a-reusable-draft-json-file) or [native manifests](#offline-native-import-preview). |
 | Draft and document downloads | `catalogctl export`, `export preview`, `export batch` | Read-only API selection with private local output; [native documents](#export-a-native-document) or [reusable JSON files](#export-a-reusable-draft-json-file). |
 | Offline evidence | `catalogctl trust verify-bundle` | Local evidence and accepted public-key policy; [ANS verifier](#offline-ans-registration-verification). |
@@ -91,6 +92,7 @@ Inspect usage before running an unfamiliar command:
 ./bin/catalogctl --help
 ./bin/catalogctl remote --help
 ./bin/catalogctl discovery --help
+./bin/catalogctl metadata preview --help
 ./bin/catalogctl import preview --help
 ./bin/catalogctl config validate --help
 ```
@@ -110,6 +112,101 @@ Flag help omits environment-derived defaults and supplied values. The tables bel
 Successful help, version and completed command execution return exit status 0. Inspect the report's status as well. An accepted request, partial Search results, degraded diagnostics or a read of a failed Job does not prove operational success. `diagnostics` and `bootstrap` can emit configured startup diagnostics on stderr while returning successful JSON on stdout. Nonempty stderr alone is not a failure signal.
 
 Use [the build guide](../contributing/build-and-release.md#application-version-and-release-checks) for version meaning and [diagnostic safety](../operations/observability.mdx#current-safety-and-interpretation-limits) for redaction limits. Do not treat a diagnostic report as anonymized data or a replacement for service metrics.
+
+## Preview Listing metadata corrections
+
+`catalogctl metadata preview` prepares tag and category corrections for existing local Listings. It reads each current candidate, including an unpublished candidate, rather than its last published metadata. It saves a new private frozen plan and prints JSON differences. It does not create revisions, allocate command keys, fetch images or publish anything. Use [explicit apply and original-receipt resume](#apply-and-resume-listing-metadata-corrections) to execute a reviewed plan.
+
+Supply repeated scalar flags and an explicit ordered selection:
+
+```sh
+./bin/catalogctl metadata preview \
+  --base-url https://catalog.example \
+  --token-file /run/secrets/catalog-token \
+  --listing-id "$LISTING_A" --listing-id "$LISTING_B" --listing-id "$LISTING_C" \
+  --add-tag orders --add-category operations \
+  --plan-file ./private-plans/orders.json
+```
+
+The three Listing variables must contain UUIDs. Alternatively, replace all `--listing-id` flags with `--selection-file selection.json`:
+
+```json
+{"format":1,"items":[{"listingId":"00000000-0000-7000-8000-000000000001"}]}
+```
+
+Select 1-16 distinct Listings. The command accepts UUID case variants, canonicalizes them to lowercase and refuses duplicate identities. It never discovers additional Listings or truncates a selection. Selection files reject unsupported formats, missing or unknown fields, duplicate JSON members and trailing values.
+
+Repeat `--add-tag`, `--add-category`, `--remove-tag` or `--remove-category` for each scalar term. Commas and JSON-array text have no special parsing. A plan is add-only or remove-only, including across fields. Terms trim surrounding space, lowercase, omit blanks, deduplicate and sort. Precomposed and decomposed Unicode spellings remain distinct; the command does not normalize Unicode or fold accents. An empty effective correction or an overflowing final array is refused, not truncated.
+
+For an addition of tag `orders` and category `operations`, the representative result is:
+
+| Item | Current tags / categories | Difference |
+| --- | --- | --- |
+| A | `agent` / `support` | Add the tag and category. |
+| B | `orders, tooling` / `integration` | Add the category only. |
+| C | `orders, skill` / `operations` | No-op; omit its proposed request. |
+
+Stdout includes the absolute saved-plan location in `planFile`. It reports `selected: 3`, `changed: 2` and `noOp: 1`, with ordered base identities, ETags and tag/category differences. It omits full proposed requests, descriptions, extension values and credentials. JSON escapes preserve non-ASCII characters and terminal controls without changing the decoded values. The private plan retains one complete writable request per changed item. It preserves Publisher references, relationships, ordinary extensions, exact JSON numbers, all other writable metadata and each `versionRevisionId`. No-op items remain in the plan without an executable payload. Keep both the plan and the preview output private.
+
+Preview requires `resource.read` and `resource.read_content` at each exact Namespace. It also requires `catalog.read` when OAuth scopes are enforced, but not write or history authority. The plan binds the fixed API origin and full tenant, realm, membership and subject identity. Each item binds a verified exact candidate digest and Listing ETag. The command rereads the Listing and refuses a changed base. Any selected candidate with the reserved artwork extension refuses the entire preview, including a no-op, without image requests.
+
+| Boundary | Limit |
+| --- | --- |
+| Selected Listings, including no-ops | 16 |
+| Selection JSON, including formatting | 32 KiB |
+| Complete private plan | 32 MiB |
+| Encoded proposed request | 2 MiB, or a smaller advertised server limit |
+| Each API response | 8 MiB |
+| JSON preview, including its final newline | 2 MiB |
+| Each trimmed term / final arrays | 80 Unicode code points / 32 tags and 16 categories |
+| Shared invocation deadline | 2 minutes by default; `--timeout` may extend it to 10 minutes |
+
+Use the same explicit connection, token, login-file and private-CA inputs as [remote reads](#remote-catalog-reads). The deadline covers the whole workflow; it does not restart for each item. There are no automatic API retries.
+
+Plans contain private metadata, not credentials. New parent directories use `0700`; the immediate existing parent must deny group and other access. Plan and temporary files use `0600`. Symlink ancestors and existing destination entries are refused without changing their permissions. Publication makes the complete file visible atomically without replacing a destination that appears during preparation. A later directory-sync or stdout failure can leave the complete plan visible; inspect and preserve it rather than assuming no file exists.
+
+The format-1 checksum detects accidental edits, not malicious changes or current authorization. Formatting alone does not change the payload checksum. Keep plans private and use a new path for a fresh preview. A replacement requires separate remove and add cycles, with a new preview after the first correction; this preview-only command does not execute either cycle. Normal review, release and publication remain separate.
+
+## Apply and resume Listing metadata corrections
+
+Use the same API origin and full principal that created the plan. Both commands require current `resource.read` and `resource.read_content` in each Namespace they check. They require `resource.edit` to send or replay a mutation. When OAuth scopes are enforced, reads require `catalog.read`, and mutations also require `catalog.write`.
+
+Review the differences and saved plan from the preview above. Apply the reviewed plan with a new receipt path:
+
+```sh
+./bin/catalogctl metadata apply \
+  --base-url https://catalog.example \
+  --token-file /run/secrets/catalog-token \
+  --plan-file ./private-plans/orders.json \
+  --state-file ./private-receipts/orders.json
+```
+
+If execution stops or the report is missing, keep the plan and original receipt. To continue with that receipt, run:
+
+```sh
+./bin/catalogctl metadata resume \
+  --base-url https://catalog.example \
+  --token-file /run/secrets/catalog-token \
+  --state-file ./private-receipts/orders.json
+```
+
+The commands accept the same connection and credential flags as preview. Each successful change creates a Listing candidate. The existing release and active discovery snapshot retain their metadata. To make the change visible through discovery, follow the steps to review and release the candidate and refresh the snapshot. See [review and publication](../guides/publishing.mdx#correct-or-update-content).
+
+Apply allocates one original command key per changed Listing and durably saves the receipt before mutation. No-op items have no command or key: their frozen candidate/digest/ETag base must still verify. Ready mutations verify the same frozen base and preserve every other writable field and VersionRevision binding. A changed base is refused, never rebased. Commands run sequentially through the existing Listing revision API; its normal Publisher and relationship validation still applies. The first refusal, failed command or uncertainty stops later work without rollback.
+
+The API rejects a correction that would recreate the exact content of a historical revision on the same Listing. This can occur when removing a tag that a previous correction added. A fresh apply that receives this conflict records the command as failed and leaves the current candidate intact. Resume reports that recorded failure and stops.
+
+The receipt stores compact progress, not credentials, full request bodies or raw responses. It locates its unchanged plan relative to the receipt directory, including necessary `..` components; it never searches the current working directory. Plan and receipt directories may differ. Keep their relative layout and stable sibling `STATE_PATH.lock` together if moving an inactive workflow. Do not move active workflows, run concurrent copies, reset original times/keys, restore stale receipts, promote leftover temporary files or reconstruct missing evidence. Copies are not globally detected.
+
+New directories use `0700`; plan, receipt, lock and temporary files use `0600`. Existing permissions must already be private. Direct and ancestor symlinks, nonregular files, hard-link aliases between file roles, unexpected receipt replacement and concurrent receipt writers are refused. A stable nonblocking exclusive OS lock is held through execution and reporting. A leftover unlocked lock file is reusable; never delete it to bypass contention. Complete-file checksums detect corruption, not hostile changes by the same OS user. Receipts are capped at 1 MiB; the preview plan/request/response limits above also apply. Each request must fit the current smaller client/server request budget. Apply and resume each share a whole-invocation timeout of two minutes by default, at most ten minutes.
+
+Intent is durably saved before POST, and a validated acknowledgement is durably saved before advancing. Resume verifies an acknowledged result by its exact retained revision ID, even when another revision is now the candidate. Unresolved work can only replay the original path, bytes, key, If-Match and first-attempt time. Its original timestamp must be nonfuture and aged strictly less than 23 hours 59 minutes. Pending/repair-required work, expired replay, missing evidence, lost authority and untrusted results stop recovery; there is no automatic retry, polling or repair. Finding matching current tags does not prove that the original command succeeded.
+
+Execution prints one bounded newline-terminated JSON report with ordered items and `summary.selected` plus six enum-keyed counts: `complete`, `no_op`, `uncertain`, `failed`, `refused` and `not_processed`. Counts sum to selected. Historical `commandState` is separate from this invocation's outcome, and a completed item's `listingRevisionId` names the validated result. Overall `disposition` is `complete`, `uncertain` or `stopped`; known mutation uncertainty takes precedence. The optional `stop` contains a fixed code-owned `reasonCode`, with `listingId` only for an associated active item. The vocabulary is `PREFLIGHT_REFUSED`, `BASE_VERIFICATION_REFUSED`, `RESULT_VERIFICATION_REFUSED`, `REQUEST_BUDGET_REFUSED`, `REPLAY_REFUSED`, `WORKFLOW_FILES_CHANGED`, `PERSISTENCE_FAILED`, `COMMAND_UNACKNOWLEDGED`, `COMMAND_FAILED`, `SESSION_REFUSED`, `CANCELLED` and `DEADLINE_EXCEEDED`. A later no-op is not reported verified if execution stopped before reaching it.
+
+Exit status is zero only when the command verifies all selected work, saves required state and writes the report. Otherwise, it is one. Reports are limited to 1 MiB, including the final newline. Check the exit status and parse the JSON report when present.
+
+A closed stdout pipe can cause exit status one after the API commits a change and the CLI saves its acknowledgement. File-save failures can also occur after a mutation commits or a complete file appears on disk. Keep the original plan and receipt and use `metadata resume` with writable output. Apply and resume can also emit only a stderr diagnostic if the workflow files fail validation before execution starts.
 
 ## Offline native import preview
 
@@ -195,7 +292,7 @@ Login defaults to a five-minute deadline, with a ten-minute maximum. Backchannel
 
 Refresh can omit an ID token. A supplied ID token must be a nonempty string and pass verification. Supplied nonce and authentication-time claims must preserve the original login values. A malformed response leaves the credential file unchanged and stops the selected operation.
 
-`--login-file` is available on `remote`, import apply/resume, personal export/apply/resume and all export commands. Offline import and personal previews need no credentials. SDKs and the stdio MCP host retain their explicit bearer inputs. Do not combine a login file with `--token-file`, `CATALOG_REMOTE_TOKEN_FILE` or `CATALOG_REMOTE_TOKEN`, including inherited values. Without a login file, a selected token file still takes precedence over a token supplied through the environment. No cached credentials are selected automatically.
+`--login-file` is available on `remote`, metadata preview/apply/resume, import apply/resume, personal export/apply/resume and all export commands. Offline import and personal previews need no credentials. SDKs and the stdio MCP host retain their explicit bearer inputs. Do not combine a login file with `--token-file`, `CATALOG_REMOTE_TOKEN_FILE` or `CATALOG_REMOTE_TOKEN`, including inherited values. Without a login file, a selected token file still takes precedence over a token supplied through the environment. No cached credentials are selected automatically.
 
 The flow follows [native-app OAuth](https://www.rfc-editor.org/rfc/rfc8252) and [OpenID Connect](https://openid.net/specs/openid-connect-core-1_0.html). See [sign-in setup](../operations/sign-in.md) for issuer registration and Catalog membership.
 

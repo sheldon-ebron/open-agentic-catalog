@@ -1064,6 +1064,8 @@ test-fuzz: ## Fuzz security-sensitive identifiers, parsers, and URLs for FUZZ_TI
 	$(GO) test ./cmd/catalogctl -run '^$$' -fuzz FuzzRemoteOrigin -fuzztime=$(FUZZ_TIME)
 	$(GO) test ./internal/platform/cliauth -run '^$$' -fuzz FuzzLoginCallback -fuzztime=$(FUZZ_TIME)
 	$(GO) test ./cmd/catalogctl -run '^$$' -fuzz FuzzRemoteJSON -fuzztime=$(FUZZ_TIME)
+	$(GO) test ./cmd/catalogctl -run '^$$' -fuzz FuzzMetadataPlanCodec -fuzztime=$(FUZZ_TIME)
+	$(GO) test ./cmd/catalogctl -run '^$$' -fuzz FuzzMetadataReceiptCodec -fuzztime=$(FUZZ_TIME)
 	$(GO) test ./internal/audit -run '^$$' -fuzz FuzzVerifyExport -fuzztime=$(FUZZ_TIME)
 	$(GO) test ./internal/catalog -run '^$$' -fuzz FuzzParseAIRIdentifier -fuzztime=$(FUZZ_TIME)
 	$(GO) test ./internal/catalog -run '^$$' -fuzz FuzzCatalogSearchCursor -fuzztime=$(FUZZ_TIME)

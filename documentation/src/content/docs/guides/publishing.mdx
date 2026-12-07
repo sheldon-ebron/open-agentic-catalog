@@ -738,13 +738,14 @@ Keep immutable revisions and review evidence. Use a new idempotency key for each
 
 | Correction | New version label? | Supported next step |
 | --- | --- | --- |
-| Only listing text, tags or queries | No | Create a listing revision with the unchanged `versionRevisionId` and current listing ETag. Submit that revision for independent review, then publish it. |
+| Listing tags or categories only | No | [Preview and apply a CLI correction](../reference/commands.md#preview-listing-metadata-corrections) for up to 16 selected Listings. Submit each new candidate for independent review before publishing it. |
+| Other Listing metadata | No | Create a Listing revision with the unchanged `versionRevisionId` and current Listing ETag. Submit that revision for independent review before publishing it. |
 | Unsealed native content | No | Read `GET /api/v1/resource-versions/{versionId}`. Post `{ "representations": [...] }` to `/api/v1/resource-versions/{versionId}/revisions` with its ETag. Save the returned revision and evidence, then create a listing revision bound to that VersionRevision before submission. The body has no `version` field. |
 | Sealed native content | Yes | Create a label through `/api/v1/resources/{resourceId}/versions`, such as `1.0.1`, with corrected content. Keep the Card's native version consistent. Create a listing revision bound to the new VersionRevision, then submit, review and publish again. |
 
 Approval seals the version label. If a Reviewer requests changes or rejects a submission, inspect the reason. If content needs changing, choose the correction above and submit the corrected Listing revision. The `changes_required` and `rejected` decisions are terminal.
 
-Use the complete listing body from the example for a listing correction. The Catalog permits only one pending submission per Listing. The reviewer uses the pending submission's current ETag. If only the evidence changed, submit the same eligible candidate again with a fresh key after the reviewer closes the old submission. After release publication, refresh discovery separately.
+When you call the API directly, use the complete Listing body from the example. The Catalog permits only one pending submission per Listing. The reviewer uses the pending submission's current ETag. If only the evidence changed, submit the same eligible candidate again with a fresh key after the reviewer closes the old submission. After release publication, refresh discovery separately.
 
 When replacing a listing's current release, the publish body can state the prior disposition explicitly:
 

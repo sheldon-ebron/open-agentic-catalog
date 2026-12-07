@@ -63,7 +63,7 @@ Accepted runs write ignored `output/artifacts/workflows/<run-id>/run.json`. Sele
 | Source security | The job summary |
 | PostgreSQL | The fixture summary and `coverage/postgres.out` |
 
-Raw console logs, credentials, fixture state, source copies and dependency trees are not exported. Selected Go coverage profiles permit 256 MiB; other reports permit 64 MiB. The combined limit remains 256 MiB. The native unit profile currently needs about 211 MiB. Symlinks, redirected ancestors, special files and extra matching packages cause failure. Each destination is new, so an older report cannot satisfy the current run.
+The runner exports only the selected reports. Each selected Go coverage profile may use up to 320 MiB. Each other report may use up to 64 MiB. The combined limit is 384 MiB. The runner rejects symlinks, redirected ancestors, special files and extra matching packages. Each run uses a new destination.
 
 `execution` records setup or the act process outcome. `setup_failed` means that the job did not start. `reportStatus` identifies complete, partial or failed collection. `cleanup` records the wrapper's observed resources and workspace separately; native fixture cleanup remains part of the execution result.
 

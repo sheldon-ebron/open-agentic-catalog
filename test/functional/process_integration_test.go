@@ -15,6 +15,7 @@ import (
 	"os/exec"
 	"path/filepath"
 	"reflect"
+	"slices"
 	"strconv"
 	"strings"
 	"syscall"
@@ -248,6 +249,11 @@ func TestPostgresProcesses(t *testing.T) {
 	}
 	stop = qualifyProcessTenantSettings(ctx, t, fixture, owner, cfg, peerConfig, stop, roleDSN("api"), roleDSN("worker"), settingsPeer)
 	published := qualifyProcessImport(ctx, t, fixture, owner, dsn, cfg.HTTP.Address, peerConfig.HTTP.Address, tenant, namespace.ID)
+	t.Run("metadata correction preserves PostgreSQL history", func(t *testing.T) {
+		metadataFixture := fixture
+		metadataFixture.t = t
+		qualifyProcessMetadata(ctx, t, metadataFixture, owner, cfg.HTTP.Address, peerConfig.HTTP.Address, published)
+	})
 	auditExportPath := retainProcessAuditRange(ctx, t, fixture, owner, cfg.HTTP.Address, tenant, namespace.ID)
 	// Qualify ratings composition through compiled processes and exact runtime
 	// logins. Repository tests own the complete vote and publication fault matrix.
@@ -702,6 +708,147 @@ func (f processFixture) request(ctx context.Context, address, method, path, toke
 		f.t.Fatalf("owned HTTP response: status=%d expected=%d, bytes read=%d limit=%d, err=%v", response.StatusCode, status, len(raw), limit, err)
 	}
 	return raw
+}
+
+// qualifyProcessMetadata edits the imported candidate through the compiled CLI
+// and checks the same PostgreSQL state from a second API process.
+func qualifyProcessMetadata(ctx context.Context, t *testing.T, f processFixture, owner *pgx.Conn, address, peer string, release catalog.ListingRelease) {
+	t.Helper()
+	const tag = "metadata-process-check"
+	listingPath := "/api/v1/catalog-listings/" + release.ListingID
+	readListing := func(endpoint string) catalog.CatalogListing {
+		t.Helper()
+		var listing catalog.CatalogListing
+		decodeProcessJSON(t, f.request(ctx, endpoint, "GET", listingPath, "local-contributor", "", 200), &listing)
+		return listing
+	}
+	readFields := func(revisionID string) map[string]json.RawMessage {
+		t.Helper()
+		var fields map[string]json.RawMessage
+		decodeProcessJSON(t, f.request(ctx, peer, "GET", "/api/v1/listing-revisions/"+revisionID, "local-contributor", "", 200), &fields)
+		return fields
+	}
+	type workflowCounts struct {
+		revisions, audits, events, commands int
+		submissions, releases, snapshots    int
+	}
+	counts := func() workflowCounts {
+		t.Helper()
+		var result workflowCounts
+		err := owner.QueryRow(ctx, `SELECT
+			(SELECT count(*) FROM listing_revisions WHERE tenant_id=$1 AND listing_id=$2),
+			(SELECT count(*) FROM audit_events WHERE tenant_id=$1 AND target_id=$2::text AND action='catalog_listing.revised'),
+			(SELECT count(*) FROM outbox_events WHERE tenant_id=$1 AND subject=$2::text AND event_type='com.open.agentic.catalog.catalog.listing.revised.v1'),
+			(SELECT count(*) FROM idempotency_keys WHERE tenant_id=$1),
+			(SELECT count(*) FROM review_submissions WHERE tenant_id=$1 AND listing_id=$2),
+			(SELECT count(*) FROM listing_releases WHERE tenant_id=$1 AND listing_id=$2),
+			(SELECT count(*) FROM publication_snapshots WHERE tenant_id=$1)`,
+			release.TenantID, release.ListingID).Scan(&result.revisions, &result.audits, &result.events, &result.commands, &result.submissions, &result.releases, &result.snapshots)
+		if err != nil {
+			t.Fatal("read retained metadata workflow effects", err)
+		}
+		return result
+	}
+	base := readListing(address)
+	baseFields := readFields(base.CandidateRevisionID)
+	var baseDigest string
+	decodeProcessJSON(t, baseFields["digest"], &baseDigest)
+	before := counts()
+	directory, err := filepath.EvalSymlinks(t.TempDir())
+	if err != nil {
+		t.Fatal(err)
+	}
+	planPath := filepath.Join(directory, "private", "plan.json")
+	statePath := filepath.Join(directory, "private", "receipt.json")
+	run := func(exitCode int, action string, flags ...string) []byte {
+		t.Helper()
+		args := append([]string{"metadata", action, "--base-url", "http://" + address}, flags...)
+		command := f.command(ctx, "catalogctl", "", args...)
+		command.Env = append(command.Env, "CATALOG_REMOTE_TOKEN=local-contributor")
+		var stderr bytes.Buffer
+		command.Stderr = &stderr
+		raw, err := command.Output()
+		if ctx.Err() != nil || command.ProcessState == nil || command.ProcessState.ExitCode() != exitCode ||
+			exitCode == 0 && stderr.Len() != 0 || exitCode != 0 && strings.Count(stderr.String(), "\n") != 1 {
+			t.Fatalf("metadata %s: %v\nstdout: %s\nstderr: %s", action, err, raw, stderr.String())
+		}
+		f.counters(command)
+		return raw
+	}
+	var preview struct {
+		Selected, Changed int
+		Items             []struct {
+			ListingID string
+			Base      struct{ CandidateRevisionID, CandidateDigest string }
+		}
+	}
+	decodeProcessJSON(t, run(0, "preview", "--listing-id", release.ListingID, "--add-tag", tag, "--plan-file", planPath), &preview)
+	if preview.Selected != 1 || preview.Changed != 1 || len(preview.Items) != 1 || preview.Items[0].ListingID != base.ID ||
+		preview.Items[0].Base.CandidateRevisionID != base.CandidateRevisionID || preview.Items[0].Base.CandidateDigest != baseDigest ||
+		counts() != before || readListing(peer) != base {
+		t.Fatal("preview failed to freeze the exact base without mutation")
+	}
+	var applied, resumed struct {
+		Disposition string
+		Items       []struct{ ListingID, Disposition, ListingRevisionID string }
+	}
+	decodeProcessJSON(t, run(0, "apply", "--plan-file", planPath, "--state-file", statePath), &applied)
+	changed := readListing(peer)
+	if applied.Disposition != "complete" || len(applied.Items) != 1 || applied.Items[0].Disposition != "complete" ||
+		applied.Items[0].ListingID != base.ID || applied.Items[0].ListingRevisionID != changed.CandidateRevisionID ||
+		changed.CandidateRevisionID == base.CandidateRevisionID || changed.Revision != base.Revision+1 || changed.CurrentReleaseID != release.ID {
+		t.Fatal("correction failed to create exactly one unpublished candidate")
+	}
+	correctedFields := readFields(changed.CandidateRevisionID)
+	var tags []string
+	decodeProcessJSON(t, correctedFields["tags"], &tags)
+	if !slices.Equal(tags, []string{tag}) || len(baseFields["extensions"]) == 0 {
+		t.Fatal("correction failed to add only the selected tag to the numeric-extension fixture")
+	}
+	for _, field := range []string{"id", "revisionNumber", "tags", "digest", "createdAt", "createdBy"} {
+		delete(baseFields, field)
+		delete(correctedFields, field)
+	}
+	if !reflect.DeepEqual(baseFields, correctedFields) {
+		t.Fatal("correction changed unselected fields or the content binding")
+	}
+	expected := before
+	expected.revisions++
+	expected.audits++
+	expected.events++
+	expected.commands++
+	if actual := counts(); actual != expected {
+		t.Fatalf("retained correction effects: got %+v, want %+v", actual, expected)
+	}
+	decodeProcessJSON(t, run(0, "resume", "--state-file", statePath), &resumed)
+	if !reflect.DeepEqual(resumed, applied) || counts() != expected || readListing(peer) != changed {
+		t.Fatal("completed resume did not verify the retained result without mutation")
+	}
+
+	removePlan := filepath.Join(directory, "private", "remove-plan.json")
+	removeState := filepath.Join(directory, "private", "remove-receipt.json")
+	decodeProcessJSON(t, run(0, "preview", "--listing-id", release.ListingID, "--remove-tag", tag, "--plan-file", removePlan), &preview)
+	if preview.Changed != 1 || len(preview.Items) != 1 || preview.Items[0].Base.CandidateRevisionID != changed.CandidateRevisionID ||
+		counts() != expected || readListing(peer) != changed {
+		t.Fatal("remove preview did not freeze the corrected candidate without mutation")
+	}
+	assertHistoricalConflict := func(raw []byte, expected workflowCounts) {
+		t.Helper()
+		var report struct {
+			Disposition string
+			Items       []struct{ ListingID, Disposition, CommandState string }
+			Stop        struct{ ReasonCode, ListingID string }
+		}
+		decodeProcessJSON(t, raw, &report)
+		if report.Disposition != "stopped" || report.Stop.ReasonCode != "COMMAND_FAILED" || report.Stop.ListingID != base.ID ||
+			len(report.Items) != 1 || report.Items[0].ListingID != base.ID || report.Items[0].Disposition != "failed" ||
+			report.Items[0].CommandState != "failed" || counts() != expected || readListing(peer) != changed {
+			t.Fatalf("historical duplicate did not stop definitively without changing the Listing: %s", raw)
+		}
+	}
+	expected.commands++ // The server retains the conflict outcome for the newly submitted key.
+	assertHistoricalConflict(run(1, "apply", "--plan-file", removePlan, "--state-file", removeState), expected)
+	assertHistoricalConflict(run(1, "resume", "--state-file", removeState), expected)
 }
 
 // processExchange preserves response headers, an explicit discovery Host and optional credentials.

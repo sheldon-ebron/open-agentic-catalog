@@ -2,6 +2,81 @@
   "formatVersion": 1,
   "scenarios": [
     {
+      "id": "listing-metadata-execution",
+      "disposition": "lower-level-only",
+      "status": "covered",
+      "surfaces": [
+        "catalogctl:metadata apply",
+        "catalogctl:metadata resume"
+      ],
+      "evidence": [
+        {
+          "path": "cmd/catalogctl/metadata_execution_functional_test.go",
+          "symbol": "TestMetadataCLIApplyResumeRealAPI"
+        },
+        {
+          "path": "test/functional/process_integration_test.go",
+          "symbol": "TestPostgresProcesses"
+        },
+        {
+          "path": "cmd/catalogctl/metadata_apply_test.go",
+          "symbol": "TestMetadataExecutionStopBarrier"
+        },
+        {
+          "path": "cmd/catalogctl/metadata_apply_test.go",
+          "symbol": "TestMetadataStructuredRefusalDoesNotTrustStatus"
+        },
+        {
+          "path": "cmd/catalogctl/metadata_state_test.go",
+          "symbol": "TestMetadataStateLifecycle"
+        },
+        {
+          "path": "cmd/catalogctl/metadata_report_test.go",
+          "symbol": "TestMetadataReportHistoryAndCancellation"
+        }
+      ],
+      "reason": "The compiled CLI and API exercise recovery with a memory store and verify correction and completed resume with PostgreSQL. Isolated tests cover transport and private-filesystem refusals.",
+      "success": "Two commands and keys for A/B/C, unchanged content and writable metadata, durable intent/acknowledgements, original-key replay after a committed response loss, exact retained-result verification after a later candidate and bounded partial reports.",
+      "rejection": "Origin/identity, current exact-Namespace permission/OAuth ceiling, stale bases, byte budgets, unsafe aliases/locks, changed local evidence and untrusted results stop later work without rebasing or replacement keys.",
+      "recovery": "Use only the original receipt and unchanged receipt-relative plan, original path/body/key/ETag/time and conservative replay window; pending, expired, failed or uncertain outcomes never trigger automatic polling or retry.",
+      "gaps": []
+    },
+    {
+      "id": "listing-metadata-preview",
+      "disposition": "lower-level-only",
+      "status": "covered",
+      "surfaces": [
+        "catalogctl:metadata preview"
+      ],
+      "evidence": [
+        {
+          "path": "cmd/catalogctl/metadata_functional_test.go",
+          "symbol": "TestMetadataCLIRealAPI"
+        },
+        {
+          "path": "test/functional/process_integration_test.go",
+          "symbol": "TestPostgresProcesses"
+        },
+        {
+          "path": "cmd/catalogctl/metadata_preview_test.go",
+          "symbol": "TestMetadataPreviewExactReadOnlyCandidates"
+        },
+        {
+          "path": "cmd/catalogctl/metadata_preview_test.go",
+          "symbol": "TestMetadataPreviewRefusals"
+        },
+        {
+          "path": "cmd/catalogctl/metadata_files_test.go",
+          "symbol": "TestMetadataPlanDestinationAppearsAndParentChanges"
+        }
+      ],
+      "reason": "The compiled CLI reads exact candidates from disposable memory and PostgreSQL Catalogs. Injected transports and local files isolate refusal cases.",
+      "success": "Preview exact unpublished candidates with Namespace-only read/content authority, freeze origin/full-principal and ETag/digest bindings, preserve writable metadata and content, and report two changed items plus one non-executable no-op.",
+      "rejection": "Refuse changed bases, missing read/content or OAuth authority, altered principals, invalid candidate digests, reserved artwork including no-ops, unsafe paths and existing/racing output entries without API commands or image requests.",
+      "recovery": "No metadata mutations or command keys occur. A refused preview creates no plan; output or persistence failure can leave a complete published private file to inspect. Fresh previews never overwrite that file. The separate listing-metadata-execution scenario owns apply/resume and receipt evidence.",
+      "gaps": []
+    },
+    {
       "id": "catalog-control-mcp",
       "disposition": "lower-level-only",
       "status": "covered",

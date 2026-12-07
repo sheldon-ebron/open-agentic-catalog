@@ -9,8 +9,8 @@ import stat
 
 
 FILE_LIMIT = 64 << 20
-COVERAGE_LIMIT = 256 << 20
-TOTAL_LIMIT = 256 << 20
+COVERAGE_LIMIT = 320 << 20
+TOTAL_LIMIT = COVERAGE_LIMIT + FILE_LIMIT
 QUALITY = {"lint": "source-local", "unit": "isolated-unit", "ui": "ui", "docs": "documentation"}
 
 
