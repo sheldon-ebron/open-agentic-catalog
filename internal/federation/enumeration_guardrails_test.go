@@ -3,10 +3,12 @@ package federation
 import (
 	"context"
 	"crypto/sha256"
+	"encoding/json"
+	"errors"
 	"fmt"
-	"github.com/open-agentic-catalog/open-agentic-catalog/test/identityfixture"
 	"net/http"
 	"reflect"
+	"strings"
 	"testing"
 	"time"
 
@@ -15,6 +17,7 @@ import (
 	"github.com/open-agentic-catalog/open-agentic-catalog/internal/platform/clock"
 	"github.com/open-agentic-catalog/open-agentic-catalog/internal/platform/fetcher"
 	"github.com/open-agentic-catalog/open-agentic-catalog/internal/platform/id"
+	"github.com/open-agentic-catalog/open-agentic-catalog/test/identityfixture"
 )
 
 func TestEnumerationBindsEntriesToTheirUniqueNestedRetrieval(t *testing.T) {
@@ -136,6 +139,68 @@ func TestRegistrySearchEndpointDiscoveryProbeAndFailures(t *testing.T) {
 			}
 			if _, inspectErr := failedManager.Inspect(ctx, result.FinalURL); catalog.ErrorCodeOf(inspectErr) != catalog.CodeInvalidArgument {
 				t.Fatalf("failed discovery returned %v", inspectErr)
+			}
+		})
+	}
+}
+
+func TestExplicitRegistrySearchProbePreservesFailure(t *testing.T) {
+	t.Parallel()
+	const endpoint = "https://registry.example.com/ard/v1/search"
+	const privateDetail = "private-upstream-detail"
+	transportErr := errors.New(privateDetail)
+	wantProbe := map[string]any{
+		"query":      map[string]any{"text": "catalog capability probe"},
+		"federation": "none",
+		"pageSize":   float64(1),
+	}
+	for _, tc := range []struct {
+		name, body, outcome string
+		status              int
+		cause               error
+		code                catalog.ErrorCode
+	}{
+		{name: "transport", cause: transportErr, outcome: outboundOutcomeTransportError, code: catalog.CodeDependencyUnavailable},
+		{name: "HTTP", status: http.StatusServiceUnavailable, body: privateDetail, outcome: outboundOutcomeHTTPError, code: catalog.CodeInvalidArgument},
+		{name: "incompatible response", status: http.StatusOK, body: `{"results":"private-upstream-detail"}`, outcome: outboundOutcomeParseError, code: catalog.CodeInvalidArgument},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			outbound := &automaticFetcher{fetch: func(request fetcher.Request, call int) (fetcher.Result, error) {
+				if request.URL != endpoint || request.TenantID != "tenant" || request.CredentialBinding != "" {
+					t.Fatal("inspection escaped the selected endpoint, tenant, or credential scope")
+				}
+				switch call {
+				case 1:
+					if request.Method != "" && request.Method != http.MethodGet {
+						t.Fatalf("initial discovery method is %q", request.Method)
+					}
+					return fetcher.Result{Status: http.StatusMethodNotAllowed, MediaType: "text/plain"}, nil
+				case 2:
+					var probe map[string]any
+					if request.Method != http.MethodPost || request.ContentType != jsonMediaType || json.Unmarshal(request.Body, &probe) != nil ||
+						!reflect.DeepEqual(probe, wantProbe) {
+						t.Fatal("Registry Search capability probe did not match the fixed bounded request")
+					}
+					return fetcher.Result{Status: tc.status, MediaType: jsonMediaType, Body: []byte(tc.body)}, tc.cause
+				default:
+					t.Fatal("inspection tried another request after the probe failed")
+					return fetcher.Result{}, nil
+				}
+			}}
+			manager, err := NewManager(NewMemoryStore(), outbound, clock.NewFake(time.Date(2026, 8, 30, 12, 0, 0, 0, time.UTC)), id.Generator{})
+			if err != nil {
+				t.Fatal(err)
+			}
+			ctx := identityfixture.WithActor(t.Context(), identity.Actor{TenantID: "tenant", Subject: "source-admin", Roles: []identity.Role{identity.RoleSourceAdmin}})
+			got, err := manager.Inspect(ctx, endpoint)
+			if !reflect.DeepEqual(got, Inspection{}) || len(outbound.requests) != 2 || catalog.ErrorCodeOf(err) != tc.code || classifyOutboundOutcome(err) != tc.outcome {
+				t.Fatalf("selected probe failure got=%+v err=%v requests=%d", got, err, len(outbound.requests))
+			}
+			evidence := outboundEvidenceFromError(err)
+			var classified *catalog.DomainError
+			if evidence.HTTPStatus != tc.status || tc.cause != nil && !errors.Is(err, tc.cause) ||
+				!errors.As(err, &classified) || strings.Contains(classified.Message, privateDetail) {
+				t.Fatalf("selected probe failure lost status/cause or disclosed upstream details: %+v, %v", evidence, err)
 			}
 		})
 	}

@@ -58,8 +58,12 @@ func authorizationGroupRow(actor identity.Actor, state identity.GroupState, revi
 }
 
 func authorizationAssignmentRow(a identity.AccessAssignment) pgx.Row {
-	return scriptedValueRow([]any{a.ID, a.TenantID, a.RealmID, a.RoleDefinitionID, a.MembershipID, a.GroupID, a.NamespaceID, a.State,
-		a.Revision, a.GrantedBy, a.GrantReason, a.GrantedAt, a.RevokedBy, a.RevokeReason, a.RevokedAt})
+	return scriptedValueRow(authorizationAssignmentValues(a))
+}
+
+func authorizationAssignmentValues(a identity.AccessAssignment) []any {
+	return []any{a.ID, a.TenantID, a.RealmID, a.RoleDefinitionID, a.MembershipID, a.GroupID, a.NamespaceID, a.State,
+		a.Revision, a.GrantedBy, a.GrantReason, a.GrantedAt, a.RevokedBy, a.RevokeReason, a.RevokedAt}
 }
 
 func requireAuthorizationMutationRefusal(t *testing.T, tx *identityScriptedTx, err error, code identity.ErrorCode) {

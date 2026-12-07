@@ -10,6 +10,7 @@ import (
 	"testing"
 
 	"github.com/open-agentic-catalog/open-agentic-catalog/internal/catalog"
+	"github.com/open-agentic-catalog/open-agentic-catalog/internal/platform/demodata"
 	"github.com/open-agentic-catalog/open-agentic-catalog/internal/publication"
 )
 
@@ -120,6 +121,153 @@ func verifyDemoResponses(t *testing.T, r demoReceipt, steps []smokeClientStep, f
 		}
 	}
 	return verifyDemo(t.Context(), demoUnitClient(t, steps, failTransport, fields), r)
+}
+
+func configuredDemoReadbackFixture(t *testing.T, state publication.SnapshotState) (demoReceipt, demodata.Plan, []smokeClientStep) {
+	t.Helper()
+	item, searchResult := configuredSearchSample(1, catalog.KindAgent)
+	ns := demodata.Namespace{Key: "owned-samples", DisplayName: "Owned samples"}
+	primary := demodata.Publisher{Key: "primary", DisplayName: "Original publisher", Domains: []string{"catalog.invalid"}}
+	owner := demodata.Publisher{Key: "sample-owner", DisplayName: "Sample publisher", Domains: []string{"example.com", "samples.example.com"}}
+	listing := demodata.Listing{Visibility: catalog.VisibilityPublic, Tags: []string{"demo"}, RepresentativeQueries: []string{"Find the demo sample"}}
+	const content = "Synthetic configured demo sample"
+	const mediaType = "text/plain"
+	representation := catalog.RepresentationInput{Role: catalog.RepresentationPrimary, MediaType: mediaType, Content: content}
+	sampleDigest := demoHash(representation)
+	plan := demodata.Plan{Dataset: "configured-samples", Namespaces: []demodata.Namespace{ns}, Publishers: []demodata.Publisher{primary, owner},
+		Resources: []demodata.PreparedResource{{Resource: demodata.Resource{Key: item.Key, Kind: item.Kind, Name: "Sample agent", Description: "Configured demo readback sample",
+			Namespace: ns.Key, Publisher: owner.Key, Identifier: item.Identifier, Version: "1.0.0", State: item.State, Listing: listing},
+			Representation: representation, Digest: sampleDigest}}}
+	r := demoReceipt{Dataset: plan.Dataset, BaseURL: "https://catalog.invalid", TenantID: demoTenant,
+		NamespaceID: demoTestUUID(4500), PublisherID: demoTestUUID(4501), SnapshotID: demoTestUUID(4502), Items: []demoItem{item},
+		Bindings: &demoBindings{Format: 1, Inputs: map[string]string{item.Key: sampleDigest},
+			Namespaces: map[string]string{ns.Key: demoTestUUID(4500)}, Publishers: map[string]string{primary.Key: demoTestUUID(4501), owner.Key: demoTestUUID(4503)},
+			Parents: map[string]string{"namespace:owned-samples": demoHash(ns), "publisher:primary": demoHash(primary), "publisher:sample-owner": demoHash(owner)}}}
+	if added, err := checkDemoBindings(plan, r); err != nil || added != 0 {
+		t.Fatalf("readback fixture does not match the retained plan: additional=%d err=%v", added, err)
+	}
+	var steps []smokeClientStep
+	add := func(name, path, token string, response any) {
+		steps = append(steps, smokeClientStep{name: name, method: "GET", path: path, token: token, status: 200, body: demoUnitJSON(t, response)})
+	}
+	add("namespace", "/api/v1/namespaces/"+r.NamespaceID, "local-admin", map[string]any{"id": r.NamespaceID, "tenantId": demoTenant, "slug": ns.Key, "displayName": ns.DisplayName, "revision": 1})
+	for _, pub := range []demodata.Publisher{primary, owner} {
+		id := r.Bindings.Publishers[pub.Key]
+		add("publisher "+pub.Key, "/api/v1/publishers/"+id, "local-admin", map[string]any{"id": id, "tenantId": demoTenant,
+			"displayName": pub.DisplayName, "domains": pub.Domains, "approvedPublicationDomains": pub.Domains, "revision": 1 + len(pub.Domains)})
+	}
+	fixture := demoFixture{smokeFixture: smokeFixture{Kind: catalog.KindAgent, Name: "Sample agent", Description: "Configured demo readback sample",
+		Segment: item.Key, Representation: map[string]any{"content": content, "mediaType": mediaType}}, state: "published", listing: listing}
+	scope := r
+	scope.PublisherID = demoTestUUID(4503)
+	steps = append(steps, demoItemReadResponses(t, fixture, scope, item)...)
+	for _, collection := range []struct{ name, path, id string }{
+		{"version history", "/api/v1/resources/" + item.ResourceID + "/versions?limit=6", item.VersionID},
+		{"listing history", "/api/v1/resources/" + item.ResourceID + "/listings?limit=6", item.ListingID},
+		{"version revision history", "/api/v1/resource-versions/" + item.VersionID + "/revisions?limit=6", item.VersionRevisionID},
+		{"listing revision history", "/api/v1/catalog-listings/" + item.ListingID + "/revisions?limit=6", item.ListingRevisionID},
+		{"submission history", "/api/v1/review-submissions?listingId=" + item.ListingID + "&limit=6", item.SubmissionID},
+		{"release history", "/api/v1/catalog-listings/" + item.ListingID + "/releases?limit=6", item.ReleaseID},
+	} {
+		add(collection.name, collection.path, "local-admin", map[string]any{"items": []map[string]string{{"id": collection.id}}})
+	}
+	manifest := publication.ARDManifest{Entries: []publication.Entry{{Identifier: item.Identifier, Version: "1.0.0"}}}
+	ai := publication.AICatalog{Entries: []publication.AICatalogEntry{{Identifier: item.Identifier, Version: "1.0.0"}}}
+	add("snapshot", "/api/v1/publication/snapshots/"+r.SnapshotID+"?host=catalog.invalid", "local-admin", publication.Snapshot{
+		ID: r.SnapshotID, TenantID: demoTenant, Host: "catalog.invalid", State: state, Audience: publication.AudienceAnonymous, ARD: manifest, AICatalog: ai})
+	if state == publication.SnapshotActive {
+		add("public ARD", "/.well-known/ard.json", "", manifest)
+		add("public AI Catalog", "/.well-known/ai-catalog.json", "", ai)
+	}
+	searchResult.Publisher, searchResult.DisplayName = scope.PublisherID, fixture.Name
+	search := catalog.CatalogSearchResponse{Items: []catalog.CatalogSearchResult{searchResult}}
+	steps = append(steps, smokeClientStep{name: "search", method: "POST", path: "/api/v1/catalog/search", token: "local-reader", status: 200, body: demoUnitJSON(t, search)})
+	return r, plan, steps
+}
+
+func TestVerifyConfiguredDemoReadback(t *testing.T) {
+	t.Parallel()
+	for _, tc := range []struct {
+		name, step, field string
+		retired           bool
+		value             any
+		want              string
+	}{
+		{name: "active snapshot"},
+		{name: "retired snapshot", retired: true},
+		{name: "invalid receipt", want: "invalid configured sample receipt"},
+		{name: "namespace revision", step: "namespace", field: "revision", value: 2, want: "fixture field revision differs"},
+		{name: "publisher approval differs", step: "publisher sample-owner", field: "approvedPublicationDomains", value: []string{"example.com"}, want: "fixture field approvedPublicationDomains differs"},
+		{name: "sample missing from plan", want: "retained sample is missing"},
+		{name: "resource namespace differs", step: "resource", field: "namespaceId", value: demoTestUUID(4599), want: "sample sample-1: seed-demo: fixture field namespaceId differs"},
+		{name: "listing publisher differs", step: "listing revision", field: "publisherId", value: demoTestUUID(4501), want: "fixture field publisherId differs"},
+		{name: "history substituted", step: "version history", field: "items", value: []map[string]string{{"id": demoTestUUID(4599)}}, want: "owned history differs"},
+		{name: "snapshot unavailable", step: "snapshot", want: "HTTP 503, expected 200"},
+		{name: "snapshot identity differs", step: "snapshot", field: "id", value: demoTestUUID(4599), want: "owned snapshot state differs"},
+		{name: "snapshot host differs", step: "snapshot", field: "host", value: "other.catalog.invalid", want: "owned snapshot state differs"},
+		{name: "snapshot tenant differs", step: "snapshot", field: "tenantId", value: demoTestUUID(4599), want: "owned snapshot state differs"},
+		{name: "snapshot is not anonymous", step: "snapshot", field: "audience", value: "authenticated", want: "owned snapshot state differs"},
+		{name: "snapshot state differs", step: "snapshot", field: "state", value: publication.SnapshotRetired, want: "owned snapshot state differs"},
+		{name: "snapshot omits retained publication", step: "snapshot", field: "aiCatalog", value: publication.AICatalog{}, want: "snapshot delivery differs"},
+		{name: "public ARD unavailable", step: "public ARD", want: "HTTP 503, expected 200"},
+		{name: "public AI Catalog unavailable", step: "public AI Catalog", want: "HTTP 503, expected 200"},
+		{name: "public ARD differs", step: "public ARD", field: "entries", value: []publication.Entry{}, want: "public documents differ from active snapshot"},
+		{name: "public AI Catalog differs", step: "public AI Catalog", field: "entries", value: []publication.AICatalogEntry{}, want: "public documents differ from active snapshot"},
+		{name: "retired snapshot still requires Search evidence", retired: true, step: "search", field: "items", value: []catalog.CatalogSearchResult{}, want: "local discovery is missing sample"},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			state := publication.SnapshotActive
+			if tc.retired {
+				state = publication.SnapshotRetired
+			}
+			r, plan, steps := configuredDemoReadbackFixture(t, state)
+			switch {
+			case tc.name == "invalid receipt":
+				r.Bindings.Format = 2
+				steps = nil
+			case tc.name == "sample missing from plan":
+				plan.Resources[0].Resource.Key = "unrelated-sample"
+				steps = steps[:len(plan.Namespaces)+len(plan.Publishers)]
+			case tc.step != "":
+				i := slices.IndexFunc(steps, func(step smokeClientStep) bool { return step.name == tc.step })
+				if i < 0 {
+					t.Fatalf("no response for %q", tc.step)
+				}
+				if tc.field == "" {
+					steps[i].status = 503
+				} else {
+					var body map[string]any
+					if err := json.Unmarshal([]byte(steps[i].body), &body); err != nil {
+						t.Fatal(err)
+					}
+					if _, ok := body[tc.field]; !ok {
+						t.Fatalf("response %q does not contain %q", tc.step, tc.field)
+					}
+					body[tc.field] = tc.value
+					steps[i].body = demoUnitJSON(t, body)
+				}
+				// Both public documents must be available before comparing them.
+				if tc.step == "public ARD" && tc.field != "" {
+					i++
+				}
+				steps = steps[:i+1]
+			}
+			fields := make([]map[string]any, len(steps))
+			for i, step := range steps {
+				if step.name == "search" {
+					fields[i] = map[string]any{"limit": 20}
+				}
+			}
+			err := verifyConfiguredDemo(t.Context(), demoUnitClient(t, steps, false, fields), r, plan, state)
+			if tc.want == "" {
+				if err != nil {
+					t.Fatal(err)
+				}
+			} else if err == nil || !strings.Contains(err.Error(), tc.want) {
+				t.Fatalf("configured demo readback error=%v, want %q", err, tc.want)
+			}
+		})
+	}
 }
 
 // TestDemoInventoryRequiresExactSets rejects missing or substituted records as
