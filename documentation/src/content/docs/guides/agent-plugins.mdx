@@ -199,6 +199,8 @@ Catalog rejects traversal, duplicate/case-colliding paths, links, special files,
 
 Each validation document is limited to 500,000 UTF-8 bytes, with a combined 16 MiB revision budget and at most 128 portable components. A revision's retrieved archive bytes also share a 16 MiB limit. Deployment response/time limits may be smaller. `/api/v1/capabilities` reports the Plugin profile, inspection operation and document/component limits; archive limits are shared with Skill package inspection.
 
+The [shared fetch ceiling](../reference/configuration.mdx#shared-fetch-limits) can refuse a download before inspection starts. If an operator confirms this cause for a `503 DEPENDENCY_UNAVAILABLE`, choose a smaller archive or configure a compatible fetch budget. A refused revision append leaves the previous candidate and its evidence in place.
+
 The complete retained inspection also has a 20 MiB encoded-JSON budget, including documents, inventory, component findings, JSON escaping and storage separator spaces. Escaping can make the encoded inspection larger than its original files. Catalog checks a conservative upper bound before persistence and rejects oversized inspections with HTTP 422, without creating a version. Reduce the validation documents or split the package; increasing the download limit does not bypass this storage bound.
 
 Manifest metadata and component names cannot contain decoded NUL characters, including JSON `\u0000` escapes. These are rejected before persistence; literal backslash text is not treated as a decoded character.

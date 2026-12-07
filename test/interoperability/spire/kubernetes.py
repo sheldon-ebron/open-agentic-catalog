@@ -93,7 +93,12 @@ class Kubernetes:
         until(lambda: self.exec("workloads", "reporter", "/opt/reader", "--issuer-key", key(token)) == b"")
         pods = json.loads(self.kubectl("get", "pods", "server", "frontend", "workloads", "-o", "json"))
         for pod in pods["items"]:
-            for container in pod["spec"]["containers"]:
+            spec = pod["spec"]
+            check(spec["securityContext"]["seccompProfile"]["type"] == "RuntimeDefault",
+                  "Missing runtime-default seccomp for " + pod["metadata"]["name"])
+            for container in spec["containers"]:
+                check(container["securityContext"]["readOnlyRootFilesystem"],
+                      "Missing read-only root filesystem for " + container["name"])
                 resources = container["resources"]
                 check({"cpu", "memory", "ephemeral-storage"} <= resources.get("requests", {}).keys()
                       and {"memory", "ephemeral-storage"} <= resources.get("limits", {}).keys(),

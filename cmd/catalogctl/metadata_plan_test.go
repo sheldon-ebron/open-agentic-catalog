@@ -193,6 +193,37 @@ func TestMetadataPlanCodec(t *testing.T) {
 	}
 }
 
+func TestMetadataPlanChecksNormalizedListingText(t *testing.T) {
+	plan := metadataTestPlan(t)
+	request := plan.Items[0].ProposedRequest
+	request.DisplayName = " " + strings.Repeat("界", 160) + " "
+	request.Description = " " + strings.Repeat("é", 4000) + " "
+	request.RepresentativeQueries = []string{strings.Repeat("界", 119) + "\t  " + strings.Repeat("é", 120)}
+	raw, err := encodeMetadataPlan(plan)
+	if err != nil {
+		t.Fatal("encode plan with padded boundary values", err)
+	}
+	if _, err := decodeMetadataPlan(raw); err != nil {
+		t.Fatal("decode plan with padded boundary values", err)
+	}
+	for _, test := range []struct{ name, from, to string }{
+		{"display name above its bound", request.DisplayName, strings.Repeat("界", 161)},
+		{"description above its bound", request.Description, strings.Repeat("é", 4001)},
+		{"query below its bound after folding", request.RepresentativeQueries[0], " x "},
+	} {
+		t.Run(test.name, func(t *testing.T) {
+			from, to := []byte(fmt.Sprintf("%q", test.from)), []byte(fmt.Sprintf("%q", test.to))
+			modified := bytes.Replace(raw, from, to, 1)
+			if bytes.Equal(modified, raw) {
+				t.Fatal("fixture did not replace the target field")
+			}
+			if _, err := decodeMetadataPlan(metadataTestRechecksum(t, modified)); err == nil {
+				t.Fatal("accepted an invalid field in a plan with a valid checksum")
+			}
+		})
+	}
+}
+
 // TestMetadataPlanFixedEncoding binds format 1 to independent literal bytes and a fixed payload digest.
 func TestMetadataPlanFixedEncoding(t *testing.T) {
 	plan := metadataTestPlan(t)

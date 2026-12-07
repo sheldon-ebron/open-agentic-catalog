@@ -9,7 +9,7 @@ import {
   waitFor,
   within,
 } from "@testing-library/react";
-import { APIError } from "../api/client";
+import { APIError, type Runtime } from "../api/client";
 import { AuthoringWorkspace } from "./AuthoringWorkspace";
 import { confirmDiscard } from "./workspace";
 import { deferred } from "../../tests/unit/fixtures";
@@ -70,6 +70,207 @@ function commandKey(call: unknown[] | undefined) {
   };
   return input.params.header["Idempotency-Key"];
 }
+
+function prepareStagedSkill() {
+  const save = screen.getByRole("button", {
+    name: "Save content draft",
+  }) as HTMLButtonElement;
+  expect(save).toHaveProperty("disabled", false);
+  // jsdom's file-input validity does not use the substituted file reader.
+  fireEvent.submit(required(save.form ?? undefined));
+}
+
+const skillOCI = `registry.example.com/skill@sha256:${"a".repeat(64)}`;
+
+async function stageSkill(
+  bytes: Uint8Array<ArrayBuffer>,
+  label = version.version,
+) {
+  change("Kind", "skill");
+  click("Next: Content");
+  change("Version label", label);
+  change("Content source", "package");
+  fireEvent.click(screen.getByLabelText("Include OCI handoff"));
+  change("OCI digest reference", skillOCI);
+  await act(async () => {
+    fireEvent.change(screen.getByLabelText("Skill archive"), {
+      target: {
+        files: [
+          {
+            name: "skill.zip",
+            size: bytes.length,
+            arrayBuffer: async () => bytes.buffer,
+          },
+        ],
+      },
+    });
+  });
+}
+
+it.each(["UI host", "Catalog API"] as const)(
+  "checks the exact encoded Skill command against the %s before either write",
+  async (boundary) => {
+    const { props, get, post } = await newItem();
+    const label = "1.0.0-🚀";
+    const expectedBody = JSON.stringify({
+      version: label,
+      representations: [
+        {
+          role: "primary",
+          mediaType: "application/agent-skills+zip",
+          packageData: "AAAA".repeat(300),
+          handoff: { oci: { reference: skillOCI } },
+        },
+      ],
+    });
+    const exact = new TextEncoder().encode(expectedBody).byteLength;
+    const tooSmall = exact - 1;
+    readReplies(get, {
+      "/api/v1/namespaces": { items: [namespace] },
+      "/api/v1/capabilities": {
+        limits: {
+          requestBodyBytes: boundary === "Catalog API" ? tooSmall : 3072,
+        },
+      },
+    });
+    const pending = deferred<Runtime>();
+    vi.spyOn(props.client, "runtimeSettings").mockReturnValueOnce(
+      pending.promise,
+    );
+    await stageSkill(new Uint8Array(900), label);
+    const save = screen.getByRole("button", { name: "Save content draft" });
+    expect(save).toHaveProperty("disabled", true);
+    await act(async () => {
+      pending.resolve({
+        ...props.runtime,
+        requestBytes: boundary === "UI host" ? tooSmall : 3072,
+      });
+    });
+    prepareStagedSkill();
+    const alert = screen.getByRole("alert").textContent;
+    expect(alert).toContain(
+      `The Version request is ${exact.toLocaleString()} bytes.`,
+    );
+    expect(alert).toContain(
+      `The ${boundary} limit is ${tooSmall.toLocaleString()} bytes.`,
+    );
+    expect(screen.queryByRole("dialog")).toBeNull();
+    expect(post).not.toHaveBeenCalled();
+
+    readReplies(get, {
+      "/api/v1/capabilities": {
+        limits: { requestBodyBytes: boundary === "Catalog API" ? exact : 3072 },
+      },
+    });
+    vi.mocked(props.client.runtimeSettings).mockResolvedValueOnce({
+      ...props.runtime,
+      requestBytes: boundary === "UI host" ? exact : 3072,
+    });
+    await act(async () => click("Refresh request limits"));
+    prepareStagedSkill();
+    expect(screen.getByRole("dialog")).toBeTruthy();
+    expect(post).not.toHaveBeenCalled();
+    post
+      .mockResolvedValueOnce(etagReply({ ...resource, kind: "skill" }))
+      .mockResolvedValueOnce(
+        etagReply({
+          ...savedVersion,
+          version: { ...savedVersion.version, version: label },
+        }),
+      );
+    await act(async () => click("Confirm"));
+    const [route, options] = required(post.mock.calls[1]);
+    expect(route).toBe("/api/v1/resources/{resourceId}/versions");
+    const { bodySerializer } = options as { bodySerializer: () => string };
+    expect(bodySerializer()).toBe(expectedBody);
+    expect(screen.getByRole("heading", { name: "Draft saved" })).toBeTruthy();
+  },
+);
+
+it("keeps an acknowledged Resource and the staged Skill after a late refusal", async () => {
+  const { props, get, post } = await newItem();
+  const skill = { ...resource, kind: "skill" };
+  readReplies(get, {
+    "/api/v1/namespaces": { items: [namespace] },
+    "/api/v1/capabilities": { limits: { requestBodyBytes: 3072 } },
+  });
+  vi.spyOn(props.client, "runtimeSettings").mockRejectedValueOnce(
+    new Error("Unavailable runtime settings"),
+  );
+  await stageSkill(new Uint8Array([1, 2, 3]));
+  post.mockResolvedValueOnce(etagReply(skill)).mockResolvedValueOnce({
+    error: { code: "request_too_large" },
+    response: new Response(null, { status: 413 }),
+  });
+  const confirmStagedSkill = async () => {
+    prepareStagedSkill();
+    const dialog = await screen.findByRole("dialog");
+    await act(async () => {
+      fireEvent.click(within(dialog).getByRole("button", { name: "Confirm" }));
+    });
+  };
+  await confirmStagedSkill();
+  expect(
+    within(screen.getByRole("dialog")).getByRole("status").textContent,
+  ).toContain("Resource saved. The Version was refused.");
+  expect(post).toHaveBeenCalledTimes(2);
+  click("Back to form");
+  expect(screen.getByLabelText("Skill archive")).toBeTruthy();
+  post.mockResolvedValueOnce({
+    error: { code: "INVALID_ARGUMENT" },
+    response: new Response(null, { status: 400 }),
+  });
+  await confirmStagedSkill();
+  expect(post).toHaveBeenCalledTimes(3);
+  const [route, options] = required(post.mock.calls[2]);
+  const { body, bodySerializer } = options as {
+    body: unknown;
+    bodySerializer: () => string;
+  };
+  expect(route).toBe("/api/v1/resources/{resourceId}/versions");
+  expect(bodySerializer()).toBe(JSON.stringify(body));
+  expect(commandKey(post.mock.calls[2])).not.toBe(
+    commandKey(post.mock.calls[1]),
+  );
+});
+
+it("keeps the original Skill command after an uncertain save and a refused retry", async () => {
+  const { get, post } = await newItem();
+  readReplies(get, {
+    "/api/v1/namespaces": { items: [namespace] },
+    "/api/v1/capabilities": { limits: { requestBodyBytes: 3072 } },
+  });
+  await stageSkill(new Uint8Array([1, 2, 3]));
+  post
+    .mockResolvedValueOnce(etagReply({ ...resource, kind: "skill" }))
+    .mockResolvedValueOnce({
+      error: { code: "catalog_unavailable" },
+      response: new Response(null, { status: 502 }),
+    })
+    .mockResolvedValueOnce({
+      error: { code: "request_too_large" },
+      response: new Response(null, { status: 413 }),
+    })
+    .mockResolvedValueOnce(etagReply(savedVersion));
+  prepareStagedSkill();
+  await act(async () => click("Confirm"));
+  await act(async () => click("Retry same command"));
+  expect(screen.getByRole("dialog").textContent).not.toContain(
+    "The Version was refused.",
+  );
+  const alert = screen.getByRole("alert").textContent;
+  expect(alert).toContain("request_too_large");
+  expect(alert).toContain("The outcome is unknown.");
+  expect(screen.getByRole("button", { name: "Back to form" })).toHaveProperty(
+    "disabled",
+    true,
+  );
+  await act(async () => click("Retry same command"));
+  expect(post).toHaveBeenCalledTimes(4);
+  expect(post.mock.calls[2]).toEqual(post.mock.calls[1]);
+  expect(post.mock.calls[3]).toEqual(post.mock.calls[1]);
+  expect(screen.getByRole("heading", { name: "Draft saved" })).toBeTruthy();
+});
 
 it("checks Version labels in code points and clears field errors without changing imported content", async () => {
   const workspace = await newItem();

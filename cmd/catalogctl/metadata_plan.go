@@ -359,7 +359,7 @@ func validateMetadataPlan(plan metadataPlan) error {
 			continue
 		}
 		r := item.ProposedRequest
-		if !canonicalMetadataID(r.VersionRevisionID) || !canonicalMetadataID(r.PublisherID) || r.DisplayName == "" || r.Description == "" || (r.Visibility != catalog.VisibilityPrivate && r.Visibility != catalog.VisibilityTenant && r.Visibility != catalog.VisibilityPublic) {
+		if !canonicalMetadataID(r.VersionRevisionID) || !canonicalMetadataID(r.PublisherID) || !r.Visibility.Valid() || catalog.ValidateListingRevisionText(*r) != nil {
 			return fail
 		}
 		if _, present := r.Extensions[artwork.IRI]; present {

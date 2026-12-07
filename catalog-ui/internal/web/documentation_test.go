@@ -25,7 +25,10 @@ func TestDocumentationDestination(t *testing.T) {
 				s := newFixture(t, c)
 				s.forward = http.HandlerFunc(func(http.ResponseWriter, *http.Request) { t.Fatal("bootstrap contacted API") })
 				w := uiRequest(s, "GET", "/runtime.json", "")
-				var body map[string]string
+				var body struct {
+					DocumentationURL string `json:"documentationUrl"`
+					BasePath         string `json:"basePath"`
+				}
 				if err := json.Unmarshal(w.Body.Bytes(), &body); err != nil {
 					t.Fatal(err)
 				}
@@ -33,7 +36,7 @@ func TestDocumentationDestination(t *testing.T) {
 				if want == "" && bundle {
 					want = "/docs/"
 				}
-				if w.Code != 200 || body["documentationUrl"] != want || body["basePath"] != base || w.Header().Get("Set-Cookie") != "" {
+				if w.Code != 200 || body.DocumentationURL != want || body.BasePath != base || w.Header().Get("Set-Cookie") != "" {
 					t.Fatalf("unexpected bootstrap %d %v", w.Code, body)
 				}
 			}

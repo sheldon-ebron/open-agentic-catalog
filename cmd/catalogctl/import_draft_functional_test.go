@@ -5,6 +5,7 @@ package main
 import (
 	"bytes"
 	"context"
+	"crypto/sha256"
 	"encoding/json"
 	"net/http"
 	"net/http/httptest"
@@ -21,6 +22,9 @@ import (
 	"github.com/open-agentic-catalog/open-agentic-catalog/internal/catalog"
 	"github.com/open-agentic-catalog/open-agentic-catalog/internal/draftfile"
 	"github.com/open-agentic-catalog/open-agentic-catalog/internal/identity"
+	"github.com/open-agentic-catalog/open-agentic-catalog/internal/platform/httpserver"
+	"github.com/open-agentic-catalog/open-agentic-catalog/internal/platform/idempotency"
+	platformruntime "github.com/open-agentic-catalog/open-agentic-catalog/internal/platform/runtime"
 )
 
 func TestImportDraftCLIRealAPI(t *testing.T) {
@@ -175,6 +179,9 @@ func TestImportDraftCLIRealAPI(t *testing.T) {
 	if !executable {
 		t.Fatal("shared package import lost executable evidence")
 	}
+	t.Run("Skill package exceeds the API request budget", func(t *testing.T) {
+		qualifyDraftPackageBudget(t, ctx, runtime, agent.Resource.NamespaceID, packaged, runAt, read)
+	})
 
 	// A scoped author can add content without create or Publisher browsing.
 	// resource.edit retains its registered read/history/content companions.
@@ -258,6 +265,84 @@ func TestImportDraftCLIRealAPI(t *testing.T) {
 		if _, err = os.Stat(state); !os.IsNotExist(err) {
 			t.Fatal("denied import created a command receipt")
 		}
+	}
+}
+
+func qualifyDraftPackageBudget(t *testing.T, ctx context.Context, runtime *platformruntime.Runtime, namespaceID string, file draftfile.File,
+	runAt func(string, int, ...string) ([]byte, string), read func(string, any),
+) {
+	t.Helper()
+	const localLimit = 3 << 20
+	if runtime.Config.HTTP.MaxBodyBytes != 2<<20 {
+		t.Fatal("expected the real API's default 2 MiB body budget")
+	}
+	directory := canonicalTempDir(t)
+	archive := filepath.Join(directory, "skill.zip")
+	fixture := filepath.Join("..", "..", "test", "functional", "skill_limit_fixture.py")
+	command := exec.CommandContext(ctx, "python3", "-B", fixture, archive) // #nosec G204,G702 -- Fixed repository fixture and an owned output file.
+	if output, err := command.CombinedOutput(); err != nil {
+		t.Fatalf("generate Skill limit fixture: %v %s", err, output)
+	}
+	file.CanonicalIdentifier = "custom:reusable-package-budget"
+	draft := filepath.Join(directory, "draft.json")
+	writeImportDraftTest(t, draft, file)
+	state := filepath.Join(directory, "private", "state.json")
+	cursor := sha256.Sum256([]byte(t.Name()))
+	compatible, err := httpserver.New(httpserver.Dependencies{
+		Catalog: runtime.Catalog, Identity: runtime.Identity, Federation: runtime.Federation,
+		Jobs: runtime.Jobs, Authenticator: runtime.Authenticator, Idempotency: idempotency.NewMemoryStore(),
+		MaxBodyBytes: localLimit, RequestTimeout: runtime.Config.HTTP.RequestTimeout.Duration, CursorKey: cursor[:],
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	var raised atomic.Bool
+	var writes, versionWriteBytes atomic.Int64
+	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		if r.Method == http.MethodPost {
+			writes.Add(1)
+			if strings.HasSuffix(r.URL.Path, "/versions") {
+				versionWriteBytes.Store(r.ContentLength)
+			}
+		}
+		backend := runtime.HTTP
+		if raised.Load() {
+			backend = compatible
+		}
+		backend.Handler().ServeHTTP(w, r)
+	}))
+	defer server.Close()
+	args := []string{"--file", draft, "--namespace-id", namespaceID, "--content-only", "--package-file", "1=skill.zip", "--max-request-bytes", "3145728", "--state-file", state}
+	_, diagnostic := runAt(server.URL, 1, append([]string{"import", "apply"}, args...)...)
+	if writes.Load() != 0 || !strings.Contains(diagnostic, "advertised server byte limit") {
+		t.Fatal("live advertised limit did not refuse before mutation")
+	}
+	raw, err := os.ReadFile(state) // #nosec G304 -- Exact private receipt in an owned fixture directory.
+	if err != nil {
+		t.Fatal(err)
+	}
+	receipt, err := decodeImportReceipt(raw)
+	if err != nil || len(receipt.Steps) != 2 || receipt.Steps[0].State != "ready" || receipt.Steps[1].State != "ready" {
+		t.Fatal("request refusal did not retain the two ready steps", err)
+	}
+	raised.Store(true)
+	result, _ := runAt(server.URL, 0, append([]string{"import", "resume"}, args...)...)
+	var completed importOutcome
+	if json.Unmarshal(result, &completed) != nil || completed.Disposition != "complete" || len(completed.Items) != 1 || len(completed.Items[0].Steps) != 2 ||
+		writes.Load() != 2 || versionWriteBytes.Load() <= 2<<20 || versionWriteBytes.Load() > localLimit {
+		t.Fatal("reopening admission did not execute exactly the two original steps")
+	}
+	steps := completed.Items[0].Steps
+	var versions struct{ Items []catalog.ResourceVersion }
+	read("/api/v1/resources/"+steps[0].Ack.ID+"/versions", &versions)
+	var retained struct {
+		Revision catalog.VersionRevision
+		Evidence catalog.EvidenceSet
+	}
+	read("/api/v1/version-revisions/"+steps[1].Ack.RevisionID, &retained)
+	if len(versions.Items) != 1 || versions.Items[0].ID != steps[1].Ack.ID || retained.Evidence.State != catalog.EvidenceComplete ||
+		len(retained.Revision.Representations) != 1 || retained.Revision.Representations[0].Package == nil || retained.Revision.Representations[0].Handoff == nil {
+		t.Fatal("resumed import failed exact Version, package and handoff readback")
 	}
 }
 

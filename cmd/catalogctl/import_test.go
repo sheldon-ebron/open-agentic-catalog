@@ -13,6 +13,7 @@ import (
 	"os"
 	"path/filepath"
 	"reflect"
+	"slices"
 	"strconv"
 	"strings"
 	"syscall"
@@ -110,6 +111,11 @@ func TestImportPreparationKeepsValidationAndBodiesPerCall(t *testing.T) {
 	}
 	manifest.Resources[0].Listing.Visibility = catalog.VisibilityPublic
 	manifest.Resources[0].CanonicalIdentifier = "custom:independent-second-input"
+	input := &manifest.Resources[0].Listing
+	input.DisplayName = " " + strings.Repeat("界", 160) + " "
+	input.Description = " " + strings.Repeat("é", 4000) + " "
+	input.Tags = []string{" " + strings.Repeat("é", 80) + " "}
+	input.RepresentativeQueries = []string{strings.Repeat("a", 100) + strings.Repeat(" ", 40) + strings.Repeat("界", 139)}
 	second, err := prepareImportTest(t, dir, manifest, 2<<20)
 	if err != nil || !second.Preview.LocallyValid || len(second.Bodies) != 4 {
 		t.Fatal("prior refusal or cancellation poisoned a later preparation", err)
@@ -118,6 +124,9 @@ func TestImportPreparationKeepsValidationAndBodiesPerCall(t *testing.T) {
 	var listing catalog.CreateListingRevisionInput
 	if json.Unmarshal(second.Bodies[0], &resource) != nil || json.Unmarshal(second.Bodies[3], &listing) != nil || resource.CanonicalIdentifier != "custom:independent-second-input" || listing.Visibility != catalog.VisibilityPublic {
 		t.Fatal("prepared requests reused another call's inputs")
+	}
+	if listing.DisplayName != input.DisplayName || listing.Description != input.Description || !slices.Equal(listing.Tags, input.Tags) || !slices.Equal(listing.RepresentativeQueries, input.RepresentativeQueries) {
+		t.Fatal("prepared request changed the admitted padded values")
 	}
 	after, err := json.Marshal(first.Bodies)
 	if err != nil || !bytes.Equal(before, after) {
@@ -555,6 +564,8 @@ func TestImportRejectsUnsafePathsAndDocuments(t *testing.T) {
 		"bad media":                func(r *importResource, _ string) { r.Representations[0].MediaType = "invalid" },
 		"too long version":         func(r *importResource, _ string) { r.Version = strings.Repeat("界", 129) },
 		"too long display":         func(r *importResource, _ string) { r.Listing.DisplayName = strings.Repeat("界", 161) },
+		"too long tag":             func(r *importResource, _ string) { r.Listing.Tags = []string{strings.Repeat("界", 81)} },
+		"short normalized query":   func(r *importResource, _ string) { r.Listing.RepresentativeQueries = []string{" a "} },
 		"blank description":        func(r *importResource, _ string) { r.Listing.Description = " " },
 		"unsafe docs URL":          func(r *importResource, _ string) { r.Listing.DocumentationURL = "http://example.com" },
 		"null extension":           func(r *importResource, _ string) { r.Listing.Extensions = json.RawMessage(`null`) },

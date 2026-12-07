@@ -10802,7 +10802,7 @@ components:
         representativeQueries:
           type: array
           maxItems: 5
-          description: Queries normalize whitespace and use Unicode code-point lengths. Public publication requires two to five queries.
+          description: A public Listing release requires two to five normalized, distinct queries. ARD snapshot entries independently require that count.
           items: {type: string, minLength: 3, maxLength: 240, pattern: '^[^\x00]*$'}
         publisherId: {$ref: '#/components/schemas/UUID'}
         documentationUrl: {type: string, format: uri, pattern: '^[hH][tT][tT][pP][sS]://', maxLength: 2048}
@@ -11463,15 +11463,35 @@ components:
       required: [versionRevisionId, displayName, description, publisherId, visibility]
       properties:
         versionRevisionId: {$ref: '#/components/schemas/UUID'}
-        displayName: {type: string, minLength: 1, maxLength: 160, pattern: '^[^\x00]*$'}
-        description: {type: string, minLength: 1, maxLength: 4000, pattern: '^[^\x00]*$'}
-        tags: {type: array, maxItems: 32, items: {type: string, maxLength: 80}}
-        categories: {type: array, maxItems: 16, items: {type: string, maxLength: 80}}
+        displayName:
+          type: string
+          minLength: 1
+          pattern: '^[^\x00]*$'
+          description: Catalog trims surrounding whitespace and requires 1 to 160 Unicode code points in the result.
+        description:
+          type: string
+          minLength: 1
+          pattern: '^[^\x00]*$'
+          description: Catalog trims surrounding whitespace and requires 1 to 4,000 Unicode code points in the result.
+        tags:
+          type: array
+          maxItems: 32
+          description: Catalog checks the input count before normalization and deduplication.
+          items: {type: string, description: Catalog rejects NUL and checks a maximum of 80 Unicode code points after trimming whitespace. It lowercases retained terms and drops blanks and duplicates.}
+        categories:
+          type: array
+          maxItems: 16
+          description: Catalog checks the input count before normalization and deduplication.
+          items: {type: string, description: Catalog rejects NUL and checks a maximum of 80 Unicode code points after trimming whitespace. It lowercases retained terms and drops blanks and duplicates.}
         representativeQueries:
           type: array
           maxItems: 5
-          description: Queries normalize whitespace and use Unicode code-point lengths. Public publication requires two to five queries.
-          items: {type: string, minLength: 3, maxLength: 240, pattern: '^[^\x00]*$'}
+          description: Catalog checks the input count before deduplication. A public Listing release requires two to five normalized, distinct queries.
+          items:
+            type: string
+            minLength: 3
+            pattern: '^[^\x00]*$'
+            description: Catalog trims the query, collapses internal whitespace to single spaces and requires 3 to 240 Unicode code points in the result.
         publisherId: {$ref: '#/components/schemas/UUID'}
         documentationUrl: {type: string, format: uri}
         supportUrl: {type: string, format: uri}

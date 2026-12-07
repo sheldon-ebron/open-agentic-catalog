@@ -481,21 +481,11 @@ func prepareImportListing(ctx context.Context, root *os.Root, listing importList
 			return nil, nil, safeerr.New("listing links must be safe HTTPS references")
 		}
 	}
-	if strings.TrimSpace(listing.DisplayName) == "" || strings.TrimSpace(listing.Description) == "" {
-		return nil, nil, safeerr.New("listing displayName and description must not be blank")
-	}
-	for _, values := range [][]string{listing.Tags, listing.Categories} {
-		for _, value := range values {
-			if strings.ContainsRune(value, 0) {
-				return nil, nil, safeerr.New("listing tags and categories must not contain NUL")
-			}
-		}
-	}
-	for _, query := range listing.RepresentativeQueries {
-		query = strings.Join(strings.Fields(query), " ")
-		if utf8.RuneCountInString(query) < 3 || utf8.RuneCountInString(query) > 240 {
-			return nil, nil, safeerr.New("normalized representative queries must contain 3-240 characters")
-		}
+	if err := catalog.ValidateListingRevisionText(catalog.CreateListingRevisionInput{
+		DisplayName: listing.DisplayName, Description: listing.Description,
+		Tags: listing.Tags, Categories: listing.Categories, RepresentativeQueries: listing.RepresentativeQueries,
+	}); err != nil {
+		return nil, nil, safeerr.New("listing text or collections do not meet the supported input limits")
 	}
 	encoded, err := json.Marshal(listing)
 	if err != nil {

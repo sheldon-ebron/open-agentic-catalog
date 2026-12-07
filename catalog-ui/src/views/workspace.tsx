@@ -371,13 +371,15 @@ export function CommandDialog({
       }
     } catch (e) {
       if (mounted.current) {
+        const outcomeUnconfirmed = uncertain(e);
         setFailure({
           text:
             e instanceof APIError
               ? `${e.message}${e.code ? ` (${e.code})` : ""}${e.requestId ? ` Request: ${e.requestId}` : ""}`
               : "The response was not received.",
-          uncertain: uncertain(e),
-          conflict: e instanceof APIError && e.status === 412,
+          uncertain: outcomeUnconfirmed,
+          conflict:
+            !outcomeUnconfirmed && e instanceof APIError && e.status === 412,
         });
         onFailure(e);
       }

@@ -74,6 +74,7 @@ import { cliOIDCJourney } from "./cli-oidc-journey.mjs";
 import { publisherVerificationJourney } from "./publisher-verification-journey.mjs";
 import { localPasswordJourney } from "./local-password-journey.mjs";
 import { manualLayout } from "./manual-layout.mjs";
+import { inputLimitJourney } from "./input-limit-journey.mjs";
 
 import { selectedEngine } from "./engine-qualification.mjs";
 import {
@@ -90,22 +91,22 @@ if (!["compose", "oidc"].includes(mode))
 const coverage = process.argv[3] === "--coverage";
 const mcp = process.argv[3] === "--mcp";
 const publisherDNSOnly = process.argv[3] === "--publisher-dns";
+const inputLimitsOnly = process.argv[3] === "--input-limits";
 const localPasswords = process.argv[3] === "--local-passwords";
 const packagedCLI =
   mode === "oidc" && !mcp && !coverage && !engine && !localPasswords;
+const hasModeFlag =
+  coverage || mcp || publisherDNSOnly || inputLimitsOnly || localPasswords;
+let maxArguments = 3;
+if (engine) maxArguments = 5;
+else if (hasModeFlag) maxArguments = 4;
 if (
   (engine && (mode !== "oidc" || !process.env.CATALOG_UI_ENGINE_OUTPUT)) ||
   (mcp && mode !== "oidc") ||
   (localPasswords && mode !== "oidc") ||
-  (publisherDNSOnly && mode !== "compose") ||
-  (process.argv[3] &&
-    !engine &&
-    !coverage &&
-    !mcp &&
-    !publisherDNSOnly &&
-    !localPasswords) ||
-  process.argv.length >
-    (engine ? 5 : coverage || mcp || publisherDNSOnly || localPasswords ? 4 : 3)
+  ((publisherDNSOnly || inputLimitsOnly) && mode !== "compose") ||
+  (process.argv[3] && !engine && !hasModeFlag) ||
+  process.argv.length > maxArguments
 )
   throw new Error("Unexpected packaged test selection");
 const root = resolve(dirname(fileURLToPath(import.meta.url)), "../..");
@@ -1341,11 +1342,11 @@ try {
     await ready(`http://127.0.0.1:${apiPort}/readyz`);
     mcpChecks.push(...(await mcpDisabled(mcpOrigin, cert)));
   }
-  for (const basePath of mcp
-    ? []
-    : publisherDNSOnly || engine
-      ? ["/browser"]
-      : ["", "/browser"]) {
+  let basePaths = ["", "/browser"];
+  if (mcp) basePaths = [];
+  else if (publisherDNSOnly || inputLimitsOnly || engine)
+    basePaths = ["/browser"];
+  for (const basePath of basePaths) {
     phase = `${mode}-${basePath ? "subpath" : "root"}`;
     console.log(`Checking ${phase}`);
     await rm(join(directory, "ui.json"), { force: true });
@@ -1567,7 +1568,7 @@ try {
       engineComplete = true;
       continue;
     }
-    if (publisherDNSOnly) {
+    if (publisherDNSOnly || inputLimitsOnly) {
       await collector.finish();
       await context.close();
       await browser.close();
@@ -4090,7 +4091,7 @@ try {
     expect(jsErrors.results()).toEqual([]);
     if (plainCompose) completedMounts.push(basePath);
   }
-  if (mode === "compose" && !coverage) {
+  if (mode === "compose" && !coverage && !inputLimitsOnly) {
     const publisherLedger = networkObserver(origin, "/browser");
     const previousOutcomes = outcomes;
     outcomes = {
@@ -4190,15 +4191,213 @@ try {
     });
     publisherCompleted = true;
   }
-  console.log(
-    mcp
-      ? `Packaged MCP OAuth/TLS passed (${mcpChecks.length} checks)`
-      : engine
-        ? "Packaged " + engine + " OIDC session recovery passed"
-        : publisherDNSOnly
-          ? "Packaged Publisher DNS workflow passed"
-          : `Packaged UI ${mode} passed (root and subpath)`,
-  );
+  if (plainCompose || inputLimitsOnly) {
+    phase = "compose-skill-input-limits-setup";
+    await browser?.close();
+    const archive = join(privateDirectory, "skill-limit.zip");
+    const smallArchive = join(privateDirectory, "skill-limit-small.zip");
+    const blockedArchive = join(privateDirectory, "skill-limit-blocked.zip");
+    const generator = "test/functional/skill_limit_fixture.py";
+    await command(["python3", "-B", generator, archive]);
+    await command(["python3", "-B", generator, smallArchive, "--small"]);
+    await command([
+      "python3",
+      "-B",
+      generator,
+      blockedArchive,
+      "--description-length",
+      "1025",
+    ]);
+    const currentUI = JSON.parse(
+      await readFile(join(directory, "ui.json"), "utf8"),
+    );
+    let activeHostBytes = currentUI.requestBytes;
+    let activeAPIBytes = 2 * 1024 * 1024;
+    const namespace = await fetch(
+      `http://127.0.0.1:${apiPort}/api/v1/namespaces`,
+      {
+        method: "POST",
+        signal: AbortSignal.timeout(15000),
+        headers: {
+          Authorization: "Bearer local-admin",
+          "Content-Type": "application/json",
+          "Idempotency-Key": "input-limit-namespace",
+        },
+        body: JSON.stringify({
+          slug: "input-limits",
+          displayName: "Skill input limits",
+        }),
+      },
+    );
+    expect(namespace.status).toBe(201);
+    const { id: namespaceId } = await namespace.json();
+    expect(namespaceId).toMatch(/^[a-f0-9-]{36}$/);
+    browser = await launchBrowser();
+    const inputContext = await browser.newContext();
+    jsErrors.observe(inputContext, [origin]);
+    const inputPage = await inputContext.newPage();
+    lastPage = inputPage;
+    inputPage.setDefaultTimeout(15000);
+    await inputLimitJourney({
+      archive,
+      smallArchive,
+      blockedArchive,
+      namespaceId,
+      page: inputPage,
+      origin: origin + currentUI.basePath,
+      phase: (name) => {
+        phase = `compose-${name}`;
+        console.log(`Checking ${phase}`);
+      },
+      configure: async ({ hostBytes, apiBytes }) => {
+        if (apiBytes !== activeAPIBytes) {
+          env.CATALOG_HTTP_MAX_BODY_BYTES = String(apiBytes);
+          await compose(
+            "up",
+            "-d",
+            "--wait",
+            "--no-deps",
+            "--force-recreate",
+            "api",
+          );
+          apiPort = await publishedPort("api");
+          await ready(`http://127.0.0.1:${apiPort}/readyz`);
+          activeAPIBytes = apiBytes;
+        }
+        if (hostBytes !== activeHostBytes) {
+          await rm(join(directory, "ui.json"));
+          await json("ui.json", { ...currentUI, requestBytes: hostBytes });
+          await compose(
+            "up",
+            "-d",
+            "--no-deps",
+            "--force-recreate",
+            "ui-browser",
+          );
+          uiPort = await publishedPort("ui-browser");
+          await ready(`http://127.0.0.1:${uiPort}/readyz`);
+          activeHostBytes = hostBytes;
+        }
+        await waitForStableNetwork({ interrupted: () => interrupted });
+        const [host, apiBudget] = await Promise.all([
+          new Promise((done, fail) => {
+            const req = get(
+              origin + currentUI.basePath + "/runtime.json",
+              { ca: cert, signal: AbortSignal.timeout(5000) },
+              (reply) => {
+                if (reply.statusCode !== 200) {
+                  reply.resume();
+                  fail(
+                    new Error(
+                      `Owned UI runtime returned HTTP ${reply.statusCode}`,
+                    ),
+                  );
+                  return;
+                }
+                let payload = "";
+                reply.setEncoding("utf8");
+                reply.on("data", (chunk) => {
+                  payload += chunk;
+                  if (payload.length > 4096)
+                    req.destroy(
+                      new Error("Owned UI runtime reply exceeded its budget"),
+                    );
+                });
+                reply.on("error", fail);
+                reply.on("end", () => {
+                  try {
+                    done(JSON.parse(payload));
+                  } catch (error) {
+                    fail(error);
+                  }
+                });
+              },
+            );
+            req.on("error", fail);
+          }),
+          fetch(`http://127.0.0.1:${apiPort}/api/v1/capabilities`, {
+            signal: AbortSignal.timeout(5000),
+            headers: { Authorization: "Bearer local-contributor" },
+          }),
+        ]);
+        expect(apiBudget.status).toBe(200);
+        const api = await apiBudget.json();
+        expect(host.requestBytes).toBe(hostBytes);
+        expect(api.limits.requestBodyBytes).toBe(apiBytes);
+        return { host, api };
+      },
+      verifyCounts: async (identifier) => {
+        if (
+          !/^urn:air:catalog\.example\.com:input-limits:package-(known|host|api|blocked)$/.test(
+            identifier,
+          )
+        )
+          throw new Error("Unexpected Skill fixture identifier");
+        const sql = `WITH target AS (SELECT id, tenant_id FROM resources
+          WHERE tenant_id='${tenant}' AND canonical_identifier='${identifier}')
+          SELECT json_build_array(
+            (SELECT count(*) FROM target),
+            (SELECT count(*) FROM resource_versions v JOIN target t ON t.tenant_id=v.tenant_id AND t.id=v.resource_id),
+            (SELECT count(*) FROM idempotency_keys k JOIN target t ON t.tenant_id=k.tenant_id AND k.route='POST /api/v1/resources/' || t.id || '/versions'),
+            (SELECT count(*) FROM resource_version_revisions r
+             JOIN resource_versions v ON v.tenant_id=r.tenant_id AND v.id=r.resource_version_id
+             JOIN target t ON t.tenant_id=v.tenant_id AND t.id=v.resource_id))`;
+        return JSON.parse(
+          await compose(
+            "exec",
+            "-T",
+            "-e",
+            "PGOPTIONS=-c statement_timeout=5000",
+            "postgres",
+            "psql",
+            "-XAt",
+            "-v",
+            "ON_ERROR_STOP=1",
+            "-U",
+            "catalog",
+            "-d",
+            "catalog",
+            "-c",
+            sql,
+          ),
+        );
+      },
+      backendVersionRequests: async () => {
+        const reply = await fetch(`http://127.0.0.1:${apiPort}/metrics`, {
+          signal: AbortSignal.timeout(5000),
+        });
+        expect(reply.status).toBe(200);
+        const metrics = await reply.text();
+        return metrics
+          .split("\n")
+          .filter((value) =>
+            value.startsWith(
+              'open_agentic_catalog_http_responses_total{method="POST",route="/api/v1/resources/{resourceId}/versions",status_class=',
+            ),
+          )
+          .reduce(
+            (sum, line) => sum + Number(line.slice(line.lastIndexOf(" ") + 1)),
+            0,
+          );
+      },
+    });
+    await inputContext.close();
+    await browser.close();
+    expect(jsErrors.results()).toEqual([]);
+    console.log(
+      "Packaged Skill byte limits, partial saves and corrected Version writes passed",
+    );
+  }
+  let completion = `Packaged UI ${mode} passed (root and subpath)`;
+  if (mcp)
+    completion = `Packaged MCP OAuth/TLS passed (${mcpChecks.length} checks)`;
+  else if (engine)
+    completion = `Packaged ${engine} OIDC session recovery passed`;
+  else if (publisherDNSOnly)
+    completion = "Packaged Publisher DNS workflow passed";
+  else if (inputLimitsOnly)
+    completion = "Packaged Skill input limits workflow passed";
+  console.log(completion);
 } catch (error) {
   if (!readinessFailureRecorded && phase === "compose-ui-restart")
     await retainReadinessEvidence(
@@ -4206,7 +4405,7 @@ try {
       knownPublishedPorts.get("ui-browser"),
     );
   const site = String(error?.stack).match(
-    /(?:packaged-(?:journeys|test)|authorization(?:-qualification)?-journey|mcp-journey|cli-oidc-journey|ratings-oidc-journey|publisher-verification-journey|public-discovery-journey|manual-layout)\.mjs:\d+:\d+/,
+    /(?:packaged-(?:journeys|test)|authorization(?:-qualification)?-journey|mcp-journey|cli-oidc-journey|ratings-oidc-journey|publisher-verification-journey|public-discovery-journey|input-limit-journey|manual-layout)\.mjs:\d+:\d+/,
   )?.[0];
   if (site) console.error(`Failing packaged assertion: ${site}`);
   if (

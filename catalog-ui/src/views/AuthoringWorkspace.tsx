@@ -8,7 +8,9 @@ import { controlIcons } from "../shell/Icon";
 // One screen owns the identity/content draft and each acknowledged command.
 import { lazy, Suspense, useEffect, useRef, useState } from "react";
 import type { components } from "../api/schema";
-import { result, type Kind } from "../api/client";
+import { APIError, result, type Kind } from "../api/client";
+import { UnconfirmedAPIError, uncertain } from "../api/commands";
+import { isRequestByteLimit } from "../api/session";
 import {
   contributionReason,
   permitsNamespace,
@@ -28,7 +30,13 @@ import { canonicalResourceIdentifier } from "./resource-identity";
 import { characterText, trimGoWhitespace } from "./input-validation";
 import { object } from "../api/values";
 import { useNamespaceAccessState } from "./namespace-access";
-import { Field, ReadState, useUnsaved, type WorkspaceProps } from "./workspace";
+import {
+  Field,
+  ReadState,
+  useRead,
+  useUnsaved,
+  type WorkspaceProps,
+} from "./workspace";
 import { NativeAuthoringHelp } from "./NativeAuthoringHelp";
 import {
   RepresentationList,
@@ -100,6 +108,8 @@ export function AuthoringWorkspace(
   const [listingSaved, setListingSaved] = useState<ListingCheckpoint>();
   const listingHandle = useRef<ListingPreparationHandle | undefined>(undefined);
   const [savedContent, setSavedContent] = useState(false);
+  const [versionRefused, setVersionRefused] = useState(false);
+  const [budgetRefused, setBudgetRefused] = useState(false);
   const [error, setError] = useState("");
   const [epoch, setEpoch] = useState(0);
   const firstContent = useRef<HTMLInputElement>(null);
@@ -140,6 +150,35 @@ export function AuthoringWorkspace(
     : resourceCreationAccess(props.access) !== "denied" ||
       (!!activeResource && canEdit);
   const contentSave = step !== "basics";
+  const stagedPackage =
+    contentSave &&
+    representations.some(
+      (draft) => draft.mode === "package" && !!draft.packageData,
+    );
+  const requestLimits = useRead(
+    stagedPackage ? "skill-package-request-limits" : "",
+    async (signal) => {
+      if (!stagedPackage) return undefined;
+      const [host, api] = await Promise.allSettled([
+        (async () =>
+          (await props.client.runtimeSettings(signal)).requestBytes)(),
+        (async () => {
+          const value = result(
+            await props.client.api.GET("/api/v1/capabilities", { signal }),
+          );
+          const limit = value?.limits?.requestBodyBytes;
+          return isRequestByteLimit(limit) && limit >= 1024 ? limit : undefined;
+        })(),
+      ]);
+      return {
+        host:
+          host.status === "fulfilled" ? host.value : props.runtime.requestBytes,
+        api: api.status === "fulfilled" ? api.value : undefined,
+      };
+    },
+    props.onFailure,
+  );
+  const checkingPackage = stagedPackage && requestLimits.busy;
   const ready =
     !namespace.busy &&
     !namespace.error &&
@@ -147,6 +186,7 @@ export function AuthoringWorkspace(
     (!contentSave || !editReason);
   const allowed =
     ready &&
+    !checkingPackage &&
     (!activeResource || contentSave) &&
     (!includeListing || step === "listing");
   const representationsChanged =
@@ -374,13 +414,25 @@ export function AuthoringWorkspace(
         editable={editable}
         allowed={allowed}
         unavailableReason={
-          includeListing && step !== "listing"
-            ? "Choose Next: Listing details before saving the optional Listing."
-            : (createReason ??
-              (contentSave || continueContent ? editReason : undefined))
+          checkingPackage
+            ? "Checking Skill package request limits..."
+            : includeListing && step !== "listing"
+              ? "Choose Next: Listing details before saving the optional Listing."
+              : (createReason ??
+                (contentSave || continueContent ? editReason : undefined))
         }
         dirty={changed}
         onFailure={props.onFailure}
+        liveConfirmationDetails={
+          versionRefused && (
+            <p>
+              <output>
+                Resource saved. The Version was refused. Return to the form to
+                correct the input and continue with this Resource.
+              </output>
+            </p>
+          )
+        }
         another={{
           allowed:
             !namespace.busy &&
@@ -403,6 +455,8 @@ export function AuthoringWorkspace(
           reset,
         }}
         prepare={() => {
+          setVersionRefused(false);
+          setBudgetRefused(false);
           const body = validateIdentity();
           const expectedIdentifier = canonicalResourceIdentifier(
             body.canonicalIdentifier,
@@ -453,12 +507,43 @@ export function AuthoringWorkspace(
             etag: listingSaved?.etag ?? listingPlan?.etag,
           };
           const correction = correcting ? lastSaved : undefined;
+          const correctionBody =
+            correction?.version && versionBody
+              ? { representations: versionBody.representations }
+              : undefined;
+          const preparedPackage = versionBody?.representations.some(
+            (item) => item.packageData !== undefined,
+          );
+          // Keep the measured JSON identical to the bytes handed to the command transport.
+          const packageJSON = preparedPackage
+            ? JSON.stringify(correctionBody ?? versionBody)
+            : undefined;
+          const bodySerializer =
+            packageJSON === undefined
+              ? {}
+              : { bodySerializer: () => packageJSON };
+          if (packageJSON !== undefined) {
+            const host = requestLimits.data
+              ? requestLimits.data.host
+              : props.runtime.requestBytes;
+            const api = requestLimits.data?.api;
+            const bytes = new TextEncoder().encode(packageJSON).byteLength;
+            const limit = Math.min(host ?? Infinity, api ?? Infinity);
+            if (bytes > limit) {
+              setBudgetRefused(true);
+              const boundary = host === limit ? "UI host" : "Catalog API";
+              throw new Error(
+                `The Version request is ${bytes.toLocaleString()} bytes. The ${boundary} limit is ${limit.toLocaleString()} bytes. Choose a smaller package or refresh the request limits after configuration changes.`,
+              );
+            }
+          }
           let saved =
             listingOnly || (savedContent && !correcting)
               ? lastSaved?.bundle
               : undefined;
           const versionKey = crypto.randomUUID();
           let acknowledged = activeResource;
+          let versionUnconfirmed = false;
           return {
             summary: [
               { label: "Canonical identifier", value: expectedIdentifier },
@@ -537,48 +622,65 @@ export function AuthoringWorkspace(
               }
               const resource = acknowledged;
               if (!saved && versionBody) {
-                const reply = correction?.version
-                  ? await props.client.api.POST(
-                      "/api/v1/resource-versions/{versionId}/revisions",
-                      {
-                        params: {
-                          path: { versionId: correction.version.id },
-                          header: {
-                            "Idempotency-Key": versionKey,
-                            "If-Match": correction.etag!,
+                try {
+                  const reply = correction?.version
+                    ? await props.client.api.POST(
+                        "/api/v1/resource-versions/{versionId}/revisions",
+                        {
+                          params: {
+                            path: { versionId: correction.version.id },
+                            header: {
+                              "Idempotency-Key": versionKey,
+                              "If-Match": correction.etag!,
+                            },
                           },
+                          body: correctionBody!,
+                          ...bodySerializer,
                         },
-                        body: { representations: versionBody.representations },
-                      },
-                    )
-                  : await props.client.api.POST(
-                      "/api/v1/resources/{resourceId}/versions",
-                      {
-                        params: {
-                          path: { resourceId: resource.id },
-                          header: { "Idempotency-Key": versionKey },
+                      )
+                    : await props.client.api.POST(
+                        "/api/v1/resources/{resourceId}/versions",
+                        {
+                          params: {
+                            path: { resourceId: resource.id },
+                            header: { "Idempotency-Key": versionKey },
+                          },
+                          body: versionBody,
+                          ...bodySerializer,
                         },
-                        body: versionBody,
-                      },
-                    );
-                result(reply);
-                const etag = commandETag(reply.response);
-                saved = result(reply, (value) =>
-                  checks.versionCommandResult(value, {
-                    tenantId,
-                    resourceId: resource.id,
-                    label: versionBody.version,
-                    ...(correction?.version
-                      ? { versionId: correction.version.id }
-                      : {}),
-                  }),
-                );
-                setLastSaved({
-                  resource,
-                  version: saved.version,
-                  bundle: saved,
-                  etag,
-                });
+                      );
+                  result(reply);
+                  const etag = commandETag(reply.response);
+                  saved = result(reply, (value) =>
+                    checks.versionCommandResult(value, {
+                      tenantId,
+                      resourceId: resource.id,
+                      label: versionBody.version,
+                      ...(correction?.version
+                        ? { versionId: correction.version.id }
+                        : {}),
+                    }),
+                  );
+                  setLastSaved({
+                    resource,
+                    version: saved.version,
+                    bundle: saved,
+                    etag,
+                  });
+                } catch (cause) {
+                  if (preparedPackage) {
+                    if (!(cause instanceof APIError) || uncertain(cause))
+                      versionUnconfirmed = true;
+                    else if (versionUnconfirmed)
+                      throw new UnconfirmedAPIError(cause);
+                    else {
+                      setBudgetRefused(true);
+                      if (!props.resource && !correction?.version)
+                        setVersionRefused(true);
+                    }
+                  }
+                  throw cause;
+                }
                 if (native.changes.length) setRepresentations(native.drafts);
               }
               const bundle = saved!;
@@ -737,6 +839,17 @@ export function AuthoringWorkspace(
             </details>
           )}
         </fieldset>
+        {stagedPackage && (budgetRefused || versionRefused) && (
+          <button
+            type="button"
+            disabled={requestLimits.busy}
+            onClick={requestLimits.refresh}
+          >
+            {requestLimits.busy
+              ? "Refreshing request limits..."
+              : "Refresh request limits"}
+          </button>
+        )}
         {contentSave && (
           <Field label="Include Listing details">
             <input

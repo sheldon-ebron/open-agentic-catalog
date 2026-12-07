@@ -39,30 +39,29 @@ else:
         """  # noqa: E501
 
         version_revision_id: UUID = Field(alias="versionRevisionId")
-        display_name: Annotated[
-            str, Field(min_length=1, strict=True, max_length=160)
-        ] = Field(alias="displayName")
-        description: Annotated[str, Field(min_length=1, strict=True, max_length=4000)]
-        tags: Optional[
-            Annotated[
-                List[Annotated[str, Field(strict=True, max_length=80)]],
-                Field(max_length=32),
-            ]
-        ] = None
-        categories: Optional[
-            Annotated[
-                List[Annotated[str, Field(strict=True, max_length=80)]],
-                Field(max_length=16),
-            ]
-        ] = None
+        display_name: Annotated[str, Field(min_length=1, strict=True)] = Field(
+            description="Catalog trims surrounding whitespace and requires 1 to 160 Unicode code points in the result.",
+            alias="displayName",
+        )
+        description: Annotated[str, Field(min_length=1, strict=True)] = Field(
+            description="Catalog trims surrounding whitespace and requires 1 to 4,000 Unicode code points in the result."
+        )
+        tags: Optional[Annotated[List[StrictStr], Field(max_length=32)]] = Field(
+            default=None,
+            description="Catalog checks the input count before normalization and deduplication.",
+        )
+        categories: Optional[Annotated[List[StrictStr], Field(max_length=16)]] = Field(
+            default=None,
+            description="Catalog checks the input count before normalization and deduplication.",
+        )
         representative_queries: Optional[
             Annotated[
-                List[Annotated[str, Field(min_length=3, strict=True, max_length=240)]],
+                List[Annotated[str, Field(min_length=3, strict=True)]],
                 Field(max_length=5),
             ]
         ] = Field(
             default=None,
-            description="Queries normalize whitespace and use Unicode code-point lengths. Public publication requires two to five queries.",
+            description="Catalog checks the input count before deduplication. A public Listing release requires two to five normalized, distinct queries.",
             alias="representativeQueries",
         )
         publisher_id: UUID = Field(alias="publisherId")

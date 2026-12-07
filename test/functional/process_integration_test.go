@@ -254,6 +254,11 @@ func TestPostgresProcesses(t *testing.T) {
 		metadataFixture.t = t
 		qualifyProcessMetadata(ctx, t, metadataFixture, owner, cfg.HTTP.Address, peerConfig.HTTP.Address, published)
 	})
+	t.Run("Listing input limits preserve PostgreSQL history", func(t *testing.T) {
+		listingFixture := fixture
+		listingFixture.t = t
+		qualifyProcessListingLimits(ctx, t, listingFixture, owner, cfg.HTTP.Address, peerConfig.HTTP.Address, published)
+	})
 	auditExportPath := retainProcessAuditRange(ctx, t, fixture, owner, cfg.HTTP.Address, tenant, namespace.ID)
 	// Qualify ratings composition through compiled processes and exact runtime
 	// logins. Repository tests own the complete vote and publication fault matrix.

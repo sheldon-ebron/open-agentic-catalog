@@ -8591,12 +8591,15 @@ pub struct CreateResource {
 #[derive(Debug, Clone, Deserialize, Serialize)]
 #[serde(deny_unknown_fields)]
 pub struct CreateListingRevision {
+    ///Catalog checks the input count before normalization and deduplication.
     ///Constraint: maxItems=16
     #[serde(skip_serializing_if = "Option::is_none")]
     pub categories: Option<Vec<String>>,
-    ///Constraint: minLength=1, maxLength=4000, pattern=`^[^\x00]*$`
+    ///Catalog trims surrounding whitespace and requires 1 to 4,000 Unicode code points in the result.
+    ///Constraint: minLength=1, pattern=`^[^\x00]*$`
     pub description: String,
-    ///Constraint: minLength=1, maxLength=160, pattern=`^[^\x00]*$`
+    ///Catalog trims surrounding whitespace and requires 1 to 160 Unicode code points in the result.
+    ///Constraint: minLength=1, pattern=`^[^\x00]*$`
     #[serde(rename = "displayName")]
     pub display_name: String,
     #[serde(rename = "documentationUrl", skip_serializing_if = "Option::is_none")]
@@ -8611,7 +8614,7 @@ pub struct CreateListingRevision {
     ///Constraint: maxItems=64, uniqueItems=true
     #[serde(skip_serializing_if = "Option::is_none")]
     pub relationships: Option<Vec<Relationship>>,
-    ///Queries normalize whitespace and use Unicode code-point lengths. Public publication requires two to five queries.
+    ///Catalog checks the input count before deduplication. A public Listing release requires two to five normalized, distinct queries.
     ///Constraint: maxItems=5
     #[serde(
         rename = "representativeQueries",
@@ -8620,6 +8623,7 @@ pub struct CreateListingRevision {
     pub representative_queries: Option<Vec<String>>,
     #[serde(rename = "supportUrl", skip_serializing_if = "Option::is_none")]
     pub support_url: Option<url::Url>,
+    ///Catalog checks the input count before normalization and deduplication.
     ///Constraint: maxItems=32
     #[serde(skip_serializing_if = "Option::is_none")]
     pub tags: Option<Vec<String>>,
@@ -11153,7 +11157,7 @@ pub struct ListingRevision {
     ///Constraint: maxItems=64
     #[serde(skip_serializing_if = "Option::is_none")]
     pub relationships: Option<Vec<Relationship>>,
-    ///Queries normalize whitespace and use Unicode code-point lengths. Public publication requires two to five queries.
+    ///A public Listing release requires two to five normalized, distinct queries. ARD snapshot entries independently require that count.
     ///Constraint: maxItems=5
     #[serde(
         rename = "representativeQueries",

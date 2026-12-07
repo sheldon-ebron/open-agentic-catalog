@@ -21,7 +21,7 @@ Inspect the printed `output/ui-mutation/run-*/report.json`, `mutation.json` and 
 
 The sandbox and identity include `tests/required.ts`, imported by the selected command tests.
 
-The qualified selection catches 195/211 mutants. The initial selection catches 170/200 mutants before the additional boundary, golden-format and generated assertions. Fourteen remaining mutants are equivalent or unreachable after validated tokenization. Two change the conservative internal formatting-work estimate; these are explicit residual limitations, not equivalent mutants or catches. Mutation percentage measures this selected operator/file set only, not statement coverage or exhaustive correctness.
+The qualified selection catches 199 of 215 mutants, including the uncertain-command classification after a refused retry. The initial selection catches 170 of 200 mutants before the additional boundary, golden-format and generated assertions. Fourteen remaining mutants are equivalent or unreachable after validated tokenization. Two change the conservative internal formatting-work estimate and remain explicit residual limitations. The mutation score applies to the selected operators and files.
 
 Run `test-ui`, dependency checks and the actual mutation/property targets when changing this tooling. Native report-validation units are discovered through existing UI test scripts. The [testing guide](../../documentation/src/content/docs/contributing/testing.md) owns the broader gates.
 

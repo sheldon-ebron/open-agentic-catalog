@@ -6283,7 +6283,7 @@ export interface components {
             description: string;
             tags?: string[];
             categories?: string[];
-            /** @description Queries normalize whitespace and use Unicode code-point lengths. Public publication requires two to five queries. */
+            /** @description A public Listing release requires two to five normalized, distinct queries. ARD snapshot entries independently require that count. */
             representativeQueries?: string[];
             publisherId: components["schemas"]["UUID"];
             /** Format: uri */
@@ -6680,11 +6680,15 @@ export interface components {
         };
         CreateListingRevision: {
             versionRevisionId: components["schemas"]["UUID"];
+            /** @description Catalog trims surrounding whitespace and requires 1 to 160 Unicode code points in the result. */
             displayName: string;
+            /** @description Catalog trims surrounding whitespace and requires 1 to 4,000 Unicode code points in the result. */
             description: string;
+            /** @description Catalog checks the input count before normalization and deduplication. */
             tags?: string[];
+            /** @description Catalog checks the input count before normalization and deduplication. */
             categories?: string[];
-            /** @description Queries normalize whitespace and use Unicode code-point lengths. Public publication requires two to five queries. */
+            /** @description Catalog checks the input count before deduplication. A public Listing release requires two to five normalized, distinct queries. */
             representativeQueries?: string[];
             publisherId: components["schemas"]["UUID"];
             /** Format: uri */

@@ -64,8 +64,8 @@ func TestDirectHostRoutingAndRuntimeConfiguration(t *testing.T) {
 				}
 				s := directHost(t, c)
 				w := uiRequest(s, http.MethodGet, "/runtime.json", "")
-				var got map[string]string
-				want := map[string]string{"basePath": base, "authMode": mode, "documentationUrl": c.DocumentationURL}
+				var got map[string]any
+				want := map[string]any{"basePath": base, "authMode": mode, "documentationUrl": c.DocumentationURL, "requestBytes": float64(c.RequestBytes)}
 				if w.Code != http.StatusOK || json.Unmarshal(w.Body.Bytes(), &got) != nil || !reflect.DeepEqual(got, want) || w.Header().Get("Content-Type") != "application/json" || w.Header().Get("Cache-Control") != "no-store" || len(w.Result().Cookies()) != 0 {
 					t.Fatalf("runtime configuration=%d %s", w.Code, w.Body.String())
 				}

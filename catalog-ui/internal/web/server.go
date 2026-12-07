@@ -206,7 +206,7 @@ func (s *Server) serveHTTP(w http.ResponseWriter, r *http.Request) {
 		if documentationURL == "" && s.documentation != nil {
 			documentationURL = "/docs/"
 		}
-		runtime := map[string]any{"basePath": s.config.BasePath, "authMode": s.config.AuthMode, "documentationUrl": documentationURL}
+		runtime := map[string]any{"basePath": s.config.BasePath, "authMode": s.config.AuthMode, "documentationUrl": documentationURL, "requestBytes": s.config.RequestBytes}
 		if s.config.PublicDiscoveryEnabled {
 			runtime["publicDiscoveryEnabled"] = true
 		}
