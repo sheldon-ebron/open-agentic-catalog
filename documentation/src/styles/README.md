@@ -4,6 +4,8 @@
 
 The [ClientComparison component](../components/ClientComparison.astro) owns the homepage's five-column table styles. It fits the desktop reading column; narrow screens retain Starlight's scrollable table layout.
 
+[content.css](content.css) keeps callout titles readable in narrow columns and with enlarged text. [navigation.css](navigation.css) applies local SVG masks to sidebar links while preserving their labels.
+
 `openapi.css` uses theme colors for required API fields, property labels and type tabs. It also restores the syntax palette's background for API examples. These rules apply only to generated API components.
 
 Run `make docs-site-check` after edits and inspect diagrams in both themes and at narrow widths. Catalog UI application styles are maintained separately in `catalog-ui/`.

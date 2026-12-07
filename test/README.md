@@ -14,7 +14,9 @@ Most Go tests live beside their source under `cmd/`, `internal/`, `api/` and `sc
 | [ci/](ci/README.md) | `make workflow-check` lints GitHub Actions workflows. `make test-tooling-unit` checks changed-file selection and required job outcomes. The [local workflow commands](ci/README.md#local-workflow-commands) exercise selected jobs with act. |
 | [demo/](demo/README.md) | Sample/archive helpers, owned Compose seeding and real local A2A/MCP peers; separately selected `test-demo-runtimes` and complete `test-demo-catalog`. |
 | [demofixture/](demofixture) and [identityfixture/](identityfixture) | Shared synthetic sample and explicit development-identity fixture helpers; no retained service selection. |
+| [dependencies/](dependencies) | Dependency updater resolver fixtures. Run the separate native suite from the [dependency update guide](../documentation/src/content/docs/reference/dependencies.md#update-dependencies-locally). |
 | [deployment/](deployment/README.md) | Container/Compose/Helm source and runtime-configuration delivery contracts: `make deploy-check`; runtime qualification stays separately selected. |
+| [git_draft_delivery/](git_draft_delivery) | Committed Git draft inputs and inactive Actions workflow examples. Run `make git-draft-delivery-check` for the [local example checks](../examples/git-draft-delivery/README.md#test-locally). |
 | [langgraph/](../examples/langgraph/README.md) | LangGraph example tooling and test ownership: explicit `make langgraph-tools-install`, isolated `make test-langgraph-unit`, scripted SDK HTTP qualification with `make test-langgraph`, approved-service ARD HTTPS qualification with `make test-langgraph-ard`, and separate `make test-langgraph-model`. |
 | [mcp-scanner/](mcp-scanner/README.md) | Optional saved-capture YARA example and independent webhook receiver. Use `mcp-scanner-check` for installed YARA, `mcp-scanner-receiver-check` for SDK/TLS checks, and `test-mcp-scanner-receiver` for owned PostgreSQL/process checks. |
 | [pgbouncer/](pgbouncer/README.md) | Explicit owned session-pooler qualification with distinct API/worker logins, TLS, admission and recovery: `make test-pgbouncer`. |
@@ -36,7 +38,7 @@ Most Go tests live beside their source under `cmd/`, `internal/`, `api/` and `sc
 
 Run all commands from the repository root. `make test-unit` selects isolated Go harness helpers alongside application units. `make coverage-unit` runs the same selection with application-only instrumentation; harness execution does not put harness implementation in that denominator.
 
-`make test-tooling-unit` selects Python `test_unit_*.py` separately in each owning directory; its working-directory isolation keeps same-named helper modules independent. Native process/socket cases use `test_functional_*.py` and remain in the broad functional wrappers. API-validation and documentation Node units use their own `npm run test:unit` scripts; their existing complete gates select every `*.test.mjs`.
+`make test-tooling-unit` discovers Python `test_unit_*.py` in each directory selected by `PYTHON_UNIT_DIRS` in the Makefile. Working-directory isolation keeps same-named helper modules independent. Native process and socket cases use `test_functional_*.py` and run through their owning gates. API-validation and documentation Node units use separate `npm run test:unit` scripts. Their complete gates select every `*.test.mjs`.
 
 `make check` and `make verify` need no running service or cluster; missing pinned tools may still require explicit installation. `make python-lint`, included in `make check`, checks maintained Python with installed Ruff; see [installation and scope](../documentation/src/content/docs/contributing/testing.md#python-linting). Go tests and `make verify` do not require Ruff.
 

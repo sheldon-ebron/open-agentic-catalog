@@ -9,8 +9,9 @@ This command combines explicit remote API reads with focused local operator work
 | Files | Responsibility |
 | --- | --- |
 | [main.go](main.go) | Command dispatch, configuration/profile reports, diagnostics, migration and focused operator workflows. |
+| [auth.go](auth.go) | Login, status and logout commands backed by [human CLI authentication](../../internal/platform/cliauth/README.md). |
 | [discovery.go](discovery.go) | Anonymous manifest/List reads, explicit origin and paging, bounded metadata and safe diagnostics. |
-| [remote.go](remote.go), [remote_transport.go](remote_transport.go) | Authenticated Control reads, semantic reindex and ANS assessment requests. Parses command flags and uses the shared origin-bound HTTP transport. |
+| [remote.go](remote.go), [remote_transport.go](remote_transport.go) | Authenticated Control reads, semantic reindex and ANS assessment requests. Parses command flags and uses the [shared origin-bound HTTP transport](../../internal/platform/controlclient/README.md). |
 | [personal.go](personal.go), [personal_file.go](personal_file.go), [personal_remote.go](personal_remote.go), [personal_restore.go](personal_restore.go) | Same-origin/tenant private library export, offline create/skip preview and confirmed restore through normal saves, with durable per-item recovery. |
 | [export.go](export.go), [export_record.go](export_record.go), [export_draft.go](export_draft.go), [export_mcp.go](export_mcp.go), [export_transport.go](export_transport.go), [export_files.go](export_files.go) | Exact release/revision selection, native, reusable draft or remote MCP client configuration downloads, lossless native text and private files with explicit digest scopes. |
 | [metadata.go](metadata.go), [metadata_plan.go](metadata_plan.go), [metadata_preview.go](metadata_preview.go), [metadata_files.go](metadata_files.go) | Read-only exact candidate preview, strict lossless frozen plans, bounded differences and private no-overwrite publication. Execution is owned by the separate receipt/apply modules below. |

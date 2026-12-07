@@ -13,6 +13,7 @@ These files provide non-secret runtime profiles and examples of scoped federatio
 | [federation-policy.production.example.json](federation-policy.production.example.json) | Example allowlist for one public HTTPS partner origin, with no private profiles. The example domain is not a hosted test service. |
 | [federation-credentials.example/](federation-credentials.example/README.md) | Empty mount placeholder and a link to the credential-tree format and rotation contract. |
 | [federation-trust.example/](federation-trust.example/README.md) | Private federation trust layout; actual certificates come from the deployment. |
+| [trust-verification.example/](trust-verification.example/README.md) | Empty Compose mount for public ANS verification keys. |
 
 Configuration is strict: duplicate keys, unknown fields and inconsistent settings fail validation. Fixed development tokens and the local PostgreSQL DSN are fixtures, not production credentials. Do not add real passwords, credential-bearing DSNs, access tokens, signing keys or private keys to these examples. The root [.env.example](../.env.example) documents non-secret Make inputs; binaries do not discover env files. Federation, OIDC and webhook trust have separate scopes.
 

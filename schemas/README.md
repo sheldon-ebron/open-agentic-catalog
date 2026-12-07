@@ -34,6 +34,7 @@ Third-party files retain their upstream licenses. Our Go embedding/verification 
 | [upstream/](upstream) | Versioned ARD, AI Catalog, A2A, MCP, Agent Skills and Agent Plugins inputs with retained licenses and relevant fixtures/tooling. |
 | [checksums.txt](checksums.txt) | SHA-256 manifest for the exact vendored files. |
 | [embed.go](embed.go), [embed_test.go](embed_test.go) | Embedded bundle, profile inventory and checksum verification. |
+| [Artwork](extensions/artwork-v1.schema.json), [MCP tools](extensions/mcp-tools-v1.schema.json), [rating summaries](extensions/ratings-v1.schema.json) | Catalog-owned extension schemas for Listing artwork, private declared tools and optional publisher rating aggregates. |
 
 Service-owned HTTP and event contracts live separately under [api/](../api/README.md). Generated A2A Go bindings live under [internal/a2apb/](../internal/a2apb); their regeneration toolchain is recorded in the profile reference.
 

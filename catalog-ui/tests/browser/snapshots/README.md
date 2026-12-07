@@ -2,14 +2,6 @@
 
 The API reference shows 222 operations and 485 definitions, including the shared `PersonalLabel` schema. The two light API screenshots show the totals after the per-source sync interval and federation source health additions. The reviewed pixel differences are confined to those totals. The local Catalog record screenshots show the relationship sections, Follow Listing control, assessment, consumer handoff and MCP client controls.
 
-Release-withdrawal preview updates only `api-endpoints-light.png` and `api-definitions-light.png` for the added operation and its two response definitions. Reviewed differences contain only those contract totals. Layout and controls are unchanged.
-
-Source-snapshot comparison updates only `api-endpoints-light.png` and `api-definitions-light.png` for 199 operations and 455 definitions. Reviewed diffs contain only those contract totals; layout, controls and dark references remain unchanged.
-
-Reusable draft transfer refreshes only `authoring-narrow.png` and `confirmation-narrow.png`. Reviewed run `run-MFCE4d` shows the intended gaps below Namespace refresh and the AIR builder. Run `run-YgK4vE` shows only the shifted page background at the dialog's transparent top edge. The dialog's content and dimensions stay unchanged. The expanded AIR actions also use the existing wrapping action row. All other expected images retain their bytes.
-
-Reusable draft transfer updates the two API light references for 197 operations and 443 definitions. The reviewed diffs contain only these contract totals. Source captures are in `run-XlgdYK`. Both complete comparisons pass in `run-0depBQ` and `run-u2wkJ8`.
-
 These expected PNGs belong to the opt-in `visual.spec.ts` tests. They are not documentation screenshots. Actual, previous and diff images remain under ignored `output/playwright/ui-tests/run-*`.
 
 The suite compares forty-six expected images across twenty-one tests. The table lists every expected image and its view.
@@ -81,6 +73,14 @@ Both targets use the private-build fixture and leave development servers/assets 
 After an intentional UI or toolchain change, review each changed PNG and any prior failure diff for clipping, missing content, focus indicators, labels, theme contrast and action spacing. Then run `make ui-visual` twice without updates. Do not accept a screenshot merely because the update command passed. Functional assertions and accessibility checks remain separate requirements.
 
 ## Change evidence
+
+Release-withdrawal preview updates only `api-endpoints-light.png` and `api-definitions-light.png` for the added operation and its two response definitions. Reviewed differences contain only those contract totals. Layout and controls are unchanged.
+
+Source-snapshot comparison updates only `api-endpoints-light.png` and `api-definitions-light.png` for 199 operations and 455 definitions. Reviewed diffs contain only those contract totals; layout, controls and dark references remain unchanged.
+
+Reusable draft transfer refreshes only `authoring-narrow.png` and `confirmation-narrow.png`. Reviewed run `run-MFCE4d` shows the intended gaps below Namespace refresh and the AIR builder. Run `run-YgK4vE` shows only the shifted page background at the dialog's transparent top edge. The dialog's content and dimensions stay unchanged. The expanded AIR actions also use the existing wrapping action row. All other expected images retain their bytes.
+
+Reusable draft transfer updates the two API light references for 197 operations and 443 definitions. The reviewed diffs contain only these contract totals. Source captures are in `run-XlgdYK`. Both complete comparisons pass in `run-0depBQ` and `run-u2wkJ8`.
 
 Overview dashboard fixes narrow heading/action wrapping. Six reviewed dark narrow images change after the copy gains usable width. The dashboard crops also reflect vertical positioning and pixel rounding. Update `run-X6DVgm` preserves every label and value. Full comparisons pass in `run-x3Vuyi` and `run-M0qLr7`. Desktop references remain unchanged. The new desktop Content capture stays byte-identical to its manual image.
 

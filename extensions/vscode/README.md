@@ -720,10 +720,13 @@ To qualify runtime workflows without Make/watch/cleanup functional fixtures, run
 python3 -B test/vscode/runner.py test --scope runtime
 ```
 
+For optional installed-editor coverage, run `make -C extensions/vscode test-tools-install` and `make ui-install` from the repository root. Then run `make coverage-vscode-installed`. It runs the existing packaged desktop journeys with an instrumented VSIX and measures native TypeScript adapters and webview JavaScript. See **Develop and contribute > Tests and quality checks > Optional VS Code extension > Core coverage and tooling controls** in the companion manual.
+
 | Evidence | Location |
 | --- | --- |
 | Isolated core coverage and source binding | `output/vscode/unit-coverage/manifest.json` and `lcov.info` |
 | Local functional core coverage and source binding | `output/vscode/functional-coverage/manifest.json` and `lcov.info` |
+| Optional installed-editor coverage | `output/vscode/installed-coverage/manifest.json`, `lcov.info` and `summary.json` |
 | Full qualification | `output/vscode/qualification.json` |
 | Runtime selection, excluding Make/tooling fixtures | `output/vscode/runtime-qualification.json` |
 | VSIX inventory, digest and source/tool inputs | `output/artifacts/vscode/manifest.json` |

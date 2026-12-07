@@ -1,6 +1,6 @@
 # Embedding endpoint tests
 
-`make check` includes YAML lint for both embedding Compose files, Hadolint for the fixture Containerfile and static Compose validation of the complete runtime-test overlay. These checks start no containers and need no model cache. The Containerfile's narrow DL3006 exception covers a build argument resolved by the harness from a verified digest-pinned profile, not an unversioned upstream image.
+`make check` lints the maintained embedding Compose files and runs Hadolint on the fixture Containerfile. It validates the semantic, restore and restored-runtime Compose combinations and the discovery benchmark composition. These checks start no containers and need no model cache. The Containerfile's narrow DL3006 exception covers a build argument that the harness resolves from a verified digest-pinned profile.
 
 `make embeddings-check` runs service-free Go client and metadata/ranking tests. `make test-embeddings` runs the production Go HTTP client against an owned, offline TEI container with the pinned MiniLM profile. It checks batch ordering, normalized vectors, repeated-query stability and actual provider rejection of overlength input.
 
@@ -30,7 +30,7 @@ The semantic browser and coverage scripts use the UI toolchain for ESLint, Playw
 
 ## Runtime qualification
 
-`make test-semantic` builds the Catalog image and runs an invocation-owned Compose project with PostgreSQL, the real pinned MiniLM service, API and worker. It explicitly selects `seed-demo --sample-set minimal` for its five native Resources/three published releases, independently of the expanded developer demo and archive fixture. It seeds only that disposable Catalog, checks automatic indexing, semantic-only matching, exact Search/Explore totals and facet counts, complete small-corpus pagination, public ARD headers/continuation, administrator reindex/replay and CLI metadata.
+`make test-semantic` builds the Catalog image and runs an invocation-owned Compose project with PostgreSQL, the pinned MiniLM service, API and worker. It runs `seed-demo --sample-set minimal` to seed five native Resources and three published releases in that project. The developer demo defaults to `curated`. The fixture checks automatic indexing, semantic-only matching, exact Search/Explore totals and facets, complete small-corpus pagination, public ARD headers and continuation, administrator reindex and replay, and CLI metadata.
 
 The harness runs `catalogctl remote reindex --snapshot-id` against the active publication and follows the returned Job through the API. It checks PostgreSQL for the registry entry and each published release, comparing their stored input digests with metadata from the selected snapshot. Repeating the CLI command with the same idempotency key must return the original Job, and the private index must still identify its previous rebuild.
 
