@@ -325,13 +325,29 @@ func TestMetadataCandidateAdoptionDigest(t *testing.T) {
 
 // TestMetadataPreviewSavedPlanLocation requires the exact escaped location beside the digest and differences, not private requests.
 func TestMetadataPreviewSavedPlanLocation(t *testing.T) {
-	const location = "/private/plans/orders \"review\"\n.json"
-	raw, err := encodeMetadataPreview(metadataTestPlan(t), location)
-	var report struct {
-		PlanFile string `json:"planFile"`
+	const location = "/private/plans/orders \"review\"\n\u202e😀.json"
+	const term = "agent\u202e😀"
+	plan := metadataTestPlan(t)
+	listings, revisions := metadataTestCandidates(t)
+	revisions[0].Tags = []string{term}
+	metadataTestBindDigest(t, &revisions[0])
+	item, err := prepareMetadataItem(listings[0], revisions[0], `"rev-7"`, plan.Operation)
+	if err != nil {
+		t.Fatal(err)
 	}
-	if err != nil || json.Unmarshal(raw, &report) != nil || report.PlanFile != location || len(raw) > metadataMaxPreviewBytes {
-		t.Fatal("preview omitted the saved-plan location", err)
+	plan.Items[0] = item
+	raw, err := encodeMetadataPreview(plan, location)
+	var report struct {
+		PlanFile string         `json:"planFile"`
+		Items    []metadataItem `json:"items"`
+	}
+	if err != nil || json.Unmarshal(raw, &report) != nil || report.PlanFile != location || len(report.Items) != 3 || !reflect.DeepEqual(report.Items[0].Diff.Tags.Before, []string{term}) || len(raw) > metadataMaxPreviewBytes {
+		t.Fatal("preview lost the saved-plan location or original term", err)
+	}
+	for _, value := range raw[:len(raw)-1] {
+		if value < ' ' || value > '~' {
+			t.Fatal("preview contains unescaped terminal Unicode")
+		}
 	}
 }
 

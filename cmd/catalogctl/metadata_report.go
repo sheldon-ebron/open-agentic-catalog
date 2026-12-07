@@ -7,6 +7,8 @@ import (
 	"github.com/open-agentic-catalog/open-agentic-catalog/internal/safeerr"
 )
 
+const metadataMaxExecutionReportBytes = 1 << 20
+
 type metadataExecutionItem struct {
 	ListingID         string `json:"listingId"`
 	Disposition       string `json:"disposition"`
@@ -70,7 +72,7 @@ func (report *metadataExecutionReport) summarize() {
 func encodeMetadataExecutionReport(report metadataExecutionReport) ([]byte, error) {
 	report.summarize()
 	raw, err := json.Marshal(report)
-	if err != nil || len(raw)+1 > metadataMaxPreviewBytes {
+	if err != nil || len(raw)+1 > metadataMaxExecutionReportBytes {
 		return nil, safeerr.New("metadata: cannot encode bounded execution report")
 	}
 	return append(raw, '\n'), nil

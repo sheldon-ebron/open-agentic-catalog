@@ -321,12 +321,14 @@ func executeMetadata(ctx context.Context, session *remoteSession, plan metadataP
 		if err != nil || ctx.Err() != nil || commandContextErr != nil {
 			command.State = "uncertain"
 			report.Items[i].Disposition = "uncertain"
+			reason := "COMMAND_UNACKNOWLEDGED"
 			var apiError remoteAPIError
-			// Current input admission can change before replay lookup. A fresh
-			// validation refusal is definitive; it cannot erase old uncertainty.
+			// Current admission can change before replay lookup. Only fresh
+			// command refusals establish failure.
 			if ctx.Err() == nil && commandContextErr == nil && errors.As(err, &apiError) && metadataDefinitiveRefusal(apiError, recovering) {
 				command.State = "failed"
 				report.Items[i].Disposition = "failed"
+				reason = "COMMAND_FAILED"
 			}
 			if metadataCorrelationValid(response.Meta.RequestID) {
 				command.RequestID = response.Meta.RequestID
@@ -336,7 +338,6 @@ func executeMetadata(ctx context.Context, session *remoteSession, plan metadataP
 				return report, stop(i, "PERSISTENCE_FAILED")
 			}
 			report.Items[i].CommandState = command.State
-			reason := "COMMAND_UNACKNOWLEDGED"
 			if ctx.Err() == nil && errors.Is(commandContextErr, context.DeadlineExceeded) {
 				reason = "REPLAY_REFUSED"
 			}
@@ -357,5 +358,8 @@ func metadataDefinitiveRefusal(failure remoteAPIError, recovering bool) bool {
 	if recovering {
 		return false
 	}
-	return failure.Status == http.StatusPreconditionFailed && failure.Code == "PRECONDITION_FAILED" || failure.Status == http.StatusBadRequest && failure.Code == "INVALID_ARGUMENT" || failure.Status == http.StatusUnprocessableEntity && failure.Code == "VALIDATION_FAILED"
+	return failure.Status == http.StatusPreconditionFailed && failure.Code == "PRECONDITION_FAILED" ||
+		failure.Status == http.StatusBadRequest && failure.Code == "INVALID_ARGUMENT" ||
+		failure.Status == http.StatusUnprocessableEntity && failure.Code == "VALIDATION_FAILED" ||
+		failure.Status == http.StatusConflict && failure.Code == "CONFLICT"
 }

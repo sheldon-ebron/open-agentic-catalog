@@ -42,7 +42,7 @@ func TestMetadataReportHistoryAndCancellation(t *testing.T) {
 
 // TestMetadataReportBound includes the final newline and never silently drops outcomes to fit.
 func TestMetadataReportBound(t *testing.T) {
-	report := metadataExecutionReport{Format: 1, Items: []metadataExecutionItem{{ListingID: strings.Repeat("x", metadataMaxPreviewBytes), Disposition: "refused"}}}
+	report := metadataExecutionReport{Format: 1, Items: []metadataExecutionItem{{ListingID: strings.Repeat("x", metadataMaxExecutionReportBytes), Disposition: "refused"}}}
 	if _, err := encodeMetadataExecutionReport(report); err == nil {
 		t.Fatal("oversized report admitted")
 	}

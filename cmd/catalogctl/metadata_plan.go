@@ -24,7 +24,6 @@ const (
 	metadataMaxPlanBytes      = 32 << 20
 	metadataMaxRequestBytes   = 2 << 20
 	metadataMaxResponseBytes  = 8 << 20
-	metadataMaxPreviewBytes   = 1 << 20
 )
 
 type metadataOperation struct {

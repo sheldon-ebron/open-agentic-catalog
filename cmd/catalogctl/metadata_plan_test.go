@@ -389,19 +389,19 @@ func TestMetadataLargestEscapedPreview(t *testing.T) {
 		beforeTags := make([]string, 0, 31)
 		beforeCategories := make([]string, 0, 15)
 		for n := range 31 {
-			beforeTags = append(beforeTags, strings.Repeat("\x01", 77)+fmt.Sprintf("%03d", n))
+			beforeTags = append(beforeTags, strings.Repeat("😀", 77)+fmt.Sprintf("%03d", n))
 		}
 		for n := range 15 {
-			beforeCategories = append(beforeCategories, strings.Repeat("\x01", 77)+fmt.Sprintf("%03d", n))
+			beforeCategories = append(beforeCategories, strings.Repeat("😀", 77)+fmt.Sprintf("%03d", n))
 		}
-		afterTags := append(append([]string{}, beforeTags...), "orders")
-		afterCategories := append(append([]string{}, beforeCategories...), "operations")
+		afterTags := append([]string{"orders"}, beforeTags...)
+		afterCategories := append([]string{"operations"}, beforeCategories...)
 		item.Diff = metadataDiff{Tags: &metadataTermsDiff{Before: beforeTags, After: afterTags}, Categories: &metadataTermsDiff{Before: beforeCategories, After: afterCategories}}
 		item.ProposedRequest.Tags, item.ProposedRequest.Categories = afterTags, afterCategories
 		plan.Items = append(plan.Items, item)
 	}
 	raw, err := encodeMetadataPreview(plan, "/private/plans/metadata.json")
-	if err != nil || len(raw) < 600<<10 || len(raw) > metadataMaxPreviewBytes || raw[len(raw)-1] != '\n' {
+	if err != nil || len(raw) <= 1<<20 || len(raw) > metadataMaxPreviewBytes || raw[len(raw)-1] != '\n' {
 		t.Fatal("maximum escaping preview exceeds budget or fixture is too small", len(raw), err)
 	}
 }

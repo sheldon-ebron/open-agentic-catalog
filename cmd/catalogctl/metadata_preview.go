@@ -18,6 +18,9 @@ import (
 	"github.com/open-agentic-catalog/open-agentic-catalog/internal/safeerr"
 )
 
+// The preview budget includes Unicode escapes for both sides of every term difference.
+const metadataMaxPreviewBytes = 2 << 20
+
 // metadataContextError maps the shared work context to fixed safe cancellation/deadline diagnostics.
 func metadataContextError(ctx context.Context) error {
 	if errors.Is(ctx.Err(), context.DeadlineExceeded) {
@@ -37,6 +40,10 @@ func metadataGET(ctx context.Context, session *remoteSession, path string) (remo
 	response, err := exchangeRemote(ctx, session.client, remoteOptions{path: path, expectedStatus: http.StatusOK, maxResponseBytes: metadataMaxResponseBytes}, session.origin, session.token)
 	if canceled := metadataContextError(ctx); canceled != nil {
 		return response, canceled
+	}
+	var problem remoteAPIError
+	if errors.As(err, &problem) {
+		return remoteEnvelope{}, safeerr.New("metadata: required Catalog read failed; check current access and Listing availability")
 	}
 	return response, err
 }
@@ -225,7 +232,7 @@ func previewMetadata(ctx context.Context, session *remoteSession, ids []string, 
 	return plan, metadataContextError(ctx)
 }
 
-// encodeMetadataPreview includes the checked absolute destination in the bounded summary, never full private requests.
+// encodeMetadataPreview includes the checked absolute destination in a bounded terminal-safe summary.
 // The caller must publish the plan before emitting these bytes.
 func encodeMetadataPreview(plan metadataPlan, planFile string) ([]byte, error) {
 	if planFile == "" || !utf8.ValidString(planFile) || strings.ContainsRune(planFile, 0) {
@@ -264,7 +271,7 @@ func encodeMetadataPreview(plan metadataPlan, planFile string) ([]byte, error) {
 			report.Changed++
 		}
 	}
-	raw, err := json.Marshal(report)
+	raw, err := remoteJSON(report)
 	if err != nil || len(raw)+1 > metadataMaxPreviewBytes {
 		return nil, safeerr.New("metadata: preview exceeds its encoded byte budget")
 	}

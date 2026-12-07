@@ -334,6 +334,8 @@ func TestMetadataStructuredRefusalDoesNotTrustStatus(t *testing.T) {
 		{"definitive precondition", 412, "PRECONDITION_FAILED", "application/problem+json", "failed"},
 		{"invalid preserved reference", 400, "INVALID_ARGUMENT", "application/problem+json", "failed"},
 		{"listing validation refusal", 422, "VALIDATION_FAILED", "application/problem+json", "failed"},
+		{"definitive Listing conflict", 409, "CONFLICT", "application/problem+json", "failed"},
+		{"idempotency key conflict", 409, "IDEMPOTENCY_KEY_REUSED", "application/problem+json", "uncertain"},
 		{"untrusted precondition", 412, "PRECONDITION_FAILED", "text/html", "uncertain"},
 		{"unsupported code", 412, "UNSUPPORTED_FAILURE", "application/problem+json", "uncertain"},
 		{"pending or repair", 503, "DEPENDENCY_UNAVAILABLE", "application/problem+json", "uncertain"},
@@ -354,6 +356,13 @@ func TestMetadataStructuredRefusalDoesNotTrustStatus(t *testing.T) {
 			if err == nil || posts != 1 || report.Items[0].Disposition != test.want || f.receipt.Commands[0].State != test.want || report.Items[1].Disposition != "not_processed" {
 				t.Fatal(report, err, posts)
 			}
+			wantReason := "COMMAND_UNACKNOWLEDGED"
+			if test.want == "failed" {
+				wantReason = "COMMAND_FAILED"
+			}
+			if report.Stop == nil || report.Stop.ReasonCode != wantReason {
+				t.Fatal("unexpected command outcome reason", report.Stop)
+			}
 			raw, _ := encodeMetadataExecutionReport(report)
 			if bytes.Contains(raw, []byte("PRIVATE_ERROR_SENTINEL")) {
 				t.Fatal("API diagnostics leaked")
@@ -362,22 +371,35 @@ func TestMetadataStructuredRefusalDoesNotTrustStatus(t *testing.T) {
 	}
 }
 
-// TestMetadataChangedReplayAdmissionCannotEraseUncertainty retains evidence when current input validation changes.
+// TestMetadataChangedReplayAdmissionCannotEraseUncertainty retains evidence after a current replay refusal.
 func TestMetadataChangedReplayAdmissionCannotEraseUncertainty(t *testing.T) {
-	f := metadataTestExecution(t, "response loss")
-	_, _ = executeMetadata(context.Background(), f.session, f.plan, &f.receipt, f.state)
-	original := f.session.client.Transport
-	posts := 0
-	f.session.client.Transport = catalogctlRoundTripFunc(func(r *http.Request) (*http.Response, error) {
-		if r.Method != http.MethodPost {
-			return original.RoundTrip(r)
-		}
-		posts++
-		return &http.Response{StatusCode: http.StatusBadRequest, Header: http.Header{"Content-Type": []string{"application/problem+json"}}, Body: io.NopCloser(strings.NewReader(`{"code":"INVALID_ARGUMENT"}`)), Request: r}, nil
-	})
-	report, err := executeMetadata(context.Background(), f.session, f.plan, &f.receipt, f.state)
-	if err == nil || posts != 1 || report.Disposition != "uncertain" || f.receipt.Commands[0].State != "uncertain" {
-		t.Fatal(report, err, posts)
+	for _, refusal := range []struct {
+		status int
+		code   string
+	}{
+		{http.StatusBadRequest, "INVALID_ARGUMENT"},
+		{http.StatusConflict, "CONFLICT"},
+	} {
+		t.Run(refusal.code, func(t *testing.T) {
+			f := metadataTestExecution(t, "response loss")
+			first, err := executeMetadata(context.Background(), f.session, f.plan, &f.receipt, f.state)
+			if err == nil || first.Disposition != "uncertain" {
+				t.Fatal(first, err)
+			}
+			original := f.session.client.Transport
+			posts := 0
+			f.session.client.Transport = catalogctlRoundTripFunc(func(r *http.Request) (*http.Response, error) {
+				if r.Method != http.MethodPost {
+					return original.RoundTrip(r)
+				}
+				posts++
+				return &http.Response{StatusCode: refusal.status, Header: http.Header{"Content-Type": []string{"application/problem+json"}}, Body: io.NopCloser(strings.NewReader(`{"code":"` + refusal.code + `"}`)), Request: r}, nil
+			})
+			report, err := executeMetadata(context.Background(), f.session, f.plan, &f.receipt, f.state)
+			if err == nil || posts != 1 || report.Disposition != "uncertain" || f.receipt.Commands[0].State != "uncertain" {
+				t.Fatal(report, err, posts)
+			}
+		})
 	}
 }
 

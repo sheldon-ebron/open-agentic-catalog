@@ -110,7 +110,7 @@ func TestMetadataCLIRealAPI(t *testing.T) {
 		var stdout, stderr bytes.Buffer
 		command.Stdout, command.Stderr = &stdout, &stderr
 		err := command.Run()
-		if (err == nil) != success || success && stderr.Len() != 0 || !success && stdout.Len() != 0 || strings.Contains(stdout.String(), "PRIVATE_METADATA_SENTINEL") || strings.Contains(stderr.String(), "PRIVATE_METADATA_SENTINEL") {
+		if (err == nil) != success || success && stderr.Len() != 0 || !success && (stdout.Len() != 0 || stderr.Len() == 0) || strings.Contains(stdout.String(), "PRIVATE_METADATA_SENTINEL") || strings.Contains(stderr.String(), "PRIVATE_METADATA_SENTINEL") {
 			t.Fatalf("metadata CLI: %v stdout=%s stderr=%s", err, &stdout, &stderr)
 		}
 		return stdout.Bytes()
@@ -203,7 +203,7 @@ func TestMetadataCLIRealAPI(t *testing.T) {
 	}
 	// Owned response interposition exercises refusal across a real process/HTTP
 	// boundary. It changes no retained candidate and makes no image request.
-	for _, fault := range []string{"stale", "artwork no-op"} {
+	for _, fault := range []string{"stale", "artwork no-op", "private problem"} {
 		t.Run(fault, func(t *testing.T) {
 			var calls, images atomic.Int64
 			image := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) { images.Add(1); w.WriteHeader(http.StatusNotFound) }))
@@ -212,6 +212,13 @@ func TestMetadataCLIRealAPI(t *testing.T) {
 				if r.Method != http.MethodGet {
 					t.Error("preview attempted mutation")
 					w.WriteHeader(http.StatusMethodNotAllowed)
+					return
+				}
+				if fault == "private problem" && r.URL.Path == "/api/v1/listing-revisions/"+candidates[0].ID {
+					calls.Add(1)
+					w.Header().Set("Content-Type", "application/problem+json")
+					w.WriteHeader(http.StatusBadRequest)
+					_, _ = w.Write([]byte(`{"code":"INVALID_ARGUMENT","detail":"PRIVATE_METADATA_SENTINEL"}`))
 					return
 				}
 				capture := httptest.NewRecorder()
@@ -237,6 +244,9 @@ func TestMetadataCLIRealAPI(t *testing.T) {
 			run(t, false, gateway.URL, path, selection...)
 			if _, err := os.Stat(path); !os.IsNotExist(err) || images.Load() != 0 {
 				t.Fatal("refusal created plan or fetched image")
+			}
+			if fault == "private problem" && calls.Load() != 1 {
+				t.Fatal("preview did not reach the failing candidate read exactly once")
 			}
 		})
 	}

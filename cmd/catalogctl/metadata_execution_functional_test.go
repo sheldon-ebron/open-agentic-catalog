@@ -350,13 +350,28 @@ func TestMetadataCLIApplyResumeRealAPI(t *testing.T) {
 	if count != 3 {
 		t.Fatal("stale plan mutated")
 	}
-	// A failed stdout write cannot erase the acknowledgement or cause an implicit resend.
+	// A closed stdout pipe must report the failure and preserve the acknowledgement.
 	outputPlan := filepath.Join(dir, "plans", "output.json")
 	outputState := filepath.Join(dir, "receipts", "output.json")
 	run(true, proxy.URL, token, "preview", "--plan-file", outputPlan, "--listing-id", committed.ID, "--add-tag", "output-proof")
-	err = runMetadataExecution(ctx, []string{"apply", "--base-url", proxy.URL, "--token-file", token, "--plan-file", outputPlan, "--state-file", outputState}, metadataShortWriter{})
-	if err == nil {
-		t.Fatal("short stdout write accepted")
+	outputReader, outputWriter, err := os.Pipe()
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer func() { _ = outputWriter.Close() }()
+	if err := outputReader.Close(); err != nil {
+		t.Fatal(err)
+	}
+	outputCommand := exec.CommandContext(ctx, binary, "metadata", "apply", "--base-url", proxy.URL, "--token-file", token, "--plan-file", outputPlan, "--state-file", outputState) // #nosec G204,G702 -- Owned CLI, API fixture and private workflow paths.
+	outputCommand.Env = catalogctlProcessEnvironment(t)
+	var outputDiagnostic bytes.Buffer
+	outputCommand.Stdout, outputCommand.Stderr = outputWriter, &outputDiagnostic
+	err = outputCommand.Run()
+	var exitError *exec.ExitError
+	if !errors.As(err, &exitError) || exitError.ExitCode() != 1 ||
+		!strings.Contains(outputDiagnostic.String(), "cannot write execution report; preserve the original receipt") ||
+		strings.Contains(outputDiagnostic.String(), "EXECUTION_PRIVATE_SENTINEL") {
+		t.Fatalf("closed stdout: exit=%v diagnostic=%q", err, outputDiagnostic.String())
 	}
 	raw, err = os.ReadFile(outputState) // #nosec G304 -- Invocation-owned private receipt.
 	if err != nil {
@@ -573,4 +588,38 @@ func TestMetadataCLIApplyResumeRealAPI(t *testing.T) {
 		t.Fatal("revoked recovery sent another mutation", count)
 	}
 
+	// An authorized fresh plan can remove the last category and match a decomposed term without folding accents.
+	removalBase, err := runtime.Catalog.GetListing(adminCtx, listings[2].ID)
+	if err != nil {
+		t.Fatal(err)
+	}
+	removal := inputs[2]
+	removal.Tags = []string{"e\u0301", "é"}
+	removal.Categories = []string{"operations"}
+	removalBase, _, err = runtime.Catalog.CreateListingRevision(adminCtx, removalBase.ID, removal, removalBase.Revision)
+	if err != nil {
+		t.Fatal(err)
+	}
+	adminToken := clientSkillToken(t, "local-admin")
+	removePlan := filepath.Join(dir, "plans", "remove.json")
+	removeState := filepath.Join(dir, "receipts", "remove.json")
+	run(true, proxy.URL, adminToken, "preview", "--plan-file", removePlan, "--listing-id", removalBase.ID, "--remove-tag", " E\u0301 ", "--remove-category", " Operations ")
+	var removalReport metadataExecutionReport
+	result := run(true, proxy.URL, adminToken, "apply", "--plan-file", removePlan, "--state-file", removeState)
+	if json.Unmarshal(result, &removalReport) != nil || removalReport.Disposition != "complete" || len(removalReport.Items) != 1 || removalReport.Items[0].Disposition != "complete" {
+		t.Fatal("unexpected removal outcome", string(result))
+	}
+	updated, err := runtime.Catalog.GetListing(adminCtx, removalBase.ID)
+	if err != nil || updated.Revision != removalBase.Revision+1 || updated.CurrentReleaseID != removalBase.CurrentReleaseID || updated.CandidateRevisionID != removalReport.Items[0].ListingRevisionID {
+		t.Fatal("removal did not install exactly one candidate while preserving the release", err)
+	}
+	response, err := requestRemote(ctx, remoteOptions{baseURL: backend.URL, tokenFile: adminToken, timeout: 20 * time.Second, path: "/api/v1/listing-revisions/" + updated.CandidateRevisionID, maxResponseBytes: metadataMaxResponseBytes})
+	if err != nil {
+		t.Fatal(err)
+	}
+	removed, err := decodeMetadataCandidate(response.Data)
+	removal.Tags, removal.Categories = []string{"é"}, nil
+	if err != nil || !metadataResultMatches(removed, &removal) {
+		t.Fatal("removal lost the precomposed term or changed unselected metadata", err)
+	}
 }

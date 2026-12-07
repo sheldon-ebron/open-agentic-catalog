@@ -141,6 +141,10 @@ func parseMetadata(arguments []string, getenv func(string) string) (metadataOpti
 func metadataCommand(arguments []string) error {
 	ctx, stop := signal.NotifyContext(context.Background(), os.Interrupt, syscall.SIGTERM)
 	defer stop()
+	// Deliver SIGPIPE here so a closed stdout reaches the report write-error path.
+	brokenPipe := make(chan os.Signal, 1)
+	signal.Notify(brokenPipe, syscall.SIGPIPE)
+	defer signal.Stop(brokenPipe)
 	return runMetadata(ctx, arguments, os.Stdout)
 }
 

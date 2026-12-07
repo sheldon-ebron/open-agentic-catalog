@@ -681,7 +681,7 @@ class RunnerTests(unittest.TestCase):
                 self.assertNotIn("private-secret", str(error.exception))
         with mock.patch.object(runner, "read_document", return_value=good):
             families = runner.inventory()
-            self.assertEqual(len(families), 62)
+            self.assertEqual([family["id"] for family in families], [scenario["id"] for scenario in good["scenarios"]])
             for identifier in ("release-relationships", "validation-maintenance"):
                 family = next(item for item in families if item["id"] == identifier)
                 self.assertEqual(family["surfaceCount"], 1)
@@ -691,6 +691,8 @@ class RunnerTests(unittest.TestCase):
             for identifier, count in (
                 ("publisher-domain-verification", 5),
                 ("ard-publication-mcp", 7),
+                ("listing-metadata-preview", 1),
+                ("listing-metadata-execution", 2),
             ):
                 family = next(item for item in families if item["id"] == identifier)
                 self.assertEqual(family["surfaceCount"], count)
