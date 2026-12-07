@@ -7,6 +7,7 @@ Most Go tests live beside their source under `cmd/`, `internal/`, `api/` and `sc
 | [embeddings/](embeddings/README.md) | Service-free provider/fixture checks (`make embeddings-check`), real endpoint qualification (`make test-embeddings`) and integrated hybrid search with an owned Compose database/model, browsers and 1k-item pilot (`make test-semantic`). Explicit model acquisition uses `make embeddings-install`; multi-replica Helm qualification uses `make test-minikube-semantic`. |
 | [search-relevance/](search-relevance/README.md) | Reviewed original and two-profile lexical/semantic/hybrid experiments: service-free `make search-relevance-check`, explicit installation and disposable CPU/pgvector evaluation; `make search-relevance-compare` selects a model using tuning only. |
 | [clientcompat/](clientcompat/README.md) | Generated Go-client codec/injected-transport units and owned HTTP/composed functional cases: `make client-go-check`. Explicit locked-tool installation; no database or retained service. |
+| [compatibility/](compatibility/README.md) | Supported-release comparisons for migrations, the Control API and Helm renders. |
 | [interoperability/](interoperability/README.md) | Separately selected HF, Directory, Gateway, ANS, A2A and MCP qualification against owned local clients/peers. Each guide owns installation, fixture isolation and its `test-interoperability*` target; default tests cover only harness helpers. |
 | [apigenerated/](apigenerated/README.md) | Locked Schemathesis generated positive/negative Control API cases against an owned PostgreSQL/API/worker fixture: `make test-api-generated`. |
 | [authorization/](authorization/README.md) | Reviewed permission/operation inventories, independent scenario oracles and PostgreSQL authorization qualification through `make test-integration`. |
@@ -30,6 +31,7 @@ Most Go tests live beside their source under `cmd/`, `internal/`, `api/` and `sc
 | [packaging/](packaging/README.md) | Existing-image inspection, license extraction, SPDX SBOM generation and versioned chart packaging; service-free regressions run in `make verify`. |
 | [performance/](performance/README.md) | Bounded packaged read/mixed/soak workloads, reports and resource ownership. |
 | [tracing/](tracing/README.md) | Bounded OTLP decoding, focused Compose/Minikube qualification and an optional local Jaeger viewer. |
+| [upgrade/](upgrade/README.md) | Supported-release upgrades on disposable Compose and Minikube deployments with prepared artifacts. |
 | [validation/](validation/README.md) | Read-only API lint, explicit-baseline compatibility checks and real-tool qualification: `make api-check`, `make api-validation-test`. Install locked tools explicitly first. |
 
 Run all commands from the repository root. `make test-unit` selects isolated Go harness helpers alongside application units. `make coverage-unit` runs the same selection with application-only instrumentation; harness execution does not put harness implementation in that denominator.

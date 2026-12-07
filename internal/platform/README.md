@@ -11,8 +11,8 @@ This directory implements the infrastructure side of the [domain contracts](../R
 | [authn/](authn) | Development identities and production OIDC JWT verification, including issuer-specific trust. |
 | [buildinfo/](buildinfo/) | Embedded bounded version, full commit and source-state projection; no runtime Git access. |
 | [catalogmcp/](catalogmcp/) | Read-only Control MCP tools, stdio and finite stateless HTTP, bounded metadata and protocol lifecycle; no resource execution. |
-| [cliauth/](cliauth/) | Explicit human CLI OIDC/PKCE login, private origin-bound credentials and serialized refresh. |
-| [controlclient/](controlclient/) | Origin-bound CLI HTTP transport, explicit credentials, safe envelopes and selected Search inputs. |
+| [cliauth/](cliauth/README.md) | Explicit human CLI OIDC/PKCE login, private origin-bound credentials and serialized refresh. |
+| [controlclient/](controlclient/README.md) | Origin-bound CLI HTTP transport, explicit credentials, safe envelopes and selected Search inputs. |
 | [config/](config) | Strict typed JSON, explicit environment overrides, scoped policies and safe reports. |
 | [fetcher/](fetcher) | Shared outbound URL, DNS/IP, redirect, size, timeout and credential-routing controls. |
 | [demoarchive/](demoarchive/) | Exact prepared development-only TLS archive origin, paths, digests, sizes and trust admission; no ordinary fetch-policy exception. |
