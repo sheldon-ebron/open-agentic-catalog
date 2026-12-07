@@ -19,6 +19,8 @@ Use the smallest existing fixture that qualifies the behavior. Preserve real tra
 
 Trace how failures cross the actual boundary: partial commits, retries, cancellation, stale state or changed authorization may violate the contract even when individual calls succeed. Choose the relevant failure scenario and assert retained state and forbidden side effects as well as responses. Establish a valid control before fault injection, and use the failure investigation rules (`documentation/src/content/docs/contributing/testing.md#writing-tests`) to distinguish product defects from fixture or environment failures.
 
+For authoring and package intake, identify which limit the fixture crosses. Check encoded request bytes, Unicode code points in fields, or archive size and entry limits as applicable. Exercise a valid boundary input and an over-limit input. Verify the retained state after a refusal and a corrected retry. Reuse the packaged Skill request-limit journey (`catalog-ui/tests/README.md`), compiled CLI import fixture (`cmd/catalogctl/import_draft_functional_test.go`) or PostgreSQL Plugin inspection fixture (`internal/platform/database/plugin_integration_test.go`) for the affected boundary.
+
 Own loopback listeners, temporary directories, processes and disposable environments. Use bounded readiness checks and deadlines, capture useful redacted diagnostics, and clean only invocation-owned resources on success and failure. Never reset retained development data or point a mutating smoke test at a shared service without the required authorization. Functional-test scope does not authorize unrelated hosted services, peer implementations or publication. Run packaged browser gates serially without concurrent Compose/Minikube network changes.
 
 ## Investigate intermittent failures
@@ -41,6 +43,7 @@ Repairs to response capture or synchronization must preserve the real applicatio
 | Broad local race and coverage | `make test-race`; `make coverage-check coverage-core-check` |
 | Composed in-memory end-to-end workflow | `make test-e2e` |
 | Real PostgreSQL | `make test-integration` or `make coverage-postgres-check` for an instrumented run |
+| Compiled CLI, API and worker processes with owned PostgreSQL | `make test-process-postgres` for process composition, drain, replay and lifecycle fences. See `test/functional/README.md`. |
 | UI local fixtures and Go host exchanges | `make ui-test` |
 | Actual UI browser journeys | `make test-ui`; use `test-ui-compose` or `test-ui-oidc` for affected packaged/login behavior |
 | Packaged API workflows | `make test-functional` |

@@ -9,7 +9,9 @@ Work from the repository root. Resolve instruction paths from that root. Use `AG
 
 For independent SDK changes, follow the SDK harness (`test/sdk/README.md`). `make sdk-check` checks all languages by default; `SDK_LANGUAGE=go|python|typescript|rust` narrows selection. Root application tests exclude the nested SDKs. Keep SDK units, local HTTP/TLS and outside-checkout package consumers distinct. `sdk-package` builds local artifacts without tests or publication. Version bumps update derived Python/npm/Cargo metadata; regenerate and requalify after a bump.
 
-For the optional VS Code client, follow the extension harness (`test/vscode/README.md`). Run `vscode-check` for types, lint and isolated units. Run `test-vscode` for local HTTP/TLS/OIDC and installed-VSIX host tests; it also packages the current extension. `vscode-package` builds without tests. Run these goals separately and sequentially because they share build outputs. Explicit local `tools-install` acquires build dependencies; `test-tools-install` or root `vscode-tools-install` also acquires editor fixtures. SDK changes also require the affected SDK checks and a current local package/extension lock. Root application gates do not qualify the extension. Keep unit and functional coverage separate; real-host assertions have no coverage percentage.
+For the optional VS Code client, follow the extension harness (`test/vscode/README.md`). Run `vscode-check` for types, lint and isolated units. Run `test-vscode` for local HTTP/TLS/OIDC and installed-VSIX host tests; it also packages the current extension. `vscode-package` builds without tests. Run these goals separately and sequentially because they share build outputs. Explicit local `tools-install` acquires build dependencies; `test-tools-install` or root `vscode-tools-install` also acquires editor fixtures. SDK changes also require the affected SDK checks and a current local package/extension lock. Root application gates do not qualify the extension.
+
+For requested installed-editor coverage, run `make coverage-vscode-installed` with the pinned editor and UI tooling. This measures native TypeScript adapters and webview scripts in the existing desktop journeys. Keep its receipt distinct from core unit and local functional coverage receipts. The regular `test-vscode` gate covers installed-extension workflows, including remote and browser registration. See `test/vscode/README.md#typescript-coverage-for-sonarqube`.
 
 ## Review the change and select its checks
 
@@ -83,6 +85,8 @@ Make summary/check/HTML targets can rerun tests through profile prerequisites. T
 Frontend `make ui-coverage` has a separate JavaScript denominator. Browser-driven `make ui-coverage-e2e UI_E2E_PROFILE=local|compose|oidc|semantic` uses separately qualified private Istanbul builds and complete document/context capture. Check execution and cleanup status before interpreting its unique per-run reports; keep each profile separate from Vitest, Go and operation coverage. Its instrumented packaged runs supplement ordinary image/browser gates.
 
 `make functional-coverage FUNCTIONAL_REPORTS='...'` reads explicitly selected compatible packaged reports and measures API-operation obligations; it does not run services or measure Go statements. Neither joins the Go percentage. Retain dated measurements and meaningful gaps in the owning record instead of copying coverage numbers into skill instructions.
+
+For a requested SonarQube review, run `make sonarqube-scan` with the applicable coverage inputs. Verify the report's source identity, cleanup and imported report hashes. Report scan completion, quality-gate status and measured coverage separately. See `test/sonarqube/README.md` for prerequisites and result interpretation.
 
 ## Check dead code without weakening behavior
 

@@ -24,7 +24,9 @@ Use unit testing (`.agents/skills/unit-testing/SKILL.md`) for isolated decisions
 
 ## Verify the affected boundary
 
-Use post-code verification (`.agents/skills/post-code-verification/SKILL.md`) for the shared source, unit and local gates. `make check` already includes `api-check`; `make api-contract-check` supplies focused HTTP/event contracts. Contract changes also use `make client-go-check` and `make ui-client-check` with their documented installed prerequisites. API validator/launcher changes add `make api-validation-test`; an explicit contract baseline can use `make api-diff` or `make api-breaking-check` following the validation guide (`test/validation/README.md`).
+Use post-code verification (`.agents/skills/post-code-verification/SKILL.md`) for the shared source, unit and local gates. `make check` already includes `api-check`; `make api-contract-check` supplies focused HTTP/event contracts. Contract changes also use `make client-go-check` and `make ui-client-check` with their documented installed prerequisites. API validator or launcher changes add `make api-validation-test`.
+
+Use `make release-api-check` to compare against the supported release selected by `test/compatibility/baseline.json`. For a separately supplied baseline, use `make api-diff` or `make api-breaking-check` as described in `test/validation/README.md`.
 
 Regenerate each affected Go, Python, TypeScript or Rust SDK through the SDK harness (`test/sdk/README.md`). Select each affected language with `SDK_LANGUAGE` when running `make sdk-generate` and `make sdk-check` with explicitly installed tools. The raw Go compatibility client does not qualify the independent SDK packages.
 
