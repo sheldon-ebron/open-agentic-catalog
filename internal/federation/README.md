@@ -7,6 +7,7 @@ Federation inspects administrator-selected sources, retains provenance and index
 | [scope.go](scope.go) | Exact source exclusions, AIR normalization and adoption commit fencing. |
 | [types.go](types.go) | Source policy, inspection, snapshot, observation and discovery contracts. |
 | [manager.go](manager.go) | Inspection, onboarding, administration, synchronization and bounded indexed/live discovery. |
+| [health.go](health.go) | Read-only check of the saved source endpoint through one bounded, policy-controlled GET. |
 | [live_search.go](live_search.go) | Request-local peer paging, shared work limits, source rechecks and final result merging. |
 | [sync_retrieval.go](sync_retrieval.go) | Retrieval descriptors, conditional requests, pagination and retained retrieval evidence. |
 | [observation.go](observation.go) | Observation normalization, provenance binding and integrity validation. |
@@ -25,6 +26,8 @@ For live results, Control Search forwards the exact license to the peer and chec
 A known filter mismatch excludes the result. If a missing declaration prevents a decision, Control marks the response partial and reports insufficient evidence. Public ARD Search forwards its own ARD filters to eligible peers.
 
 A failed or partial sync cannot withdraw the last complete snapshot. Source endpoint/profile changes require the administrative inspection workflow. All remote content and JSON-LD contexts use policy-controlled fetching; source URLs, query disclosure, audiences, origins and fan-out are not client-selected topology.
+
+The [source health check](../../documentation/src/content/docs/operations/federation.mdx#check-whether-a-saved-source-endpoint-responds) reports the transient outcome of a request to the saved endpoint. Synchronization history records indexed attempts, and current membership comes from the last complete snapshot.
 
 Live native `data` must be a JSON object when present. Its object-shape check preserves numeric tokens without conversion. Public Search compares only the [selected native paths](../../documentation/src/content/docs/reference/standards.mdx#native-card-filters-and-facets); unrelated native values remain opaque.
 

@@ -9,7 +9,7 @@ These assets package the Catalog or support its local test environments. They do
 | [helm/open-agentic-catalog-monitoring/](helm/open-agentic-catalog-monitoring/README.md) | Independently optional Prometheus/Grafana chart, packaged with shared dashboard assets; not an application dependency. |
 | [postgres/](postgres/README.md) | Local Compose database bootstrap, not application migrations or a production database installer. |
 | [monitoring/](monitoring/README.md) | Shared optional Compose/Helm monitoring assets and reusable Catalog dashboard queries. |
-| [embeddings/](embeddings/README.md) | Pinned local BGE/MiniLM profiles used by optional Compose inference and qualification harnesses. Runtime enablement and semantic-schema setup remain explicit. |
+| [embeddings/](embeddings/README.md) | Pinned model profiles for local inference, endpoint qualification and discovery benchmarks. Runtime enablement and semantic-schema setup remain explicit. |
 
 Compose models live at the repository root; disposable functional, performance and Minikube fixtures live under [test/](../test/README.md). Production consumers can use the image outside Kubernetes or adapt the Helm chart while preserving the documented runtime boundary.
 

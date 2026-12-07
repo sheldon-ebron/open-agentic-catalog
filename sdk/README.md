@@ -39,6 +39,8 @@ Use these recipes after the language guide's client setup. Each example keeps ne
 
 A Search result ID is not a local release UUID. The local-detail recipes use `local.release.id`; indexed and live results retain their external provenance. Discovery does not authorize installation or execution.
 
+Use the OpenAPI operation `getFederationSourceHealth` to [check a saved source endpoint on demand](../documentation/src/content/docs/operations/federation.mdx#check-whether-a-saved-source-endpoint-responds). The check leaves retained source state and synchronization history unchanged. The SDKs in this checkout support this operation and the [per-source automatic sync interval](../documentation/src/content/docs/operations/federation.mdx#set-one-sources-automatic-sync-interval). Both were added after v0.1.2.
+
 To verify a [federation source after its upstream bearer rotates](../documentation/src/content/docs/operations/federation.mdx#renew-a-source-bearer-with-spire), connect your SDK to the **importing Catalog** with your operator credentials. All four SDKs expose the following Control operations (names follow the OpenAPI spelling):
 
 1. Read the Source with `getFederationSource`. Send `testFederationSource` with its ETag, an idempotency key and `{}`. Check for `status: succeeded` and the expected `credentialRevision`.

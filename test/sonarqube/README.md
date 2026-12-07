@@ -128,7 +128,7 @@ A completed analysis returns success even when the default quality gate reports 
 4. For an incorrect report, use the issue's status menu to select **False positive** and enter a reason specific to that occurrence. Keep the rule active for other code. Use **Accepted** only for a valid issue deliberately deferred.
 5. Rerun the scan and inspect open blockers and the quality gate separately. A run without imported coverage reports does not measure actual test coverage.
 
-These decisions belong to Sonar's retained project database. They survive ordinary scans and `sonarqube-down`/`sonarqube-up`, but are not installed by this repository on a fresh server. A new server requires its own review. Source changes can move or reopen findings; reassess them rather than automatically accepting a matching rule or path. See Sonar's [issue management guide](https://docs.sonarsource.com/sonarqube-community-build/user-guide/issues/managing).
+The retained Sonar project database keeps decisions across ordinary scans and `sonarqube-down`/`sonarqube-up`. On a fresh server, compare the current occurrence and its callers with the evidence before reapplying a recorded decision. Reassess findings that move or reopen after source changes. [Reviewed findings](reviewed-findings.md) and [SonarQube issue management](https://docs.sonarsource.com/sonarqube-community-build/user-guide/issues/managing).
 
 Do not add directory-wide rule exclusions, disable security rules, or use line-wide `NOSONAR` to close one finding. Do not rewrite synthetic credentials merely to evade a detector. The checked-in scope keeps detection active; individual review does not suppress future findings elsewhere in the same file.
 

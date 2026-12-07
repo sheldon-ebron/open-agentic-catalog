@@ -24,6 +24,7 @@ Reuse the smallest maintained measurement that answers the question:
 | Search hydration, allocations or round trips | Existing exact-role query-count assertions and `make bench-search`; use focused Go profiles with the guide's private fixture/profile handling when needed. |
 | PostgreSQL selection/count/facet planning | `make bench-search-plans`; inspect reported plan measurements, not setup-inclusive enclosing benchmark `ns/op`. |
 | Short HTTP baseline or mixed read/write behavior | `make test-load-smoke` or `make test-load`, respectively. |
+| Competing tenants under pressure and during recovery | `make test-tenant-overload` for fixed-arrival API pressure and overlapping source Jobs. Check measured pool pressure, quiet-tenant progress and recovery. See `test/performance/README.md#competing-tenants-under-bounded-overload`. |
 | Optional session-pooler overhead and connection churn | `make test-pgbouncer`; matched exact-role SQL reads and three alternating direct/pooled Search pairs with the existing workload client. Follow its fixed fixture/budget, identical-result/error assertions and report-only timings; this is not a saturation or production-sizing trial. |
 | Public snapshot delivery and conditional-read cost | `make test-public-delivery`; fixed 1,001-entry manifest, separate 200/304 phases and lifecycle/access checks. Preserve the original four-entry benchmark. |
 | Data-size effects and actual-fixture plans | `make test-scale PERF_ITEMS=1000 PERF_SQL_PLANS=on`; select larger supported sizes only for a justified question and budget. Plans run after timed readers stop. |
@@ -33,7 +34,7 @@ For UI measurements follow the performance guide (`documentation/src/content/doc
 
 Run isolated measurement targets as single Make goals and comparable trials serially. Database benchmark `-dsn` alternatives require an explicitly owned empty disposable database. Hold workload, host/cache conditions and instrumentation constant across baseline and candidate trials; record variance and every intentional difference. Do not edit any repository file, including documentation, during source-bound trials. Build, seed, browse dashboards and run EXPLAIN separately from comparable timed phases.
 
-These closed-loop readers report achieved throughput, not offered-rate capacity. A small pass does not qualify a larger dataset or an unrepresented resource kind.
+For closed-loop load targets, report achieved throughput. For the fixed-arrival overload fixture, report the offered workload and the observed pressure, progress and recovery. Limit claims to the tested dataset, resource kinds and budgets.
 
 Install benchstat only through `make benchstat-tools-install`. Compare successful version-2 reports with `make bench-compare BENCH_BASELINE=... BENCH_CANDIDATE=...`; the harness checks exact tool identity, matching observed environments and ten complete samples per benchmark. Different source revisions are allowed. Historical reports without metadata are not comparable. Treat statistical significance as evidence to investigate alongside effect size and repeatability, never proof of a code regression or an automatic timing gate.
 

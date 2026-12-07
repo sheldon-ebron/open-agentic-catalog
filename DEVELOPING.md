@@ -87,6 +87,7 @@ See [test placement and selection](documentation/src/content/docs/contributing/t
 | [deployments/](deployments/README.md) | Helm charts, container compatibility files and deployment assets. |
 | [test/](test/README.md) | Functional, deployment, performance and tooling harnesses. |
 | [examples/](examples/README.md) | Client and integration examples. |
+| [scripts/](scripts/README.md) | Dependency update entry point and package-manager helpers. |
 | [documentation/](documentation/README.md) | Starlight manual, diagrams and site tooling. |
 | Optional local `todo/` | Gitignored active work, pending decisions, deferred proposals and closed tasks. |
 

@@ -1,6 +1,6 @@
 ---
 name: federation-development
-description: Review and change Open Agentic Catalog source onboarding, indexed synchronization, provenance and bounded live/referral discovery. Use for federation lifecycle or cross-Catalog behavior; format-only interpretation, ordinary local search and client discovery use their existing workflows.
+description: Review and change Open Agentic Catalog source onboarding, health checks, indexed synchronization, provenance and bounded live/referral discovery. Use for federation lifecycle or cross-Catalog behavior; format-only interpretation, ordinary local search and client discovery use their existing workflows.
 ---
 
 # Federation development
@@ -15,7 +15,9 @@ Use standards conformance (`.agents/skills/standards-conformance/SKILL.md`) to e
 
 For [adoption into an existing Resource](../../../documentation/src/content/docs/operations/federation.mdx#adopt-a-different-upstream-version-into-an-existing-resource), check the default-off deployment flag and retained prior adoption. A new append requires the same Source, identifier and kind, an unused Version label and the exact eligible occurrence. During the 24-hour replay window, the original caller can recover a committed append with the same key and body even after observation withdrawal. Recheck the deployment flag, current source-evidence and destination edit permissions, and any enforced OAuth scopes before returning the retained result. Synchronization alone cannot append a Version, change a Listing candidate or publish a release.
 
-Keep mutating source operations, previews and consequences aligned with API contracts (`.agents/skills/api-contract-changes/SKILL.md`). Removal/update previews must bind the current affected observations according to their contract; source revision alone does not detect a changed synchronized population. Preserve current authorization, idempotency, stale-preview rejection and action-specific audit/outbox classification. An outbound diagnostic can create evidence and is not automatically a read-only health check.
+Keep mutating source operations, previews and consequences aligned with API contracts (`.agents/skills/api-contract-changes/SKILL.md`). Removal/update previews must bind the current affected observations according to their contract; source revision alone does not detect a changed synchronized population. Preserve current authorization, idempotency, stale-preview rejection and action-specific audit/outbox classification.
+
+Source health (`getFederationSourceHealth`) can make at most one bounded, status-only GET to the saved endpoint. Check current tenant-wide inspection authority and any enforced OAuth scope before egress. Distinguish local refusals from upstream responses. A non-2xx upstream response can still establish reachability. Preserve the saved Source revision, synchronization history and retained evidence. Administrative source testing and indexed synchronization have their own retained effects.
 
 ## Preserve transport and retrieval evidence
 
@@ -34,6 +36,8 @@ Scheduled synchronization uses existing durable workflows (`.agents/skills/durab
 ## Verify the affected lifecycle
 
 Reuse isolated manager/parser cases for decisions, owned HTTPS fixtures for routing/redirects/conditional retrieval, and real PostgreSQL tests for atomic snapshot replacement, tenant scope and retained evidence. Extend existing failure/recovery assertions instead of duplicating entire ingestion journeys. Classify tests with unit testing (`.agents/skills/unit-testing/SKILL.md`) and functional testing (`.agents/skills/functional-testing/SKILL.md`); fake fetchers do not prove TLS or SQL behavior.
+
+For source health, reuse `internal/platform/httpserver/source_health_test.go` for admission, capacity and deadlines. The owned HTTPS fixture (`internal/platform/httpserver/source_health_functional_test.go`) checks the actual request and compares the saved Source detail and ETag before and after the probes.
 
 Use post-code verification (`.agents/skills/post-code-verification/SKILL.md`) for shared gates. `make test-functional-default-off` covers packaged Registry synchronization; `make test-federation-peers` qualifies two owned independent Catalogs. Select these for their affected workflow, not every parser edit. Discovery-output changes also use the standards skill's conformance checks, including schema execution evidence.
 

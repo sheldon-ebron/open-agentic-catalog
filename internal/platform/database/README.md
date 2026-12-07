@@ -134,9 +134,9 @@ Self-assignment group captions hydrate only distinct group IDs from the selected
 
 Migration 000049 adds generated `mcp_tools` arrays to immutable representations
 and document blobs, GIN lexical indexes and one-declaration-per-revision
-uniqueness. Runtime privilege manifest 29 deliberately grants the API read-only
-projection/function access and denies it to workers. Drain API/worker before the
-schema-owner migration because stored generated columns rewrite the tables.
+uniqueness. Runtime privilege manifest v29 introduced API read-only
+projection/function access. Workers receive neither grant. Drain API/worker
+before the schema-owner migration because stored generated columns rewrite the tables.
 Apply/reconcile with the normal migration command; runtime identities never
 migrate or update the derived columns. If reconciliation fails, keep runtimes
 stopped and correct the exact role report before retrying.

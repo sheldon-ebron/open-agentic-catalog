@@ -226,7 +226,9 @@ Federation credential files use the generation and revision contract in the conf
 
 ## Workloads, migration, and availability
 
-The migration Job receives only migration configuration, the migration DSN, and the two non-secret runtime role names, has a configurable deadline, retry bound, completion TTL, resources, and Pod annotations, and never receives either runtime role's ServiceAccount or token. By default a weight `-20` pre-install or pre-upgrade hook creates a distinct tokenless migration ServiceAccount before the weight `-10` migration ConfigMap and weight `-5` Job. All three use stable names with `before-hook-creation`: successful hook resources are removed, while a failed hook remains inspectable and is replaced before a safe rerun. An externally managed migration ServiceAccount may be selected instead.
+The migration Job receives migration configuration, the migration DSN and two non-secret runtime role names. If `databaseTrustBundleConfigMap` is set, the Job also mounts its `ca.pem` read-only for database TLS. The Job has a configurable deadline, retry bound, completion TTL, resources and Pod annotations.
+
+By default a weight `-20` pre-install or pre-upgrade hook creates a distinct migration ServiceAccount before the weight `-10` migration ConfigMap and weight `-5` Job. An externally managed migration ServiceAccount may be selected instead. Token automount is disabled. Helm removes successful hook resources and replaces any remaining resources with the same names before a retry.
 
 Helm can remove the successful ServiceAccount and ConfigMap after the migration Job fails. Inspect the retained Job and Pod before the Job's completion TTL expires. A retry recreates the prerequisites.
 
@@ -324,7 +326,7 @@ Select a gate for the change. Run cluster scenarios separately, after their [hos
 
 | Gate | Scope |
 | --- | --- |
-| `make deploy-check` | Complete local Helm, Kubernetes schema and container checks. It includes `helm-check`. |
+| `make deploy-check` | `helm-check`, Kubernetes schema validation for both charts, and container checks. |
 | `make helm-check` | Strict lint, rendered contracts and actual packaging tests. It includes `helm-lint` and `helm-test`. |
 | `make helm-schema-check` | Kubernetes schema validation for defaults, all profiles and the upgrade render. |
 | `make helm-render` | Render defaults for manual inspection. |
@@ -348,7 +350,7 @@ Use `make helm-lint`, `make helm-test` or `make helm-package-test` for a focused
 
 The explicit Kubernetes 1.34.0 validation input matches the chart minimum; source and package tests also check version rejection and vendor-suffix acceptance.
 
-`make helm-schema-check` renders the defaults, every representative profile and the upgrade shape. It validates each result strictly with [Kubeconform](https://github.com/yannh/kubeconform). `make deploy-check` combines that schema check with the complete Helm and container-source contracts. Both chart checks retrieve Kubernetes 1.34.0 schemas from the same upstream Git revision pinned in the Makefile and require network access. Version-constraint tests additionally verify source and packaged chart acceptance/rejection; mandatory offline schema packaging is not required.
+`make helm-schema-check` renders the defaults, every representative profile and the upgrade shape. `make monitoring-schema-check` renders the enabled, packaged monitoring chart. Both validate with [Kubeconform](https://github.com/yannh/kubeconform) and retrieve Kubernetes 1.34.0 schemas from the upstream Git revision pinned in the Makefile. Version-constraint tests also check acceptance and rejection for source and packaged charts.
 
 The chart supports CNCF-certified Kubernetes 1.34+ distributions meeting its API and security prerequisites. `Chart.yaml` enforces the minimum; schema checks use 1.34.0 and the maintained Minikube default is Kubernetes 1.37.2. The test-environment list is not a distribution allowlist. Local build/package/test commands do not publish artifacts.
 

@@ -45,7 +45,9 @@ Record source revision plus relevant working-tree changes, platform, explicit bu
 
 Follow the [local release procedure](../../../documentation/src/content/docs/contributing/build-and-release.md#prepare-the-release-locally). Match the job's tool versions and use `CATALOG_ENV_FILE=/dev/null` with build and chart version overrides unset. Build and seal both images for the [packaged API and browser jobs](../../../test/ci/README.md#exact-candidate-qualification). For client and chart jobs, qualify the installed VSIX with its tested SDK and inspect the packaged chart metadata. [Release package handoffs](../../../test/ci/README.md#release-package-handoffs)
 
-For a failed job, start with its first failing step and the artifacts from that attempt. Record the commit, image ID or package hash and relevant platform. Identify a source-matched rebuild explicitly when the original artifact is unavailable. After a fix, run the failing case and the full owning job on the corrected inputs, including cleanup. [Failed release recovery](../../../documentation/src/content/docs/contributing/build-and-release.md#recover-a-failed-release-run)
+For a failed job, start with its first failing step and the artifacts from that attempt. Record the commit, image ID or package hash and relevant platform. Identify a source-matched rebuild explicitly when the original artifact is unavailable. After a local fix, run the failing case and its full owning local qualification, including cleanup.
+
+Use `make workflow-local-list` to find supported `act` jobs. Run the selected target from clean committed source using the prerequisites in `test/ci/README.md#local-workflow-commands`. After partial release delivery, the maintainer retries the delivery job with the original qualified artifacts. [Failed release recovery](../../../documentation/src/content/docs/contributing/build-and-release.md#recover-a-failed-release-run)
 
 ## Qualify and hand off
 

@@ -35,4 +35,6 @@ Select the fixture for the changed recovery procedure. Use `make test-backup-res
 
 Use `make test-postgres-failover` for writer changes. Use the affected default-off or webhook packaged scenario in the functional harness (`test/functional/README.md`) for interrupted-command/key maintenance. Reuse existing assertions and post-code verification (`.agents/skills/post-code-verification/SKILL.md`); these are functional checks and remain unrun under a unit-only limit.
 
+For changes to search-projection repair, use `make test-process-postgres`. Its native process fixture verifies restored projections and refusal of the signed cursor issued before repair. See `test/functional/search_repair_process_integration_test.go`.
+
 Validate an actual retained deployment using its authorized state and audit reads. Smoke creates records and is not an automatic recovery health probe. Report the selected target and safe build identity, applied batches, complete verification evidence, ambiguous/failed outcomes, cleanup and remaining traffic restrictions. Keep raw evidence protected/ignored and update the owning record or runbook when its procedure changes.

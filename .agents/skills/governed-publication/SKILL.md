@@ -17,7 +17,7 @@ For representation changes, use standards conformance (`.agents/skills/standards
 
 ## Preserve eligibility and atomic consequences
 
-Construction, activation and rollback share current bounded eligibility checks. Follow the database selection bound, retained document integrity, exact host/audience/profile/generation and membership/exclusions through each phase. Candidate failure leaves existing public state intact. Workers may generate immutable candidates; API authority owns active-pointer transitions. Public reads serve exact active snapshots and their document allowlist rather than draft tables.
+Construction, activation and rollback share current bounded eligibility checks. Follow the database selection bound, retained document integrity, exact host/audience/profile/generation and membership/exclusions through each phase. Candidate failure leaves existing public state intact. Workers may generate immutable candidates; API authority owns active-pointer transitions. The active snapshot supplies locally published records and authorizes retained artifact reads. Use federation development (`.agents/skills/federation-development/SKILL.md`) for eligible live ARD results and approved Registry referrals.
 
 Inspect current release eligibility and publisher-domain approval before rollback; retained history is not unconditional authority to reactivate. Safety withdrawal for domain revocation, release transitions or explicitly blocked external revalidation must follow the owning atomic command and preserve history. External-evidence expiry or policy drift has its documented stale-readiness behavior; do not equate it with explicit blocked revalidation or silently rewrite retained snapshots.
 

@@ -1,6 +1,8 @@
 # GitHub Actions
 
-The workflows call maintained Make targets. Contribution checks run on pull requests and pushes to `main`. Pages prepares the current manual on `main`; delivery needs explicit maintainer activation. Release qualification requires manual dispatch at the exact clean version tag, signed by an allowed maintainer on a commit reachable from main. Pushes to `main` also build AMD64 images and both charts without publishing.
+The workflows call maintained Make targets. The contribution workflow configures triggers for pull requests, pushes to `main`, and manual dispatch. Hosted execution depends on the repository's Actions settings. Use the [local act commands](#local-execution-with-act) to run selected jobs on your machine.
+
+The Pages and image workflows also listen for pushes to `main`. Those runs prepare the manual and PDF, build AMD64 images, and package both charts. Pages delivery requires explicit maintainer activation. Release qualification requires manual dispatch at the exact clean version tag, signed by an allowed maintainer on a commit reachable from `main`.
 
 Agents do not dispatch hosted jobs, upload project data or publish artifacts. The maintainer owns repository settings and all external execution. Ordinary verification has read-only permissions and does not persist checkout credentials.
 
@@ -37,7 +39,9 @@ The published [testing guide](../documentation/src/content/docs/contributing/tes
 
 ## Local execution with act
 
-Use `make workflow-local-tools-install`, then `make workflow-local-list`. The [local runner guide](../test/ci/README.md#local-workflow-commands) lists the eight fixed selections, prerequisites and current qualification limits. Setup and listing accept working changes. Job execution requires clean committed source and uses a disposable copy with private configuration. No GitHub token or project remote is required.
+Run `make workflow-local-list` to see the available commands. Install the pinned runner with `make workflow-local-tools-install`. Use `make workflow-local-lint` for source lint, `make workflow-local-unit` for isolated tests, or `make workflow-local-docs` for the manual. Run each target in a separate Make invocation. See the [local runner guide](../test/ci/README.md#local-workflow-commands) for all eight selections, prerequisites, and limits.
+
+Setup and listing accept working changes. Job execution requires clean committed source and uses a disposable copy with private configuration. The runner supports a local-only Git checkout.
 
 The local runner uses the host UID/GID and a private home. It provides sudo inside the disposable container for tool installation. Setup binds its digest-pinned base and local recipe to the installed image ID. A stale recipe or host identity requires explicit setup again.
 

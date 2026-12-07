@@ -7,14 +7,17 @@ The Catalog is a modular Go monolith. These packages implement domain behavior a
 | [feedback/](feedback/README.md) | Private human item feedback, administrator responses and safe current-text retention. |
 | [artwork/](artwork/README.md) | Strict artwork descriptors, bounded raster validation and transient delivery through a narrow fetch port; no managed storage. |
 | [catalog/](catalog) | Canonical records, lifecycle, search contracts, repository ports, typed errors, identifiers and digests. |
+| [collections/](collections/README.md) | Namespace-owned collections of local Listing references and audited curation. |
+| [draftfile/](draftfile/README.md) | Reusable draft file codec, bounds and Listing projection. |
 | [identity/](identity) | Compact principals, finite permissions, role templates, custom roles, groups, scoped assignments and current authorization context. |
 | [personal/](personal/README.md) | Private saved references/searches and owner-only stores; no authority over saved targets. |
-| [ratings/](ratings/) | Human version-specific opinions, consent, aggregates, moderation and optional publisher summaries. |
+| [ratings/](ratings/README.md) | Human version-specific opinions, consent, aggregates, moderation and optional publisher summaries. |
+| [overview/](overview/) | Shared scope and bounded counts for overview responses. |
 | [tenantsettings/](tenantsettings/) | Typed tenant operational overrides, inheritance, exact validation and audited policy. |
 | [safeerr/](safeerr/README.md) | Reviewed diagnostic messages, fixed operation stages and fatal owned-panic classification; no infrastructure dependencies. |
 | [adapter/](adapter) | Native Agent, MCP Server, Skill and Plugin representation validation, including bounded package inspection. |
 | [standards/](standards) | Pinned JSON Schema, JSON-LD, ARD and AI Catalog behavior. |
-| [federation/](federation) | Inspection, onboarding, synchronization, observations and bounded live discovery. |
+| [federation/](federation/README.md) | Inspection, onboarding, source health checks, synchronization, observations and bounded live discovery. |
 | [publication/](publication) | Candidate generation, activation, rollback, withdrawal and immutable public snapshots. |
 | [jobs/](jobs) | Durable work contracts, leases, retries, cancellation and terminal states. |
 | [housekeeping/](housekeeping) | Bounded worker cadence and class-specific cleanup contracts. |
@@ -24,7 +27,7 @@ The Catalog is a modular Go monolith. These packages implement domain behavior a
 | [jsondoc/](jsondoc) | Duplicate-key-safe JSON validation at untrusted document boundaries. |
 | [a2apb/](a2apb) | Generated bindings for the pinned A2A protocol; regeneration inputs are documented in [profiles](../schemas/PROFILES.md). Do not hand-edit the generated binding. |
 | [platform/](platform/README.md) | Infrastructure adapters and runtime composition. |
-| [integration/](integration) | In-process end-to-end workflows across the composed service. |
+| [integration/](integration/README.md) | In-process end-to-end workflows across the composed service. |
 
 Domain packages must not import SQL implementations, HTTP handlers, deployment providers or SDKs. Add a narrow domain port only for a real caller and implementation. Keep tenant isolation, immutable history, atomic evidence and safe outbound access intact; discovery never authorizes execution.
 

@@ -11,6 +11,8 @@ These Node modules prepare and verify the Starlight manual. Run them through the
 | `prepare.mjs` | Recreates owned projections and Astro cache, checks source inclusion and copies reviewed downloads. |
 | `notices.mjs`, `notices.unit.test.mjs` | Check locked metadata, preserve nested license files and require notice texts for reviewed browser suppliers. Keep the complete build inventory separate. |
 | `bundle.mjs`, `bundle.unit.test.mjs` | Seal final static files, hosting base and inline CSP hashes. Reject hidden files, symlinks, excessive inventories and conflicting policies. |
+| [edition.mjs](edition.mjs) | Resolve the public site's origin, version and source commit for the manual edition panel. |
+| [delivery.mjs](delivery.mjs) | Stage the sealed public manual and its matching PDF with a checksum inventory through `make docs-delivery`. See the [delivery procedure](../src/content/docs/contributing/documentation.mdx#prepare-the-public-website-and-pdf). |
 | `openapi-anchors.mjs` | Repairs the pinned renderer's repeated response-header anchors before search indexing. |
 | `content-focus.mjs`, `content-focus.unit.test.mjs` | Add missing keyboard-focus attributes to rendered manual tables, code blocks and API paths. Preserve all other bytes and existing focus choices. |
 | `navigation.mjs`, `navigation.unit.test.mjs` | Validate local decorative masks and rendered sidebar names, icon assignments and API exclusions. |

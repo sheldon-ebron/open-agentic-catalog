@@ -58,7 +58,9 @@ Keep `CONTEXT.md` self-contained and compact, reconciling affected summaries wit
 
 ## Verify the changed boundary
 
-Use post-code verification (`.agents/skills/post-code-verification/SKILL.md`) for source gates: `make check` includes `docs-check`; use `make docs-check` for focused checks of maintained Markdown and links. The gate excludes the private root `todo/` tree. Reader-site content or tooling changes also require `make docs-site-check` after the documented dependencies are installed. Skills, trackers and repository-only records alone do not need a site rebuild or application regression suite.
+Use post-code verification (`.agents/skills/post-code-verification/SKILL.md`) for source gates. Run `make docs-check` for focused checks of maintained Markdown and links. Final verification uses `make check`, which includes `docs-check`. The Markdown check excludes the private root `todo/` tree.
+
+Check `documentation/content-map.json` for published sources, including projections from root files such as `CONTRIBUTING.md`. Reader-site content or tooling changes also require `make docs-site-check` after the documented dependencies are installed. Skills, trackers and repository-only records alone do not need a site rebuild or application regression suite.
 
 After navigation, theme, search or tooling changes, inspect built root and non-root output for keyboard controls, responsive layout, local search, links and console/network errors. Build and preview with the same `DOCS_BASE`; preview does not rebuild changed sources. Reuse maintained checks and owned previews without introducing a new browser framework or disrupting retained servers. Changes to operator procedures may need targeted execution in an owned disposable fixture; do not run a mutating command merely because it appears in a guide. Report unrun qualification under an explicit unit-only limit.
 
