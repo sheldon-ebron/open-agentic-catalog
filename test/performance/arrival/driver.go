@@ -16,9 +16,10 @@ type Phase struct {
 }
 
 type Config struct {
-	Phases        []Phase `json:"phases"`
-	WindowSeconds int     `json:"windowSeconds"`
-	InFlight      int     `json:"inFlightLimit"`
+	Phases                []Phase `json:"phases"`
+	WindowSeconds         int     `json:"windowSeconds"`
+	InFlight              int     `json:"inFlightLimit"`
+	ReportRequestDuration bool    `json:"reportRequestDuration,omitempty"`
 }
 
 func (c Config) validate() error {

@@ -1,0 +1,6 @@
+# All source destinations stay on the invocation-owned performance network.
+services:
+  api:
+    networks:
+      default:
+        aliases: [api-primary, api-pressure-two, api-pressure-three]

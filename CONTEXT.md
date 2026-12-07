@@ -706,6 +706,7 @@ Optional OTLP/HTTP tracing uses one endpoint-bound transport and process-owned i
 | `make test-scale PERF_ITEMS=1000 PERF_SQL_PLANS=on` | Owned 1k scale scenario and optional post-measurement plans; supported larger sizes are 10k and 100k. |
 | `make test-public-delivery` | Governed 1,001-entry public manifest; separate full 200 and conditional 304 phases with fixed reader/time bounds. |
 | `make test-soak` | Fixed finite one-hour mixed workload and growth observations. |
+| `make test-tenant-overload` | Bounded two-tenant pressure and recovery with fixed-arrival Search, overlapping Source Jobs, and exact quiet-tenant progress. |
 | `make test-monitoring` | Collector/provisioning/query qualification and measured application work; browser rendering is separate. |
 
 Run isolated measurement targets as single Make goals. Compare serial trials with matching data, duration, warm-up, concurrency, host/cache state, instrumentation and resource limits. Do not build, browse dashboards, run EXPLAIN or edit repository files during comparable timed work. Source-bound fixtures reject even documentation edits made during a trial. Build/seeding and plan probes are separate from measured HTTP phases.

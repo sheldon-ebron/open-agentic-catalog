@@ -41,6 +41,9 @@ spec_scale.loader.exec_module(scale)
 spec_public = importlib.util.spec_from_file_location("catalog_public_delivery", ROOT / "test/performance/public_delivery.py")
 public_delivery = importlib.util.module_from_spec(spec_public)
 spec_public.loader.exec_module(public_delivery)
+spec_competition = importlib.util.spec_from_file_location("catalog_competition", ROOT / "test/performance/competition.py")
+competition = importlib.util.module_from_spec(spec_competition)
+spec_competition.loader.exec_module(competition)
 Failure = local.Failure
 RUN_ID = re.compile(r"[a-f0-9]{24}\Z")
 OWNER_LABEL = "com.open.agentic.catalog.performance.owner"
@@ -197,6 +200,15 @@ def state_model(state):
     return model(state["nonce"], state["monitoring"], state["project"])
 
 
+def performance_compose(project, monitored, owned_model, competing=False):
+    compose = local.compose_arguments(project, monitored)
+    overlays = [ROOT / "test/performance/compose.yaml", owned_model]
+    if competing:
+        overlays.append(ROOT / "test/performance/competition.compose.yaml")
+    compose[compose.index("-p"):compose.index("-p")] = [value for path in overlays for value in ("-f", str(path))]
+    return compose
+
+
 def reserve_networks(state, environment):
     subnets = {}
     for name in (["default", "monitoring"] if state["monitoring"] else ["default"]):
@@ -234,13 +246,16 @@ def reserve_networks(state, environment):
     return subnets
 
 
-def fixture_policy(subnets):
-    return {"schemaVersion": 1, "policyId": "performance-owned", "revision": 1,
+def fixture_policy(subnets, competing=False):
+    value = {"schemaVersion": 1, "policyId": "performance-owned", "revision": 1,
             "public": {"mode": "allowlist", "origins": []},
             "privateProfiles": [{"name": "compose-catalogs", "origins": ["http://api:8080"],
                                  "addressRanges": list(subnets.values()),
                                  "assignedTenantIds": ["00000000-0000-7000-8000-000000000001"],
                                  "transportRef": "direct"}]}
+    if competing:
+        value["privateProfiles"] = competition.policy_profiles(subnets)
+    return value
 
 
 def owned_resources(state, environment, execute=None):
@@ -641,9 +656,17 @@ def occupied_port_check(state, environment, port):
 
 
 def workload_settings(mode, environment):
-    if mode not in {"smoke", "monitoring", "load", "soak", "scale", "public-delivery"}:
+    if mode not in {"smoke", "monitoring", "load", "soak", "scale", "public-delivery", "competition"}:
         raise Failure("invalid-profile")
     browser_selection(mode, environment)
+    if mode == "competition":
+        if any(environment.get(name) for name in ("PERF_DURATION_SECONDS", "PERF_WARMUP_SECONDS", "PERF_WORKERS")):
+            raise Failure("competition-phase-and-client-budgets-are-fixed")
+        calibration = environment.get("PERF_COMPETITION_CALIBRATION_RATE", "")
+        if calibration and (not re.fullmatch(r"[1-9][0-9]{1,2}", calibration) or not 20 <= int(calibration) <= 160):
+            raise Failure("invalid-competition-calibration-rate")
+        return {"warmupSeconds": 0, "seconds": 70, "pressureRate": int(calibration) if calibration else competition.PRESSURE_RATE,
+                "pressureInFlight": competition.IN_FLIGHT, "calibration": bool(calibration)}
     if mode == "public-delivery":
         for name, expected in {"PERF_DURATION_SECONDS": "60", "PERF_WARMUP_SECONDS": "5", "PERF_WORKERS": "2"}.items():
             if environment.get(name, "") not in ("", expected):
@@ -795,6 +818,7 @@ def workload_result(binary, directory, profile, environment):
 
 def run(mode):
     settings = workload_settings(mode, os.environ)
+    competing = mode == "competition"
     scale_items = scale.items(os.environ, Failure) if mode == "scale" else None
     scale_cases = scale.selected_cases(os.environ, Failure) if scale_items else ()
     sql_plans = scale.plans_enabled(os.environ, Failure) if scale_items else False
@@ -824,10 +848,10 @@ def run(mode):
         raise Failure("interrupted-or-deadline")
     for number in (signal.SIGINT, signal.SIGTERM, signal.SIGALRM):
         original_handlers[number] = signal.signal(number, interrupted)
-    signal.alarm(scale.BUDGETS[scale_items][0] + 1800 if scale_items else 4800 if mode == "soak" else 1800 if mode == "load" else 900)
+    signal.alarm(scale.BUDGETS[scale_items][0] + 1800 if scale_items else 4800 if mode == "soak" else 1800 if mode in {"load", "competition"} else 900)
     try:
         report["source"] = source_identity(environment)
-        if mode in {"smoke", "public-delivery"}:
+        if mode in {"smoke", "public-delivery", "competition"}:
             report["measurementEnvironment"] = benchmarks.host_metadata(local.command, environment)
         if scale_items:
             report["scaleWorkload"] = os.environ.get("PERF_SCALE_WORKLOAD", "standard")
@@ -843,8 +867,7 @@ def run(mode):
         environment.update(IMAGE=state["image"], VERSION="performance", COMMIT=report["source"]["commit"], CATALOG_COMPOSE_HTTP_PORT=api_port, CATALOG_COMPOSE_POSTGRES_PORT="0")
         if state["monitoring"]:
             environment = local.monitoring_environment(environment, local.secret_file(directory), "0", "0")
-        compose = local.compose_arguments(state["project"], state["monitoring"])
-        compose[compose.index("-p"):compose.index("-p")] = ["-f", str(ROOT / "test/performance/compose.yaml"), "-f", str(directory / "owned-compose.json")]
+        compose = performance_compose(state["project"], state["monitoring"], directory / "owned-compose.json", competing)
         print("Catalog trial " + run_id + ": build and setup", flush=True)
         stage = "image-build"
         local.command(["docker", "build", "--label", OWNER_LABEL + "=" + state["nonce"], "--build-arg", "VERSION=performance", "--build-arg", "COMMIT=" + report["source"]["commit"], "-t", state["image"], "-f", str(ROOT / "Containerfile"), str(ROOT)], environment, 600)
@@ -852,16 +875,18 @@ def run(mode):
         stage = "network-reservation"
         report["fixtureSubnets"] = reserve_networks(state, environment)
         policy = directory / "federation-policy.json"
-        local.safety.write_document(policy, fixture_policy(report["fixtureSubnets"]))
+        local.safety.write_document(policy, fixture_policy(report["fixtureSubnets"], competing))
         # The private parent protects host access; both non-root app roles need
         # to read this non-secret, exact-origin policy through their bind mount.
         policy.chmod(0o444)
         environment["CATALOG_COMPOSE_FEDERATION_POLICY_FILE"] = str(policy)
-        if mode in {"load", "soak", "scale", "public-delivery"}:
+        if mode in {"load", "soak", "scale", "public-delivery", "competition"}:
             configuration = directory / "config.json"
             configured = scenarios.configuration(local.safety.read_document(ROOT / "config/postgres.json"), scale=bool(scale_items))
             if mode == "public-delivery":
                 configured["discovery"]["hosts"].append({"host": "localhost", "tenantId": "00000000-0000-7000-8000-000000000001", "mode": "authenticated", "publisherDomain": "catalog.example.com"})
+            if competing:
+                competition.configure(configured)
             local.safety.write_document(configuration, configured)
             configuration.chmod(0o444)  # Synthetic development identities only.
             environment["CATALOG_PERF_CONFIG_FILE"] = str(configuration)
@@ -879,13 +904,14 @@ def run(mode):
             wait_http(prometheus + "/-/ready")
             wait_http(grafana + "/api/health", 90)
         stage = "seed-smoke"
-        seeded_output = local.command(compose + ["exec", "-T", "api", "/usr/local/bin/catalogctl", "smoke", "--base-url", "http://127.0.0.1:8080", "--run-id", "perf-" + run_id, "--timeout", "3m", "--admin-token", "local-admin", "--contributor-token", "local-contributor", "--reviewer-token", "local-reviewer", "--publisher-token", "local-publisher", "--reader-token", "local-reader", "--other-tenant-token", "other-tenant-admin"], environment, 185, state["monitoring"])
-        if mode in {"load", "soak", "scale"}:
+        seeded_output = local.command(compose + ["exec", "-T", "api", "/usr/local/bin/catalogctl", "smoke", "--base-url", "http://127.0.0.1:8080", "--run-id", "perf-" + run_id, "--timeout", "3m", "--admin-token", "local-admin", "--contributor-token", "local-contributor", "--reviewer-token", "local-reviewer", "--publisher-token", "local-publisher", "--reader-token", "local-reader", "--other-tenant-token", "other-tenant-admin"], environment, 185, state["monitoring"] or competing)
+        if mode in {"load", "soak", "scale", "competition"}:
             stage = "seed-indexed"
-            local.command(compose + ["exec", "-T", "api", "/usr/local/bin/catalogctl", "smoke", "--base-url", "http://127.0.0.2:8080", "--run-id", "remote-" + run_id, "--timeout", "3m", "--admin-token", "second-admin", "--contributor-token", "second-contributor", "--reviewer-token", "second-reviewer", "--publisher-token", "second-publisher", "--reader-token", "second-reader", "--other-tenant-token", "local-admin"], environment, 185)
-            journey = scenarios.Journey(api, run_id, http, Failure)
-            journey.connect(manual=bool(scale_items))
-            report["dataset"] = {"localReleases": 3, "indexedPublicReleases": 3, "tenants": 2, "maxGeneratedReleases": 60 if mode == "soak" else max(1, settings["seconds"] // 30), "state": "fresh-invocation-owned"}
+            peer_seed = local.command(compose + ["exec", "-T", "api", "/usr/local/bin/catalogctl", "smoke", "--base-url", "http://127.0.0.2:8080", "--run-id", "remote-" + run_id, "--timeout", "3m", "--admin-token", "second-admin", "--contributor-token", "second-contributor", "--reviewer-token", "second-reviewer", "--publisher-token", "second-publisher", "--reader-token", "second-reader", "--other-tenant-token", "local-admin"], environment, 185, competing)
+            if not competing:
+                journey = scenarios.Journey(api, run_id, http, Failure)
+                journey.connect(manual=bool(scale_items))
+                report["dataset"] = {"localReleases": 3, "indexedPublicReleases": 3, "tenants": 2, "maxGeneratedReleases": 60 if mode == "soak" else max(1, settings["seconds"] // 30), "state": "fresh-invocation-owned"}
         if mode == "public-delivery":
             stage = "public-small-snapshot"
             delivery_journey = scenarios.Journey(api, run_id, http, Failure)
@@ -909,6 +935,23 @@ def run(mode):
                 resource_ids[name] = local.command(compose + ["ps", "-q", name], environment, 15, True).decode().strip()
         seed_fixture = {"postgres": resource_ids["postgres"], "image": report["imageId"],
                         "project": state["project"], "nonce": state["nonce"]}
+        if competing:
+            stage = "competition-scale-seed"
+            report["preSeedDrain"] = drain_worker(worker)
+            scale.seed(local, environment, directory, seed_fixture, competition.ITEMS, report,
+                       lambda: {"resources": resource_sample(resource_ids, environment), "database": database_sample(compose, environment, database_budget)}, abort_trial, local_only=True)
+            stage = "competition-fixture"
+            fixture_journey = scenarios.Journey(api, run_id, http, Failure)
+            try:
+                competition_profile = competition.prepare(fixture_journey, local.safety.decode(seeded_output),
+                                                          local.safety.decode(peer_seed), worker, settings["pressureRate"])
+            except (Failure, http.ClientFailure, ValueError, KeyError):
+                report["competitionFixtureCommand"] = fixture_journey.last_command
+                raise
+            report["workerDrainBeforeCompetition"] = drain_worker(worker)
+            report["databaseBeforeCompetition"] = competition.database_continuity(local, compose, environment)
+            report["dataset"] = {"tenants": 2, "competingTenantLocalReleases": 1001, "quietTenantLocalReleases": 4,
+                                 "competingSources": 3, "quietSources": 1, "publicEntriesPerSource": 3}
         if scale_items:
             stage = "scale-seed"
             report["preSeedDrain"] = drain_worker(worker)
@@ -1071,6 +1114,9 @@ def run(mode):
             writer.start()
         if mode == "public-delivery":
             child_failed = False
+        elif competing:
+            stage = "competition-workload"
+            child_failed = not competition.execute(local, binary, directory, competition_profile, environment, report)
         else:
             report["workload"], child_failed = observed_workload(profile.get("scenario", "smoke"), directory, profile)
         if writer is not None:
@@ -1078,8 +1124,9 @@ def run(mode):
             writer.join(90)
             if writer.is_alive() or report["mixedJourney"].get("status") != "passed" or report["mixedJourney"].get("committedPublications", 0) == 0:
                 raise Failure("mixed-workload-incomplete")
-        workloads = [report["workload"], *report.get("readScenarios", {}).values()]
-        report["wallClockCorrelation"] = "unavailable-clock-step" if any(abs(workload[phase]["clockAdjustmentMillis"]) > 10 for workload in workloads for phase in ("warmup", "measured")) else "available"
+        if not competing:
+            workloads = [report["workload"], *report.get("readScenarios", {}).values()]
+            report["wallClockCorrelation"] = "unavailable-clock-step" if any(abs(workload[phase]["clockAdjustmentMillis"]) > 10 for workload in workloads for phase in ("warmup", "measured")) else "available"
         stop.set()
         sampler.join(30)
         if sampler.is_alive() or report.get("sampleFailure"):
@@ -1087,6 +1134,12 @@ def run(mode):
         if mode == "public-delivery":
             public_delivery.unchanged(delivery_journey, report["publicDelivery"]["manifest"])
         report["workerDrain"] = drain_worker(worker)
+        if competing:
+            stage = "competition-recovery"
+            report["competitionReadiness"] = monitoring_catalog_readiness(api, worker)
+            report["databaseAfterCompetition"] = competition.database_continuity(local, compose, environment, report["databaseBeforeCompetition"])
+            if benchmarks.host_metadata(local.command, environment) != report["measurementEnvironment"]:
+                raise Failure("competition-measurement-environment-changed")
         collection_started = round(time.monotonic() - began, 3)
         report["final"] = diagnostic_sample(api, worker)
         report["final"]["startedElapsedSeconds"] = collection_started
@@ -1102,15 +1155,19 @@ def run(mode):
             report["dataset"]["postMixedSearchableItems"] = expected
             if set(report.get("readScenarios", {})) != set(scale_cases):
                 raise Failure("scale-case-coverage-incomplete")
-        report["observation"] = {"intervalSeconds": 60 if mode == "soak" else 10, "maximumGapSeconds": 95 if mode == "soak" else MAX_SAMPLE_GAP_SECONDS, "containerMemory": "Docker working set, not RSS", "cpuThrottling": "unavailable", "hostContention": "uncontrolled-development-runner"}
+        sample_gap = 95 if mode == "soak" else 18 if competing else MAX_SAMPLE_GAP_SECONDS
+        report["observation"] = {"intervalSeconds": 60 if mode == "soak" else 10, "maximumGapSeconds": sample_gap, "containerMemory": "Docker working set, not RSS", "cpuThrottling": "unavailable", "hostContention": "uncontrolled-development-runner"}
         report["final"]["elapsed"] = round(time.monotonic() - began, 3)
         validate_observation_window(report["samples"], report["final"], observation_started, report["observation"]["maximumGapSeconds"])
         if any(report["final"]["database"][key] != sample["database"][key] for sample in report["samples"] for key in ("databaseStatsReset", "walStatsReset")):
             raise Failure("database-statistics-reset")
         if mode == "soak":
             report["soakEvidence"] = soak_evidence(report["samples"], report["final"], report["phaseWindows"]["mixed"])
-        if child_failed or report["workload"]["verdict"] != "passed":
+        if not competing and (child_failed or report["workload"]["verdict"] != "passed"):
             raise Failure("workload-failed-or-incomplete")
+        if competing and child_failed:
+            stage = "competition-workload"
+            raise Failure("competition-workload-incomplete")
         if state["monitoring"]:
             stage = "monitoring-verification"
             prometheus = address(local.command(compose + ["port", "prometheus", "9090"], environment, 15, True))
@@ -1187,7 +1244,7 @@ def run(mode):
                 report["monitoring"]["browser"] = qualify_monitoring_browser(directory, environment, grafana, run_id, report["workload"])
         if report["source"] != source_identity(environment):
             raise Failure("source-changed-during-trial")
-        report["status"] = "passed-development-diagnostic"
+        report["status"] = ("passed-calibration" if settings["calibration"] else "passed-competition-qualification") if competing else "passed-development-diagnostic"
     except (Failure, http.ClientFailure, OSError, ValueError, KeyError) as error:
         failure = error
         report["failureStage"] = stage
@@ -1233,7 +1290,7 @@ def run(mode):
         try:
             cleanup(state, environment)
             report["cleanup"] = "passed"
-            for path in [directory / "grafana-password", directory / "load-client", directory / "scale-seed", directory / "scale-plans"]:
+            for path in [directory / name for name in ("grafana-password", "load-client", "scale-seed", "scale-plans", "competition-input.json")]:
                 if path.exists():
                     path.unlink()
         except (Failure, OSError, ValueError, KeyError) as error:
@@ -1300,7 +1357,7 @@ def clean(run_id):
             report = local.safety.read_document(report_path)
             report["cleanup"] = "passed"
             local.safety.write_document(report_path, report)
-        for name in ["grafana-password", "load-client", "scale-seed", "scale-plans"]:
+        for name in ("grafana-password", "load-client", "scale-seed", "scale-plans", "competition-input.json"):
             path = directory / name
             if path.is_symlink():
                 raise Failure("unsafe-artifact")
@@ -1314,18 +1371,21 @@ def check_models():
     environment = local.monitoring_environment(local.isolated_environment(), "/dev/null", "0", "0")
     with tempfile.TemporaryDirectory(prefix="catalog-perf-model-") as temporary:
         path = Path(temporary) / "owned-compose.json"
-        for monitored in (False, True):
+        for monitored, competing in ((False, False), (True, False), (False, True)):
             project = "open-agentic-catalog-performance-check"
             expected = model("check", monitored, project)
             local.safety.write_document(path, expected)
-            compose = local.compose_arguments(project, monitored)
-            compose[compose.index("-p"):compose.index("-p")] = ["-f", str(ROOT / "test/performance/compose.yaml"), "-f", str(path)]
+            compose = performance_compose(project, monitored, path, competing)
             rendered = local.safety.decode(local.command(compose + ["config", "--format", "json"], environment, 30, True))
             for network in rendered["networks"].values():
                 if network.get("ipam") == {}:
                     network.pop("ipam")  # Compose may retain a reset empty object.
             if rendered["networks"] != expected["networks"]:
                 raise Failure("performance-network-model-mismatch")
+            if competing:
+                aliases = rendered["services"]["api"]["networks"]["default"]["aliases"]
+                if set(aliases) != {*competition.PRESSURE_HOSTS[1:], competition.QUIET_HOST}:
+                    raise Failure("competition-source-aliases-mismatch")
 
 
 if __name__ == "__main__":

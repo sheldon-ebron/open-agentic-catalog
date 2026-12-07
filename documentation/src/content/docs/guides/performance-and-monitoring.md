@@ -15,6 +15,7 @@ Choose a tool for the question you need to answer. Run measurements serially on 
 | Does a short Search workload remain correct? | `make test-load-smoke`. |
 | Do representative reads and concurrent publication remain correct? | `make test-load`. |
 | Does a one-hour mixed workload complete within its bounds? | `make test-soak`. |
+| Can a quiet tenant read, edit and complete a Source sync under contention? | `make test-tenant-overload`. |
 | What Search rate meets a latency objective with two or three Kubernetes replicas? | [Sustained Search sizing](../operations/plan-deployment.mdx#measured-search-configurations) covers the 50 and 100 searches/s deployments. [Reference deployment performance](#reference-deployment-performance) covers the smaller writer and a short spike. |
 | How do supported query cases behave at larger sizes? | `make test-scale`, starting at 1,000 items. |
 | Do collectors, stored metrics and dashboard queries work? | `make test-monitoring`. |
@@ -140,7 +141,7 @@ Every Search workload requires the current `core-lexical-v1` profile and `core` 
 
 These focused checks do not replace the full API contract suite.
 
-Each trial atomically reserves its own small Docker bridge networks from the test-only `172.31.0.0/16` space, using `/28` pools and at most eight create attempts per network. The default network and optional monitoring network carry the exact project and ownership nonce. A generated policy permits only `http://api:8080`, the primary fixture tenant and those exact reserved ranges. No public origin is allowed.
+Each trial atomically reserves its own small Docker bridge networks from the test-only `172.31.0.0/16` space, using `/28` pools and at most eight create attempts per network. The default network and optional monitoring network carry the exact project and ownership nonce. A generated policy permits only the selected fixture tenants, exact owned origins and reserved ranges. No public origin is allowed.
 
 Exhausted reservation or an ambiguous timeout fails with owned cleanup. Never prune another project's networks to make a trial pass.
 
@@ -191,6 +192,10 @@ No request bodies, credentials, DSNs or raw SQL enter the report. No supplied DS
 The supervisor deletes only resources bearing both its unique Compose project and ownership nonce, verifies their absence, and removes only its owned application image. It preserves reports and shared upstream images/build cache. To recover an interrupted trial, run `make perf-clean PERF_RUN_ID=<24-hex-run-id>`. It checks the engine, ownership, retained model and active-run lock before deleting anything.
 
 Never use development `compose-reset` to clean a test. A failed reaper is not a successful trial, and an engine outage may require rerunning the reaper after recovery.
+
+### Competing tenants
+
+Run `make test-tenant-overload` separately from other measurements. It uses a disposable Compose deployment with one API, one worker, PostgreSQL and two synthetic tenants. The quiet tenant performs local Search, a Listing revision and a Source sync before, during and after a finite competing workload. Read the report for the warm API pool's wait share, exact tenant progress, overlapping source Jobs, recovery and cleanup. Use only a complete qualification report with `cleanup: passed`. The measured envelope is specific to the selected dataset, resources and demand. [Run settings and evidence rules](../../../../../test/performance/README.md#competing-tenants-under-bounded-overload)
 
 ### Count Search SQL reads
 

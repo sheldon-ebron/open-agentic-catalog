@@ -66,6 +66,24 @@ func TestArrivalUsesInclusiveBodyDeadlineAndWaitsForValidation(t *testing.T) {
 	}
 }
 
+func TestArrivalRequestTimeExcludesSchedulingDelay(t *testing.T) {
+	origin := time.Unix(1000, 0)
+	start := origin.Add(75 * time.Millisecond)
+	received := start.Add(100 * time.Millisecond)
+	c := Config{WindowSeconds: 1, InFlight: 1, Phases: []Phase{{"read", 1, 1}}, ReportRequestDuration: true}
+	slots := []slot{{due: origin, start: start, lag: start.Sub(origin),
+		response: Response{Outcome: Correct, Received: received}, checked: received}}
+	r, err := summarize(c, origin, slots, origin.Add(time.Second), origin.Add(time.Second), "")
+	if err != nil {
+		t.Fatal(err)
+	}
+	window := r.Windows[0]
+	if window.SchedulingLag.MaxMS != 75 || window.RequestDuration.MaxMS != 100 ||
+		window.CorrectLatency.MaxMS != 175 || r.RequestDuration.Samples != 1 || r.RequestDuration.MaxMS != 100 {
+		t.Fatalf("timing dimensions were conflated: %+v", window)
+	}
+}
+
 func TestInvalidBodyAndCancellationPreserveUnissuedSlots(t *testing.T) {
 	for _, cancelRun := range []bool{false, true} {
 		synctest.Test(t, func(t *testing.T) {

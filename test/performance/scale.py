@@ -241,7 +241,7 @@ def later_cursor(api, http, failure, terminal=False, order=""):
     return cursor
 
 
-def seed_command(directory, fixture, count, *, public=False):
+def seed_command(directory, fixture, count, *, public=False, local_only=False):
     """Run the exact helper beside the invocation-owned PostgreSQL process."""
     if (type(fixture) is not dict or set(fixture) != {"postgres", "image", "project", "nonce"}
             or any(type(value) is not str for value in fixture.values())
@@ -250,7 +250,7 @@ def seed_command(directory, fixture, count, *, public=False):
             or not re.fullmatch(r"[a-f0-9]{24}", fixture["nonce"])
             or not re.fullmatch(r"open-agentic-catalog-perf-[a-f0-9]{24}", fixture["project"])
             or type(count) is not int or count not in BUDGETS or type(public) is not bool
-            or public and count != 1000):
+            or public and count != 1000 or type(local_only) is not bool or public and local_only):
         raise ValueError("invalid-seed-fixture")
     return ["docker", "run", "--rm", "--pull=never", "--name", fixture["project"] + "-seed",
             "--label", "com.docker.compose.project=" + fixture["project"],
@@ -262,12 +262,12 @@ def seed_command(directory, fixture, count, *, public=False):
             "--mount", "type=bind,src=" + str(directory / "scale-seed") + ",dst=/seed,readonly",
             "--mount", "type=bind,src=" + str(directory) + ",dst=/evidence",
             "--entrypoint", "/seed", fixture["image"], "5432", str(count), str(BUDGETS[count][0]),
-            "/evidence/seed-result.json", *(["public"] if public else [])]
+            "/evidence/seed-result.json", *(["public"] if public else ["local"] if local_only else [])]
 
 
-def seed(local, environment, directory, fixture, count, report, observe, abort, *, public=False):
+def seed(local, environment, directory, fixture, count, report, observe, abort, *, public=False, local_only=False):
     binary = directory / "scale-seed"
-    arguments = seed_command(directory, fixture, count, public=public)
+    arguments = seed_command(directory, fixture, count, public=public, local_only=local_only)
     local.command(["go", "build", "-o", str(binary), "./test/performance/seed"], environment | {"CGO_ENABLED": "0"}, 120)
     setup_seconds = BUDGETS[count][0]
     report["seedSamples"] = []

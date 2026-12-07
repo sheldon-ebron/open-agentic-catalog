@@ -155,6 +155,10 @@ func loadHTTPCode(status int, body []byte) string {
 }
 
 func loadExchange(client *http.Client, url, token string, match func([]byte) bool) func(context.Context) arrival.Response {
+	return searchExchange(client, url, token, `{"text":"commonterm","limit":20}`, match)
+}
+
+func searchExchange(client *http.Client, url, token, body string, match func([]byte) bool) func(context.Context) arrival.Response {
 	return func(ctx context.Context) arrival.Response {
 		var acquiring time.Time
 		var acquired *time.Duration
@@ -167,7 +171,7 @@ func loadExchange(client *http.Client, url, token string, match func([]byte) boo
 				}
 			},
 		}
-		req, err := http.NewRequestWithContext(httptrace.WithClientTrace(ctx, trace), http.MethodPost, url, strings.NewReader(`{"text":"commonterm","limit":20}`))
+		req, err := http.NewRequestWithContext(httptrace.WithClientTrace(ctx, trace), http.MethodPost, url, strings.NewReader(body))
 		if err != nil {
 			return arrival.Response{Outcome: arrival.Transport, Received: time.Now()}
 		}
