@@ -108,6 +108,57 @@ func encoded(x any) cbor.RawMessage {
 	return b
 }
 
+func TestMalformedUnsignedProofPreservesSignatureAssessment(t *testing.T) {
+	v, bundle := native(t, "v1")
+	if got := assess(t, v, bundle, fixtureTime); !got.CurrentRegistration {
+		t.Fatalf("native positive control: %+v", got)
+	}
+	bundle.Receipt = mutateCOSE(t, bundle.Receipt, func(parts []cbor.RawMessage) {
+		var header map[int64]cbor.RawMessage
+		mustCBORDecode(t, parts[1], &header)
+		header[396] = encoded("invalid proof shape")
+		parts[1] = encoded(header)
+	})
+	got := assess(t, v, bundle, fixtureTime)
+	if got.CurrentRegistration || got.ValidUntil != nil || got.Inclusion.State != "invalid" || got.Inclusion.Code != "proof_encoding" ||
+		got.Receipt.State != "valid" || got.Producer.State != "valid" || got.Log.State != "valid" ||
+		got.Checkpoint.State != "not_assessed" || got.Target.State != "not_assessed" || got.Status.State != "not_assessed" {
+		t.Fatalf("proof failure changed independently verifiable evidence: %+v", got)
+	}
+}
+
+func TestNativeTargetAttestationLimit(t *testing.T) {
+	v, bundle := native(t, "v1")
+	for _, total := range []int{32, 33} {
+		candidate := mutateEntry(t, bundle, func(entry map[string]any) {
+			trust := object(t, entry["trustManifest"])
+			original := array(t, trust["attestations"])
+			if len(original) != 1 {
+				t.Fatal("expected one native registration reference")
+			}
+			attestations := make([]any, 0, total)
+			for index := 1; index < total; index++ {
+				attestations = append(attestations, map[string]any{"type": "Other", "uri": "https://evidence.example/other"})
+			}
+			trust["attestations"] = append(attestations, original[0])
+		})
+		got := assess(t, v, candidate, fixtureTime)
+		if got.Inclusion.State != "valid" || got.Status.State != "valid" {
+			t.Fatalf("attestation limit altered independently verified evidence: %+v", got)
+		}
+		switch total {
+		case 32:
+			if !got.CurrentRegistration || got.Target.State != "valid" {
+				t.Fatalf("exact attestation limit refused: %+v", got)
+			}
+		case 33:
+			if got.CurrentRegistration || got.Target.State != "invalid" || got.Target.Code != "attestation_limit" {
+				t.Fatalf("oversized attestation set accepted or misclassified: %+v", got)
+			}
+		}
+	}
+}
+
 func TestNativeRejections(t *testing.T) {
 	v, b := native(t, "v1")
 	cases := []struct {

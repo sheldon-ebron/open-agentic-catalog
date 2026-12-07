@@ -157,7 +157,7 @@ func configuredDemoReadbackFixture(t *testing.T, state publication.SnapshotState
 			"displayName": pub.DisplayName, "domains": pub.Domains, "approvedPublicationDomains": pub.Domains, "revision": 1 + len(pub.Domains)})
 	}
 	fixture := demoFixture{smokeFixture: smokeFixture{Kind: catalog.KindAgent, Name: "Sample agent", Description: "Configured demo readback sample",
-		Segment: item.Key, Representation: map[string]any{"content": content, "mediaType": mediaType}}, state: "published", listing: listing}
+		Segment: item.Key, Representation: map[string]any{"content": content, "mediaType": mediaType}}, state: "published", version: plan.Resources[0].Resource.Version, listing: listing}
 	scope := r
 	scope.PublisherID = demoTestUUID(4503)
 	steps = append(steps, demoItemReadResponses(t, fixture, scope, item)...)

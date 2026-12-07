@@ -210,6 +210,62 @@ func TestDemoJournalRefusedRecoveryKeepsPendingActivation(t *testing.T) {
 	}
 }
 
+func TestDemoJournalApprovalRequiresRetainedVersionEvidence(t *testing.T) {
+	t.Parallel()
+	const base = "https://catalog.invalid"
+	const origin = "https://127.0.0.1:18443"
+	submissionID, revisionID, versionID := demoTestUUID(4410), demoTestUUID(4411), demoTestUUID(4412)
+	submissionPath := "/api/v1/review-submissions/" + submissionID
+	body := map[string]string{"reason": "Review"}
+	step := demoStep{Path: submissionPath + ":approve", Actor: "local-reviewer", Key: "approve",
+		ETag: `"rev-1"`, Status: http.StatusOK, Body: json.RawMessage(demoUnitJSON(t, body))}
+	approved := map[string]any{"id": submissionID, "tenantId": demoTenant, "state": "approved", "versionRevisionId": revisionID,
+		"decisions": []map[string]string{{"actor": "local-reviewer", "reason": "Review", "action": "approve"}}}
+	version := map[string]string{"id": versionID, "tenantId": demoTenant, "sealedRevisionId": revisionID}
+	for _, fault := range []string{"none", "revision", "version"} {
+		t.Run(fault, func(t *testing.T) {
+			path := filepath.Join(t.TempDir(), "receipt.progress")
+			progress := &demoProgress{Dataset: expandedDemoID, BaseURL: base, Origin: origin, Steps: []demoStep{step}, path: path}
+			if err := progress.save(); err != nil {
+				t.Fatal(err)
+			}
+			before := bytes.Clone(progress.diskBytes)
+			reads := []smokeClientStep{
+				{name: "submission", method: http.MethodGet, path: submissionPath, token: "local-admin", status: http.StatusOK,
+					header: http.Header{"Etag": {`"rev-2"`}}, body: demoUnitJSON(t, approved)},
+				{name: "revision", method: http.MethodGet, path: "/api/v1/version-revisions/" + revisionID, token: "local-admin", status: http.StatusOK,
+					body: demoUnitJSON(t, map[string]any{"revision": map[string]string{"id": revisionID, "resourceVersionId": versionID}})},
+				{name: "version", method: http.MethodGet, path: "/api/v1/resource-versions/" + versionID, token: "local-admin", status: http.StatusOK,
+					body: demoUnitJSON(t, version)},
+			}
+			for i := range reads {
+				if reads[i].name == fault {
+					reads[i].status, reads[i].body = http.StatusServiceUnavailable, `{}`
+					reads = reads[:i+1]
+					break
+				}
+			}
+			client := demoUnitClient(t, reads, false, nil)
+			_, err := progress.command(t.Context(), client, step.Path, step.Actor, step.Key, step.ETag, body, step.Status)
+			saved, exists, readErr := readDemoProgress(path, base, origin)
+			if readErr != nil || !exists || len(saved.Steps) != 1 {
+				t.Fatalf("reload approval journal: %v", readErr)
+			}
+			if fault == "none" {
+				want := demoUnitJSON(t, map[string]any{"submission": approved, "version": version})
+				if err != nil || progress.index != 1 || string(saved.Steps[0].Response) != want || saved.Steps[0].ResponseETag != `"rev-2"` {
+					t.Fatalf("valid exact readback did not recover approval: %v, step=%+v", err, saved.Steps[0])
+				}
+				return
+			}
+			if err == nil || !strings.Contains(err.Error(), "HTTP 503, expected 200") || progress.index != 0 ||
+				len(progress.Steps[0].Response) != 0 || !bytes.Equal(saved.diskBytes, before) {
+				t.Fatalf("unavailable %s changed pending approval: %v, steps=%+v", fault, err, saved.Steps)
+			}
+		})
+	}
+}
+
 func TestDemoJournalCurrentStateUsesLatestResponseAndRejectsInvalidOperations(t *testing.T) {
 	t.Parallel()
 	id := demoTestUUID(4500)

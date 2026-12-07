@@ -3,17 +3,23 @@ package personal
 import (
 	"context"
 	"encoding/json"
-	"github.com/open-agentic-catalog/open-agentic-catalog/internal/catalog"
+	"errors"
 	"strings"
 	"testing"
+
+	"github.com/open-agentic-catalog/open-agentic-catalog/internal/catalog"
 )
 
 type followTargets struct {
 	authority
-	values map[string]catalog.ReleaseObservation
+	values  map[string]catalog.ReleaseObservation
+	readErr error
 }
 
 func (f *followTargets) CurrentListingRelease(_ context.Context, id string) (catalog.ReleaseObservation, error) {
+	if f.readErr != nil {
+		return catalog.ReleaseObservation{}, f.readErr
+	}
 	o, ok := f.values[id]
 	if !ok || f.deny {
 		return catalog.ReleaseObservation{}, catalog.E(catalog.CodeForbidden, "private target")
@@ -64,6 +70,12 @@ func TestFollowObservationOwnershipAndTransitions(t *testing.T) {
 	changed.Revision++
 	a.values[member] = changed
 	check(item.ID, "changed")
+	a.readErr = errors.New("release lookup unavailable")
+	result, err := s.ResolveFollow(ctx, item.ID)
+	if !errors.Is(err, a.readErr) || result != (FollowResolution{}) || len(audit.records) != 3 {
+		t.Fatalf("dependency failure reported a target or changed audit history: %+v, %v, records=%d", result, err, len(audit.records))
+	}
+	a.readErr = nil
 	a.deny = true
 	check(item.ID, "")
 	item, err = s.Save(ctx, item.ID, item.Revision, follow, false)

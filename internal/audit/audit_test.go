@@ -7,6 +7,7 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"maps"
 	"math"
 	"slices"
 	"strings"
@@ -515,6 +516,28 @@ func TestFactKindsAndIntegerNormalizationRejectAmbiguousValues(t *testing.T) {
 	for _, value := range []string{"a", "private-1", "9-network"} {
 		if !safeProfileName(value) {
 			t.Fatalf("safe profile name %q was rejected", value)
+		}
+	}
+}
+
+func TestArtworkRevisionAuditRequiresValidRevisionAndModes(t *testing.T) {
+	valid := map[string]any{"sourceId": testTenant, "generation": 2, "revision": 1, "iconMode": "replace", "screenshotsMode": "inherit"}
+	if err := validateActionFacts(ActionSourceArtworkRevised, valid); err != nil {
+		t.Fatal(err)
+	}
+	for _, trial := range []struct {
+		field string
+		value any
+	}{
+		{"generation", 0},
+		{"revision", -1},
+		{"iconMode", "unreviewed"},
+		{"screenshotsMode", "unreviewed"},
+	} {
+		facts := maps.Clone(valid)
+		facts[trial.field] = trial.value
+		if err := validateActionFacts(ActionSourceArtworkRevised, facts); err == nil {
+			t.Errorf("accepted invalid %s: %v", trial.field, trial.value)
 		}
 	}
 }

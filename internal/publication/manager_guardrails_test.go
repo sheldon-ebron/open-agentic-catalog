@@ -7,6 +7,7 @@ import (
 	"errors"
 	"fmt"
 	"reflect"
+	"slices"
 	"strings"
 	"testing"
 	"time"
@@ -711,6 +712,61 @@ func TestPublicationDiscoveryOperationsValidateAndPageResults(t *testing.T) {
 	descending, err := manager.List(ctx, "tenant-1", ListRequest{OrderBy: "displayName DESC"})
 	if err != nil || descending.Items[0].DisplayName != "Open Agentic Catalog Registry" {
 		t.Fatalf("descending list = %#v, %v", descending, err)
+	}
+}
+
+func TestPublicationListTiesKeepIdentityOrderAcrossContinuations(t *testing.T) {
+	const prefix = "urn:air:catalog.example.com:default:"
+	at := time.Date(2026, time.August, 30, 12, 0, 0, 0, time.UTC)
+	entries := []struct {
+		id, display string
+		updatedAt   time.Time
+	}{
+		{"beta", "Shared name", at},
+		{"zeta", "Earlier name", at.Add(time.Hour)},
+		{"gamma", "Middle name", at.Add(2 * time.Hour)},
+		{"alpha", "Shared name", at},
+	}
+	records := make([]catalog.CatalogRecord, 0, len(entries))
+	for _, entry := range entries {
+		record := eligiblePublicationRecord()
+		record.Resource.ID, record.Resource.CanonicalIdentifier = "resource-"+entry.id, prefix+entry.id
+		record.Version.ID = "version-" + entry.id
+		record.ListingRevision.DisplayName = entry.display
+		record.Release.ID, record.Release.ActivatedAt, record.Release.UpdatedAt = "release-"+entry.id, at, entry.updatedAt
+		records = append(records, record)
+	}
+	manager, store, _ := newPublicationManager(t, records)
+	snapshot := activatePublicationSnapshot(t, manager)
+	// List accepts valid retained manifests in document order. Reverse the
+	// input to make tie order independent of the current snapshot builder.
+	slices.Reverse(snapshot.ARD.Entries)
+	rehashSnapshotDocuments(t, &snapshot)
+	store.snapshots[memorySnapshotKey(snapshot.TenantID, snapshot.ID)] = snapshot
+	ctx := publicationContext(t.Context(), "tenant-1")
+
+	for _, trial := range []struct {
+		order string
+		want  []string
+	}{
+		{"displayName", []string{"zeta", "gamma", "alpha", "beta"}},
+		{"displayName DESC", []string{"alpha", "beta", "gamma", "zeta"}},
+		{"updatedAt", []string{"alpha", "beta", "zeta", "gamma"}},
+		{"updatedAt DESC", []string{"gamma", "zeta", "alpha", "beta"}},
+	} {
+		t.Run(trial.order, func(t *testing.T) {
+			request := ListRequest{Filter: "type = '" + adapter.MediaA2AAgentCard + "'", OrderBy: trial.order, PageSize: 1}
+			for index, want := range trial.want {
+				page, err := manager.List(ctx, "tenant-1", request)
+				if err != nil || page.Total != len(trial.want) || len(page.Items) != 1 || page.Items[0].Identifier != prefix+want {
+					t.Fatalf("page %d: %+v, %v; want %s", index, page, err, want)
+				}
+				if (page.PageToken != "") != (index+1 < len(trial.want)) {
+					t.Fatalf("page %d returned the wrong continuation state: %+v", index, page)
+				}
+				request.PageToken = page.PageToken
+			}
+		})
 	}
 }
 
