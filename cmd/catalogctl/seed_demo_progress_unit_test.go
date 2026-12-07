@@ -369,6 +369,118 @@ func TestDemoReconciliationUsesCurrentExactInput(t *testing.T) {
 	}
 }
 
+type demoRecoveryRead struct {
+	uri, etag string
+	status    int
+	body      any
+}
+
+func reconcileDemoFromReads(t *testing.T, step demoStep, planned []demoRecoveryRead) (smokeHTTPResponse, bool, error) {
+	t.Helper()
+	var read int
+	c := &smokeHTTPClient{baseURL: "http://127.0.0.1:8080", safeErrors: true,
+		client: &http.Client{Transport: catalogctlRoundTripFunc(func(r *http.Request) (*http.Response, error) {
+			if read >= len(planned) || r.Method != http.MethodGet || r.URL.RequestURI() != planned[read].uri ||
+				r.Header.Get("Authorization") != "Bearer local-admin" || r.Header.Get("Idempotency-Key") != "" || r.Header.Get("If-Match") != "" {
+				t.Fatalf("unexpected reconciliation request %d: %s %s", read, r.Method, r.URL.RequestURI())
+			}
+			next := planned[read]
+			read++
+			return &http.Response{StatusCode: next.status, Header: http.Header{"Etag": {next.etag}},
+				Body: io.NopCloser(strings.NewReader(demoUnitJSON(t, next.body)))}, nil
+		})}}
+	response, found, err := reconcileDemoStep(t.Context(), c, step)
+	if read != len(planned) {
+		t.Fatalf("reconciliation performed %d reads, want %d", read, len(planned))
+	}
+	return response, found, err
+}
+
+func TestDemoPublicationRecoveryRequiresExactRelease(t *testing.T) {
+	listingID, releaseID, submissionID := demoTestUUID(5101), demoTestUUID(5102), demoTestUUID(5103)
+	listingPath := "/api/v1/catalog-listings/" + listingID
+	releasePath := "/api/v1/listing-releases/" + releaseID
+	step := demoStep{Path: listingPath + ":publish", Actor: "local-publisher",
+		Body: json.RawMessage(demoUnitJSON(t, map[string]string{"submissionId": submissionID}))}
+	for _, tc := range []struct {
+		name, reason string
+		mutate       func(listing, release map[string]string)
+		status       int
+		found        bool
+	}{
+		{name: "exact release", found: true},
+		{name: "missing current release pointer", mutate: func(listing, _ map[string]string) { delete(listing, "currentReleaseId") }},
+		{name: "pointed-to release missing", status: http.StatusNotFound, reason: "HTTP 404, expected 200"},
+		{name: "wrong submission", mutate: func(_, release map[string]string) { release["submissionId"] = demoTestUUID(5104) }, reason: "uncertain release differs"},
+		{name: "retired release", mutate: func(_, release map[string]string) { release["state"] = "retired" }, reason: "uncertain release differs"},
+		{name: "release from another listing", mutate: func(_, release map[string]string) { release["listingId"] = demoTestUUID(5106) }, reason: "command response does not match fixed fixture input"},
+		{name: "wrong activation actor", mutate: func(_, release map[string]string) { release["activatedBy"] = "local-admin" }, reason: "command response does not match fixed fixture input"},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			listing := map[string]string{"id": listingID, "tenantId": demoTenant, "currentReleaseId": releaseID}
+			release := map[string]string{"id": releaseID, "tenantId": demoTenant, "listingId": listingID,
+				"submissionId": submissionID, "state": "published", "activatedBy": "local-publisher"}
+			if tc.mutate != nil {
+				tc.mutate(listing, release)
+			}
+			planned := []demoRecoveryRead{{uri: listingPath, status: http.StatusOK, etag: `"rev-7"`, body: listing}}
+			if listing["currentReleaseId"] != "" {
+				status := http.StatusOK
+				if tc.status != 0 {
+					status = tc.status
+				}
+				planned = append(planned, demoRecoveryRead{uri: releasePath, status: status, etag: `"rev-1"`, body: release})
+			}
+			response, found, err := reconcileDemoFromReads(t, step, planned)
+			if tc.reason != "" {
+				if err == nil || !strings.Contains(err.Error(), tc.reason) {
+					t.Fatalf("publication refusal = %v, want %q", err, tc.reason)
+				}
+			} else if err != nil {
+				t.Fatal(err)
+			}
+			if found != tc.found || !found && len(response.Body) != 0 {
+				t.Fatalf("publication recovery found=%t, want %t, response=%s", found, tc.found, response.Body)
+			}
+			if found && (response.Header.Get("ETag") != `"rev-7"` ||
+				string(response.Body) != demoUnitJSON(t, map[string]any{"listing": listing, "release": release})) {
+				t.Fatalf("recovered publication lost its exact objects or listing ETag: %q %s", response.Header.Get("ETag"), response.Body)
+			}
+		})
+	}
+}
+
+func TestDemoActivationRecoveryBindsTheSelectedHost(t *testing.T) {
+	const host = "[::1]"
+	id := demoTestUUID(5105)
+	path := "/api/v1/publication/snapshots/" + id
+	step := demoStep{Path: path + ":activate", Actor: "local-publisher",
+		Body: json.RawMessage(demoUnitJSON(t, map[string]string{"host": host}))}
+	for _, tc := range []struct {
+		name, state, host, id string
+		found, wantError      bool
+	}{
+		{name: "active on selected host", state: "active", host: host, id: id, found: true},
+		{name: "candidate still pending", state: "candidate", host: host, id: id},
+		{name: "different host", state: "active", host: "127.0.0.1", id: id, wantError: true},
+		{name: "different snapshot on selected host", state: "active", host: host, id: demoTestUUID(5107), wantError: true},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			retained := map[string]string{"id": tc.id, "tenantId": demoTenant, "state": tc.state, "host": tc.host, "audience": "anonymous"}
+			response, found, err := reconcileDemoFromReads(t, step, []demoRecoveryRead{{uri: path + "?host=%5B%3A%3A1%5D",
+				status: http.StatusOK, etag: `"snapshot-active"`, body: retained}})
+			if tc.wantError && (err == nil || err.Error() != "seed-demo: command response does not match fixed fixture input") ||
+				!tc.wantError && err != nil || found != tc.found {
+				t.Fatalf("activation recovery found=%t, err=%v", found, err)
+			}
+			if found && (response.Header.Get("ETag") != `"snapshot-active"` || string(response.Body) != demoUnitJSON(t, retained)) ||
+				!found && len(response.Body) != 0 {
+				t.Fatalf("activation recovery returned wrong evidence: %q %s", response.Header.Get("ETag"), response.Body)
+			}
+		})
+	}
+}
+
 func TestDemoStepResponseRejectsChangedEvidence(t *testing.T) {
 	fixture := demoFixtures()[0]
 	input := map[string]any{"version": "1.0.0", "representations": []map[string]any{fixture.Representation}}
