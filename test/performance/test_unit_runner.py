@@ -7,6 +7,28 @@ from unittest.mock import patch
 import runner
 
 
+class CompetitionSettings(unittest.TestCase):
+    def test_only_the_calibration_rate_can_vary(self):
+        fixed = runner.workload_settings("competition", {})
+        self.assertEqual((70, 32, False), (fixed["seconds"], fixed["pressureInFlight"], fixed["calibration"]))
+        calibration = runner.workload_settings("competition", {"PERF_COMPETITION_CALIBRATION_RATE": "120"})
+        self.assertEqual(fixed | {"pressureRate": 120, "calibration": True}, calibration)
+        for invalid in ("0", "161", "080", "-90", "99.5"):
+            with self.subTest(invalid=invalid), self.assertRaisesRegex(runner.Failure, "invalid-competition-calibration-rate"):
+                runner.workload_settings("competition", {"PERF_COMPETITION_CALIBRATION_RATE": invalid})
+        with self.assertRaisesRegex(runner.Failure, "competition-phase-and-client-budgets-are-fixed"):
+            runner.workload_settings("competition", {"PERF_WORKERS": "8"})
+
+    def test_competing_tenants_have_distinct_owned_source_origins(self):
+        policy = runner.fixture_policy({"default": "172.20.1.0/28", "monitoring": "172.20.2.0/28"}, True)
+        primary, quiet = policy["privateProfiles"]
+        self.assertEqual({"mode": "allowlist", "origins": []}, policy["public"])
+        self.assertFalse(set(primary["origins"]).intersection(quiet["origins"]))
+        self.assertEqual([runner.competition.PRIMARY], primary["assignedTenantIds"])
+        self.assertEqual([runner.competition.SECONDARY], quiet["assignedTenantIds"])
+        self.assertEqual([["172.20.1.0/28"]] * 2, [item["addressRanges"] for item in (primary, quiet)])
+
+
 class PerformanceOwnership(unittest.TestCase):
     def test_reservation_retries_conflict_and_binds_exact_policy(self):
         state = {"project": "owned", "nonce": "nonce", "monitoring": False}
@@ -46,10 +68,12 @@ class PerformanceOwnership(unittest.TestCase):
             monitored = str(runner.ROOT / "compose.monitoring.yaml") in arguments
             networks = runner.model("check", monitored, "open-agentic-catalog-performance-check")["networks"]
             networks["default"]["ipam"] = {}
-            return json.dumps({"networks": networks}).encode()
+            return json.dumps({"networks": networks, "services": {"api": {"networks": {"default": {
+                "aliases": ["api-primary", "api-pressure-two", "api-pressure-three"],
+            }}}}}).encode()
         with patch.object(runner.local, "command", side_effect=rendered) as command:
             runner.check_models()
-            self.assertEqual(2, command.call_count)
+            self.assertEqual(3, command.call_count)
             self.assertTrue(all(call.args[0][-3:] == ["config", "--format", "json"] for call in command.call_args_list))
         bad = {"networks": runner.model("check", False, "open-agentic-catalog-performance-check")["networks"]}
         bad["networks"]["default"]["ipam"] = {"config": [{"subnet": "172.30.255.0/24"}]}

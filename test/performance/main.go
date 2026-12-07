@@ -478,6 +478,9 @@ func run(ctx context.Context, p profile) (output report, runErr error) {
 
 // main forwards the test driver's exit status after execute completes its cleanup.
 func main() {
+	if len(os.Args) > 1 && (os.Args[1] == "tenant-overload" || os.Args[1] == "tenant-overload-verify") {
+		os.Exit(executeCompetition(os.Args[2:], os.Args[1] == "tenant-overload-verify", os.Stderr))
+	}
 	if len(os.Args) == 2 && (os.Args[1] == "minikube-load" || os.Args[1] == "minikube-steady") {
 		ctx, stop := signal.NotifyContext(context.Background(), os.Interrupt, syscall.SIGTERM)
 		var err error

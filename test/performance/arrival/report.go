@@ -50,6 +50,7 @@ type Window struct {
 	Timely2S             Deadline       `json:"correctWithin2s"`
 	CorrectPerSecond     float64        `json:"correctPerSecondByArrival"`
 	CorrectLatency       Durations      `json:"correctLatency"`
+	RequestDuration      Durations      `json:"requestDuration,omitzero"`
 	SchedulingLag        Durations      `json:"schedulingLag"`
 	ConnectionWait       Durations      `json:"connectionWait"`
 	CompletedAfterWindow int            `json:"completedAfterArrivalWindow"`
@@ -62,6 +63,7 @@ type Window struct {
 
 type Report struct {
 	CorrectLatency    Durations      `json:"correctLatency"`
+	RequestDuration   Durations      `json:"requestDuration,omitzero"`
 	OutstandingAtStop int            `json:"outstandingAtIssuanceEnd"`
 	AfterIssuance     map[string]int `json:"validatedDuringDrain"`
 	Config            Config         `json:"schedule"`
@@ -96,12 +98,12 @@ func summarize(c Config, origin time.Time, slots []slot, issuance, finish time.T
 		}
 	}
 	width := time.Duration(c.WindowSeconds) * time.Second
-	var allLatency []time.Duration
+	var allLatency, allRequests []time.Duration
 	var events []activity
 	index := 0
 	for i := range r.Windows {
 		w := &r.Windows[i]
-		var latency, lag, connection []time.Duration
+		var latency, requests, lag, connection []time.Duration
 		end := origin.Add(time.Duration(w.OffsetSeconds+w.Seconds) * time.Second)
 		for range w.Planned {
 			s := slots[index]
@@ -123,6 +125,9 @@ func summarize(c Config, origin time.Time, slots []slot, issuance, finish time.T
 			received := o.Received
 			if received.Before(s.start) || received.After(s.checked) || s.checked.Before(s.start) {
 				return Report{}, errors.New("invalid request timestamps")
+			}
+			if c.ReportRequestDuration {
+				requests = append(requests, received.Sub(s.start))
 			}
 			switch o.Outcome {
 			case Correct:
@@ -168,7 +173,9 @@ func summarize(c Config, origin time.Time, slots []slot, issuance, finish time.T
 		}
 		w.Scheduled = w.Planned - w.Unexecuted
 		allLatency = append(allLatency, latency...)
+		allRequests = append(allRequests, requests...)
 		w.CorrectLatency = durations(latency)
+		w.RequestDuration = durations(requests)
 		w.SchedulingLag = durations(lag)
 		w.ConnectionWait = durations(connection)
 		w.CorrectPerSecond = float64(w.Outcomes[Correct]) / float64(w.Seconds)
@@ -185,6 +192,7 @@ func summarize(c Config, origin time.Time, slots []slot, issuance, finish time.T
 		r.Correct += w.Outcomes[Correct]
 	}
 	r.CorrectLatency = durations(allLatency)
+	r.RequestDuration = durations(allRequests)
 	r.GeneratorLimited = r.Missed > 0
 	if r.Scheduled != r.Started+r.Missed || r.Planned != r.Scheduled+r.Unexecuted {
 		return Report{}, errors.New("arrival accounting mismatch")

@@ -193,7 +193,7 @@ $(error Embedding fixture targets must run alone)
 endif
 override CATALOG_ENV_FILE := /dev/null
 endif
-ISOLATED_MEASUREMENT_TARGETS := test-load-smoke test-load test-scale test-public-delivery test-soak test-monitoring perf-clean perf-compare bench benchstat-tools-install bench-compare \
+ISOLATED_MEASUREMENT_TARGETS := test-load-smoke test-load test-scale test-public-delivery test-soak test-monitoring test-tenant-overload perf-clean perf-compare bench benchstat-tools-install bench-compare \
 	bench-search bench-search-dsn bench-search-plans bench-search-plans-dsn
 ifneq ($(filter $(ISOLATED_MEASUREMENT_TARGETS),$(MAKECMDGOALS)),)
 ifneq ($(words $(MAKECMDGOALS)),1)
@@ -2855,7 +2855,7 @@ search-relevance-benchmark: ## Run the owned real API/agent campaign (BENCHMARK_
 # ━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━
 
 .PHONY: bench-search bench-search-dsn bench-search-plans bench-search-plans-dsn test-load-smoke test-load
-.PHONY: test-scale test-public-delivery test-soak bench test-monitoring perf-clean benchstat-tools-install bench-compare perf-compare
+.PHONY: test-scale test-public-delivery test-soak test-tenant-overload bench test-monitoring perf-clean benchstat-tools-install bench-compare perf-compare
 
 bench-search: ## Compare bounded batch and point hydration using disposable PostgreSQL
 	$(call run_postgres_integration,bench-search-dsn)
@@ -2885,6 +2885,10 @@ test-scale: ## Test owned 1k/10k/100k search fixtures; PERF_ITEMS defaults to 10
 
 test-soak: ## Run the owned mixed workload for one finite hour, two readers and at most 60 writes
 	$(PYTHON) test/performance/runner.py soak
+
+test-tenant-overload: export PERF_COMPETITION_CALIBRATION_RATE := $(PERF_COMPETITION_CALIBRATION_RATE)
+test-tenant-overload: ## Qualify two tenants through finite baseline, pool pressure and recovery
+	$(PYTHON) test/performance/runner.py competition
 
 bench: ## Record ten focused Go runtime collection/exposition benchmark samples
 	$(PYTHON) test/performance/runner.py bench
