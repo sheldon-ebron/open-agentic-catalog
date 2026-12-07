@@ -167,6 +167,8 @@ func TestDiscoveryResponseValidationAndRefusal(t *testing.T) {
 		{"oversize valid JSON", valid + strings.Repeat(" ", controlclient.MaxBody+1-len(valid)), "application/json", "invalid_response", 200},
 		{"bounded read", valid + strings.Repeat(" ", controlclient.MaxBody+4096-len(valid)), "application/json", "invalid_response", 200},
 		{"bad shape", `{"items":[],"total":null}`, "application/json", "invalid_response", 200},
+		{"missing entry payload", strings.Replace(valid, `"url":"https://never-fetch.invalid/entry",`, "", 1), "application/json", "invalid_response", 200},
+		{"non-string entry locator", strings.Replace(valid, `"url":"https://never-fetch.invalid/entry"`, `"url":["https://never-fetch.invalid/entry"]`, 1), "application/json", "invalid_response", 200},
 		{"ARD refusal", `{"errorCode":"INVALID_ARGUMENT","message":"private-secret\u001b"}`, "application/json", "INVALID_ARGUMENT", 400},
 		{"untrusted code", `{"errorCode":"private-secret","message":"secret"}`, "application/json", "http_error", 503},
 		{"redirect", `{}`, "application/json", "http_error", 302},

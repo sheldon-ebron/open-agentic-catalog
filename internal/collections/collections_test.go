@@ -374,6 +374,49 @@ func TestDirectoryPreselectsOwnerScopesAndContinues(t *testing.T) {
 	}
 }
 
+type directoryPermissionProbe struct {
+	identity.PermissionStore
+	fault  error
+	scopes []string
+}
+
+func (s *directoryPermissionProbe) CheckPermissions(_ context.Context, _ identity.Actor, checks []identity.PermissionCheck) (identity.PermissionDecision, error) {
+	check := checks[0]
+	if check.Permission == "collection.read" {
+		s.scopes = append(s.scopes, check.NamespaceID)
+		if len(s.scopes) == 2 && s.fault != nil {
+			return identity.PermissionDecision{}, s.fault
+		}
+	}
+	return identity.PermissionDecision{Revision: 1, Allowed: []bool{check.Permission == "collection.read"}}, nil
+}
+
+func TestDirectoryWithholdsAllowedPrefixOnLaterPolicyFailure(t *testing.T) {
+	service, _, source, ctx := fixture(t)
+	first := create(t, service, ctx)
+	second, err := service.Create(ctx, Input{NamespaceID: target, Name: "Other team's collection"})
+	if err != nil {
+		t.Fatal(err)
+	}
+	reader, _ := identity.FromContext(ctx)
+	probe := &directoryPermissionProbe{}
+	readCtx := identity.WithActor(t.Context(), identity.BindPermissionStore(reader, probe))
+	q := ListRequest{Limit: 1}
+	want := []string{first.ID, second.ID}
+	slices.Sort(want)
+	control, err := service.List(readCtx, q)
+	if err != nil || len(control) != 2 || control[0].ID != want[0] || control[1].ID != want[1] {
+		t.Fatalf("allowed directory: %+v, %v", control, err)
+	}
+	auditCount := len(source.evidence)
+	probe.scopes, probe.fault = nil, errors.New("collection policy unavailable on second read")
+	got, err := service.List(readCtx, q)
+	slices.Sort(probe.scopes)
+	if !errors.Is(err, probe.fault) || got != nil || !slices.Equal(probe.scopes, []string{target, owner}) || len(source.evidence) != auditCount {
+		t.Fatalf("late policy failure leaked a page or changed evidence: %+v, %v, scopes=%v", got, err, probe.scopes)
+	}
+}
+
 func TestRejectedCommandsLeaveCollectionAndAuditUnchanged(t *testing.T) {
 	s, _, source, ctx := fixture(t)
 	c := create(t, s, ctx)

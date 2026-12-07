@@ -575,6 +575,75 @@ func TestReferralTopologyRequiresAConnectedSourceInTheSameDiscoveryAssignment(t 
 	}
 }
 
+type referralTopologyTestStore struct {
+	Store
+	sources map[string]Source
+	lookups []string
+	after   func()
+}
+
+func (s *referralTopologyTestStore) GetSource(_ context.Context, tenant, id string) (Source, error) {
+	s.lookups = append(s.lookups, id)
+	source, found := s.sources[id]
+	if !found || source.TenantID != tenant {
+		return Source{}, catalog.E(catalog.CodeNotFound, "source not found")
+	}
+	if s.after != nil {
+		s.after()
+	}
+	return source, nil
+}
+
+func TestReferralTopologyEnforcesSourceLimitAndCancellationBeforeLookup(t *testing.T) {
+	const tenant = catalogSearchTestTenantID
+	for _, mode := range []string{"exact limit", "overflow", "cancelled"} {
+		t.Run(mode, func(t *testing.T) {
+			ids := make([]string, MaxReferralTopologySources+1)
+			for i := range ids {
+				ids[i] = fmt.Sprintf("00000000-0000-7000-8000-%012d", i+1)
+			}
+			linked := ids[:MaxReferralTopologySources]
+			if mode == "overflow" {
+				linked = ids
+			}
+			store := &referralTopologyTestStore{sources: make(map[string]Source, len(linked))}
+			for i, sourceID := range linked {
+				source := Source{ID: sourceID, TenantID: tenant, Status: SourceActive}
+				if i+1 < len(linked) {
+					source.Referrals = ReferralPolicy{Enabled: true, MaxHops: 1, ApprovedSourceIDs: []string{linked[i+1]}}
+				}
+				store.sources[sourceID] = source
+			}
+			ctx, cancel := context.WithCancel(t.Context())
+			defer cancel()
+			if mode == "cancelled" {
+				store.after = cancel
+			}
+			manager := &Manager{store: store}
+			got, err := manager.referralTopology(ctx, store.sources[linked[0]])
+			wantLookups := MaxReferralTopologySources - 1
+			switch mode {
+			case "exact limit":
+				if err != nil || len(got) != len(linked) || got[linked[len(linked)-1]].ID == "" {
+					t.Fatalf("exact bound returned %d sources, %v", len(got), err)
+				}
+			case "overflow":
+				if catalog.ErrorCodeOf(err) != catalog.CodeWorkLimitExceeded || got != nil {
+					t.Fatalf("overflow returned %d sources, %v", len(got), err)
+				}
+			case "cancelled":
+				wantLookups = 1
+				if !errors.Is(err, context.Canceled) || got != nil {
+					t.Fatalf("cancelled traversal returned %d sources, %v", len(got), err)
+				}
+			}
+			if len(store.lookups) != wantLookups || store.lookups[wantLookups-1] != linked[wantLookups] {
+				t.Fatalf("unexpected traversal beyond refusal or final reachable source: %v", store.lookups)
+			}
+		})
+	}
+}
+
 func TestStalePolicyBlocksSyncLiveContactAndResume(t *testing.T) {
 	const tenantID = "00000000-0000-7000-8000-000000000001"
 	const host = "catalog.example.com"

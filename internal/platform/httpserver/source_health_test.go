@@ -5,6 +5,7 @@ import (
 	"encoding/json"
 	"net/http"
 	"net/http/httptest"
+	"strings"
 	"sync"
 	"testing"
 	"testing/synctest"
@@ -18,6 +19,53 @@ import (
 )
 
 const healthProjectionID = "00000000-0000-7000-8000-000000000033"
+
+func TestSourceHealthRejectsMethodAndBodyBeforeLookup(t *testing.T) {
+	for _, tc := range []struct {
+		name, method, allow string
+		role                identity.Role
+		payload             string
+		chunked             bool
+		status              int
+		code                catalog.ErrorCode
+	}{
+		{name: "inspector HEAD", method: http.MethodHead, role: identity.RoleSourceAdmin,
+			allow: http.MethodGet, status: http.StatusMethodNotAllowed, code: catalog.CodeMethodNotAllowed},
+		{name: "reader HEAD", method: http.MethodHead, role: identity.RoleReader,
+			status: http.StatusForbidden, code: catalog.CodeForbidden},
+		{name: "GET with content length", method: http.MethodGet, role: identity.RoleSourceAdmin,
+			payload: "{}", status: http.StatusBadRequest, code: catalog.CodeInvalidArgument},
+		{name: "GET with transfer encoding alone", method: http.MethodGet, role: identity.RoleSourceAdmin,
+			chunked: true, status: http.StatusBadRequest, code: catalog.CodeInvalidArgument},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			store := federationProjectionStore{getSource: func(context.Context, string, string) (federation.Source, error) {
+				t.Fatal("rejected request reached source lookup")
+				return federation.Source{}, nil
+			}}
+			fetch := federationSuccessFetcher{fetch: func(context.Context, fetcher.Request) (fetcher.Result, error) {
+				t.Fatal("rejected request started a probe")
+				return fetcher.Result{}, nil
+			}}
+			server := federationSuccessServer(t, store, fetch)
+			ctx := identityfixture.WithActor(t.Context(), projectionActor(tc.role))
+			request := httptest.NewRequestWithContext(ctx, tc.method, "/api/v1/federation/sources/"+healthProjectionID+"/health", strings.NewReader(tc.payload))
+			request.SetPathValue("sourceId", healthProjectionID)
+			if tc.chunked {
+				request.TransferEncoding = []string{"chunked"}
+				if request.ContentLength != 0 {
+					t.Fatal("test must isolate the transfer-encoding guard")
+				}
+			}
+			got := httptest.NewRecorder()
+			server.handleSourceHealth(got, request)
+			requireProjectionProblem(t, got, tc.status, tc.code)
+			if got.Header().Get("Allow") != tc.allow || got.Header().Get("Cache-Control") != "no-store" {
+				t.Fatalf("unexpected refusal headers: %v", got.Header())
+			}
+		})
+	}
+}
 
 func TestSourceHealthHidesStoreNotFoundDetail(t *testing.T) {
 	store := federationProjectionStore{getSource: func(context.Context, string, string) (federation.Source, error) {

@@ -360,3 +360,120 @@ func TestRetainedEvidenceRevalidationDocumentMismatch(t *testing.T) {
 		})
 	}
 }
+
+func TestRevalidationRejectsCorruptInnerEvidenceBeforeAnySideEffect(t *testing.T) {
+	for _, mode := range []string{"non-object inline data", "missing delivery", "Skill inventory", "Plugin inspection", "external document unavailable"} {
+		t.Run(mode, func(t *testing.T) {
+			f, repo, withdrawer := revalidationFailureFixture(t)
+			ctx := f.adminContext()
+			wantCode, wantMessage := CodeDependencyUnavailable, ""
+			var document *retainedDocumentReader
+			switch mode {
+			case "Skill inventory":
+				repo.resource.Kind = KindSkill
+				rep := validSkillPackageRepresentation()
+				if err := ValidatePackageRepresentation(rep); err != nil {
+					t.Fatal(err)
+				}
+				rep.Package.FileCount++
+				repo.revision.Representations = []Representation{rep}
+				wantMessage = "package evidence failed its integrity check"
+			case "Plugin inspection":
+				repo.resource.Kind = KindPlugin
+				valid, _ := retainedPluginRevision(t)
+				valid.Representations[0].Plugin.ExpandedSize++
+				repo.revision.Representations = valid.Representations
+				wantCode, wantMessage = CodeValidationFailed, "inventory size is inconsistent"
+			case "non-object inline data":
+				rep := &repo.revision.Representations[0]
+				rep.Data = json.RawMessage(`[]`)
+				rep.ContentDigest = digestBytes(rep.Data)
+				rep.Size = int64(len(rep.Data))
+				wantMessage = "inline document failed its integrity check"
+			case "missing delivery":
+				repo.revision.Representations[0].Data = nil
+				wantMessage = "representation delivery form is missing"
+			case "external document unavailable":
+				rep := &repo.revision.Representations[0]
+				rep.Data, rep.URL = nil, "https://example.com/retained-agent.json"
+				rep.ArtifactID = strings.TrimPrefix(rep.ContentDigest, "sha256:")
+				document = &retainedDocumentReader{Repository: repo, err: E(CodeDependencyUnavailable, "external document unavailable")}
+				f.service.repo = document
+				wantMessage = "external document unavailable"
+			}
+			var err error
+			repo.revision.ContentSetDigest, err = contentSetDigest(repo.revision.Representations)
+			if err != nil {
+				t.Fatal(err)
+			}
+			f.service.validator = guardrailValidator(func(context.Context, Kind, RepresentationInput) ValidationResult {
+				t.Fatal("corrupt retained evidence reached the validator")
+				return ValidationResult{}
+			})
+			revision, evidence, namespace, err := f.service.RevalidateVersionRevision(ctx, repo.revision.ID)
+			if err == nil || ErrorCodeOf(err) != wantCode || !strings.Contains(err.Error(), wantMessage) || revision.ID != "" || evidence.ID != "" || namespace != "" {
+				t.Fatalf("revalidation returned revision=%+v evidence=%+v namespace=%q error=%v", revision, evidence, namespace, err)
+			}
+			if document != nil && !reflect.DeepEqual(document.requests, [][2]string{{guardrailTenantID, repo.revision.Representations[0].ArtifactID}}) {
+				t.Fatalf("external document lookup lost its exact binding: %v", document.requests)
+			}
+			if len(repo.runs) != 0 || repo.selections != 0 || len(withdrawer.calls) != 0 || len(f.fetcher.requests) != 0 {
+				t.Fatalf("corrupt retained evidence caused writes=%d selections=%d withdrawals=%v fetches=%d", len(repo.runs), repo.selections, withdrawer.calls, len(f.fetcher.requests))
+			}
+		})
+	}
+}
+
+func TestRetainedExternalDocumentRevalidationSharesRetrievalBudget(t *testing.T) {
+	for _, trial := range []struct {
+		name        string
+		firstBytes  int
+		secondBytes int
+		wantFetches int
+	}{
+		{"exhausted", MaxCatalogDocumentBytes, 0, 1},
+		{"one byte over", MaxCatalogDocumentBytes - 512, 513, 2},
+		{"exact remainder", MaxCatalogDocumentBytes - 512, 512, 2},
+	} {
+		t.Run(trial.name, func(t *testing.T) {
+			f, repo, withdrawer := revalidationFailureFixture(t)
+			ctx := f.adminContext()
+			content := []byte("retained text for both documents")
+			digest := digestBytes(content)
+			document := DocumentBlob{ID: strings.TrimPrefix(digest, "sha256:"), TenantID: guardrailTenantID, Digest: digest, MediaType: "text/plain", Size: int64(len(content)), Content: content, CreatedAt: f.clock.now}
+			if err := ValidateDocumentBlob(guardrailTenantID, document); err != nil {
+				t.Fatal(err)
+			}
+			f.service.repo = &retainedDocumentReader{Repository: repo, document: document}
+			first := Representation{ID: "first", Role: RepresentationPrimary, URL: "https://example.com/first", ArtifactID: document.ID, MediaType: document.MediaType,
+				ProfileID: "test-profile", Size: document.Size, ContentDigest: document.Digest, ValidationState: "valid"}
+			second := first
+			second.ID, second.Role, second.URL = "second", RepresentationMetadata, "https://example.com/second"
+			repo.revision.Representations = []Representation{first, second}
+			var err error
+			repo.revision.ContentSetDigest, err = contentSetDigest(repo.revision.Representations)
+			if err != nil {
+				t.Fatal(err)
+			}
+			outbound := &retainedSequenceFetcher{guardrailExternalFetcher: f.fetcher, bodies: [][]byte{bytes.Repeat([]byte{'x'}, trial.firstBytes), bytes.Repeat([]byte{'y'}, trial.secondBytes)}}
+			f.service.externalFetcher = outbound
+			_, evidence, _, err := f.service.RevalidateVersionRevision(ctx, repo.revision.ID)
+			if trial.name == "exact remainder" {
+				if err != nil || len(repo.runs) != 1 || evidence.State != EvidenceBlocked || len(evidence.ExternalRetrievals) != 2 || evidence.ExternalRetrievals[1].Size != int64(trial.secondBytes) {
+					t.Fatalf("exact budget lost the expected observed drift: evidence=%+v error=%v writes=%d", evidence, err, len(repo.runs))
+				}
+			} else if ErrorCodeOf(err) != CodeDependencyUnavailable || evidence.ID != "" || len(repo.runs) != 0 || repo.selections != 0 || len(withdrawer.calls) != 0 {
+				t.Fatalf("budget refusal produced evidence: %+v, %v, runs=%d", evidence, err, len(repo.runs))
+			}
+			if len(outbound.requests) != trial.wantFetches {
+				t.Fatalf("retrieval count=%d want=%d", len(outbound.requests), trial.wantFetches)
+			}
+			for i, request := range outbound.requests {
+				wantLimit := []int64{MaxCatalogDocumentBytes, 1024}[i]
+				if request.URL != repo.revision.Representations[i].URL || request.TenantID != guardrailTenantID || request.MaxResponseBytes != wantLimit || int64(len(outbound.bodies[i])) > request.MaxResponseBytes {
+					t.Fatalf("retrieval %d lost scope or did not respect its own request budget: %+v", i, request)
+				}
+			}
+		})
+	}
+}

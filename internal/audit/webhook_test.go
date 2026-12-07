@@ -17,6 +17,7 @@ func TestWebhookAuditFactSemantics(t *testing.T) {
 		{ActionWebhookSecretRotated, map[string]any{"revision": 2, "secretVersion": 2, "status": "active", "revokePrevious": false}, []map[string]any{{"status": "disabled"}, {"secretVersion": 1}, {"revokePrevious": "false"}}},
 		{ActionWebhookDeliveryAttempted, map[string]any{"endpointId": testMembership, "eventId": testRealm, "attempt": 1, "state": "succeeded", "httpStatus": 204}, []map[string]any{{"endpointId": "bad"}, {"attempt": 0}, {"attempt": 21}, {"httpStatus": 99}, {"httpStatus": 600}, {"state": "pending"}, {"state": "waiting"}, {"state": "dead_letter"}, {"httpStatus": 500}, {"httpStatus": 0}}},
 		{ActionWebhookDeliveriesRead, map[string]any{"deliveryCount": 1, "deliveriesDigest": DigestBytes(nil)}, []map[string]any{{"deliveryCount": -1}, {"deliveryCount": 101}, {"deliveriesDigest": "not-a-digest"}}},
+		{ActionWebhookSecretsReencrypted, map[string]any{"changed": 2, "verified": 3, "firstId": testMembership, "lastId": testRealm}, []map[string]any{{"changed": 4}, {"changed": -1}, {"verified": 0, "changed": 0}, {"verified": 101}, {"firstId": testRealm, "lastId": testMembership}}},
 	}
 	for _, tc := range cases {
 		t.Run(tc.action, func(t *testing.T) {

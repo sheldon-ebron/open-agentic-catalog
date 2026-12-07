@@ -478,6 +478,11 @@ func TestPostgresProcesses(t *testing.T) {
 		qualifyPooledRoleRecovery(ctx, t, fixture, roleDSN, configuration, cfg.HTTP.Address)
 	}
 
+	if os.Getenv("CATALOG_TEST_PGBOUNCER_DSN") == "" {
+		t.Run("admitted write commits during graceful API drain", func(t *testing.T) {
+			qualifyProcessCommandDrain(ctx, t, fixture, owner, cfg, roleDSN("api"), peerConfig.HTTP.Address)
+		})
+	}
 	stopPeer()
 	stop()
 	stop = fixture.start(ctx, "worker", roleDSN("worker"), configuration, cfg.Worker.OperationsAddress)
@@ -496,6 +501,24 @@ func TestPostgresProcesses(t *testing.T) {
 	} else {
 		t.Run("publication host changes from authenticated to anonymous", func(t *testing.T) {
 			qualifyPublicationAudienceChange(ctx, t, fixture, owner, cfg, roleDSN("api"))
+		})
+		t.Run("federation state survives real worker transitions", func(t *testing.T) {
+			qualifyProcessFederationState(ctx, t, fixture, owner, cfg, roleDSN("api"), roleDSN("worker"))
+		})
+		t.Run("publication eligibility and domain withdrawal across hosts", func(t *testing.T) {
+			qualifyProcessPublicationGuards(ctx, t, fixture, owner, cfg, roleDSN("api"))
+		})
+		t.Run("live search continuation binds mounted credential revision", func(t *testing.T) {
+			qualifyProcessLiveCredentialCursor(ctx, t, fixture, owner, cfg, roleDSN("api"))
+		})
+		t.Run("semantic reindex fences obsolete and cancelled builds", func(t *testing.T) {
+			qualifyProcessSemanticFences(ctx, t, fixture, owner, cfg, roleDSN("api"), roleDSN("worker"))
+		})
+		t.Run("source pause fences Version adoption fetching native archive", func(t *testing.T) {
+			qualifyProcessAdoptionFence(ctx, t, fixture, owner, cfg, roleDSN("api"), roleDSN("worker"))
+		})
+		t.Run("native search repair invalidates signed cursor and restores projections", func(t *testing.T) {
+			qualifyProcessSearchRepair(ctx, t, fixture, owner, cfg, roleDSN("api"), roleDSN("worker"))
 		})
 	}
 }
@@ -589,6 +612,18 @@ func (f processFixture) start(ctx context.Context, role, dsn, configuration, add
 
 func (f processFixture) startProcess(ctx context.Context, role, dsn, configuration, address string, stopSignal os.Signal) (func(), *os.Process) {
 	f.t.Helper()
+	process, wait := f.startProcessWithWait(ctx, role, dsn, configuration, address)
+	return func() {
+		f.t.Helper()
+		if err := process.Signal(stopSignal); err != nil {
+			f.t.Fatalf("send %s to %s: %v", stopSignal, role, err)
+		}
+		wait()
+	}, process
+}
+
+func (f processFixture) startProcessWithWait(ctx context.Context, role, dsn, configuration, address string) (*os.Process, func()) {
+	f.t.Helper()
 	command := f.command(ctx, "catalogd", dsn, role, "--config", configuration)
 	var evidence processEvidenceWriter
 	command.Stdout, command.Stderr = &evidence, &evidence
@@ -599,15 +634,12 @@ func (f processFixture) startProcess(ctx context.Context, role, dsn, configurati
 	done := make(chan struct{})
 	var waitErr error
 	go func() { waitErr = command.Wait(); close(done) }()
-	stop := func() {
+	wait := func() {
 		f.t.Helper()
-		if err := command.Process.Signal(stopSignal); err != nil {
-			f.t.Fatalf("send %s to %s: %v", stopSignal, role, err)
-		}
 		select {
 		case <-done:
 			if waitErr != nil {
-				f.t.Fatalf("%s graceful shutdown after %s: %v", role, stopSignal, waitErr)
+				f.t.Fatalf("%s graceful shutdown: %v", role, waitErr)
 			}
 		case <-time.After(25 * time.Second):
 			f.t.Fatal("process graceful shutdown timed out")
@@ -651,7 +683,7 @@ func (f processFixture) startProcess(ctx context.Context, role, dsn, configurati
 			decodeErr := json.NewDecoder(io.LimitReader(response.Body, 4096)).Decode(&readiness)
 			_ = response.Body.Close()
 			if response.StatusCode == http.StatusOK && decodeErr == nil && readiness.Status == "ready" {
-				return stop, command.Process
+				return command.Process, wait
 			}
 			if response.StatusCode != http.StatusServiceUnavailable {
 				f.t.Fatalf("%s readiness contract mismatch", role)
@@ -765,11 +797,17 @@ func qualifyProcessMetadata(ctx context.Context, t *testing.T, f processFixture,
 	}
 	planPath := filepath.Join(directory, "private", "plan.json")
 	statePath := filepath.Join(directory, "private", "receipt.json")
-	run := func(exitCode int, action string, flags ...string) []byte {
+	proxy := newMetadataReplayProxy(t, address, peer, listingPath+"/revisions")
+	metadataCommand := func(action string, flags ...string) *exec.Cmd {
 		t.Helper()
-		args := append([]string{"metadata", action, "--base-url", "http://" + address}, flags...)
+		args := append([]string{"metadata", action, "--base-url", proxy.url}, flags...)
 		command := f.command(ctx, "catalogctl", "", args...)
 		command.Env = append(command.Env, "CATALOG_REMOTE_TOKEN=local-contributor")
+		return command
+	}
+	run := func(exitCode int, action string, flags ...string) []byte {
+		t.Helper()
+		command := metadataCommand(action, flags...)
 		var stderr bytes.Buffer
 		command.Stderr = &stderr
 		raw, err := command.Output()
@@ -797,11 +835,33 @@ func qualifyProcessMetadata(ctx context.Context, t *testing.T, f processFixture,
 		Disposition string
 		Items       []struct{ ListingID, Disposition, ListingRevisionID string }
 	}
-	decodeProcessJSON(t, run(0, "apply", "--plan-file", planPath, "--state-file", statePath), &applied)
+	expected := before
+	expected.revisions++
+	expected.audits++
+	expected.events++
+	expected.commands++
+	committed := qualifyMetadataReceiptContention(ctx, t, f, proxy,
+		metadataCommand("apply", "--plan-file", planPath, "--state-file", statePath), metadataCommand("resume", "--state-file", statePath), statePath)
+	if committed.backend != address {
+		t.Fatal("the response-loss barrier did not observe the original API")
+	}
 	changed := readListing(peer)
+	if actual := counts(); actual != expected || changed.CandidateRevisionID == base.CandidateRevisionID || changed.Revision != base.Revision+1 {
+		t.Fatalf("first API did not commit exactly one correction before losing its response: got %+v, want %+v", actual, expected)
+	}
+	decodeProcessJSON(t, run(0, "resume", "--state-file", statePath), &applied)
+	select {
+	case replay := <-proxy.replay:
+		if replay.backend != peer || !replay.replayed || replay.key != committed.key || replay.ifMatch != committed.ifMatch ||
+			replay.location != committed.location || replay.etag != committed.etag || !bytes.Equal(replay.body, committed.body) {
+			t.Fatal("second API did not replay the exact committed response")
+		}
+	default:
+		t.Fatal("resume did not replay the original uncertain command through the second API")
+	}
 	if applied.Disposition != "complete" || len(applied.Items) != 1 || applied.Items[0].Disposition != "complete" ||
 		applied.Items[0].ListingID != base.ID || applied.Items[0].ListingRevisionID != changed.CandidateRevisionID ||
-		changed.CandidateRevisionID == base.CandidateRevisionID || changed.Revision != base.Revision+1 || changed.CurrentReleaseID != release.ID {
+		changed.CurrentReleaseID != release.ID || readListing(peer) != changed {
 		t.Fatal("correction failed to create exactly one unpublished candidate")
 	}
 	correctedFields := readFields(changed.CandidateRevisionID)
@@ -817,11 +877,6 @@ func qualifyProcessMetadata(ctx context.Context, t *testing.T, f processFixture,
 	if !reflect.DeepEqual(baseFields, correctedFields) {
 		t.Fatal("correction changed unselected fields or the content binding")
 	}
-	expected := before
-	expected.revisions++
-	expected.audits++
-	expected.events++
-	expected.commands++
 	if actual := counts(); actual != expected {
 		t.Fatalf("retained correction effects: got %+v, want %+v", actual, expected)
 	}

@@ -203,6 +203,61 @@ func TestArtworkOverrideAtomicHistoryAndSourceFence(t *testing.T) {
 		t.Fatalf("generation fence: %v", err)
 	}
 }
+
+type artworkPreparationStore struct {
+	*MemoryStore
+	saves int
+}
+
+func (s *artworkPreparationStore) SaveArtworkOverride(ctx context.Context, update ArtworkOverride, expectedRevision, sourceRevision int64, evidence MutationEvidence) (ArtworkOverride, error) {
+	s.saves++
+	return s.MemoryStore.SaveArtworkOverride(ctx, update, expectedRevision, sourceRevision, evidence)
+}
+
+func TestArtworkOverridePreparationFailurePreservesHistory(t *testing.T) {
+	for _, stage := range []struct {
+		name   string
+		failAt int
+	}{{"revision identifier", 1}, {"audit identifier", 2}} {
+		t.Run(stage.name, func(t *testing.T) {
+			manager, store, _, evidence, source, _ := newChangePreviewTest(t)
+			ctx := auditEvidenceContext()
+			target := ArtworkTarget{SourceID: source.ID, PresentationGeneration: EffectivePresentationGeneration(source), Identifier: "urn:air:remote.example:agents:example", Kind: catalog.KindAgent}
+			input := ArtworkOverrideInput{SourceRevision: source.Revision, Icon: ArtworkIconSelection{Mode: ArtworkSuppress}, Screenshots: ArtworkScreenshotSelection{Mode: ArtworkInherit}, Reason: "Hide remote artwork"}
+			head, err := manager.SetArtworkOverride(ctx, target, input, 0)
+			if err != nil {
+				t.Fatal(err)
+			}
+			preparation := &artworkPreparationStore{MemoryStore: store}
+			manager.store = preparation
+			sentinel := errors.New("artwork identifier unavailable")
+			ids := &administrationIDs{failAt: stage.failAt, err: sentinel}
+			manager.ids = ids
+			input.Icon = ArtworkIconSelection{Mode: ArtworkReplace, Asset: &artwork.Asset{
+				AssetInput: artwork.AssetInput{
+					URL: "https://images.example/replacement.png", Alt: "Replacement icon",
+					Rights: &artwork.Rights{Basis: "owned", Attribution: "Catalog test fixture"},
+				},
+				Digest:    "sha256:" + strings.Repeat("a", 64),
+				MediaType: "image/png", Size: 80, Width: 16, Height: 16, RightsAssessment: artwork.NotAssessed,
+			}}
+			failed, err := manager.SetArtworkOverride(ctx, target, input, head.Revision)
+			if !errors.Is(err, sentinel) || failed.ID != "" || ids.calls != stage.failAt || preparation.saves != 0 {
+				t.Fatalf("preparation failure returned %+v, %v, identifier calls=%d, saves=%d", failed, err, ids.calls, preparation.saves)
+			}
+			current, err := store.GetArtworkOverride(ctx, source.TenantID, target)
+			if err != nil || current.ID != head.ID || current.Digest != head.Digest {
+				t.Fatalf("failed preparation changed head: %+v, %v", current, err)
+			}
+			history, err := manager.ArtworkOverrideHistory(ctx, target, "", 10)
+			if err != nil || len(history) != 1 || history[0].ID != head.ID {
+				t.Fatalf("failed preparation changed immutable history: %+v, %v", history, err)
+			}
+			assertUnchangedPreviewSource(t, store, source, evidence, 1)
+		})
+	}
+}
+
 func TestPresentationGenerationDomainDerivationTracksInterfaceOnly(t *testing.T) {
 	source := Source{PresentationGeneration: 7, Type: SourceARDManifest, Endpoint: "https://peer.example/ard", ProfileID: "ard-current"}
 	after := source

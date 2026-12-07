@@ -116,3 +116,53 @@ func TestClaimedAuthorityRechecksStoredLeaseAndCancellation(t *testing.T) {
 		})
 	}
 }
+
+type claimReadFailureStore struct {
+	*MemoryStore
+	readErr error
+}
+
+func (s *claimReadFailureStore) Get(ctx context.Context, tenantID, jobID string) (Job, error) {
+	if s.readErr != nil {
+		return Job{}, s.readErr
+	}
+	return s.MemoryStore.Get(ctx, tenantID, jobID)
+}
+
+func TestClaimedAuthorityPropagatesLeaseReadFailure(t *testing.T) {
+	synctest.Test(t, func(t *testing.T) {
+		clk := clock.NewFake(time.Now())
+		store := &claimReadFailureStore{MemoryStore: NewMemoryStore()}
+		job := Job{ID: "job", TenantID: "tenant", Kind: "publication.generate", Payload: json.RawMessage(`{}`), State: StateQueued, AttemptLimit: 2, NotBefore: clk.Now()}
+		if _, _, err := store.Enqueue(t.Context(), job); err != nil {
+			t.Fatal(err)
+		}
+		unavailable := errors.New("lease read unavailable")
+		checked := false
+		worker, err := NewWorker(store, clk, "owner", time.Minute, time.Second, time.Minute, map[string]Handler{
+			job.Kind: func(ctx context.Context, claim Job, _ func(int) error) (any, error) {
+				if err := CheckClaimedAttempt(ctx, claim); err != nil {
+					t.Fatal("live claim refused", err)
+				}
+				store.readErr = unavailable
+				err := CheckClaimedAttempt(ctx, claim)
+				store.readErr = nil
+				if !errors.Is(err, unavailable) {
+					t.Fatalf("failed lease read issued authority or lost its cause: %v", err)
+				}
+				checked = true
+				return nil, err
+			},
+		})
+		if err != nil {
+			t.Fatal(err)
+		}
+		if err = worker.RunOnce(t.Context()); err != nil {
+			t.Fatal(err)
+		}
+		got, err := store.Get(t.Context(), job.TenantID, job.ID)
+		if err != nil || !checked || got.State != StateWaiting || got.FailureClass != FailureInternal || len(got.Result) != 0 {
+			t.Fatalf("unchecked or successful attempt after lease read failure: %+v, %v", got, err)
+		}
+	})
+}

@@ -98,6 +98,40 @@ func administrationDecision(t *testing.T, s *Service, a Actor, want ...bool) int
 	}
 	return d.Revision
 }
+
+func TestMemoryAuthorizationPageRefusesSupersededPolicyRevision(t *testing.T) {
+	store, service, admin, _, _ := administrationFixture(t)
+	ctx := WithActor(t.Context(), admin)
+	firstRole := administrationRole(t, service, ctx, "resource.read")
+	checks := []PermissionCheck{{Permission: "access.manage"}}
+	before, err := store.CheckPermissions(ctx, admin, checks)
+	if err != nil {
+		t.Fatal(err)
+	}
+	request := AuthorizationPageRequest{Limit: 1, Name: firstRole.Name, AuthorizationRevision: before.Revision}
+	page, err := store.ListDefinitions(ctx, admin, request)
+	if err != nil || len(page) != 1 || page[0].ID != firstRole.ID {
+		t.Fatalf("current authorization page = %+v, %v", page, err)
+	}
+
+	if _, err := service.SaveRoleDefinition(ctx, "", 0, RoleDefinitionInput{Name: "Another reviewed role", Permissions: []Permission{"publisher.read"}, Reason: "Change retained authorization"}, false, "change-policy"); err != nil {
+		t.Fatal(err)
+	}
+	page, err = store.ListDefinitions(ctx, admin, request)
+	if ErrorCodeOf(err) != CodeConflict || page != nil {
+		t.Fatalf("stale policy disclosed a page: %+v, %v", page, err)
+	}
+	current, err := store.CheckPermissions(ctx, admin, checks)
+	if err != nil || current.Revision <= before.Revision {
+		t.Fatalf("policy did not advance: %+v, %v", current, err)
+	}
+	request.AuthorizationRevision = current.Revision
+	page, err = store.ListDefinitions(ctx, admin, request)
+	if err != nil || len(page) != 1 || page[0].ID != firstRole.ID {
+		t.Fatalf("refreshed authorization page = %+v, %v", page, err)
+	}
+}
+
 func TestCustomPermissionSetValidation(t *testing.T) {
 	for _, v := range [][]Permission{nil, {"*"}, {"access.manage"}, {"RESOURCE.READ"}, {"resource.read", "resource.read"}, {"resource.edit"}, {"source.manage", "source.read"}, make([]Permission, 44)} {
 		if ErrorCodeOf(func() error { _, err := ValidateCustomPermissions(v); return err }()) != CodeInvalidArgument {

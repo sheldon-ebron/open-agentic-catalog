@@ -1,4 +1,4 @@
-// Personal remote units use an injected transport, never sockets or application processes.
+// Personal command units use temporary files and injected transports.
 package main
 
 import (
@@ -9,10 +9,12 @@ import (
 	"os"
 	"path/filepath"
 	"reflect"
+	"slices"
 	"strings"
 	"testing"
 	"time"
 
+	"github.com/open-agentic-catalog/open-agentic-catalog/internal/jsondoc"
 	"github.com/open-agentic-catalog/open-agentic-catalog/internal/personal"
 )
 
@@ -157,7 +159,7 @@ func TestPersonalCurrentHumanAdmission(t *testing.T) {
 }
 
 func TestPersonalSaveDurabilityAndConservativeRecovery(t *testing.T) {
-	for _, fault := range []string{"success", "lost", "malformed", "forbidden", "quota"} {
+	for _, fault := range []string{"success", "lost", "malformed", "forbidden", "unsafe refusal correlation", "quota"} {
 		t.Run(fault, func(t *testing.T) {
 			file := personalTestFile()
 			raw := personalTestBytes(t, file)
@@ -196,6 +198,11 @@ func TestPersonalSaveDurabilityAndConservativeRecovery(t *testing.T) {
 						return personalUnitReply(t, 201, map[string]any{"id": "invalid", "revision": 1}), nil
 					case "forbidden":
 						return personalUnitReply(t, 403, map[string]string{"code": "FORBIDDEN"}), nil
+					case "unsafe refusal correlation":
+						reply := personalUnitReply(t, http.StatusForbidden, map[string]string{"code": "FORBIDDEN"})
+						reply.Header.Set("Content-Type", "application/problem+json")
+						reply.Header.Set("X-Request-ID", "invalid private-sentinel")
+						return reply, nil
 					case "quota":
 						return personalUnitReply(t, 409, map[string]string{"code": "CONFLICT"}), nil
 					}
@@ -219,6 +226,13 @@ func TestPersonalSaveDurabilityAndConservativeRecovery(t *testing.T) {
 			progress, err := decodePersonalRestore(state.previous, file, raw, receipt.Selected)
 			if err != nil {
 				t.Fatal("persisted recovery invalid", err)
+			}
+			if fault == "unsafe refusal correlation" {
+				failure := progress.Steps[0].Failure
+				if failure == nil || failure.Status != http.StatusForbidden || failure.Code != "FORBIDDEN" || failure.RequestID != "" ||
+					bytes.Contains(state.previous, []byte("private-sentinel")) {
+					t.Fatalf("refusal correlation entered private progress or the refusal was discarded: %+v", failure)
+				}
 			}
 			if want == "uncertain" {
 				if err := savePersonalItem(t.Context(), session, remoteOptions{}, state, &progress, 0, file.Items); err != nil || calls != 2 || progress.Steps[0].State != "acknowledged" {
@@ -295,6 +309,77 @@ func TestPersonalRestoreRejectsChangedStateAndIntent(t *testing.T) {
 	}
 	if strings.Contains(string(raw), "private\\nquery") {
 		t.Fatal("criteria copied into progress")
+	}
+}
+
+func TestPersonalResumeChecksExactIntentBeforeReadingCredentials(t *testing.T) {
+	file := personalTestFile()
+	input := personalTestBytes(t, file)
+	receipt, err := newPersonalRestore(file, input, []bool{true, false, true}, importTestPrincipal)
+	if err != nil {
+		t.Fatal(err)
+	}
+	dir := canonicalTempDir(t)
+	progressPath := filepath.Join(dir, "private", "progress.json")
+	backupPath := filepath.Join(dir, "backup.json")
+	state, err := openImportState(progressPath, false)
+	if err != nil {
+		t.Fatal(err)
+	}
+	err = savePersonalRestore(state, receipt)
+	before := bytes.Clone(state.previous)
+	state.close()
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	for _, tc := range []struct {
+		name, wantErr string
+		input         []byte
+		choices       []string
+	}{
+		{
+			name: "exact resume reaches credential read", wantErr: "remote: token file must be a readable regular file of at most 16 KiB",
+			input: input, choices: []string{"--create", "1", "--create", "3"},
+		},
+		{
+			name: "changed bytes refused before credential read", wantErr: "personal: progress is invalid or intent changed; preserve the original file and progress for investigation",
+			input: append(bytes.Clone(input), ' '), choices: []string{"--create", "1", "--create", "3"},
+		},
+		{
+			name: "changed selection refused before credential read", wantErr: "personal: progress is invalid or intent changed; preserve the original file and progress for investigation",
+			input: input, choices: []string{"--create", "1"},
+		},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			if err := os.WriteFile(backupPath, tc.input, 0600); err != nil {
+				t.Fatal(err)
+			}
+			// A missing explicit token file makes credential handling
+			// observable without a transport, issuer, or running Catalog.
+			args := slices.Concat([]string{
+				"resume", "--base-url", file.Origin, "--file", backupPath, "--state-file", progressPath,
+				"--token-file", filepath.Join(dir, "missing-token"), "--confirm",
+			}, tc.choices)
+			var output bytes.Buffer
+			err := runPersonal(t.Context(), args, func(string) string { return "" }, &output)
+			if err == nil || err.Error() != tc.wantErr {
+				t.Fatalf("resume error = %v, want %q", err, tc.wantErr)
+			}
+			var report personalRestoreReport
+			if err := jsondoc.Decode(output.Bytes(), &report); err != nil ||
+				report.Status != "refused" || report.Items == nil || len(report.Items) != 0 {
+				t.Fatalf("refused resume emitted unexpected output: %s, error=%v", output.String(), err)
+			}
+			reopened, err := openImportState(progressPath, true)
+			if err != nil {
+				t.Fatal("refused resume left progress locked or unreadable", err)
+			}
+			defer reopened.close()
+			if !bytes.Equal(reopened.previous, before) {
+				t.Fatal("refused resume changed the retained progress bytes")
+			}
+		})
 	}
 }
 
@@ -417,6 +502,66 @@ func TestPersonalSaveRequiresDurableIntentBeforeSending(t *testing.T) {
 	retained, err := root.ReadFile(state.name)
 	if err != nil || !bytes.Equal(original, retained) || !bytes.Equal(original, state.previous) {
 		t.Fatal("failed persistence replaced earlier private progress", err)
+	}
+}
+
+func TestPersonalSaveKeepsInflightReceiptWhenAcknowledgementCannotBeSaved(t *testing.T) {
+	file := personalTestFile()
+	raw := personalTestBytes(t, file)
+	selected := []bool{true, false, false}
+	receipt, err := newPersonalRestore(file, raw, selected, importTestPrincipal)
+	if err != nil {
+		t.Fatal(err)
+	}
+	directory := filepath.Join(canonicalTempDir(t), "private")
+	state, err := openImportState(filepath.Join(directory, "state.json"), false)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer state.close()
+	if err := savePersonalRestore(state, receipt); err != nil {
+		t.Fatal(err)
+	}
+	calls := 0
+	var inflight []byte
+	key := receipt.Steps[0].Key
+	client := &http.Client{Transport: catalogctlRoundTripFunc(func(r *http.Request) (*http.Response, error) {
+		calls++
+		if calls != 1 || r.Method != http.MethodPost || r.URL.Path != personalSavePath || r.Header.Get("Idempotency-Key") != key {
+			t.Fatalf("unexpected save request %d: %s %s", calls, r.Method, r.URL.Path)
+		}
+		var err error
+		inflight, err = state.root.ReadFile(state.name)
+		if err != nil {
+			t.Fatal(err)
+		}
+		record, err := decodePersonalRestore(inflight, file, raw, selected)
+		if err != nil || record.Steps[0].State != "inflight" || record.Steps[0].Key != key ||
+			record.Steps[0].FirstAttempt.IsZero() || record.Steps[0].BodyDigest != importDigest(personalTestBytes(t, file.Items[0])) {
+			t.Fatalf("save preceded its durable command binding: %v", err)
+		}
+		if err := state.root.Close(); err != nil {
+			t.Fatal(err)
+		}
+		return personalUnitReply(t, http.StatusCreated, map[string]any{"id": importTestPrincipal.RealmID, "revision": 1}), nil
+	})}
+	session := &remoteSession{client: client, origin: file.Origin, token: "unit"}
+	err = savePersonalItem(t.Context(), session, remoteOptions{}, state, &receipt, 0, file.Items)
+	if err == nil || err.Error() != "import: cannot durably save state; preserve progress and investigate before retrying" || calls != 1 {
+		t.Fatalf("failed acknowledgement persistence returned %v after %d requests", err, calls)
+	}
+	step := receipt.Steps[0]
+	if step.State != "acknowledged" || step.Ack.ID != importTestPrincipal.RealmID || step.Ack.ETag != `"rev-1"` || step.RequestID != "owned-request" || step.Failure != nil {
+		t.Fatalf("valid save response did not reach the acknowledgement write: %+v", step)
+	}
+	root, err := os.OpenRoot(directory)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer func() { _ = root.Close() }()
+	retained, err := root.ReadFile(state.name)
+	if err != nil || !bytes.Equal(retained, inflight) || !bytes.Equal(state.previous, inflight) {
+		t.Fatalf("acknowledgement failure changed the durable inflight receipt: %v", err)
 	}
 }
 

@@ -703,6 +703,48 @@ func TestManifestCollectionAndTransportBoundaries(t *testing.T) {
 	}
 }
 
+func TestManifestPreparedByteLimitIncludesUnselectedResources(t *testing.T) {
+	m, assets := manifestFixture(t)
+	card := assets["cards/order-agent.json"].Data
+	full := append(bytes.Clone(card), bytes.Repeat([]byte(" "), MaxAssetBytes-len(card))...)
+	half := append(bytes.Clone(card), bytes.Repeat([]byte(" "), MaxAssetBytes/2-len(card))...)
+	const fullPath = "cards/padded-agent.json"
+	const halfPath = "cards/half-agent.json"
+	const unselectedPath = "cards/unselected-agent.json"
+	assets[fullPath] = &fstest.MapFile{Data: full}
+	assets[halfPath] = &fstest.MapFile{Data: half}
+	assets[unselectedPath] = &fstest.MapFile{Data: half}
+	template := m.Resources[0]
+	template.Representation.Inline = nil
+	template.Representation.File = fullPath
+	m.Resources = nil
+	for i := range MaxPlanBytes/MaxAssetBytes + 1 {
+		resource := template
+		resource.Key = fmt.Sprintf("bounded-agent-%d", i)
+		resource.Identifier = "urn:air:demo.catalog.example.com:demo:" + resource.Key
+		m.Resources = append(m.Resources, resource)
+	}
+	last := len(m.Resources) - 1
+	// Splitting the last MiB leaves room for one more byte in an otherwise
+	// admissible asset without changing the selected profile or resource count.
+	m.Resources[last-1].Representation.File = halfPath
+	m.Resources[last].Representation.File = unselectedPath
+	m.Profiles = map[string][]string{"expanded": {m.Resources[0].Key}}
+	atLimit, err := fixtureDecode(t, m, assets)
+	if err != nil || len(atLimit.Resources) != 1 || len(atLimit.Resources[0].Representation.Data) != MaxAssetBytes {
+		t.Fatalf("exact aggregate limit rejected or trimmed the retained document: %v", err)
+	}
+	assets[unselectedPath] = &fstest.MapFile{Data: append(bytes.Clone(half), ' ')}
+	if result, err := fixtureDecode(t, m, assets); err == nil || len(result.Resources) != 0 {
+		t.Fatalf("one extra unselected byte yielded a usable selected plan: %v", err)
+	}
+	m.Resources = m.Resources[last:]
+	m.Profiles = map[string][]string{"expanded": {m.Resources[0].Key}}
+	if result, err := fixtureDecode(t, m, assets); err != nil || len(result.Resources) != 1 || len(result.Resources[0].Representation.Data) != MaxAssetBytes/2+1 {
+		t.Fatalf("unselected input is invalid in isolation: %v", err)
+	}
+}
+
 func TestPreparationRejectsAncestorLinksBeforeWrites(t *testing.T) {
 	target := canonicalTempDir(t)
 	alias := filepath.Join(canonicalTempDir(t), "alias")

@@ -4,6 +4,7 @@ import (
 	"bytes"
 	"context"
 	"encoding/json"
+	"errors"
 	"net/http"
 	"os"
 	"path/filepath"
@@ -308,7 +309,7 @@ func TestExportDraftResponseAndByteRefusals(t *testing.T) {
 }
 
 func TestReadDraftExportTargetBindsEveryExactResponse(t *testing.T) {
-	for _, failure := range []string{"valid", "revision denied", "revision missing", "revision parent", "revision tenant", "Version ID", "Version parent", "Version tenant", "Resource ID", "Resource tenant", "Resource namespace", "ListingRevision ID", "ListingRevision parent", "ListingRevision Version", "ListingRevision tenant", "Listing ID", "Listing Resource", "Listing Namespace", "Listing tenant"} {
+	for _, failure := range []string{"valid", "revision denied", "revision missing", "revision parent", "revision tenant", "Version ID", "Version parent", "Version tenant", "Resource ID", "Resource tenant", "Resource namespace", "ListingRevision ID", "ListingRevision parent", "ListingRevision Version", "ListingRevision tenant", "Listing ID", "Listing Resource", "Listing Namespace", "Listing tenant", "Listing unavailable"} {
 		t.Run(failure, func(t *testing.T) {
 			record, _ := draftDownloadFixture(t)
 			o := exportOptions{versionRevisionID: record.Revision.ID, listingRevisionID: record.ListingRevision.ID, remote: remoteOptions{maxResponseBytes: 8 << 20}}
@@ -386,6 +387,11 @@ func TestReadDraftExportTargetBindsEveryExactResponse(t *testing.T) {
 						t.Fatal("Listing lookup did not use the exact revision parent")
 					}
 					switch failure {
+					case "Listing unavailable":
+						failed = true
+						response := exportTestResponse([]byte(`{}`), http.StatusServiceUnavailable)
+						response.Header.Set("X-Request-ID", "exact-listing-read")
+						return response, nil
 					case "Listing ID":
 						record.Listing.ID = exportRepID
 					case "Listing Resource":
@@ -402,6 +408,15 @@ func TestReadDraftExportTargetBindsEveryExactResponse(t *testing.T) {
 				failed = failure != "valid" && (calls == 1 && strings.HasPrefix(failure, "revision ") || calls == 2 && strings.HasPrefix(failure, "Version ") || calls == 3 && strings.HasPrefix(failure, "Resource ") || calls == 4 && strings.HasPrefix(failure, "ListingRevision ") || calls == 5 && strings.HasPrefix(failure, "Listing "))
 				return exportTestResponse(importTestJSON(t, value), 200), nil
 			})}}
+			if failure == "Listing unavailable" {
+				manifest, raw, err := prepareDraftDownload(t.Context(), session, o)
+				var refused remoteAPIError
+				if !errors.As(err, &refused) || refused.Code != "http_error" || refused.Status != http.StatusServiceUnavailable ||
+					refused.RequestID != "exact-listing-read" || calls != 5 || manifest.File != nil || len(raw) != 0 {
+					t.Fatalf("late export refusal lost correlation or started a download: reads=%d, error=%v", calls, err)
+				}
+				return
+			}
 			result, err := readDraftExportTarget(t.Context(), session, o)
 			if failure == "valid" {
 				if err != nil || calls != 5 || result.Resource.ID != record.Resource.ID {

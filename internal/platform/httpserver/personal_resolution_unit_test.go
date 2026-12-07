@@ -4,10 +4,14 @@ package httpserver
 
 import (
 	"context"
+	"net/http"
 	"net/http/httptest"
+	"reflect"
+	"strings"
 	"testing"
 
 	"github.com/open-agentic-catalog/open-agentic-catalog/internal/catalog"
+	"github.com/open-agentic-catalog/open-agentic-catalog/internal/federation"
 	"github.com/open-agentic-catalog/open-agentic-catalog/internal/identity"
 	"github.com/open-agentic-catalog/open-agentic-catalog/internal/personal"
 )
@@ -86,6 +90,98 @@ func TestPersonalResolveHandlerRechecksExactLocalReference(t *testing.T) {
 			}
 			if savedReads != 1 || targetReads == 0 || w.Header().Get("Cache-Control") != "no-store" {
 				t.Fatal("resolution skipped a current read or lost private cache policy", savedReads, targetReads, w.Header())
+			}
+		})
+	}
+}
+
+func TestPersonalResolveHandlerRechecksExactIndexedContribution(t *testing.T) {
+	source := federationFixtureSource()
+	source.Scope.Kinds = []catalog.Kind{catalog.KindAgent, catalog.KindSkill}
+	versionPresent := true
+	reference := personal.Reference{
+		Origin: "foreign", Identifier: federationFixtureAIR, Kind: catalog.KindAgent,
+		Version: "1.0", VersionPresent: &versionPresent, SourceID: source.ID, PresentationGeneration: source.PresentationGeneration,
+	}
+	input := personal.Input{Type: "resource", Label: "Saved indexed resource", Reference: &reference}
+	if err := personal.Validate(input); err != nil {
+		t.Fatal("invalid foreign-reference control", err)
+	}
+	selected := catalog.IndexedIdentity{Identifier: reference.Identifier, Version: reference.Version, VersionPresent: versionPresent}
+	groupID, err := federation.ObservationGroupID(selected.Identifier, selected.Version, selected.VersionPresent)
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, tc := range []struct {
+		name   string
+		change func(*catalog.CatalogSearchResult)
+	}{
+		{name: "exact result"},
+		{name: "different source", change: func(item *catalog.CatalogSearchResult) {
+			item.Indexed.PresentationSourceID = projectionNext
+			item.Indexed.SourceIDs[0] = projectionNext
+		}},
+		{name: "different generation", change: func(item *catalog.CatalogSearchResult) {
+			item.Indexed.PresentationGeneration++
+		}},
+		{name: "different kind", change: func(item *catalog.CatalogSearchResult) {
+			item.Kind = catalog.KindSkill
+		}},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			actor := personalResolutionActor(t, "discovery_reader")
+			savedReads, sourceReads, indexedReads := 0, 0, 0
+			server, request := personalHandlerFixture(t, personalHandlerStore{get: func(_ context.Context, owner identity.Actor, key string) (personal.Item, error) {
+				savedReads++
+				if owner.TenantID != actor.TenantID || owner.MembershipID != actor.MembershipID || key != personalHandlerID {
+					t.Fatal("read the wrong saved item", owner.TenantID, owner.MembershipID, key)
+				}
+				return personal.Item{ID: key, Revision: 1, Input: input}, nil
+			}})
+			store := federationProjectionStore{getSource: func(_ context.Context, tenant, key string) (federation.Source, error) {
+				sourceReads++
+				if tenant != actor.TenantID || key != reference.SourceID {
+					t.Fatal("admitted the wrong source", tenant, key)
+				}
+				return source, nil
+			}}
+			server.federation = federationProjectionServer(t, store, nil).federation
+			item := catalog.CatalogSearchResult{
+				ID:   catalog.IndexedSearchResultID(selected.Identifier, selected.Version, selected.VersionPresent),
+				Type: catalog.SearchResultIndexed, Identifier: selected.Identifier, Version: selected.Version, VersionPresent: selected.VersionPresent,
+				Kind: reference.Kind, DisplayName: "Indexed contribution", Tags: []string{"fixture"},
+				Indexed: &catalog.IndexedSearchEvidence{
+					PresentationSourceID: source.ID, PresentationSourceRevision: source.Revision, PresentationGeneration: source.PresentationGeneration,
+					ObservationGroupID: groupID, NormalizedEntryDigest: "sha256:" + strings.Repeat("b", 64),
+					SourceIDs: []string{source.ID}, SourceCount: 1,
+				},
+			}
+			if tc.change != nil {
+				tc.change(&item)
+			}
+			search, err := catalog.NewSearchService(projectionCatalog(t, nil, nil), indexedProjectionSearch(func(ctx context.Context, got catalog.FederatedCatalogSearchRequest) (catalog.FederatedCatalogSearchPage, error) {
+				indexedReads++
+				want := catalog.FederatedCatalogSearchRequest{Query: catalog.SearchQuery{Origins: []catalog.SearchResultType{catalog.SearchResultIndexed}}, Limit: 1, ExactIdentity: &selected}
+				current, ok := identity.FromContext(ctx)
+				if sourceReads != 1 || !ok || current.TenantID != actor.TenantID || current.MembershipID != actor.MembershipID || !reflect.DeepEqual(got, want) {
+					t.Fatalf("indexed read skipped admission or changed the selected identity: %+v", got)
+				}
+				return catalog.FederatedCatalogSearchPage{Indexed: []catalog.CatalogSearchResult{item}}, nil
+			}))
+			if err != nil {
+				t.Fatal(err)
+			}
+			server.catalogSearch = search
+			r := request(http.MethodPost, "/api/v1/personal/items/"+personalHandlerID+"/resolve", "{}")
+			w := httptest.NewRecorder()
+			server.handlePersonalResolve(w, r.WithContext(identity.WithActor(r.Context(), actor)))
+			if tc.change == nil {
+				requireControlJSON(t, w, http.StatusOK, map[string]any{"status": "available", "reference": reference, "indexed": item})
+			} else {
+				requireControlJSON(t, w, http.StatusOK, map[string]any{"status": "unavailable"})
+			}
+			if savedReads != 1 || sourceReads != 1 || indexedReads != 1 || w.Header().Get("Cache-Control") != "no-store" {
+				t.Fatalf("saved reads=%d source reads=%d indexed reads=%d cache control=%q", savedReads, sourceReads, indexedReads, w.Header().Get("Cache-Control"))
 			}
 		})
 	}

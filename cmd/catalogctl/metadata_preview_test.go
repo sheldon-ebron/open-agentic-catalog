@@ -10,6 +10,7 @@ import (
 	"io"
 	"net/http"
 	"reflect"
+	"slices"
 	"strings"
 	"testing"
 
@@ -70,8 +71,13 @@ func metadataTestSession(t *testing.T, fault string) (*remoteSession, *[]string,
 		switch r.URL.Path {
 		case "/api/v1/capabilities":
 			budget := metadataMaxRequestBytes
-			if fault == "server budget" {
+			switch fault {
+			case "server budget":
 				budget = 1
+			case "zero server budget":
+				budget = 0
+			case "missing server budget":
+				return exportTestResponse([]byte(`{"limits":{}}`), http.StatusOK), nil
 			}
 			value = map[string]any{"limits": map[string]any{"requestBodyBytes": budget}}
 		case "/api/v1/me":
@@ -103,6 +109,10 @@ func metadataTestSession(t *testing.T, fault string) (*remoteSession, *[]string,
 					etag = `"rev-7"`
 					if reads[listing.ID] == 2 {
 						switch fault {
+						case "second consistency read unavailable":
+							if i == 1 {
+								return exportTestResponse([]byte(`{}`), http.StatusServiceUnavailable), nil
+							}
 						case "candidate changed":
 							listing.CandidateRevisionID = metadataTestID(900)
 						case "ETag changed":
@@ -202,6 +212,47 @@ func TestMetadataPreviewRefusals(t *testing.T) {
 	cancel()
 	if _, err := previewMetadata(ctx, session, ids, metadataTestPlan(t).Operation); err == nil || len(*paths) != 0 {
 		t.Fatal("canceled preview did work")
+	}
+}
+
+func TestMetadataPreviewStopsAtSelectionBudgetAndConsistencyFences(t *testing.T) {
+	const listingPath = "/api/v1/catalog-listings/"
+	for _, fault := range []string{"duplicate selection", "noncanonical selection", "zero server budget", "missing server budget", "second consistency read unavailable"} {
+		t.Run(fault, func(t *testing.T) {
+			session, paths, ids := metadataTestSession(t, fault)
+			var wantPaths []string
+			wantError := "metadata: preview requires a canonical finite selection"
+			switch fault {
+			case "duplicate selection":
+				ids[1] = ids[0]
+			case "noncanonical selection":
+				ids[0] = "00000000-0000-7000-8000-000000000ABC"
+			case "zero server budget", "missing server budget":
+				wantPaths = []string{"/api/v1/capabilities"}
+				wantError = "metadata: API must advertise a positive request byte budget"
+			case "second consistency read unavailable":
+				wantPaths = make([]string, 1, 1+2*4)
+				wantPaths[0] = "/api/v1/capabilities"
+				for i, id := range ids[:2] {
+					wantPaths = append(wantPaths, listingPath+id, "/api/v1/me?namespaceId="+metadataTestID(20),
+						"/api/v1/listing-revisions/"+metadataTestID(40+i), listingPath+id)
+				}
+			}
+			plan, err := previewMetadata(t.Context(), session, ids, metadataTestPlan(t).Operation)
+			if !slices.Equal(*paths, wantPaths) {
+				t.Fatalf("read sequence = %v, want %v", *paths, wantPaths)
+			}
+			if fault == "second consistency read unavailable" {
+				if err == nil || err.Error() != "metadata: required Catalog read failed; check current access and Listing availability" ||
+					len(plan.Items) != 1 || plan.Items[0].ListingID != ids[0] {
+					t.Fatalf("late refusal lost its stage or returned unverified items: items=%v, error=%v", plan.Items, err)
+				}
+				return
+			}
+			if err == nil || err.Error() != wantError || len(plan.Items) != 0 {
+				t.Fatalf("preflight error = %v, want %q and no prepared items", err, wantError)
+			}
+		})
 	}
 }
 

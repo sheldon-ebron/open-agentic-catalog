@@ -712,6 +712,62 @@ func TestImportDraftPreflightAndBoundResumeRefusals(t *testing.T) {
 	}
 }
 
+func TestImportDraftResumeKeepsListingIntentWhenAcknowledgedVersionCannotBeRead(t *testing.T) {
+	const mode = "version-exact"
+	plan := importDraftTestPlan(t, mode)
+	api := newImportDraftUnitAPI(t, plan, mode)
+	api.lossKind = 3
+	state, err := openImportState(filepath.Join(canonicalTempDir(t), "private", "state.json"), false)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer state.close()
+	if outcome, err := applyPreparedImport(t.Context(), plan, remoteOptions{}, state, false, api.session()); err == nil || outcome.Disposition != "uncertain" {
+		t.Fatalf("initial Listing reply loss: %v, outcome=%+v", err, outcome)
+	}
+	before := bytes.Clone(state.previous)
+	saved, err := decodeImportReceipt(before)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(saved.Steps) != 2 || saved.Steps[0].State != "acknowledged" || saved.Steps[1].State != "uncertain" {
+		t.Fatalf("unexpected recovery control: %+v", saved.Steps)
+	}
+	version, listing := saved.Steps[0], saved.Steps[1]
+	if listing.Key == "" || listing.IfMatch != `"rev-1"` || api.etags[listing.Key] != listing.IfMatch || saved.Draft.ListingETag != listing.IfMatch || api.listingETag != `"rev-2"` {
+		t.Fatal("control did not retain the precondition from before the lost reply")
+	}
+	versionPath := "/api/v1/resource-versions/" + version.Ack.ID
+	revisionPath := "/api/v1/version-revisions/" + version.Ack.RevisionID
+	listingPath := "/api/v1/catalog-listings/" + saved.Draft.ListingID
+	var reads []string
+	session := api.session()
+	session.client.Transport = catalogctlRoundTripFunc(func(r *http.Request) (*http.Response, error) {
+		if r.Method != http.MethodGet {
+			t.Fatalf("resume attempted %s %s before verifying the acknowledged Version", r.Method, r.URL.Path)
+		}
+		switch r.URL.Path {
+		case listingPath, versionPath, revisionPath:
+			reads = append(reads, r.URL.Path)
+		}
+		if r.URL.Path == revisionPath {
+			response := exportTestResponse([]byte(`{}`), http.StatusServiceUnavailable)
+			response.Header.Set("X-Request-ID", "saved-version-read")
+			return response, nil
+		}
+		return api.roundTrip(r)
+	})
+	_, err = applyPreparedImport(t.Context(), plan, remoteOptions{}, state, true, session)
+	if err == nil || err.Error() != "import: exact retained draft reads failed or disagree; preserve the receipt and investigate" ||
+		!slices.Equal(reads, []string{listingPath, versionPath, revisionPath}) {
+		t.Fatalf("resume did not stop at the Version evidence fence: error=%v reads=%v", err, reads)
+	}
+	retained, err := state.root.ReadFile(state.name)
+	if err != nil || !bytes.Equal(retained, before) || !bytes.Equal(state.previous, before) || api.calls != 2 || api.commits != 2 {
+		t.Fatalf("failed resume changed the original command or receipt: %v, calls=%d, commits=%d", err, api.calls, api.commits)
+	}
+}
+
 func TestImportDraftBlockedAcknowledgementsAndReceiptShapes(t *testing.T) {
 	for _, mode := range []string{"create-content", "create-listing", "version-content", "version-exact"} {
 		plan := importDraftTestPlan(t, mode)

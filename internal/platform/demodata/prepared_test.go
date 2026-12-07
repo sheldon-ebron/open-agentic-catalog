@@ -3,9 +3,13 @@ package demodata
 import (
 	"bytes"
 	"errors"
+	"fmt"
+	"io/fs"
 	"os"
 	"path/filepath"
 	"testing"
+
+	"github.com/open-agentic-catalog/open-agentic-catalog/internal/platform/demoarchive"
 )
 
 func TestPreparedPublicationRefusesInvalidRetainedState(t *testing.T) {
@@ -52,6 +56,60 @@ func TestPreparedPublicationRefusesInvalidRetainedState(t *testing.T) {
 				}
 			}
 		})
+	}
+}
+
+func TestPrepareRefusesMergedAllowlistOverflowBeforeStaging(t *testing.T) {
+	var archives []PreparedResource
+	for _, item := range DefaultPlan("expanded", "").Resources {
+		if len(item.Archive) != 0 {
+			archives = append(archives, item)
+		}
+	}
+	if len(archives) < 2 || archives[0].BodyDigest == archives[1].BodyDigest {
+		t.Fatal("need two different prepared archives")
+	}
+	existing := Plan{Resources: make([]PreparedResource, demoarchive.MaxArchives)}
+	for i := range existing.Resources {
+		item := archives[0]
+		item.Resource.Key = fmt.Sprintf("archive-%02d", i)
+		existing.Resources[i] = item
+	}
+	added := Plan{Resources: []PreparedResource{archives[1]}}
+	if err := Prepare(filepath.Join(canonicalTempDir(t), "valid-new"), added); err != nil {
+		t.Fatalf("additional plan is invalid in isolation: %v", err)
+	}
+	directory := filepath.Join(canonicalTempDir(t), "prepared")
+	if err := Prepare(directory, existing); err != nil {
+		t.Fatalf("exact allowlist limit refused: %v", err)
+	}
+	root, err := os.OpenRoot(directory)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer func() { _ = root.Close() }()
+	before, err := root.ReadFile(AllowlistFilename)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := Prepare(directory, added); err == nil {
+		t.Fatal("merged allowlist above its count limit was published")
+	}
+	after, err := root.ReadFile(AllowlistFilename)
+	if err != nil || !bytes.Equal(after, before) {
+		t.Fatalf("merged-limit refusal changed the retained allowlist: %v", err)
+	}
+	if _, err := root.Lstat(objectName(archives[1].BodyDigest)); !errors.Is(err, fs.ErrNotExist) {
+		t.Fatalf("overflowing preparation staged the unadmitted object: %v", err)
+	}
+	files, err := ReadPrepared(directory)
+	if err != nil || len(files) != demoarchive.MaxArchives {
+		t.Fatalf("retained allowlist is no longer readable: %v", err)
+	}
+	for path, archive := range files {
+		if !bytes.Equal(archive, archives[0].Archive) {
+			t.Fatalf("retained archive %s changed", path)
+		}
 	}
 }
 

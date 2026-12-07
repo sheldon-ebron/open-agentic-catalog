@@ -1,8 +1,11 @@
 package catalog
 
 import (
-	"github.com/open-agentic-catalog/open-agentic-catalog/internal/identity"
+	"encoding/json"
 	"testing"
+
+	"github.com/open-agentic-catalog/open-agentic-catalog/internal/identity"
+	"github.com/open-agentic-catalog/open-agentic-catalog/test/identityfixture"
 )
 
 func TestMyWorkExactAttributionQueuesAndRetainedReleases(t *testing.T) {
@@ -73,6 +76,82 @@ func TestMyWorkExactAttributionQueuesAndRetainedReleases(t *testing.T) {
 	f.repo.workOwners[workAttributionKey("review_submission", later.ID, "")] = workOwner{own.Tenant, own.Member, collectionHiddenNamespace}
 	if got, e := f.service.ListPersonalWork(direct, PersonalWorkRequest{Queue: "submitted", Limit: 100}); e != nil || len(got) != 0 {
 		t.Fatal("realm escaped", got, e)
+	}
+}
+
+func TestMyWorkMovesExactSubmittedCandidateOutOfDrafts(t *testing.T) {
+	fixture := newGuardrailFixture(t)
+	service := fixture.service
+	ctx := fixture.adminContext()
+	namespace, err := service.CreateNamespace(ctx, CreateNamespaceInput{Slug: "review", DisplayName: "Review"})
+	if err != nil {
+		t.Fatal(err)
+	}
+	publisher, err := service.CreatePublisher(ctx, CreatePublisherInput{DisplayName: "Example Publisher", Domains: []string{"catalog.example.com"}})
+	if err != nil {
+		t.Fatal(err)
+	}
+	createVersion := func(name string) (Resource, VersionRevision) {
+		t.Helper()
+		resource, err := service.CreateResource(ctx, CreateResourceInput{
+			NamespaceID: namespace.ID, CanonicalIdentifier: "urn:air:catalog.example.com:review:" + name, Kind: KindAgent,
+		})
+		if err != nil {
+			t.Fatal(err)
+		}
+		_, revision, _, err := service.CreateVersion(ctx, resource.ID, CreateVersionInput{
+			Version: "1.0", Representations: []RepresentationInput{{Role: RepresentationPrimary, MediaType: "application/json", Data: json.RawMessage(`{"name":"Example"}`)}},
+		})
+		if err != nil {
+			t.Fatal(err)
+		}
+		return resource, revision
+	}
+	resource, version := createVersion("listing")
+	_, unrelated := createVersion("unrelated-draft")
+	listing, err := service.CreateListing(ctx, CreateListingInput{NamespaceID: namespace.ID, ResourceID: resource.ID})
+	if err != nil {
+		t.Fatal(err)
+	}
+	input := CreateListingRevisionInput{VersionRevisionID: version.ID, DisplayName: "Reviewed metadata", Description: "Example agent description.", PublisherID: publisher.ID, Visibility: VisibilityTenant}
+	listing, olderRevision, err := service.CreateListingRevision(ctx, listing.ID, input, listing.Revision)
+	if err != nil {
+		t.Fatal(err)
+	}
+	historical, err := service.Submit(ctx, listing.ID)
+	if err != nil {
+		t.Fatal(err)
+	}
+	reviewer := identityfixture.WithActor(t.Context(), identity.Actor{
+		TenantID: guardrailTenantID, Subject: "independent-reviewer", ActorType: identity.ActorHuman,
+		RealmID: fixture.admin.RealmID, MembershipID: "00000000-0000-7000-8000-000000000093", Roles: []identity.Role{identity.RoleReviewer},
+	})
+	approved, _, err := service.DecideSubmission(reviewer, historical.ID, "approve", "Reviewed the original metadata", historical.Revision)
+	if err != nil || approved.State != SubmissionApproved || approved.ListingRevisionID != olderRevision.ID {
+		t.Fatalf("historical submission was not retained: %+v, %v", approved, err)
+	}
+	input.DisplayName = "Updated metadata"
+	listing, candidate, err := service.CreateListingRevision(ctx, listing.ID, input, listing.Revision)
+	if err != nil || candidate.ID == olderRevision.ID {
+		t.Fatalf("new candidate was not created: %+v, %v", candidate, err)
+	}
+	drafts := PersonalWorkRequest{Queue: "drafts", Limit: 10}
+	before, err := service.ListPersonalWork(ctx, drafts)
+	if err != nil || len(before) != 2 || before[0].ListingRevisionID != candidate.ID || before[1].VersionRevisionID != unrelated.ID {
+		t.Fatalf("historical review hid the new candidate or unrelated draft: %+v, %v", before, err)
+	}
+
+	submission, err := service.Submit(ctx, listing.ID)
+	if err != nil {
+		t.Fatal(err)
+	}
+	after, err := service.ListPersonalWork(ctx, drafts)
+	if err != nil || len(after) != 1 || after[0].ID != before[1].ID || after[0].VersionRevisionID != unrelated.ID {
+		t.Fatalf("submitted candidate still in drafts or unrelated draft removed: %+v, %v", after, err)
+	}
+	submitted, err := service.ListPersonalWork(ctx, PersonalWorkRequest{Queue: "submitted", Limit: 10})
+	if err != nil || len(submitted) != 1 || submitted[0].SubmissionID != submission.ID || submitted[0].ListingRevisionID != candidate.ID || submitted[0].VersionRevisionID != version.ID {
+		t.Fatalf("submitted queue lost exact candidate: %+v, %v", submitted, err)
 	}
 }
 

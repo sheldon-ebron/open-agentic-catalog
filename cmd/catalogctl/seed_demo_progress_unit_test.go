@@ -210,6 +210,62 @@ func TestDemoJournalRefusedRecoveryKeepsPendingActivation(t *testing.T) {
 	}
 }
 
+func TestDemoJournalApprovalRequiresRetainedVersionEvidence(t *testing.T) {
+	t.Parallel()
+	const base = "https://catalog.invalid"
+	const origin = "https://127.0.0.1:18443"
+	submissionID, revisionID, versionID := demoTestUUID(4410), demoTestUUID(4411), demoTestUUID(4412)
+	submissionPath := "/api/v1/review-submissions/" + submissionID
+	body := map[string]string{"reason": "Review"}
+	step := demoStep{Path: submissionPath + ":approve", Actor: "local-reviewer", Key: "approve",
+		ETag: `"rev-1"`, Status: http.StatusOK, Body: json.RawMessage(demoUnitJSON(t, body))}
+	approved := map[string]any{"id": submissionID, "tenantId": demoTenant, "state": "approved", "versionRevisionId": revisionID,
+		"decisions": []map[string]string{{"actor": "local-reviewer", "reason": "Review", "action": "approve"}}}
+	version := map[string]string{"id": versionID, "tenantId": demoTenant, "sealedRevisionId": revisionID}
+	for _, fault := range []string{"none", "revision", "version"} {
+		t.Run(fault, func(t *testing.T) {
+			path := filepath.Join(t.TempDir(), "receipt.progress")
+			progress := &demoProgress{Dataset: expandedDemoID, BaseURL: base, Origin: origin, Steps: []demoStep{step}, path: path}
+			if err := progress.save(); err != nil {
+				t.Fatal(err)
+			}
+			before := bytes.Clone(progress.diskBytes)
+			reads := []smokeClientStep{
+				{name: "submission", method: http.MethodGet, path: submissionPath, token: "local-admin", status: http.StatusOK,
+					header: http.Header{"Etag": {`"rev-2"`}}, body: demoUnitJSON(t, approved)},
+				{name: "revision", method: http.MethodGet, path: "/api/v1/version-revisions/" + revisionID, token: "local-admin", status: http.StatusOK,
+					body: demoUnitJSON(t, map[string]any{"revision": map[string]string{"id": revisionID, "resourceVersionId": versionID}})},
+				{name: "version", method: http.MethodGet, path: "/api/v1/resource-versions/" + versionID, token: "local-admin", status: http.StatusOK,
+					body: demoUnitJSON(t, version)},
+			}
+			for i := range reads {
+				if reads[i].name == fault {
+					reads[i].status, reads[i].body = http.StatusServiceUnavailable, `{}`
+					reads = reads[:i+1]
+					break
+				}
+			}
+			client := demoUnitClient(t, reads, false, nil)
+			_, err := progress.command(t.Context(), client, step.Path, step.Actor, step.Key, step.ETag, body, step.Status)
+			saved, exists, readErr := readDemoProgress(path, base, origin)
+			if readErr != nil || !exists || len(saved.Steps) != 1 {
+				t.Fatalf("reload approval journal: %v", readErr)
+			}
+			if fault == "none" {
+				want := demoUnitJSON(t, map[string]any{"submission": approved, "version": version})
+				if err != nil || progress.index != 1 || string(saved.Steps[0].Response) != want || saved.Steps[0].ResponseETag != `"rev-2"` {
+					t.Fatalf("valid exact readback did not recover approval: %v, step=%+v", err, saved.Steps[0])
+				}
+				return
+			}
+			if err == nil || !strings.Contains(err.Error(), "HTTP 503, expected 200") || progress.index != 0 ||
+				len(progress.Steps[0].Response) != 0 || !bytes.Equal(saved.diskBytes, before) {
+				t.Fatalf("unavailable %s changed pending approval: %v, steps=%+v", fault, err, saved.Steps)
+			}
+		})
+	}
+}
+
 func TestDemoJournalCurrentStateUsesLatestResponseAndRejectsInvalidOperations(t *testing.T) {
 	t.Parallel()
 	id := demoTestUUID(4500)
@@ -364,6 +420,227 @@ func TestDemoReconciliationUsesCurrentExactInput(t *testing.T) {
 				if err == nil || found {
 					t.Fatal("uncertain outcome silently adopted")
 				}
+			}
+		})
+	}
+}
+
+type demoRecoveryRead struct {
+	uri, etag string
+	status    int
+	body      any
+}
+
+func reconcileDemoFromReads(t *testing.T, step demoStep, planned []demoRecoveryRead) (smokeHTTPResponse, bool, error) {
+	t.Helper()
+	var read int
+	c := &smokeHTTPClient{baseURL: "http://127.0.0.1:8080", safeErrors: true,
+		client: &http.Client{Transport: catalogctlRoundTripFunc(func(r *http.Request) (*http.Response, error) {
+			if read >= len(planned) || r.Method != http.MethodGet || r.URL.RequestURI() != planned[read].uri ||
+				r.Header.Get("Authorization") != "Bearer local-admin" || r.Header.Get("Idempotency-Key") != "" || r.Header.Get("If-Match") != "" {
+				t.Fatalf("unexpected reconciliation request %d: %s %s", read, r.Method, r.URL.RequestURI())
+			}
+			next := planned[read]
+			read++
+			return &http.Response{StatusCode: next.status, Header: http.Header{"Etag": {next.etag}},
+				Body: io.NopCloser(strings.NewReader(demoUnitJSON(t, next.body)))}, nil
+		})}}
+	response, found, err := reconcileDemoStep(t.Context(), c, step)
+	if read != len(planned) {
+		t.Fatalf("reconciliation performed %d reads, want %d", read, len(planned))
+	}
+	return response, found, err
+}
+
+func TestDemoCandidateRecoveryRequiresCompleteReadback(t *testing.T) {
+	const (
+		etag    = `"rev-7"`
+		content = `{"fixture":true}`
+	)
+	resourceID, versionID, revisionID := demoTestUUID(5201), demoTestUUID(5202), demoTestUUID(5203)
+	listingID, listingRevisionID := demoTestUUID(5204), demoTestUUID(5205)
+	versionCollection := "/api/v1/resources/" + resourceID + "/versions"
+	listing := "/api/v1/catalog-listings/" + listingID
+	version := map[string]string{
+		"id": versionID, "tenantId": demoTenant, "resourceId": resourceID, "version": "1.0.0", "candidateRevisionId": revisionID,
+	}
+	versionRevision := map[string]any{
+		"id": revisionID, "tenantId": demoTenant, "resourceVersionId": versionID, "createdBy": "local-contributor",
+		"representations": []map[string]string{{
+			"role": "metadata", "mediaType": "application/json", "validationState": "valid",
+			"contentDigest": fmt.Sprintf("sha256:%x", sha256.Sum256([]byte(content))),
+		}},
+	}
+	listingRecord := map[string]string{"id": listingID, "tenantId": demoTenant, "candidateRevisionId": listingRevisionID}
+	listingRevision := map[string]string{"id": listingRevisionID, "tenantId": demoTenant, "listingId": listingID, "displayName": "Saved listing"}
+	inventory := func(path, id string) demoRecoveryRead {
+		return demoRecoveryRead{uri: path + "?limit=6", status: http.StatusOK, body: map[string]any{"items": []map[string]string{{"id": id}}}}
+	}
+	for _, tc := range []struct {
+		name       string
+		step       demoStep
+		reads      []demoRecoveryRead
+		recovered  map[string]any
+		failedRead int
+	}{
+		{
+			name: "version candidate revision",
+			step: demoStep{Path: versionCollection, Actor: "local-contributor", Body: json.RawMessage(demoUnitJSON(t, map[string]any{
+				"version": "1.0.0", "representations": []map[string]string{{"role": "metadata", "mediaType": "application/json", "content": content}},
+			}))},
+			reads: []demoRecoveryRead{
+				inventory(versionCollection, versionID),
+				{uri: "/api/v1/resource-versions/" + versionID, status: http.StatusOK, etag: etag, body: version},
+				{uri: "/api/v1/version-revisions/" + revisionID, status: http.StatusOK, etag: `"rev-1"`, body: map[string]any{"revision": versionRevision}},
+			},
+			recovered:  map[string]any{"version": version, "revision": versionRevision},
+			failedRead: http.StatusNotFound,
+		},
+		{
+			name: "listing parent",
+			step: demoStep{Path: listing + "/revisions", Actor: "local-contributor", Body: json.RawMessage(`{"displayName":"Saved listing"}`)},
+			reads: []demoRecoveryRead{
+				inventory(listing+"/revisions", listingRevisionID),
+				{uri: "/api/v1/listing-revisions/" + listingRevisionID, status: http.StatusOK, etag: `"rev-1"`, body: listingRevision},
+				{uri: listing, status: http.StatusOK, etag: etag, body: listingRecord},
+			},
+			recovered:  map[string]any{"listing": listingRecord, "revision": listingRevision},
+			failedRead: http.StatusServiceUnavailable,
+		},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			response, found, err := reconcileDemoFromReads(t, tc.step, tc.reads)
+			if err != nil || !found || response.Header.Get("ETag") != etag || string(response.Body) != demoUnitJSON(t, tc.recovered) {
+				t.Fatalf("complete readback: found=%t ETag=%q body=%s err=%v", found, response.Header.Get("ETag"), response.Body, err)
+			}
+
+			// Leave inventory and the first exact read intact. Fail only the
+			// dependent read that completes the acknowledgement.
+			tc.reads[len(tc.reads)-1].status = tc.failedRead
+			tc.reads[len(tc.reads)-1].body = map[string]string{"detail": "private-fixture: incomplete recovery"}
+			response, found, err = reconcileDemoFromReads(t, tc.step, tc.reads)
+			if err == nil || !strings.Contains(err.Error(), fmt.Sprintf("HTTP %d, expected 200", tc.failedRead)) || strings.Contains(err.Error(), "private-fixture") {
+				t.Fatal("partial recovery lost its safe error classification", err)
+			}
+			if found || len(response.Body) != 0 || response.Header.Get("ETag") != "" {
+				t.Fatalf("partial recovery returned an acknowledgement: found=%t response=%+v", found, response)
+			}
+		})
+	}
+}
+
+func TestDemoPublisherDomainRecoveryRequiresExactApproval(t *testing.T) {
+	const etag = `"rev-7"`
+	publisherID := demoTestUUID(5206)
+	publisher := "/api/v1/publishers/" + publisherID
+	step := demoStep{
+		Path: publisher + "/publication-domains/" + demoDomain + ":approve", Actor: "local-admin",
+		Body: json.RawMessage(`{"reason":"Approve demo publication domain"}`),
+	}
+	for _, tc := range []struct {
+		name, domain string
+		found        bool
+	}{
+		{name: "requested domain approved", domain: demoDomain, found: true},
+		{name: "only another domain approved", domain: "other.example.com"},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			retained := map[string]any{"id": publisherID, "tenantId": demoTenant, "state": "approved", "approvedPublicationDomains": []string{tc.domain}}
+			response, found, err := reconcileDemoFromReads(t, step, []demoRecoveryRead{{uri: publisher, status: http.StatusOK, etag: etag, body: retained}})
+			if err != nil || found != tc.found {
+				t.Fatalf("domain recovery: found=%t want=%t err=%v", found, tc.found, err)
+			}
+			if found {
+				if response.Header.Get("ETag") != etag || string(response.Body) != demoUnitJSON(t, retained) {
+					t.Fatalf("recovered approval lost the publisher evidence: %+v", response)
+				}
+			} else if len(response.Body) != 0 || response.Header.Get("ETag") != "" {
+				t.Fatalf("unresolved domain approval returned acknowledgement evidence: %+v", response)
+			}
+		})
+	}
+}
+
+func TestDemoPublicationRecoveryRequiresExactRelease(t *testing.T) {
+	listingID, releaseID, submissionID := demoTestUUID(5101), demoTestUUID(5102), demoTestUUID(5103)
+	listingPath := "/api/v1/catalog-listings/" + listingID
+	releasePath := "/api/v1/listing-releases/" + releaseID
+	step := demoStep{Path: listingPath + ":publish", Actor: "local-publisher",
+		Body: json.RawMessage(demoUnitJSON(t, map[string]string{"submissionId": submissionID}))}
+	for _, tc := range []struct {
+		name, reason string
+		mutate       func(listing, release map[string]string)
+		status       int
+		found        bool
+	}{
+		{name: "exact release", found: true},
+		{name: "missing current release pointer", mutate: func(listing, _ map[string]string) { delete(listing, "currentReleaseId") }},
+		{name: "pointed-to release missing", status: http.StatusNotFound, reason: "HTTP 404, expected 200"},
+		{name: "wrong submission", mutate: func(_, release map[string]string) { release["submissionId"] = demoTestUUID(5104) }, reason: "uncertain release differs"},
+		{name: "retired release", mutate: func(_, release map[string]string) { release["state"] = "retired" }, reason: "uncertain release differs"},
+		{name: "release from another listing", mutate: func(_, release map[string]string) { release["listingId"] = demoTestUUID(5106) }, reason: "command response does not match fixed fixture input"},
+		{name: "wrong activation actor", mutate: func(_, release map[string]string) { release["activatedBy"] = "local-admin" }, reason: "command response does not match fixed fixture input"},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			listing := map[string]string{"id": listingID, "tenantId": demoTenant, "currentReleaseId": releaseID}
+			release := map[string]string{"id": releaseID, "tenantId": demoTenant, "listingId": listingID,
+				"submissionId": submissionID, "state": "published", "activatedBy": "local-publisher"}
+			if tc.mutate != nil {
+				tc.mutate(listing, release)
+			}
+			planned := []demoRecoveryRead{{uri: listingPath, status: http.StatusOK, etag: `"rev-7"`, body: listing}}
+			if listing["currentReleaseId"] != "" {
+				status := http.StatusOK
+				if tc.status != 0 {
+					status = tc.status
+				}
+				planned = append(planned, demoRecoveryRead{uri: releasePath, status: status, etag: `"rev-1"`, body: release})
+			}
+			response, found, err := reconcileDemoFromReads(t, step, planned)
+			if tc.reason != "" {
+				if err == nil || !strings.Contains(err.Error(), tc.reason) {
+					t.Fatalf("publication refusal = %v, want %q", err, tc.reason)
+				}
+			} else if err != nil {
+				t.Fatal(err)
+			}
+			if found != tc.found || !found && len(response.Body) != 0 {
+				t.Fatalf("publication recovery found=%t, want %t, response=%s", found, tc.found, response.Body)
+			}
+			if found && (response.Header.Get("ETag") != `"rev-7"` ||
+				string(response.Body) != demoUnitJSON(t, map[string]any{"listing": listing, "release": release})) {
+				t.Fatalf("recovered publication lost its exact objects or listing ETag: %q %s", response.Header.Get("ETag"), response.Body)
+			}
+		})
+	}
+}
+
+func TestDemoActivationRecoveryBindsTheSelectedHost(t *testing.T) {
+	const host = "[::1]"
+	id := demoTestUUID(5105)
+	path := "/api/v1/publication/snapshots/" + id
+	step := demoStep{Path: path + ":activate", Actor: "local-publisher",
+		Body: json.RawMessage(demoUnitJSON(t, map[string]string{"host": host}))}
+	for _, tc := range []struct {
+		name, state, host, id string
+		found, wantError      bool
+	}{
+		{name: "active on selected host", state: "active", host: host, id: id, found: true},
+		{name: "candidate still pending", state: "candidate", host: host, id: id},
+		{name: "different host", state: "active", host: "127.0.0.1", id: id, wantError: true},
+		{name: "different snapshot on selected host", state: "active", host: host, id: demoTestUUID(5107), wantError: true},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			retained := map[string]string{"id": tc.id, "tenantId": demoTenant, "state": tc.state, "host": tc.host, "audience": "anonymous"}
+			response, found, err := reconcileDemoFromReads(t, step, []demoRecoveryRead{{uri: path + "?host=%5B%3A%3A1%5D",
+				status: http.StatusOK, etag: `"snapshot-active"`, body: retained}})
+			if tc.wantError && (err == nil || err.Error() != "seed-demo: command response does not match fixed fixture input") ||
+				!tc.wantError && err != nil || found != tc.found {
+				t.Fatalf("activation recovery found=%t, err=%v", found, err)
+			}
+			if found && (response.Header.Get("ETag") != `"snapshot-active"` || string(response.Body) != demoUnitJSON(t, retained)) ||
+				!found && len(response.Body) != 0 {
+				t.Fatalf("activation recovery returned wrong evidence: %q %s", response.Header.Get("ETag"), response.Body)
 			}
 		})
 	}

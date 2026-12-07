@@ -11,10 +11,13 @@ import (
 	"io"
 	"net/http"
 	"reflect"
+	"slices"
 	"strings"
 	"testing"
 
+	"github.com/open-agentic-catalog/open-agentic-catalog/internal/adapter"
 	"github.com/open-agentic-catalog/open-agentic-catalog/internal/catalog"
+	"github.com/open-agentic-catalog/open-agentic-catalog/internal/platform/demodata"
 )
 
 // demoUnitJSON encodes bounded static response fields for the real client decoder.
@@ -123,7 +126,7 @@ func demoItemReadResponses(t *testing.T, f demoFixture, r demoReceipt, item demo
 		steps = append(steps, smokeClientStep{name: name, method: "GET", path: path, token: "local-admin", status: 200, body: demoUnitJSON(t, value)})
 	}
 	add("resource", "/api/v1/resources/"+item.ResourceID, map[string]any{"id": item.ResourceID, "tenantId": demoTenant, "namespaceId": r.NamespaceID, "canonicalIdentifier": item.Identifier, "kind": f.Kind})
-	add("version", "/api/v1/resource-versions/"+item.VersionID, catalog.ResourceVersion{ID: item.VersionID, TenantID: demoTenant, ResourceID: item.ResourceID, Version: "1.0.0", CandidateRevisionID: item.VersionRevisionID, SealedRevisionID: sealed})
+	add("version", "/api/v1/resource-versions/"+item.VersionID, catalog.ResourceVersion{ID: item.VersionID, TenantID: demoTenant, ResourceID: item.ResourceID, Version: f.version, CandidateRevisionID: item.VersionRevisionID, SealedRevisionID: sealed})
 	add("revision", "/api/v1/version-revisions/"+item.VersionRevisionID, map[string]any{"revision": catalog.VersionRevision{ID: item.VersionRevisionID, TenantID: demoTenant, ResourceVersionID: item.VersionID, Representations: []catalog.Representation{{ContentDigest: "sha256:" + hex.EncodeToString(digest[:]), MediaType: mediaType}}}})
 	add("listing revision", "/api/v1/listing-revisions/"+item.ListingRevisionID, listing)
 	add("listing", "/api/v1/catalog-listings/"+item.ListingID, catalog.CatalogListing{ID: item.ListingID, TenantID: demoTenant, NamespaceID: r.NamespaceID, ResourceID: item.ResourceID, CandidateRevisionID: item.ListingRevisionID, CurrentReleaseID: item.ReleaseID})
@@ -134,6 +137,77 @@ func demoItemReadResponses(t *testing.T, f demoFixture, r demoReceipt, item demo
 		add("release", "/api/v1/listing-releases/"+item.ReleaseID, map[string]any{"id": item.ReleaseID, "tenantId": demoTenant, "listingId": item.ListingID, "submissionId": item.SubmissionID, "versionRevisionId": item.VersionRevisionID, "listingRevisionId": item.ListingRevisionID, "state": "published"})
 	}
 	return steps
+}
+
+func TestVerifyConfiguredDemoItemRequiresExactPackageEvidence(t *testing.T) {
+	t.Parallel()
+	const origin = "https://127.0.0.1:18443"
+	plan, err := demodata.Load("", "curated", origin)
+	if err != nil {
+		t.Fatal(err)
+	}
+	fixtures := configuredDemoFixtures(plan)
+	for _, test := range []struct {
+		key, name, want string
+		change          func(*catalog.Representation)
+	}{
+		{key: "catalog-discovery-tools", name: "exact Plugin"},
+		{key: "catalog-discovery-tools", name: "inspection missing", want: "seed-demo: plugin evidence differs",
+			change: func(rep *catalog.Representation) { rep.Plugin = nil }},
+		{key: "catalog-discovery-tools", name: "wrong archive URL", want: "seed-demo: plugin evidence differs",
+			change: func(rep *catalog.Representation) { rep.URL = origin + "/other.zip" }},
+		{key: "frontend-design", name: "exact Skill"},
+		{key: "frontend-design", name: "different Git commit", want: "seed-demo: Skill package/handoff differs",
+			change: func(rep *catalog.Representation) { rep.Handoff.Git.Commit = strings.Repeat("a", 40) }},
+	} {
+		t.Run(test.name, func(t *testing.T) {
+			index := slices.IndexFunc(plan.Resources, func(r demodata.PreparedResource) bool { return r.Resource.Key == test.key })
+			if index < 0 || len(fixtures) != len(plan.Resources) {
+				t.Fatal("configured sample fixture is missing")
+			}
+			prepared, fixture := plan.Resources[index], fixtures[index]
+			item := demoUnitItem(fixture)
+			receipt := demoReceipt{NamespaceID: "namespace", PluginNamespaceID: "namespace", PublisherID: "publisher"}
+			steps := demoItemReadResponses(t, fixture, receipt, item)
+			input := prepared.Representation
+			if prepared.Resource.Kind == catalog.KindPlugin {
+				input.PackageData = prepared.Archive
+			} else if prepared.Resource.Kind != catalog.KindSkill {
+				t.Fatal("expected package-backed sample")
+			}
+			validation := adapter.NewRegistry().Validate(t.Context(), prepared.Resource.Kind, input)
+			validation.CheckNativeVersion(prepared.Resource.Version)
+			for _, finding := range validation.Findings {
+				if finding.Severity == catalog.SeverityError {
+					t.Fatalf("configured package did not validate: %+v", finding)
+				}
+			}
+			rep := catalog.Representation{
+				Role: input.Role, MediaType: input.MediaType, ProfileID: validation.ProfileID, URL: input.URL,
+				ContentDigest: prepared.BodyDigest, Size: int64(len(input.PackageData)), ValidationState: "valid",
+				Package: validation.Package, Handoff: validation.Handoff, Plugin: validation.Plugin,
+			}
+			if prepared.Resource.Kind == catalog.KindSkill && (rep.Package == nil || rep.Handoff == nil || rep.Handoff.Git == nil) {
+				t.Fatal("configured Skill did not produce the expected Git-backed package evidence")
+			}
+			if err := catalog.ValidatePackageRepresentation(rep); err != nil {
+				t.Fatalf("invalid retained package control: %v", err)
+			}
+			if test.change != nil {
+				test.change(&rep)
+			}
+			steps[2].body = demoUnitJSON(t, map[string]any{"revision": catalog.VersionRevision{
+				ID: item.VersionRevisionID, TenantID: demoTenant, ResourceVersionID: item.VersionID, Representations: []catalog.Representation{rep},
+			}})
+			if test.want != "" {
+				steps = steps[:3]
+			}
+			err := verifyDemoItem(t.Context(), demoUnitClient(t, steps, false, nil), receipt, item, fixture)
+			if test.want == "" && err != nil || test.want != "" && (err == nil || err.Error() != test.want) {
+				t.Fatalf("configured evidence verification = %v, want %q", err, test.want)
+			}
+		})
+	}
 }
 
 // TestVerifyDemoItemRejectsEvidence checks exact identities, pointers and bytes

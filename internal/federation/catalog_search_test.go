@@ -120,6 +120,80 @@ func indexedSearchObservation(sourceID, identifier, displayName, digest string) 
 	}
 }
 
+type indexedShadowReader func(context.Context, string, string, string) (bool, error)
+
+func (read indexedShadowReader) HasPublishedIdentity(ctx context.Context, tenant, identifier, version string) (bool, error) {
+	return read(ctx, tenant, identifier, version)
+}
+
+func TestMemoryIndexedCatalogSearchShadowsOnlyWhenLocalIsSelected(t *testing.T) {
+	const tenant, sourceID = catalogSearchTestTenantID, "source"
+	const identifier = "urn:air:remote.example:agents:shared"
+	store := NewMemoryStore()
+	store.sources[sourceID] = Source{ID: sourceID, TenantID: tenant, Status: SourceActive, RetrievalMode: RetrievalIndexed, Revision: 1}
+	versioned := indexedSearchObservation(sourceID, identifier, "Shared agent", observationDigest([]byte("versioned")))
+	unversioned := versioned
+	unversioned.VersionPresent, unversioned.Version = false, ""
+	unversioned.NormalizedEntryDigest = observationDigest([]byte("unversioned"))
+	store.observations["versioned"], store.observations["unversioned"] = versioned, unversioned
+
+	var calls int
+	var lookupErr error
+	store.BindLocalCatalog(indexedShadowReader(func(_ context.Context, gotTenant, gotIdentifier, gotVersion string) (bool, error) {
+		calls++
+		if gotTenant != tenant || gotIdentifier != identifier || gotVersion != versioned.Version {
+			t.Fatalf("local lookup lost its exact version: %s %s %q", gotTenant, gotIdentifier, gotVersion)
+		}
+		return true, lookupErr
+	}))
+	request := catalog.FederatedCatalogSearchRequest{Limit: 10}
+	page, err := store.SearchIndexedCatalog(t.Context(), tenant, request)
+	if err != nil || len(page.Indexed) != 1 || page.Indexed[0].VersionPresent || page.IndexedTotal != 1 || calls != 1 {
+		t.Fatalf("local precedence lost the unversioned record: %+v, %v, reads=%d", page, err, calls)
+	}
+
+	lookupErr = errors.New("local identity lookup unavailable")
+	request.Query.Origins = []catalog.SearchResultType{catalog.SearchResultIndexed}
+	page, err = store.SearchIndexedCatalog(t.Context(), tenant, request)
+	if err != nil || len(page.Indexed) != 2 || page.IndexedTotal != 2 || calls != 1 {
+		t.Fatalf("indexed-only request consulted local publication: %+v, %v, reads=%d", page, err, calls)
+	}
+	request.Query.Origins = nil
+	page, err = store.SearchIndexedCatalog(t.Context(), tenant, request)
+	if !errors.Is(err, lookupErr) || len(page.Indexed) != 0 || page.IndexedTotal != 0 || page.Generation != "" || calls != 2 {
+		t.Fatalf("local read failure returned indexed data: %+v, %v, reads=%d", page, err, calls)
+	}
+}
+
+func TestMemoryIndexedCatalogSearchProbesOutsideTheResultPage(t *testing.T) {
+	const tenant, sourceID = catalogSearchTestTenantID, "source"
+	store := NewMemoryStore()
+	store.sources[sourceID] = Source{ID: sourceID, TenantID: tenant, Status: SourceActive, RetrievalMode: RetrievalIndexed, Revision: 1}
+	for _, name := range []string{"alpha", "beta"} {
+		identifier := "urn:air:remote.example:agents:" + name
+		store.observations[name] = indexedSearchObservation(sourceID, identifier, name, observationDigest([]byte(name)))
+	}
+	request := catalog.FederatedCatalogSearchRequest{Limit: 1}
+	first, err := store.SearchIndexedCatalog(t.Context(), tenant, request)
+	if err != nil || !first.HasMore || len(first.Indexed) != 1 || first.Indexed[0].Identifier != store.observations["alpha"].Identifier {
+		t.Fatalf("control did not leave the second identity off page: %+v, %v", first, err)
+	}
+	beta := catalog.IndexedIdentity{Identifier: store.observations["beta"].Identifier, Version: "1", VersionPresent: true}
+	for n := range catalog.LiveSearchWindow - 2 {
+		request.IdentityProbes = append(request.IdentityProbes, catalog.IndexedIdentity{Identifier: fmt.Sprintf("urn:air:remote.example:agents:missing-%d", n)})
+	}
+	request.IdentityProbes = append(request.IdentityProbes, catalog.IndexedIdentity{Identifier: beta.Identifier}, beta)
+	request.ExpectedGeneration = first.Generation
+	matches, err := store.SearchIndexedCatalog(t.Context(), tenant, request)
+	if err != nil || !reflect.DeepEqual(matches.Matches, []catalog.IndexedIdentity{beta}) || len(matches.Indexed) != 0 || matches.HasMore || matches.Generation != first.Generation {
+		t.Fatalf("identity selection returned unrelated search results: %+v, %v", matches, err)
+	}
+	request.IdentityProbes = append(request.IdentityProbes, beta)
+	if page, err := store.SearchIndexedCatalog(t.Context(), tenant, request); catalog.ErrorCodeOf(err) != catalog.CodeInvalidArgument || len(page.Matches) != 0 || len(page.Indexed) != 0 {
+		t.Fatalf("overflow returned matches: %+v, %v", page, err)
+	}
+}
+
 func TestFederatedCatalogSearchUsesDerivedLiveTopologyAndRejectsOversizedProjection(t *testing.T) {
 	t.Parallel()
 

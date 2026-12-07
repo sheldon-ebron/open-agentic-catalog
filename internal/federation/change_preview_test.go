@@ -278,6 +278,51 @@ func TestSourcePreviewSelectionFailuresDoNotPersistPreview(t *testing.T) {
 	}
 }
 
+type previewArtworkStore struct {
+	Store
+	count func(string, string, int64, int) (int, bool, error)
+}
+
+func (s previewArtworkStore) ArtworkOverrideCount(_ context.Context, tenant, source string, generation int64, limit int) (int, bool, error) {
+	return s.count(tenant, source, generation, limit)
+}
+
+func TestSourceChangePreviewRefusesUnverifiedArtworkConsequences(t *testing.T) {
+	for _, mode := range []string{"unchanged generation", "unavailable", "overflow"} {
+		t.Run(mode, func(t *testing.T) {
+			manager, store, _, evidence, source, input := newChangePreviewTest(t)
+			ctx := auditEvidenceContext()
+			fault := errors.New("artwork consequences unavailable")
+			calls := 0
+			manager.store = previewArtworkStore{Store: store, count: func(tenant, sourceID string, generation int64, limit int) (int, bool, error) {
+				calls++
+				if tenant != source.TenantID || sourceID != source.ID || generation != EffectivePresentationGeneration(source) || limit != MaxSynchronizationEntries {
+					t.Fatalf("incorrect artwork consequence selection: %q %q %d %d", tenant, sourceID, generation, limit)
+				}
+				if mode == "overflow" {
+					return 0, true, nil
+				}
+				return 0, false, fault
+			}}
+			if mode == "unchanged generation" {
+				preview, err := manager.PreviewChange(ctx, source.ID, input)
+				if err != nil || preview.ID == "" || calls != 0 {
+					t.Fatalf("display name change consulted artwork: %+v, %v, reads=%d", preview, err, calls)
+				}
+				return
+			}
+			preview, err := manager.PreviewChange(ctx, source.ID, PatchInput{Intent: ChangeRemove, Reason: "Review removal and its artwork effects"})
+			if mode == "overflow" && catalog.ErrorCodeOf(err) != catalog.CodeWorkLimitExceeded || mode == "unavailable" && !errors.Is(err, fault) {
+				t.Fatalf("incorrect artwork consequence error: %v", err)
+			}
+			if preview.ID != "" || calls != 1 || len(store.previews) != 0 {
+				t.Fatalf("unverified artwork consequences produced a preview: %+v, reads=%d", preview, calls)
+			}
+			assertUnchangedPreviewSource(t, store, source, evidence, 0)
+		})
+	}
+}
+
 func TestSourcePreviewAndUpdateRollBackWhenAuditFails(t *testing.T) {
 	for _, applying := range []bool{false, true} {
 		name := "preview"

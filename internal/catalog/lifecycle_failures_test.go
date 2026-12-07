@@ -232,6 +232,93 @@ func TestLifecycleIdentifierFailuresNeverReachMutation(t *testing.T) {
 	}
 }
 
+type releaseTransitionPreparationStore struct {
+	*lifecycleReadFaults
+	release ListingRelease
+	params  []TransitionReleaseParams
+}
+
+func (r *releaseTransitionPreparationStore) GetRelease(_ context.Context, tenant, id string) (ListingRelease, error) {
+	return r.release, r.read("release", tenant, id, r.release.ID)
+}
+
+func (r *releaseTransitionPreparationStore) TransitionRelease(_ context.Context, params TransitionReleaseParams) (ListingRelease, error) {
+	r.params = append(r.params, params)
+	updated := r.release
+	updated.State, updated.Revision = params.TargetState, r.release.Revision+1
+	return updated, nil
+}
+
+func TestReleaseTransitionPreparationRequiresCurrentEvidence(t *testing.T) {
+	for _, trial := range []struct {
+		name        string
+		failedRead  string
+		target      ReleaseState
+		failedID    int
+		wantReads   []string
+		wantIDCalls int
+	}{
+		{name: "retire", target: ReleaseRetired, wantReads: []string{"release", "listing"}, wantIDCalls: 2},
+		{name: "release read", failedRead: "release", target: ReleaseRetired, wantReads: []string{"release"}},
+		{name: "listing read", failedRead: "listing", target: ReleaseRetired, wantReads: []string{"release", "listing"}},
+		{name: "missing replacement", target: ReleaseSuperseded, wantReads: []string{"release", "listing"}},
+		{name: "audit identifier", target: ReleaseRetired, failedID: 1, wantReads: []string{"release", "listing"}, wantIDCalls: 1},
+		{name: "outbox identifier", target: ReleaseRetired, failedID: 2, wantReads: []string{"release", "listing"}, wantIDCalls: 2},
+	} {
+		t.Run(trial.name, func(t *testing.T) {
+			f, reads := lifecycleFailureFixture(t, "transition release")
+			const releaseID = "00000000-0000-7000-8000-000000000022"
+			repo := &releaseTransitionPreparationStore{lifecycleReadFaults: reads, release: ListingRelease{
+				ID: releaseID, ListingID: reads.listing.ID, TenantID: reads.listing.TenantID, State: ReleasePublished, Revision: 7,
+			}}
+			f.service.repo = repo
+			reads.fail = trial.failedRead
+			identifierErr := errors.New("release transition identifier unavailable")
+			idCalls := 0
+			f.service.ids = auditIDFunc(func(time.Time) (string, error) {
+				idCalls++
+				if trial.failedID == idCalls {
+					return "", identifierErr
+				}
+				return fmt.Sprintf("00000000-0000-7000-8000-%012d", idCalls), nil
+			})
+
+			updated, err := f.service.TransitionRelease(f.adminContext(), releaseID, trial.target, "Retire reviewed Listing Release", "", nil, repo.release.Revision)
+			if !reflect.DeepEqual(reads.reads, trial.wantReads) || idCalls != trial.wantIDCalls {
+				t.Fatalf("transition preparation did unexpected work: reads=%v identifier calls=%d", reads.reads, idCalls)
+			}
+			if trial.name == "retire" {
+				if err != nil || len(repo.params) != 1 || updated.ID != releaseID || updated.State != ReleaseRetired || updated.Revision != repo.release.Revision+1 {
+					t.Fatalf("healthy transition did not reach command handoff: %+v, %v", updated, err)
+				}
+				args := repo.params[0]
+				if args.TenantID != reads.listing.TenantID || args.ReleaseID != releaseID || args.ExpectedRevision != repo.release.Revision ||
+					args.Audit.TargetID != releaseID || args.Outbox.Subject != releaseID || args.Audit.ID == "" || args.Outbox.ID == "" {
+					t.Fatalf("retirement handoff lost attribution or evidence: %+v", args)
+				}
+				return
+			}
+			if updated.ID != "" || len(repo.params) != 0 {
+				t.Fatalf("refused transition reached mutation: %+v, %v", updated, err)
+			}
+			switch {
+			case trial.failedRead != "":
+				if !errors.Is(err, reads.err) {
+					t.Fatalf("transition lost the retained read failure: %v", err)
+				}
+			case trial.failedID != 0:
+				if !errors.Is(err, identifierErr) || ErrorCodeOf(err) != CodeInternal {
+					t.Fatalf("transition lost the identifier failure: %v", err)
+				}
+			default:
+				if ErrorCodeOf(err) != CodeInvalidArgument {
+					t.Fatalf("supersession without a replacement returned %v", err)
+				}
+			}
+		})
+	}
+}
+
 func TestLifecycleMissingApprovedEvidenceHasSafeDomainMeaning(t *testing.T) {
 	t.Parallel()
 	for _, operation := range []string{"decide", "publish"} {

@@ -4,6 +4,7 @@ import (
 	"context"
 	"errors"
 	"testing"
+	"testing/synctest"
 	"time"
 
 	"github.com/open-agentic-catalog/open-agentic-catalog/internal/catalog"
@@ -87,6 +88,40 @@ func TestMemoryStoreRejectsCompletionWithoutMatchingReservation(t *testing.T) {
 			}
 		})
 	}
+}
+
+func TestMemoryStoreReplacesCompletedReservationAtExpiry(t *testing.T) {
+	synctest.Test(t, func(t *testing.T) {
+		store := NewMemoryStore()
+		ctx := t.Context()
+		scope := Scope{TenantID: "tenant", Actor: "actor", Route: "POST /resources", Key: "one"}
+		expires := time.Now().Add(time.Minute)
+		if got, err := store.Reserve(ctx, scope, "original", expires); err != nil || !got.Acquired {
+			t.Fatalf("reserve = %+v, %v", got, err)
+		}
+		if err := store.Complete(ctx, scope, Response{Digest: "original", Status: 201, Body: []byte("original response")}); err != nil {
+			t.Fatal(err)
+		}
+
+		time.Sleep(time.Minute - time.Nanosecond)
+		got, err := store.Reserve(ctx, scope, "original", expires.Add(time.Hour))
+		if err != nil || got.Acquired || got.Pending || got.Response.Status != 201 || string(got.Response.Body) != "original response" {
+			t.Fatalf("one nanosecond before expiry: %+v, %v", got, err)
+		}
+
+		time.Sleep(time.Nanosecond)
+		got, err = store.Reserve(ctx, scope, "replacement", expires.Add(time.Hour))
+		if err != nil || !got.Acquired || got.Pending || got.Response.Status != 0 || len(got.Response.Body) != 0 {
+			t.Fatalf("at expiry: %+v, %v", got, err)
+		}
+		if err := store.Complete(ctx, scope, Response{Digest: "original", Status: 201}); catalog.ErrorCodeOf(err) != catalog.CodeConflict {
+			t.Fatalf("expired request completed the replacement reservation: %v", err)
+		}
+		got, err = store.Reserve(ctx, scope, "replacement", expires.Add(time.Hour))
+		if err != nil || !got.Pending || got.Acquired || got.Response.Status != 0 {
+			t.Fatalf("late completion changed the pending replacement: %+v, %v", got, err)
+		}
+	})
 }
 
 func TestAdvisoryLockKeyBindsEveryScopeFieldWithoutDelimiterAmbiguity(t *testing.T) {

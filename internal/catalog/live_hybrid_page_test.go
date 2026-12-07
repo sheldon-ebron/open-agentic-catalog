@@ -303,6 +303,59 @@ func TestHybridLiveContinuationPreservesCallerCancellation(t *testing.T) {
 	}
 }
 
+func TestHybridLiveContinuationCanRetryAfterCancellationDuringIdentityProbe(t *testing.T) {
+	s, f, actor := newSemanticSearchTest(t)
+	actor.Roles = []identity.Role{identity.RoleTenantAdmin}
+	tail := hybridLiveResult("urn:air:peer.example:agent:tail", "", false, 90)
+	durable := f.page.Items[0]
+	var cancelAtProbe context.CancelFunc
+	replays, probes := 0, 0
+	f.searchHook = func(request SemanticSearchRequest) (SemanticSearchPage, error) {
+		if request.IdentityProbes != nil {
+			probes++
+			want := []IndexedIdentity{{Identifier: tail.Identifier}}
+			if !slices.Equal(request.IdentityProbes, want) || replays != probes {
+				t.Fatalf("durable identity check did not follow replay of the exact result: %+v", request.IdentityProbes)
+			}
+			if cancelAtProbe != nil {
+				cancelAtProbe()
+				return SemanticSearchPage{}, errors.New("identity probe dependency interrupted")
+			}
+			return SemanticSearchPage{}, nil
+		}
+		if request.After != nil {
+			if *request.After != durable.Position {
+				t.Fatalf("retry skipped the last emitted durable position: %+v", request.After)
+			}
+			return SemanticSearchPage{Total: 1}, nil
+		}
+		return SemanticSearchPage{Items: []SemanticSearchItem{durable}, Total: 1}, nil
+	}
+	service := &SearchService{local: s, federated: snapshotLiveSearcher{live: func(context.Context, FederatedCatalogSearchRequest) (FederatedCatalogSearchPage, error) {
+		replays++
+		return FederatedCatalogSearchPage{Live: []CatalogSearchResult{tail}, ReplayFingerprint: strings.Repeat("a", 64)}, nil
+	}}}
+	ctx := identityfixture.WithActor(t.Context(), actor)
+	query := SearchQuery{Text: "find", Limit: 1}
+	first, err := service.Search(ctx, query)
+	if err != nil || len(first.Items) != 1 || first.Items[0].ID != durable.Result.ID || !strings.HasPrefix(first.NextCursor, LiveCursorPrefix) {
+		t.Fatalf("healthy first page: %+v, %v", first, err)
+	}
+	query.Cursor = first.NextCursor
+	cancelled, stop := context.WithCancel(ctx)
+	defer stop()
+	cancelAtProbe = stop
+	failed, err := service.Search(cancelled, query)
+	if !errors.Is(err, context.Canceled) || len(failed.Items) != 0 || failed.NextCursor != "" || failed.Partial || replays != 2 || probes != 2 {
+		t.Fatalf("cancelled identity probe advanced continuation: %+v, %v; replays=%d probes=%d", failed, err, replays, probes)
+	}
+	cancelAtProbe = nil
+	recovered, err := service.Search(ctx, query)
+	if err != nil || len(recovered.Items) != 1 || recovered.Items[0].ID != tail.ID || recovered.LiveCount != 1 || recovered.NextCursor != "" || replays != 3 || probes != 3 {
+		t.Fatalf("same cursor did not resume at the unconsumed live result: %+v, %v; replays=%d probes=%d", recovered, err, replays, probes)
+	}
+}
+
 func TestLiveOnlyUnverifiedFirstWindowCannotCreateContinuation(t *testing.T) {
 	s, _, actor := newSemanticSearchTest(t)
 	actor.Roles = []identity.Role{identity.RoleTenantAdmin}

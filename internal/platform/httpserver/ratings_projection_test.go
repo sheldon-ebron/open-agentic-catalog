@@ -478,12 +478,20 @@ func TestLocalRatingAuthorityRechecksExactReleasedVersion(t *testing.T) {
 func TestRatingReadFailuresRemainProblemsInsteadOfEmptySuccess(t *testing.T) {
 	ctx := ratingProjectionContext(t.Context())
 	record := ratingProjectionRecord(t, ctx)
+	listReads := 0
 	server := ratingProjectionServer(t, ratingProjectionStore{
 		get: func(context.Context, string, string) (ratings.Record, error) {
 			return ratings.Record{}, catalog.E(catalog.CodeDependencyUnavailable, "private-fixture")
 		},
 		aggregates: func(context.Context, string, []ratings.Target) (map[string]ratings.Aggregate, error) {
 			return nil, catalog.E(catalog.CodeDependencyUnavailable, "private-fixture")
+		},
+		list: func(_ context.Context, tenant string, input ratings.ListInput) ([]ratings.Record, error) {
+			listReads++
+			if tenant != record.TenantID || input.Limit != 2 || input.State != "active" {
+				t.Fatalf("wrong rating selection: tenant=%s input=%+v", tenant, input)
+			}
+			return []ratings.Record{record}, catalog.E(catalog.CodeDependencyUnavailable, "private-fixture")
 		},
 	})
 	got := invokeRatingUnit(ctx, server.handleRatingGet, "GET", "/api/v1/ratings/"+record.ID, "", "", map[string]string{"ratingId": record.ID})
@@ -494,4 +502,10 @@ func TestRatingReadFailuresRemainProblemsInsteadOfEmptySuccess(t *testing.T) {
 	}
 	got = invokeRatingUnit(ctx, server.handleRatingRead, "POST", "/api/v1/ratings/read", string(body), "", nil)
 	requireProjectionProblem(t, got, 503, catalog.CodeDependencyUnavailable)
+	got = invokeRatingUnit(ctx, server.handleRatingList, "GET", "/api/v1/ratings/inbox?state=active&limit=1", "", "", nil)
+	requireProjectionProblem(t, got, 503, catalog.CodeDependencyUnavailable)
+	responseBody := got.Body.String()
+	if listReads != 1 || strings.Contains(responseBody, "nextCursor") || strings.Contains(responseBody, `"items"`) || strings.Contains(responseBody, record.ID) {
+		t.Fatal("failed rating selection disclosed a page or skipped storage", listReads, got.Body.String())
+	}
 }

@@ -607,13 +607,40 @@ func TestArtworkQueryTargetKeepsVersionPresenceAndGeneration(t *testing.T) {
 type artworkSetStore struct {
 	artworkReceiptStore
 	failure        error
+	headFailure    error
+	headTenant     string
+	headTarget     federation.ArtworkTarget
 	saved          federation.ArtworkOverride
 	expected       int64
 	sourceRevision int64
+	headReads      int
+	saveCalls      int
 	writes         int
 }
 
+func (s *artworkSetStore) ArtworkReadBatch(ctx context.Context, tenant string, requests []federation.ArtworkReadRequest) (map[federation.ArtworkTarget]federation.ArtworkReadContext, error) {
+	if len(requests) != 1 {
+		return nil, errors.New("expected one indexed artwork target")
+	}
+	target := requests[0].Target
+	source, err := s.GetSource(ctx, tenant, target.SourceID)
+	if err != nil {
+		return nil, err
+	}
+	return map[federation.ArtworkTarget]federation.ArtworkReadContext{target: {Source: source, Eligible: true}}, nil
+}
+
+func (s *artworkSetStore) GetArtworkOverride(ctx context.Context, tenant string, target federation.ArtworkTarget) (federation.ArtworkOverride, error) {
+	s.headReads++
+	s.headTenant, s.headTarget = tenant, target
+	if s.headFailure != nil {
+		return federation.ArtworkOverride{}, s.headFailure
+	}
+	return s.artworkReceiptStore.GetArtworkOverride(ctx, tenant, target)
+}
+
 func (s *artworkSetStore) SaveArtworkOverride(_ context.Context, value federation.ArtworkOverride, expected, sourceRevision int64, _ federation.MutationEvidence) (federation.ArtworkOverride, error) {
+	s.saveCalls++
 	if s.failure != nil {
 		return federation.ArtworkOverride{}, s.failure
 	}
@@ -670,6 +697,7 @@ func TestArtworkOverrideAdmissionRejectsInvalidCommandsBeforeImageContact(t *tes
 	if response.Code != http.StatusOK || store.writes != 1 || store.expected != 0 || store.sourceRevision != source.Revision || store.saved.Target != target || store.saved.Reason != input.Reason || store.saved.Icon.Mode != federation.ArtworkSuppress || store.saved.Revision != 1 {
 		t.Fatalf("valid suppression lost command binding: %d %#v", response.Code, store.saved)
 	}
+	retained := store.saved
 	invalidReceipt := input
 	invalidReceipt.Receipt += ".changed"
 	requireProjectionProblem(t, invoke(invalidReceipt, ""), http.StatusPreconditionFailed, catalog.CodePreconditionFailed)
@@ -710,6 +738,18 @@ func TestArtworkOverrideAdmissionRejectsInvalidCommandsBeforeImageContact(t *tes
 	requireProjectionProblem(t, invoke(changedTarget, ""), http.StatusPreconditionFailed, catalog.CodePreconditionFailed)
 	replacement := input
 	replacement.Icon.Mode, replacement.Icon.Asset = federation.ArtworkReplace, artworkHTTPInput().Icon
+	indexedReplacement := replacement
+	indexedReplacement.Receipt = ""
+	store.head = &retained
+	store.headFailure = catalog.E(catalog.CodeDependencyUnavailable, "private-fixture")
+	headReads, saves := store.headReads, store.saveCalls
+	response = invoke(indexedReplacement, `"rev-1"`)
+	requireProjectionProblem(t, response, http.StatusServiceUnavailable, catalog.CodeDependencyUnavailable)
+	if store.headReads != headReads+1 || store.headTenant != source.TenantID || store.headTarget != target ||
+		store.saveCalls != saves || fetch.calls != 0 || response.Header().Get("ETag") != "" {
+		t.Fatal("head read failure lost preflight scope or attempted image verification or persistence")
+	}
+	store.head, store.headFailure = nil, nil
 	fetch.err = errors.New("private-fixture image credential failure")
 	requireProjectionProblem(t, invoke(replacement, ""), http.StatusServiceUnavailable, catalog.CodeDependencyUnavailable)
 	fetch.err = nil
@@ -719,5 +759,14 @@ func TestArtworkOverrideAdmissionRejectsInvalidCommandsBeforeImageContact(t *tes
 	requireProjectionProblem(t, invoke(replacement, ""), http.StatusServiceUnavailable, catalog.CodeDependencyUnavailable)
 	if fetch.calls != 2 || store.writes != 1 {
 		t.Fatalf("failed validation saved a revision or repeated image requests: images=%d writes=%d", fetch.calls, store.writes)
+	}
+	server.artwork = media
+	fetch.body = artworkHTTPImage(t)
+	store.head = &retained
+	response = invoke(indexedReplacement, `"rev-1"`)
+	if response.Code != http.StatusOK || fetch.calls != 3 || store.writes != 2 || store.expected != retained.Revision || store.sourceRevision != source.Revision ||
+		store.saved.Revision != 2 || store.saved.Target != target || store.saved.Icon.Mode != federation.ArtworkReplace || store.saved.Icon.Asset == nil ||
+		response.Header().Get("ETag") != `"rev-2"` {
+		t.Fatalf("valid indexed replacement did not reach verification and save: status=%d response=%s saved=%+v", response.Code, response.Body, store.saved)
 	}
 }

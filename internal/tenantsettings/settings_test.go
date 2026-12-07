@@ -151,6 +151,66 @@ func TestSourceSyncIntervalUsesCurrentAuthorizedPolicy(t *testing.T) {
 	}
 }
 
+type settingsWriteProbe struct {
+	Store
+	tenantIDs []string
+	failure   error
+	writes    int
+}
+
+func (s *settingsWriteProbe) Get(ctx context.Context, tenantID string) (Record, error) {
+	s.tenantIDs = append(s.tenantIDs, tenantID)
+	if s.failure != nil {
+		return Record{}, s.failure
+	}
+	return s.Store.Get(ctx, tenantID)
+}
+
+func (s *settingsWriteProbe) Save(ctx context.Context, record Record, defaults Policy, tag string, evidence audit.Record) (Record, error) {
+	s.writes++
+	return s.Store.Save(ctx, record, defaults, tag, evidence)
+}
+
+type settingsFailingIDs struct {
+	err error
+}
+
+func (i settingsFailingIDs) New(time.Time) (string, error) { return "", i.err }
+
+func TestSettingsSaveStopsBeforeWriteWhenPreparationFails(t *testing.T) {
+	for _, stage := range []string{"current settings", "identifier"} {
+		t.Run(stage, func(t *testing.T) {
+			service, store, evidence, ctx := settingsFixture(t)
+			initial, err := service.Get(ctx)
+			if err != nil {
+				t.Fatal(err)
+			}
+			attempts := 7
+			before, err := service.Save(ctx, Overrides{NewJobMaxAttempts: &attempts}, service.Tag(initial), "Retain a reviewed policy")
+			if err != nil || len(evidence.records) != 1 {
+				t.Fatalf("initial policy was not recorded: %+v, %v", before, err)
+			}
+			failure := errors.New("settings preparation unavailable")
+			probe := &settingsWriteProbe{Store: store}
+			service.store = probe
+			if stage == "current settings" {
+				probe.failure = failure
+			} else {
+				service.ids = settingsFailingIDs{err: failure}
+			}
+			got, err := service.Save(ctx, Overrides{}, service.Tag(before), "Reset reviewed policy")
+			if !errors.Is(err, failure) || !reflect.DeepEqual(got, View{}) || probe.writes != 0 || !reflect.DeepEqual(probe.tenantIDs, []string{tenant}) || len(evidence.records) != 1 {
+				t.Fatalf("failed preparation exposed or wrote settings: %+v, %v, reads=%v, writes=%d, audit=%d", got, err, probe.tenantIDs, probe.writes, len(evidence.records))
+			}
+			service.store = store
+			retained, err := service.Get(ctx)
+			if err != nil || !reflect.DeepEqual(retained, before) {
+				t.Fatalf("failed preparation changed policy: %+v, %v", retained, err)
+			}
+		})
+	}
+}
+
 func TestSettingsStrictValuesAndBounds(t *testing.T) {
 	for _, tc := range []struct {
 		raw   string

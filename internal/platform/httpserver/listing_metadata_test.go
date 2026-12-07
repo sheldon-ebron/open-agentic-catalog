@@ -3,8 +3,10 @@ package httpserver
 import (
 	"context"
 	"encoding/json"
+	"net/http"
 	"net/http/httptest"
 	"net/url"
+	"strings"
 	"testing"
 
 	"github.com/open-agentic-catalog/open-agentic-catalog/internal/catalog"
@@ -12,11 +14,15 @@ import (
 
 type listingMetadataRepo struct {
 	catalog.Repository
-	calls []catalog.ListingMetadataQuery
+	calls   []catalog.ListingMetadataQuery
+	failure error
 }
 
 func (r *listingMetadataRepo) ListListingMetadataGaps(_ context.Context, _ string, q catalog.ListingMetadataQuery) ([]catalog.ListingMetadataGap, error) {
 	r.calls = append(r.calls, q)
+	if r.failure != nil {
+		return []catalog.ListingMetadataGap{{ListingID: projectionNext}}, r.failure
+	}
 	if q.AfterID == "" {
 		return []catalog.ListingMetadataGap{{ListingID: projectionItem}, {ListingID: projectionNext}}, nil
 	}
@@ -52,5 +58,12 @@ func TestListingMetadataSelectionAndContinuation(t *testing.T) {
 	w = get("")
 	if w.Code != 200 || repo.calls[2].Limit != 21 || repo.calls[2].Checks != (catalog.ListingMetadataChecks{Documentation: true, Support: true, License: true}) {
 		t.Fatal(w.Code, repo.calls)
+	}
+	repo.failure = catalog.E(catalog.CodeDependencyUnavailable, "private-fixture")
+	w = get("checks=license,support&limit=1" + cursor)
+	requireProjectionProblem(t, w, http.StatusServiceUnavailable, catalog.CodeDependencyUnavailable)
+	body := w.Body.String()
+	if len(repo.calls) != 4 || repo.calls[3].AfterID != projectionItem || strings.Contains(body, "nextCursor") || strings.Contains(body, `"items"`) || strings.Contains(body, projectionNext) {
+		t.Fatal("failed continuation disclosed page data or skipped the exact read", repo.calls, w.Body.String())
 	}
 }

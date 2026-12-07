@@ -202,6 +202,74 @@ func TestSnapshotComparisonRefusesUnavailableEvidence(t *testing.T) {
 	}
 }
 
+func TestSnapshotComparisonPaginatesDuplicateOccurrencesInDigestAndLocationOrder(t *testing.T) {
+	store, before, after := comparisonMemoryFixture()
+	const identifier = "urn:air:remote.example:agents:duplicate"
+	const mediaType = "application/a2a-agent-card+json"
+	before.TenantID, before.SourceID = catalogSearchTestTenantID, "00000000-0000-7000-8000-000000000105"
+	after.TenantID, after.SourceID = before.TenantID, before.SourceID
+	sourceKey := sourceScopedObservationKey(identifier, "", false, "", "", "")
+	earlyDigest := "sha256:" + strings.Repeat("a", 64)
+	lateDigest := "sha256:" + strings.Repeat("c", 64)
+	seed := func(snapshot *Snapshot, id, label, digest, location string) ObservationOccurrence {
+		t.Helper()
+		entry := sourceEntry{Identifier: identifier, DisplayName: label, Type: mediaType, Data: json.RawMessage(`{"name":"Example"}`)}
+		raw, err := json.Marshal(entry)
+		if err != nil {
+			t.Fatal(err)
+		}
+		normalized, normalizedDigest := normalizeObservationEntry(entry, identifier, catalog.KindAgent)
+		exact := observationDigest(raw)
+		occurrence := ObservationOccurrence{
+			ObservationID: id, SourceID: snapshot.SourceID, SnapshotID: snapshot.ID, SourceRevision: snapshot.SourceRevision,
+			RetrievalDigest: digest, EntryLocation: location, ExactEntryDigest: exact, NormalizedEntryDigest: normalizedDigest,
+			EvidenceComplete: true, ObservedAt: snapshot.StartedAt,
+		}
+		observation := Observation{
+			ID: id, TenantID: snapshot.TenantID, SourceID: snapshot.SourceID, SnapshotID: snapshot.ID,
+			SourceKey: sourceKey, Identifier: identifier, Kind: catalog.KindAgent, MediaType: mediaType,
+			RawEntry: raw, RawEntryAvailable: true, ExactEntryDigest: exact, IdentityDigest: observationIdentityDigest(exact, ""),
+			NormalizedEntry: normalized, NormalizedEntryDigest: normalizedDigest, NormalizationProfile: observationNormalizationProfile,
+			Compatibility: Compatibility{Structural: "valid", Support: "supported"}, Completeness: CompleteEntry, Freshness: FreshCurrent,
+			FirstSeenAt: snapshot.StartedAt, LastSeenAt: snapshot.StartedAt, SearchDisplayName: label, SearchPublisher: "remote.example",
+			Occurrence: occurrence,
+		}
+		if err := validateObservationCommit(*snapshot, observation); err != nil {
+			t.Fatalf("invalid retained fixture: %v", err)
+		}
+		store.observations[observationKey(observation)] = observation
+		store.occurrences[occurrenceKey(snapshot.TenantID, occurrence)] = occurrence
+		snapshot.MemberCount++
+		store.snapshots[snapshot.ID] = *snapshot
+		return occurrence
+	}
+	lateRetrieval := seed(&before, "00000000-0000-7000-8000-000000000111", "Later retrieval", lateDigest, "/entries/0")
+	lateLocation := seed(&before, "00000000-0000-7000-8000-000000000112", "Later location", earlyDigest, "/entries/2")
+	earlyLocation := seed(&before, "00000000-0000-7000-8000-000000000113", "Earlier location", earlyDigest, "/entries/1")
+	afterOccurrence := seed(&after, "00000000-0000-7000-8000-000000000114", "After", earlyDigest, "/entries/0")
+
+	request := SnapshotComparisonRequest{BeforeID: before.ID, AfterID: after.ID, Limit: 1}
+	for index, want := range []ObservationOccurrence{earlyLocation, lateLocation, lateRetrieval, afterOccurrence} {
+		page, err := store.CompareSnapshots(t.Context(), before.TenantID, request)
+		if err != nil || len(page.Items) != 1 {
+			t.Fatalf("position %d: %+v, %v", request.AfterPosition, page, err)
+		}
+		item := page.Items[0]
+		member, opposite := item.Before, item.After
+		if want.SnapshotID == after.ID {
+			member, opposite = item.After, item.Before
+		}
+		if item.SourceKey != sourceKey || item.Position != index+1 || item.Change != "multiple" || item.BeforeCount != 3 || item.AfterCount != 1 ||
+			member == nil || member.ObservationID != want.ObservationID || member.Occurrence != want || opposite != nil {
+			t.Fatalf("position %d did not preserve occurrence %+v: %+v", index+1, want, item)
+		}
+		request.AfterPosition = item.Position
+	}
+	if page, err := store.CompareSnapshots(t.Context(), before.TenantID, request); err != nil || len(page.Items) != 0 {
+		t.Fatalf("continuation repeated an occurrence: %+v, %v", page, err)
+	}
+}
+
 func TestSnapshotComparisonCompleteEmptyAndSameSelection(t *testing.T) {
 	m, b, a := comparisonMemoryFixture()
 	for _, after := range []string{a.ID, b.ID} {
