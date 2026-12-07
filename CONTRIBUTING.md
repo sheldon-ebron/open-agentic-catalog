@@ -37,7 +37,7 @@ make check verify
 
 Run `test-unit` separately. Substitute `coverage-unit` when measuring the same isolated selection. `check verify` shares source-lint prerequisites and runs the broad local Go gate. It does not run a real database, browser, deployed Catalog or built documentation site.
 
-For an explicit unit-only task, run isolated selections and requested linters. Report broader functional gates as unrun. For documentation-only changes, run `make check`, which includes `docs-check`. Also run `make docs-site-check` for reader-site content or tooling. Use `docs-check` alone during prose/link iteration.
+For an explicit unit-only task, run isolated selections and requested linters. Report broader functional gates as unrun.
 
 Select additional checks from the [test-layer matrix](documentation/src/content/docs/contributing/testing.md#test-boundaries):
 
@@ -54,7 +54,7 @@ Select additional checks from the [test-layer matrix](documentation/src/content/
 | Images, Compose and Helm | `make container-verify`, `make compose-check`, `make helm-check`, `make deploy-check`, and the affected owned deployment scenarios. |
 | Upgrades from a supported release | Run the comparison for the affected SQL, API contract or Helm workload. For shared schema or role-grant changes, verify that the shipped and candidate CLIs can read retained records after both the Compose and Helm upgrades. [Select and run the upgrade checks](documentation/src/content/docs/contributing/testing.md#upgrade-from-the-supported-v012-release). |
 | Security, parsers or dependencies | Adversarial tests, applicable fuzz targets and `make security`. |
-| Markdown or manual content | `make docs-check`; also `make docs-site-check` after `make docs-install` for reader-site changes. |
+| Markdown or manual content | Run `make docs-check` during editing. For final verification, run `make check`, which includes `docs-check`. For published content or site tooling changes, also run `make docs-site-check` after `make docs-install`. |
 
 Use the manual's focused recovery, federation, replica and performance gates when those behaviors change. Do not run a long scale trial or deploy a cluster solely for a prose or dashboard edit. Update the functional inventory when adding or changing an HTTP, worker or CLI surface; inventory accounting is not proof that every packaged journey ran.
 

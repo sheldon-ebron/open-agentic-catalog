@@ -25,4 +25,4 @@ The qualified selection catches 199 of 215 mutants, including the uncertain-comm
 
 Run `test-ui`, dependency checks and the actual mutation/property targets when changing this tooling. Native report-validation units are discovered through existing UI test scripts. The [testing guide](../../documentation/src/content/docs/contributing/testing.md) owns the broader gates.
 
-A separate compiler/fixture requalification uses 200 operators and observes 184 catches and 16 survivors. These results use a different selection from the 211-mutant result above.
+A separate compiler and fixture qualification records 184 catches and 16 survivors across 200 mutants. It uses its own operator selection.
