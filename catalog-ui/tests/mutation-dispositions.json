@@ -1,10 +1,10 @@
 {
   "sources": {
-    "src/api/commands.ts": "d51ece05e31b8388553caf0312f8361cf389d055789f6d8f7931b77cdc27d11c",
+    "src/api/commands.ts": "003baa06bb22cfe28c42fb3130f8ddbef946ad67900340091d89b121b2e56078",
     "src/views/code-document.ts": "3d337c6e5bc52c16cf8fde23824ca5da6f432a2797a05e8f2e2268f3832ace47"
   },
   "counts": {
-    "src/api/commands.ts": 58,
+    "src/api/commands.ts": 62,
     "src/views/code-document.ts": 153
   },
   "survivors": {
@@ -23,6 +23,6 @@
     "1bde35d109b6c5ef2b6086e832b5a2f52e7f246ee550cc0deb65f1a61a635fbd": "Equivalent after JSON.parse and complete lexical tokenization: removing this anchor or redundant neighboring-token guard cannot change a valid token.",
     "2d0bbb7cbcf3e9deb1c6492a4a0063f47cacdefd81cc9f4086fb8d92691010b7": "Reviewed residual: changes the conservative formatting-work estimate, not literal fidelity. Existing over-expansion rejection remains caught; no exact public acceptance promise is made for this internal estimate. This mutant is not counted as caught or equivalent.",
     "7cad9026aa9c2181d2c38c8dff135812bec505d62e707d9b8f08e4498976eb46": "Reviewed residual: changes the conservative formatting-work estimate, not literal fidelity. Existing over-expansion rejection remains caught; no exact public acceptance promise is made for this internal estimate. This mutant is not counted as caught or equivalent.",
-    "185c5889458982b774bc1688e65fa6ba83e8917df855c26be15fb7f3558de60d": "Equivalent separator grouping: empty split parts are filtered before domain deduplication."
+    "b6df5a5835b226aadb059486320d40aff337152479c702967137d1918a36f70e": "Equivalent separator grouping: empty split parts are filtered before domain deduplication."
   }
 }

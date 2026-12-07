@@ -1,7 +1,12 @@
 import { required } from "../../tests/required";
 import { describe, expect, it, vi } from "vitest";
 import { APIError } from "./client";
-import { domainsFromInput, prepareCommand, uncertain } from "./commands";
+import {
+  domainsFromInput,
+  prepareCommand,
+  UnconfirmedAPIError,
+  uncertain,
+} from "./commands";
 
 describe("Deliberate command submission", () => {
   it("retains one key for an exact retry after a lost response", async () => {
@@ -50,6 +55,23 @@ describe("Deliberate command submission", () => {
     expect(uncertain(new APIError(503, "WEBHOOK_TEST_BUSY"))).toBe(false);
     for (const status of [400, 401, 403, 404, 412, 422])
       expect(uncertain(new APIError(status, "rejected"))).toBe(false);
+
+    const refusal = new APIError(
+      413,
+      "request_too_large",
+      "version-retry",
+      12_345,
+    );
+    expect(uncertain(refusal)).toBe(false);
+    const unconfirmed = new UnconfirmedAPIError(refusal);
+    expect(uncertain(unconfirmed)).toBe(true);
+    expect(unconfirmed).toMatchObject({
+      status: 413,
+      code: "request_too_large",
+      requestId: "version-retry",
+      retryAt: 12_345,
+      message: refusal.message,
+    });
   });
   it("releases the pending guard after a synchronous sender failure", async () => {
     const send = vi.fn((_key: string): Promise<string> => {

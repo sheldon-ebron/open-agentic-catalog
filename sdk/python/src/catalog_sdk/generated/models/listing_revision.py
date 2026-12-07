@@ -69,7 +69,7 @@ else:
             ]
         ] = Field(
             default=None,
-            description="Queries normalize whitespace and use Unicode code-point lengths. Public publication requires two to five queries.",
+            description="A public Listing release requires two to five normalized, distinct queries. ARD snapshot entries independently require that count.",
             alias="representativeQueries",
         )
         publisher_id: UUID = Field(alias="publisherId")

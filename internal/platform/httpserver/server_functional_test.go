@@ -1899,7 +1899,7 @@ func TestHTTPFederationLifecycleAndEvidence(t *testing.T) {
 }
 
 func TestHTTPSkillPackageInventoryAndHandoffContract(t *testing.T) {
-	testServer := newWebhookHTTPServer(t)
+	testServer := newConfiguredHTTPServer(t, func(deps *Dependencies) { deps.MaxBodyBytes = 3 << 20 })
 	defer testServer.Close()
 
 	namespaceResult := requestJSON(t, testServer.URL, http.MethodPost, "/api/v1/namespaces", "admin", "skill-package-namespace", "", map[string]any{"slug": "skill-packages", "displayName": "Skill packages"})
@@ -1911,19 +1911,21 @@ func TestHTTPSkillPackageInventoryAndHandoffContract(t *testing.T) {
 	var resource catalog.Resource
 	decodeResult(t, resourceResult, &resource)
 
-	archive := httpSkillPackageZIP(t)
-	versionResult := requestJSON(t, testServer.URL, http.MethodPost, "/api/v1/resources/"+resource.ID+"/versions", "admin", "skill-package-version", "", map[string]any{
-		"version": "1.0.0",
-		"representations": []map[string]any{{
-			"role":        "primary",
-			"mediaType":   adapter.MediaSkillZIP,
-			"packageData": archive,
-			"handoff": map[string]any{
-				"git": map[string]any{"repository": "https://git.example.com/team/skills.git", "commit": strings.Repeat("a", 40), "directory": "skills/safe-skill"},
-				"oci": map[string]any{"reference": "registry.example.com/team/safe-skill@sha256:" + strings.Repeat("b", 64)},
-			},
-		}},
-	})
+	createPackageVersion := func(label string, descriptionCodePoints int) httpResult {
+		t.Helper()
+		return requestJSON(t, testServer.URL, http.MethodPost, "/api/v1/resources/"+resource.ID+"/versions", "admin", "skill-package-"+label, "", map[string]any{
+			"version": label,
+			"representations": []map[string]any{{
+				"role": "primary", "mediaType": adapter.MediaSkillZIP,
+				"packageData": httpSkillPackageZIP(t, strings.Repeat("é", descriptionCodePoints)),
+				"handoff": map[string]any{
+					"git": map[string]any{"repository": "https://git.example.com/team/skills.git", "commit": strings.Repeat("a", 40), "directory": "skills/safe-skill"},
+					"oci": map[string]any{"reference": "registry.example.com/team/safe-skill@sha256:" + strings.Repeat("b", 64)},
+				},
+			}},
+		})
+	}
+	versionResult := createPackageVersion("1.0.0", 1024)
 	requireStatus(t, versionResult, http.StatusCreated)
 	requireControlSchema(t, "VersionEvidenceEnvelope", versionResult.body)
 	var envelope struct {
@@ -1948,14 +1950,51 @@ func TestHTTPSkillPackageInventoryAndHandoffContract(t *testing.T) {
 
 	invalidBase64 := requestWithHeaders(t, testServer.URL, http.MethodPost, "/api/v1/resources/"+resource.ID+"/versions", []byte(`{"version":"2.0.0","representations":[{"role":"primary","mediaType":"application/agent-skills+zip","packageData":"***","handoff":{"oci":{"reference":"registry.example.com/team/safe-skill@sha256:`+strings.Repeat("b", 64)+`"}}}]}`), map[string]string{"Authorization": "Bearer admin", "Content-Type": "application/json", "Idempotency-Key": "skill-package-invalid-base64"})
 	requireStatus(t, invalidBase64, http.StatusBadRequest)
+	tooLong := createPackageVersion("2.0.1", 1025)
+	requireStatus(t, tooLong, http.StatusCreated)
+	var blocked versionEvidenceResponse
+	decodeResult(t, tooLong, &blocked)
+	if blocked.Evidence.State != catalog.EvidenceBlocked || !slices.ContainsFunc(blocked.Evidence.Findings, func(f catalog.Finding) bool {
+		return f.Code == "SKILL_DESCRIPTION_INVALID"
+	}) || blocked.Revision.Representations[0].Package == nil {
+		t.Fatal("an overlong decoded description must retain the inspected Version with blocked evidence")
+	}
+	blockedReadback := requestJSON(t, testServer.URL, http.MethodGet, "/api/v1/version-revisions/"+blocked.Revision.ID, "admin", "", "", nil)
+	requireStatus(t, blockedReadback, http.StatusOK)
+	var stored versionEvidenceResponse
+	decodeResult(t, blockedReadback, &stored)
+	if stored.Evidence.ID != blocked.Evidence.ID || stored.Evidence.State != catalog.EvidenceBlocked {
+		t.Fatal("readback did not retain the exact blocked evidence")
+	}
+	publisherResult := requestJSON(t, testServer.URL, http.MethodPost, "/api/v1/publishers", "admin", "skill-limit-publisher", "", map[string]any{"displayName": "Skill publisher", "domains": []string{"catalog.example.com"}})
+	requireStatus(t, publisherResult, http.StatusCreated)
+	var publisher catalog.Publisher
+	decodeResult(t, publisherResult, &publisher)
+	listingResult := requestJSON(t, testServer.URL, http.MethodPost, "/api/v1/catalog-listings", "admin", "skill-limit-listing", "", map[string]any{"namespaceId": namespace.ID, "resourceId": resource.ID})
+	requireStatus(t, listingResult, http.StatusCreated)
+	var listing catalog.CatalogListing
+	decodeResult(t, listingResult, &listing)
+	listingPath := "/api/v1/catalog-listings/" + listing.ID
+	requireStatus(t, requestJSON(t, testServer.URL, http.MethodPost, listingPath+"/revisions", "admin", "skill-limit-revision", listingResult.header.Get("ETag"), catalog.CreateListingRevisionInput{
+		VersionRevisionID: blocked.Revision.ID, DisplayName: "Skill limits", Description: "Synthetic description fixture", PublisherID: publisher.ID, Visibility: catalog.VisibilityPrivate,
+	}), http.StatusCreated)
+	refused := requestJSON(t, testServer.URL, http.MethodPost, listingPath+"/submissions", "admin", "skill-limit-submit", "", map[string]any{})
+	requireControlProblem(t, refused, http.StatusUnprocessableEntity, catalog.CodeValidationFailed)
+	submissions := requestJSON(t, testServer.URL, http.MethodGet, "/api/v1/review-submissions?listingId="+listing.ID, "admin", "", "", nil)
+	requireStatus(t, submissions, http.StatusOK)
+	var page struct{ Items []catalog.ReviewSubmission }
+	decodeResult(t, submissions, &page)
+	if len(page.Items) != 0 {
+		t.Fatal("blocked inspection created a review submission")
+	}
 }
 
-func httpSkillPackageZIP(t *testing.T) []byte {
+func httpSkillPackageZIP(t *testing.T, description string) []byte {
 	t.Helper()
 	var buffer bytes.Buffer
 	writer := zip.NewWriter(&buffer)
 	files := map[string]string{
-		"safe-skill/SKILL.md":       "---\nname: safe-skill\ndescription: A package exercised through the HTTP contract.\n---\n# Instructions\n",
+		"safe-skill/SKILL.md":       "---\nname: safe-skill\ndescription: " + description + "\n---\n# Instructions\n",
 		"safe-skill/scripts/run.sh": "#!/bin/sh\necho must-not-run\n",
 	}
 	for _, name := range []string{"safe-skill/SKILL.md", "safe-skill/scripts/run.sh"} {

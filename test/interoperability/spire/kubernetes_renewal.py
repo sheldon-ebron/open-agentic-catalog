@@ -24,13 +24,16 @@ def renewal_manifest(k, base):
     (directory / "base.yaml").write_text(base)
     (directory / "writer.yaml").write_bytes((HERE / "kubernetes-writer.yaml").read_bytes())
     frontend = {"apiVersion": "v1", "kind": "Pod", "metadata": {"name": "frontend"},
-                "spec": {"containers": [{"name": "frontend", "env": [{"name": "CATALOG_TUTORIAL_SINGLE", "value": "0"}]}]}}
+                "spec": {"containers": [{"name": "frontend", "env": [
+                    {"name": "CATALOG_TUTORIAL_SINGLE", "value": "0"},
+                    {"name": "CATALOG_TUTORIAL_API_B_HOST", "value": f"catalog.{PEER}.svc.cluster.local"},
+                ]}]}}
     (directory / "kustomization.yaml").write_text(json.dumps({"resources": ["base.yaml"],
         "patches": [{"path": "writer.yaml"}, {"patch": json.dumps(frontend)}]}))
-    for name, spec in (("api-b", {"type": "ExternalName", "externalName": "catalog." + PEER + ".svc.cluster.local"}),
-                       ("catalog-b", {"selector": {"app": "tls-frontend"}, "ports": [{"port": 8445}]})):
-        k.kubectl("create", "-f", "-", data=json.dumps({"apiVersion": "v1", "kind": "Service",
-                  "metadata": {"name": name}, "spec": spec}).encode())
+    k.kubectl("create", "-f", "-", data=json.dumps({
+        "apiVersion": "v1", "kind": "Service", "metadata": {"name": "catalog-b"},
+        "spec": {"selector": {"app": "tls-frontend"}, "ports": [{"port": 8445}]},
+    }).encode())
     return k.kubectl("kustomize", str(directory)).decode()
 
 

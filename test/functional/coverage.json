@@ -862,6 +862,21 @@
           "symbol": "TestHTTPAuthoringPublicationSecurityAndReplay"
         },
         {
+          "path": "internal/platform/httpserver/listing_limits_functional_test.go",
+          "symbol": "TestHTTPListingNormalizationAndRefusal"
+        },
+        {
+          "path": "test/functional/listing_limits_integration_test.go",
+          "symbol": "qualifyProcessListingLimits"
+        },
+        {
+          "path": "internal/platform/httpserver/server_functional_test.go",
+          "symbol": "TestHTTPSkillPackageInventoryAndHandoffContract"
+        },
+        {
+          "path": "catalog-ui/scripts/input-limit-journey.mjs"
+        },
+        {
           "path": "test/functional/core.py"
         },
         {

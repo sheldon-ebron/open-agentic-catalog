@@ -159,6 +159,16 @@ Development authentication does not enforce OAuth scopes, but it resolves its fi
 
 Listing extensions preserve JSON numbers without conversion through floating-point values. PostgreSQL still applies its [JSON numeric limits](https://www.postgresql.org/docs/18/datatype-json.html#JSON-INPUT-OUTPUT). Unsupported numbers return `400 INVALID_ARGUMENT`; they do not create a ListingRevision or its mutation audit and outbox records.
 
+### Listing revision text and collections
+
+The API trims the display name and description before counting Unicode code points. The resulting fields must contain 1 through 160 and 1 through 4,000 code points respectively. The request schema describes these normalized bounds. The retained revision schema applies the bounds to the returned text.
+
+The API checks the input counts of 32 tags, 16 categories and 5 representative queries before deduplication. It trims each tag and category and checks a maximum of 80 code points. It lowercases retained terms, discards blanks and deduplicates them. For each query, it trims and collapses whitespace to single spaces, checks 3 through 240 code points and deduplicates the results. All these fields reject NUL. The [request byte limit](configuration.mdx#payload-and-client-limits) applies to the complete JSON before any field checks.
+
+A public Listing release requires two to five normalized, distinct queries. ARD snapshot projection independently requires that count. An otherwise eligible release can appear in the AI Catalog projection when the ARD projection excludes it. See [discovery quality](../architecture/publication.mdx#discovery-quality).
+
+The pinned ARD profile treats a missing or out-of-range query count as a conformance warning and still accepts the entry's structure. See the [ARD discovery constraints](../../../../../schemas/upstream/ard/ard-0.91-aa3e598/ard.md#d2-ard-discovery-constraints).
+
 ## Revision validation responses
 
 `GET /api/v1/version-revisions/{revisionId}` and `POST /api/v1/version-revisions/{revisionId}:validate` return `namespaceId`, `revision` and `evidence`. The namespace comes from the same-tenant Resource. It is response-only and does not change the immutable revision. Reads require content authority and successful audit retention; validation requires separate validation authority and its required audit. Failure discloses neither the namespace nor evidence.

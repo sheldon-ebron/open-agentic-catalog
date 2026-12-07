@@ -5,6 +5,7 @@ metadata:
   name: workloads
 spec:
   serviceAccountName: source-writer
+  securityContext: {seccompProfile: {type: RuntimeDefault}}
   containers:
     - name: source-reader
       image: SPIRE_FIXTURE_IMAGE

@@ -1118,6 +1118,28 @@ CLI flags apply to one invocation.
 
 The UI defaults in the table are supplied by Helm and the local launchers. An independently managed UI JSON file must explicitly supply `requestBytes` and `responseBytes`; omitted or zero values fail startup. `make ui-dev` and the optional Compose UI generate the stated defaults. Backend environment overrides do not change those UI values; use an operator-managed UI JSON file or Helm to select different transport budgets.
 
+### Limits for authoring and package intake
+
+Each check applies to its own input. For example, a 1.5 MiB ZIP takes 2 MiB in base64 alone. The Version request also includes JSON fields, the Version label and the immutable handoff.
+
+| Input and owner | Unit and enforcement order | Outcome and qualification |
+| --- | --- | --- |
+| [Listing revision input](api-conventions.md#listing-revision-text-and-collections) | The API admits the encoded request, then checks collection counts and normalized Unicode code-point lengths. The field limits are fixed. | An invalid field returns `400 INVALID_ARGUMENT`. The candidate, ETag and successful transition evidence stay unchanged. [HTTP checks](../../../../../internal/platform/httpserver/listing_limits_functional_test.go) and [PostgreSQL readback](../../../../../test/functional/listing_limits_integration_test.go). |
+| [Browser Skill archive](../guides/resource-authoring.mdx#upload-a-complete-skill-package) | The picker caps the local read at 16 MiB. The browser measures the encoded Version request against the known UI host and API request limits. The same-origin UI runtime reports `requestBytes`. The authenticated API capabilities report `limits.requestBodyBytes`. | Known overflow stops before the first save command. The UI host returns `413 request_too_large` before forwarding an oversized request. The API returns `400 INVALID_ARGUMENT` for its body limit before reserving an idempotency key. A Resource already acknowledged stays available to the corrected save. [Packaged browser checks](../../../../../catalog-ui/scripts/input-limit-journey.mjs). |
+| [CLI draft import](commands.md#import-a-reusable-draft-json-file) | `--max-request-bytes` defaults to 2 MiB and accepts 1 through 67,108,864 bytes per encoded request. The CLI checks the prepared bytes against that flag and the current advertised API limit before writing. | An advertised-limit refusal preserves the ready steps in the private receipt. Resume that receipt after applying a compatible API limit. [Compiled CLI checks](../../../../../cmd/catalogctl/import_draft_functional_test.go). |
+| Decoded Skill inspection | The API checks the decoded archive, then its expanded files and native metadata. A Skill description allows 1 through 1,024 Unicode code points. The fixed archive and inspection bounds are separate from transport. | An inspectable Skill with an overlong description retains a Version with blocked evidence. Review submission returns `422 VALIDATION_FAILED`. [Package and review checks](../../../../../internal/platform/httpserver/server_functional_test.go). |
+| [Fetched Plugin archive](../guides/agent-plugins.mdx#limits-and-safety) | Anonymous HTTPS retrieval uses the lower of the [shared fetch ceiling](#shared-fetch-limits) and the operation's remaining byte budget. Archive structure, expansion, path and retained inspection limits apply afterward. | Fetch exhaustion returns `503 DEPENDENCY_UNAVAILABLE` with the prior candidate and transition evidence intact. [Owned HTTPS checks](../../../../../internal/platform/httpserver/plugin_functional_test.go) and [PostgreSQL readback](../../../../../internal/platform/database/plugin_integration_test.go). |
+
+Other families have separate evidence in the [functional coverage inventory](../contributing/testing.md#functional-coverage-inventory). The [wire tests](../../../../../internal/platform/httpserver/wire_functional_test.go) cover HTTP framing, and the [MCP guide](../guides/mcp-server.mdx) lists its separate protocol limits. Reusable file qualification follows the [draft transfer guide](../guides/draft-transfer.mdx). A near-limit desktop transfer remains a separate [VS Code](../../../../../extensions/vscode/README.md) test case. Discovery, federation, webhook and operator limits keep their existing inventory owners.
+
+### Recover a save after a UI gateway error
+
+A UI `502 catalog_unavailable` can follow a committed API save. That status alone cannot identify response overflow. Check host and API diagnostics and confirm the response limit before adjusting it.
+
+Keep the original confirmation dialog open. When overflow is confirmed, increase the UI host's `responseBytes` and roll the host. Retain the same API upstream, UI origin, base path, cookie name and session keys. With a valid session and current authority, select **Retry same command** within 24 hours of the original reservation. This reuses the captured request and key.
+
+A refusal on the retry, such as a lower request limit, leaves the earlier outcome uncertain. If the retry is unavailable, check the exact Resource and Version label through authorized Version history or ask an authorized operator before preparing another command. See the [replay contract](api-conventions.md#request-rules) and [host recovery test](../../../../../catalog-ui/internal/web/authoring_limits_functional_test.go).
+
 ### Configure diagnostic and transport budgets
 
 Merge this fragment into the selected backend JSON profile to retain the standard diagnostic and request limits. The fragment is not a complete deployment configuration:

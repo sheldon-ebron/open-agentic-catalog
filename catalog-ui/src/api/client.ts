@@ -11,6 +11,7 @@ import { retryAfter } from "./retry-after";
 import {
   loginFailureMessage,
   decodeSession,
+  decodeRuntime,
   decodeLoginOptions,
   decodeLoginLocation,
 } from "./session";
@@ -52,6 +53,8 @@ function sessionChanged(): never {
 function failureMessage(status: number, code: string): string {
   const login = loginFailureMessage(code);
   if (login) return login;
+  if (status === 413 && code === "request_too_large")
+    return "The request exceeds the UI host's request limit. Choose a smaller file or check the deployment limits.";
   if (code === "WEBHOOK_TEST_BUSY" && status === 503)
     return "The API test slot is busy. No request was sent. Return to the form and prepare a later test with a new key.";
   if (code === "PUBLICATION_NOT_READY")
@@ -286,6 +289,16 @@ export function makeAPI(runtime: Runtime) {
   return {
     processInfo,
     buildInfo,
+    async runtimeSettings(signal: AbortSignal) {
+      const response = await request(
+        location.origin + runtime.basePath + "/runtime.json",
+        { signal },
+      );
+      if (!response.ok)
+        throw responseError(response, "ui_settings_unavailable");
+      const data: unknown = await response.json();
+      return decodeRuntime(result({ response, data }));
+    },
     api: checkedAPI,
     auth,
     reference,

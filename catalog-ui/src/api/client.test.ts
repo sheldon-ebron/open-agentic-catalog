@@ -11,6 +11,7 @@ afterEach(() => {
 describe("Catalog client boundaries", () => {
   it.each([
     [401, "invalid_login_state", "This sign-in attempt expired or is invalid."],
+    [413, "request_too_large", "exceeds the UI host's request limit"],
     [
       503,
       "WEBHOOK_TEST_BUSY",
@@ -506,6 +507,41 @@ it("reads only the UI host build with the existing fixed session-bound transport
   expect(request.url).toBe("http://127.0.0.1:4180/nested/_build");
   expect(request.credentials).toBe("same-origin");
   expect(request.headers.get("X-Catalog-Request")).toBe("1");
+});
+
+it("reads the current UI request budget from the same host and base path", async () => {
+  vi.stubGlobal("location", new URL("http://127.0.0.1:4180/nested/catalog"));
+  const payload = {
+    basePath: "/nested",
+    authMode: "development" as const,
+    documentationUrl: "",
+    requestBytes: 3 * 1024 * 1024,
+  };
+  const transport = vi.fn(
+    async (_request: Request) => new Response(JSON.stringify(payload)),
+  );
+  vi.stubGlobal("fetch", transport);
+  const client = makeAPI({ ...payload, requestBytes: 2 * 1024 * 1024 });
+  expect(await client.runtimeSettings(new AbortController().signal)).toEqual(
+    payload,
+  );
+  const request = required(transport.mock.calls[0]?.[0]);
+  expect(request.url).toBe("http://127.0.0.1:4180/nested/runtime.json");
+  expect(request.credentials).toBe("same-origin");
+  expect(request.headers.get("X-Catalog-Request")).toBe("1");
+});
+
+it("uses a bounded error when the current UI budget read fails", async () => {
+  vi.stubGlobal("location", new URL("http://127.0.0.1:4180"));
+  vi.stubGlobal("fetch", async () => new Response("private", { status: 503 }));
+  const client = makeAPI({
+    basePath: "",
+    authMode: "development",
+    documentationUrl: "",
+  });
+  await expect(
+    client.runtimeSettings(new AbortController().signal),
+  ).rejects.toMatchObject({ status: 503, code: "ui_settings_unavailable" });
 });
 
 it.each([

@@ -36,12 +36,18 @@ import (
 // Production archive requests retain the anonymous public routing boundary.
 type pluginHTTPFetcher struct {
 	outbound *fetcher.Fetcher
+	limited  *fetcher.Fetcher
+	useLimit atomic.Bool
 	now      func() time.Time
 }
 
 func (*pluginHTTPFetcher) PolicyDigest() string { return "sha256:" + strings.Repeat("b", 64) }
 func (f *pluginHTTPFetcher) FetchExternalRepresentation(ctx context.Context, request catalog.ExternalRepresentationFetchRequest) (catalog.ExternalRepresentationFetchResult, error) {
-	r, err := f.outbound.Fetch(ctx, fetcher.Request{URL: request.URL, IdentityEncoding: true, RejectOriginChanges: true, MaxResponseBytes: request.MaxResponseBytes, Accept: []string{request.MediaType}})
+	outbound := f.outbound
+	if f.useLimit.Load() {
+		outbound = f.limited
+	}
+	r, err := outbound.Fetch(ctx, fetcher.Request{URL: request.URL, IdentityEncoding: true, RejectOriginChanges: true, MaxResponseBytes: request.MaxResponseBytes, Accept: []string{request.MediaType}})
 	if err != nil {
 		return catalog.ExternalRepresentationFetchResult{}, err
 	}
@@ -54,9 +60,9 @@ func TestHTTPPluginArchiveContractReplayAndDisclosure(t *testing.T) {
 	for _, file := range []struct{ name, content string }{
 		{"plugin.json", `{"$schema":"https://agent-plugins.org/schemas/1.0.0/plugin.schema.json","name":"http-tools"}`},
 		{"mcp.json", `{"$schema":"https://agent-plugins.org/schemas/1.0.0/mcp.schema.json","mcpServers":{"tools":{"type":"stdio","command":"node"}}}`},
-		{"skills/read/SKILL.md", "---\nname: read\ndescription: Read only metadata.\n---\nInstructions."},
+		{"skills/read/SKILL.md", "---\nname: read\ndescription: Read only metadata.\n---\n" + strings.Repeat("Fixture instruction.\n", 80)},
 	} {
-		w, err := writer.Create(file.name)
+		w, err := writer.CreateHeader(&zip.FileHeader{Name: file.name, Method: zip.Store})
 		if err != nil {
 			t.Fatal(err)
 		}
@@ -83,13 +89,20 @@ func TestHTTPPluginArchiveContractReplayAndDisclosure(t *testing.T) {
 	defer origin.Close()
 	roots := x509.NewCertPool()
 	roots.AddCert(origin.Certificate())
-	outbound, err := fetcher.New(fetcher.Policy{Timeout: 10 * time.Second, MaxResponseBytes: catalog.MaxSkillPackageBytes, MaxRedirects: 2, AllowTestAddresses: true, AllowedOrigins: map[string]struct{}{origin.URL: {}}, AllowedAddressPrefixes: []netip.Prefix{netip.MustParsePrefix("127.0.0.1/32")}, RootCAs: roots}, nil)
+	policy := fetcher.Policy{Timeout: 10 * time.Second, MaxResponseBytes: catalog.MaxSkillPackageBytes, MaxRedirects: 2, AllowTestAddresses: true, AllowedOrigins: map[string]struct{}{origin.URL: {}}, AllowedAddressPrefixes: []netip.Prefix{netip.MustParsePrefix("127.0.0.1/32")}, RootCAs: roots}
+	outbound, err := fetcher.New(policy, nil)
 	if err != nil {
 		t.Fatal(err)
 	}
+	policy.MaxResponseBytes = 1024
+	limited, err := fetcher.New(policy, nil)
+	if err != nil || archive.Len() <= 1024 {
+		t.Fatal("expected an owned archive above the lower shared response ceiling", err)
+	}
 	c := clock.NewFake(time.Date(2026, 9, 12, 0, 0, 0, 0, time.UTC))
 	key := sha256.Sum256([]byte(t.Name()))
-	service, err := catalog.NewService(catalog.Options{Repository: catalog.NewMemoryRepository(), Clock: c, IDs: id.Generator{}, Validator: adapter.NewRegistry(), ExternalFetcher: &pluginHTTPFetcher{outbound: outbound, now: c.Now}, CursorKey: key[:], Policy: "plugin-test"})
+	archiveFetcher := &pluginHTTPFetcher{outbound: outbound, limited: limited, now: c.Now}
+	service, err := catalog.NewService(catalog.Options{Repository: catalog.NewMemoryRepository(), Clock: c, IDs: id.Generator{}, Validator: adapter.NewRegistry(), ExternalFetcher: archiveFetcher, CursorKey: key[:], Policy: "plugin-test"})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -202,6 +215,47 @@ func TestHTTPPluginArchiveContractReplayAndDisclosure(t *testing.T) {
 	if len(rows.Items) != 1 || rows.Items[0].EvidenceID != renewed.Evidence.ID || !rows.Items[0].Applicable || archiveRequests.Load() != before+1 {
 		t.Fatal("renewal not reflected without extra fetch", rows)
 	}
+	t.Run("shared response ceiling refuses only the fresh append", func(t *testing.T) {
+		versionPath := created.header.Get("Location")
+		read := func(route string) httpResult {
+			t.Helper()
+			result := requestJSON(t, httpServer.URL, http.MethodGet, route, "admin", "", "", nil)
+			requireStatus(t, result, 200)
+			return result
+		}
+		version := read(versionPath)
+		revisions := read(versionPath + "/revisions")
+		url := origin.URL + "/plugin.zip?revision=2"
+		input := map[string]any{"representations": []map[string]any{{"role": "primary", "mediaType": catalog.PluginMediaZIP, "url": url}}}
+		appendRevision := func(key string) httpResult {
+			return requestJSON(t, httpServer.URL, http.MethodPost, versionPath+"/revisions", "admin", key, version.header.Get("ETag"), input)
+		}
+		calls := archiveRequests.Load()
+		archiveFetcher.useLimit.Store(true)
+		defer archiveFetcher.useLimit.Store(false)
+		refused := appendRevision("append-over-fetch-budget")
+		requireControlProblem(t, refused, 503, catalog.CodeDependencyUnavailable)
+		if bytes.Contains(refused.body, []byte(url)) || archiveRequests.Load() != calls+1 ||
+			!bytes.Equal(read(versionPath).body, version.body) || !bytes.Equal(read(versionPath+"/revisions").body, revisions.body) {
+			t.Fatal("fetch refusal disclosed the destination or changed retained revision state")
+		}
+		archiveFetcher.useLimit.Store(false)
+		accepted := appendRevision("append-with-fetch-budget")
+		requireStatus(t, accepted, 201)
+		requireControlSchema(t, "VersionEvidenceEnvelope", accepted.body)
+		var appended versionEvidenceResponse
+		decodeResult(t, accepted, &appended)
+		if archiveRequests.Load() != calls+2 || appended.Revision.RevisionNumber != 2 || appended.Version.CandidateRevisionID != appended.Revision.ID ||
+			appended.Evidence.State != catalog.EvidenceComplete || len(appended.Evidence.ExternalRetrievals) != 1 {
+			t.Fatal("fresh append did not retain the expected candidate and retrieval evidence")
+		}
+		retrieval := appended.Evidence.ExternalRetrievals[0]
+		representation := appended.Revision.Representations[0]
+		if retrieval.RequestedURL != url || retrieval.FinalURL != url || retrieval.Status != 200 || retrieval.Size != int64(archive.Len()) ||
+			retrieval.ContentDigest != representation.ContentDigest || representation.Plugin == nil || len(representation.Plugin.Components) != 2 {
+			t.Fatal("append did not retain exact archive identity and inspection")
+		}
+	})
 
 	// Valid UTF-8 can expand sixfold when retained inside JSON. Serve an
 	// uncompressed ZIP so this tests the storage budget, not archive ratios.

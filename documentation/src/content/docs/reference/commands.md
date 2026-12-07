@@ -800,6 +800,8 @@ Apply captures an existing Listing's strong ETag before writes. Resume preserves
 
 Use the original flags, file, package inputs and private receipt. A completed resume checks the recorded revisions under current access. It creates no further authoring revisions. Catalog audits the private VersionRevision read. A blocked 201 response retains its IDs and validation evidence. It stops before Listing preparation. Preserve partial progress after failure; there is no automatic retry or rollback.
 
+Apply and resume check encoded requests against `--max-request-bytes` and the API's advertised request limit. When apply stops at the advertised limit, the receipt preserves its ready steps and apply sends zero writes. Keep the original file, archive, flags and receipt. After an operator configures a compatible API limit, run `import resume` with those inputs. See [authoring and package intake limits](configuration.mdx#limits-for-authoring-and-package-intake).
+
 URL-only content is pending server retrieval, not locally validated content. Normal admission retrieves selected URLs through the hardened fetcher. Plugin archives retain their expected checksum; different bytes cannot replace the exported archive. Editable Plugin preparation needs separate packaging and an HTTPS archive reference before apply. The CLI does not construct or host a Plugin archive.
 
 Reusable files have a 64 MiB encoded ceiling and a separate 16 MiB native-text budget. Request limits include JSON and package base64 overhead. Exact target reads use the separate response limit. Existing report, receipt and deadline limits apply. See [apply and recovery](../guides/resource-authoring.mdx#apply-and-resume-a-native-draft) for private-directory modes and outcome dispositions.

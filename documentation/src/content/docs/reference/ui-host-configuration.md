@@ -62,7 +62,7 @@ Required values have no binary defaults, except for `logLevel` and `logFormat`. 
 | `cookieName` | Required 1-48-character name matching `[a-z][a-z0-9-]{0,47}`. Use distinct names for deployments on the same hostname, including different ports. |
 | `keysFile` | Required session-key JSON file. See [file inputs](#file-inputs). |
 | `sessionSeconds` | Required integer 60-28,800. Absolute session lifetime, capped further by access-token expiry. |
-| `requestBytes` | Required integer 1-67,108,864. Independent API request limit. Helm and local launchers supply 2,097,152 bytes by default. |
+| `requestBytes` | Required integer 1-67,108,864. Independent forwarded request limit. Helm and local launchers supply 2,097,152 bytes by default. The same-origin runtime response reports this number for browser Skill preparation. |
 | `responseBytes` | Required integer 1-67,108,864. Independent API response limit. Helm and local launchers supply 16,777,216 bytes by default. |
 | `timeoutSeconds` | Required integer 1-300. API request timeout; the local launcher supplies 60. |
 | `authMode` | Required `development` or `oidc`; their inputs are mutually exclusive. |

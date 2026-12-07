@@ -5,19 +5,27 @@ package database
 import (
 	"archive/zip"
 	"bytes"
+	"context"
 	"crypto/sha256"
+	"crypto/x509"
 	"encoding/json"
 	"fmt"
+	"net/http"
+	"net/http/httptest"
+	"net/netip"
 	"slices"
 	"strings"
+	"sync/atomic"
 	"testing"
 	"time"
 
 	"github.com/jackc/pgx/v5"
+	"github.com/jackc/pgx/v5/pgxpool"
 	"github.com/open-agentic-catalog/open-agentic-catalog/internal/adapter"
 	"github.com/open-agentic-catalog/open-agentic-catalog/internal/catalog"
 	"github.com/open-agentic-catalog/open-agentic-catalog/internal/identity"
 	"github.com/open-agentic-catalog/open-agentic-catalog/internal/platform/clock"
+	"github.com/open-agentic-catalog/open-agentic-catalog/internal/platform/fetcher"
 	"github.com/open-agentic-catalog/open-agentic-catalog/internal/platform/id"
 )
 
@@ -349,5 +357,124 @@ func TestPostgresPluginInspectionRoundTripAndIsolation(t *testing.T) {
 	}
 	if _, err = db.operator.Exec(t.Context(), "UPDATE representations SET plugin_inspection=plugin_inspection WHERE tenant_id=$1 AND id=$2", housekeepingTenantA, revision.Representations[0].ID); err == nil {
 		t.Fatal("owner bypassed immutable history")
+	}
+	// The restore scan above has an independent byte budget and fixture history.
+	t.Run("fetch ceiling preserves the candidate and mutation evidence", func(t *testing.T) {
+		qualifyPostgresPluginFetchBudget(t, ctx, db.operator, options, ns.ID, archive.Bytes(), now)
+	})
+}
+
+type postgresPluginArchiveFetcher struct {
+	transport *fetcher.Fetcher
+	at        time.Time
+}
+
+func (postgresPluginArchiveFetcher) PolicyDigest() string { return "sha256:" + strings.Repeat("a", 64) }
+
+func (f postgresPluginArchiveFetcher) FetchExternalRepresentation(ctx context.Context, request catalog.ExternalRepresentationFetchRequest) (catalog.ExternalRepresentationFetchResult, error) {
+	result, err := f.transport.Fetch(ctx, fetcher.Request{URL: request.URL, IdentityEncoding: true, RejectOriginChanges: true, MaxResponseBytes: request.MaxResponseBytes, Accept: []string{request.MediaType}})
+	if err != nil {
+		return catalog.ExternalRepresentationFetchResult{}, err
+	}
+	return catalog.ExternalRepresentationFetchResult{
+		RequestedURL: request.URL, FinalURL: result.FinalURL, Status: result.Status, MediaType: result.MediaType,
+		Body: result.Body, ContentDigest: result.BodyDigest, PolicyID: "owned-https", PolicyRevision: 1,
+		PolicyDigest: f.PolicyDigest(), RetrievedAt: f.at,
+	}, nil
+}
+
+func qualifyPostgresPluginFetchBudget(t *testing.T, ctx context.Context, owner *pgxpool.Pool, options catalog.Options, namespaceID string, original []byte, now time.Time) {
+	t.Helper()
+	var archive bytes.Buffer
+	input, err := zip.NewReader(bytes.NewReader(original), int64(len(original)))
+	if err != nil {
+		t.Fatal(err)
+	}
+	writer := zip.NewWriter(&archive)
+	for _, entry := range input.File {
+		if err := writer.Copy(entry); err != nil {
+			t.Fatal(err)
+		}
+	}
+	if err := writer.SetComment(strings.Repeat("x", 2048)); err != nil {
+		t.Fatal(err)
+	}
+	if err := writer.Close(); err != nil {
+		t.Fatal(err)
+	}
+	var calls atomic.Int64
+	origin := httptest.NewTLSServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		if r.URL.Path != "/plugin.zip" {
+			http.NotFound(w, r)
+			return
+		}
+		calls.Add(1)
+		w.Header().Set("Content-Type", "application/zip")
+		_, _ = w.Write(archive.Bytes())
+	}))
+	defer origin.Close()
+	roots := x509.NewCertPool()
+	roots.AddCert(origin.Certificate())
+	serviceWithCap := func(limit int64) *catalog.Service {
+		t.Helper()
+		transport, err := fetcher.New(fetcher.Policy{Timeout: 5 * time.Second, MaxResponseBytes: limit, AllowTestAddresses: true,
+			AllowedOrigins: map[string]struct{}{origin.URL: {}}, AllowedAddressPrefixes: []netip.Prefix{netip.MustParsePrefix("127.0.0.1/32")}, RootCAs: roots}, nil)
+		if err != nil {
+			t.Fatal(err)
+		}
+		configured := options
+		configured.ExternalFetcher = postgresPluginArchiveFetcher{transport: transport, at: now}
+		service, err := catalog.NewService(configured)
+		if err != nil {
+			t.Fatal(err)
+		}
+		return service
+	}
+	compatible := serviceWithCap(catalog.MaxSkillPackageBytes)
+	resource, err := compatible.CreateResource(ctx, catalog.CreateResourceInput{NamespaceID: namespaceID, CanonicalIdentifier: "urn:air:catalog.example.com:plugins:fetch-budget", Kind: catalog.KindPlugin})
+	if err != nil {
+		t.Fatal(err)
+	}
+	url := origin.URL + "/plugin.zip"
+	representations := func(target string) []catalog.RepresentationInput {
+		return []catalog.RepresentationInput{{Role: catalog.RepresentationPrimary, MediaType: catalog.PluginMediaZIP, URL: target}}
+	}
+	base, revision, evidence, err := compatible.CreateVersion(ctx, resource.ID, catalog.CreateVersionInput{Version: "1.0.0", Representations: representations(url)})
+	if err != nil || evidence.State != catalog.EvidenceComplete {
+		t.Fatal("initial inspected Version control failed", err)
+	}
+	counts := func() [4]int {
+		t.Helper()
+		var got [4]int
+		err := owner.QueryRow(ctx, `SELECT
+			(SELECT count(*) FROM resource_version_revisions WHERE tenant_id=$1 AND resource_version_id=$2),
+			(SELECT count(*) FROM representations p JOIN resource_version_revisions r ON r.tenant_id=p.tenant_id AND r.id=p.version_revision_id WHERE p.tenant_id=$1 AND r.resource_version_id=$2 AND p.plugin_inspection IS NOT NULL),
+			(SELECT count(*) FROM audit_events WHERE tenant_id=$1 AND target_id=$2::text AND action='resource_version.revised'),
+			(SELECT count(*) FROM outbox_events WHERE tenant_id=$1 AND subject=$2::text AND event_type='com.open.agentic.catalog.resource.version.revised.v1')`, base.TenantID, base.ID).Scan(&got[0], &got[1], &got[2], &got[3])
+		if err != nil {
+			t.Fatal("read Plugin transition evidence", err)
+		}
+		return got
+	}
+	before := counts()
+	updatedURL := url + "?revision=2"
+	limited := serviceWithCap(1024)
+	if _, _, _, err := limited.CreateVersionRevision(ctx, base.ID, representations(updatedURL), base.Revision); catalog.ErrorCodeOf(err) != catalog.CodeDependencyUnavailable {
+		t.Fatalf("shared fetch limit returned %v", err)
+	}
+	retained, err := compatible.GetVersion(ctx, base.ID)
+	if err != nil || retained.CandidateRevisionID != revision.ID || retained.Revision != base.Revision || counts() != before || calls.Load() != 2 {
+		t.Fatal("transport refusal changed retained Version state or transition evidence", err)
+	}
+	updated, appended, _, err := compatible.CreateVersionRevision(ctx, base.ID, representations(updatedURL), base.Revision)
+	if err != nil || updated.CandidateRevisionID != appended.ID || updated.Revision != base.Revision+1 || calls.Load() != 3 ||
+		counts() != [4]int{before[0] + 1, before[1] + 1, before[2] + 1, before[3] + 1} {
+		t.Fatal("compatible fetch did not append one inspected revision and its transition evidence", err)
+	}
+	stored, storedEvidence, _, err := compatible.GetVersionRevision(ctx, appended.ID)
+	if err != nil || len(storedEvidence.ExternalRetrievals) != 1 || storedEvidence.State != catalog.EvidenceComplete ||
+		storedEvidence.ExternalRetrievals[0].FinalURL != updatedURL || storedEvidence.ExternalRetrievals[0].ContentDigest != stored.Representations[0].ContentDigest ||
+		storedEvidence.ExternalRetrievals[0].Size != int64(archive.Len()) || stored.Representations[0].Plugin == nil {
+		t.Fatal("stored Plugin lost exact retrieval or inspection evidence", err)
 	}
 }

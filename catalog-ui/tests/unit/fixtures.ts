@@ -68,6 +68,7 @@ export function workspace() {
   const client = {
     processInfo,
     buildInfo,
+    runtimeSettings: vi.fn(async () => ({ requestBytes: undefined })),
     api: { GET: get },
   } as unknown as Client;
   return {

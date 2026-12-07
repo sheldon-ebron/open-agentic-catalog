@@ -7510,10 +7510,15 @@ type CreateListing struct {
 
 // CreateListingRevision defines model for CreateListingRevision.
 type CreateListingRevision struct {
-	Categories       *[]string `json:"categories,omitempty"`
-	Description      string    `json:"description"`
-	DisplayName      string    `json:"displayName"`
-	DocumentationUrl *string   `json:"documentationUrl,omitempty"`
+	// Categories Catalog checks the input count before normalization and deduplication.
+	Categories *[]string `json:"categories,omitempty"`
+
+	// Description Catalog trims surrounding whitespace and requires 1 to 4,000 Unicode code points in the result.
+	Description string `json:"description"`
+
+	// DisplayName Catalog trims surrounding whitespace and requires 1 to 160 Unicode code points in the result.
+	DisplayName      string  `json:"displayName"`
+	DocumentationUrl *string `json:"documentationUrl,omitempty"`
 
 	// Extensions Service control metadata reviewed with this listing revision. Values are retained and digested but are not automatically projected as ARD JSON-LD terms or AI Catalog namespaced extensions.
 	Extensions    *CreateListingRevision_Extensions `json:"extensions,omitempty"`
@@ -7521,13 +7526,15 @@ type CreateListingRevision struct {
 	PublisherId   UUID                              `json:"publisherId"`
 	Relationships *[]Relationship                   `json:"relationships,omitempty"`
 
-	// RepresentativeQueries Queries normalize whitespace and use Unicode code-point lengths. Public publication requires two to five queries.
-	RepresentativeQueries *[]string  `json:"representativeQueries,omitempty"`
-	SupportUrl            *string    `json:"supportUrl,omitempty"`
-	Tags                  *[]string  `json:"tags,omitempty"`
-	TermsUrl              *string    `json:"termsUrl,omitempty"`
-	VersionRevisionId     UUID       `json:"versionRevisionId"`
-	Visibility            Visibility `json:"visibility"`
+	// RepresentativeQueries Catalog checks the input count before deduplication. A public Listing release requires two to five normalized, distinct queries.
+	RepresentativeQueries *[]string `json:"representativeQueries,omitempty"`
+	SupportUrl            *string   `json:"supportUrl,omitempty"`
+
+	// Tags Catalog checks the input count before normalization and deduplication.
+	Tags              *[]string  `json:"tags,omitempty"`
+	TermsUrl          *string    `json:"termsUrl,omitempty"`
+	VersionRevisionId UUID       `json:"versionRevisionId"`
+	Visibility        Visibility `json:"visibility"`
 }
 
 // CreateListingRevision_Extensions Service control metadata reviewed with this listing revision. Values are retained and digested but are not automatically projected as ARD JSON-LD terms or AI Catalog namespaced extensions.
@@ -8335,7 +8342,7 @@ type ListingRevision struct {
 	PublisherId   UUID                        `json:"publisherId"`
 	Relationships *[]Relationship             `json:"relationships,omitempty"`
 
-	// RepresentativeQueries Queries normalize whitespace and use Unicode code-point lengths. Public publication requires two to five queries.
+	// RepresentativeQueries A public Listing release requires two to five normalized, distinct queries. ARD snapshot entries independently require that count.
 	RepresentativeQueries *[]string  `json:"representativeQueries,omitempty"`
 	RevisionNumber        int        `json:"revisionNumber"`
 	SupportUrl            *string    `json:"supportUrl,omitempty"`

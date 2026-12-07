@@ -8,6 +8,7 @@ export type Runtime = {
   authMode: "development" | "oidc";
   documentationUrl: string;
   publicDiscoveryEnabled?: boolean;
+  requestBytes?: number;
 };
 export type Session = { access: Access; expiresAt: number };
 export type SessionReply = Session | { access: null; expiresAt: 0 };
@@ -269,10 +270,23 @@ export function decodeRuntime(value: unknown): Runtime {
     basePath: value.basePath,
     authMode: value.authMode,
     documentationUrl: value.documentationUrl,
+    ...(isRequestByteLimit(value.requestBytes)
+      ? { requestBytes: value.requestBytes }
+      : {}),
     ...(value.publicDiscoveryEnabled === undefined
       ? {}
       : { publicDiscoveryEnabled: value.publicDiscoveryEnabled }),
   };
+}
+
+/** Use only finite byte budgets within the supported transport range. */
+export function isRequestByteLimit(value: unknown): value is number {
+  return (
+    typeof value === "number" &&
+    Number.isInteger(value) &&
+    value >= 1 &&
+    value <= 64 * 1024 * 1024
+  );
 }
 
 /** Expired valid sessions are signed out; malformed or unusable expiry values fail safely. */

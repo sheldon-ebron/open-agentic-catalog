@@ -1624,12 +1624,10 @@ func (s *Service) CreateListingRevision(ctx context.Context, listingID string, i
 	if err != nil {
 		return CatalogListing{}, ListingRevision{}, err
 	}
-	input.DisplayName = strings.TrimSpace(input.DisplayName)
-	input.Description = strings.TrimSpace(input.Description)
-	if input.DisplayName == "" || input.Description == "" || !validTextLength(input.DisplayName, 160) || !validTextLength(input.Description, 4000) || !input.Visibility.Valid() {
+	if !input.Visibility.Valid() {
 		return CatalogListing{}, ListingRevision{}, E(CodeInvalidArgument, "display name, description, and visibility are required")
 	}
-	if err := validateListingDiscoveryMetadata(input.Tags, input.Categories, input.RepresentativeQueries); err != nil {
+	if err := ValidateListingRevisionText(input); err != nil {
 		return CatalogListing{}, ListingRevision{}, err
 	}
 	for _, candidate := range []string{input.DocumentationURL, input.SupportURL, input.TermsURL} {
@@ -1640,6 +1638,8 @@ func (s *Service) CreateListingRevision(ctx context.Context, listingID string, i
 			return CatalogListing{}, ListingRevision{}, E(CodeInvalidArgument, "listing URL is not a safe HTTPS reference")
 		}
 	}
+	input.DisplayName = strings.TrimSpace(input.DisplayName)
+	input.Description = strings.TrimSpace(input.Description)
 	input.Tags = normalizeTerms(input.Tags, 32)
 	input.Categories = normalizeTerms(input.Categories, 16)
 	input.RepresentativeQueries = normalizeQueries(input.RepresentativeQueries)
@@ -1788,6 +1788,16 @@ func validRelationshipType(value string) bool {
 	default:
 		return false
 	}
+}
+
+// ValidateListingRevisionText checks the local fields whose bounds apply after
+// normalization. It does not resolve Catalog references or publication policy.
+func ValidateListingRevisionText(input CreateListingRevisionInput) error {
+	name, description := strings.TrimSpace(input.DisplayName), strings.TrimSpace(input.Description)
+	if name == "" || description == "" || !validTextLength(name, 160) || !validTextLength(description, 4000) {
+		return E(CodeInvalidArgument, "display name, description, and visibility are required")
+	}
+	return validateListingDiscoveryMetadata(input.Tags, input.Categories, input.RepresentativeQueries)
 }
 
 // validateListingDiscoveryMetadata enforces per-field collection and text

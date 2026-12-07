@@ -127,6 +127,7 @@ it.each(["new", "revision"] as const)(
   async (mode) => {
     const { props, get, post } = screenWorkspace();
     readReplies(get, {
+      "/api/v1/capabilities": { limits: { requestBodyBytes: 2 * 1024 * 1024 } },
       "/api/v1/resources/{resourceId}": {
         ...resource,
         kind: "skill",

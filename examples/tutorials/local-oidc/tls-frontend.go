@@ -1,5 +1,5 @@
-// The manual's local-only TLS ingress. It forwards to four fixed Compose
-// services and never uses request headers to choose a destination.
+// The manual's local-only TLS ingress. It forwards to fixed fixture services
+// selected at startup and never uses request headers to choose a destination.
 package main
 
 import (
@@ -7,6 +7,7 @@ import (
 	"crypto/tls"
 	"errors"
 	"log"
+	"net"
 	"net/http"
 	"net/http/httputil"
 	"net/url"
@@ -32,8 +33,8 @@ func run() int {
 	exitCode := 0
 	failures := make(chan error, 4)
 	for _, route := range []struct{ host, port, upstream, certificate string }{
-		{"catalog-a.test", "8443", "api-a:8080", "catalog-a"},
-		{"catalog-b.test", "8445", "api-b:8080", "catalog-b"},
+		{"catalog-a.test", "8443", apiUpstream("CATALOG_TUTORIAL_API_A_HOST", "api-a"), "catalog-a"},
+		{"catalog-b.test", "8445", apiUpstream("CATALOG_TUTORIAL_API_B_HOST", "api-b"), "catalog-b"},
 		{"browse-a.test", "9443", "ui-a:8080", "browse-a"},
 		{"browse-b.test", "9445", "ui-b:8080", "browse-b"},
 	} {
@@ -92,4 +93,12 @@ func run() int {
 		_ = server.Shutdown(shutdown)
 	}
 	return exitCode
+}
+
+func apiUpstream(variable, defaultHost string) string {
+	host := os.Getenv(variable)
+	if host == "" {
+		host = defaultHost
+	}
+	return net.JoinHostPort(host, "8080")
 }

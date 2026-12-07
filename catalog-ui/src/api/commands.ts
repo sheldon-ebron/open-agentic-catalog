@@ -18,9 +18,17 @@ export function prepareCommand<T>(send: (key: string) => Promise<T>) {
   };
 }
 
+/** A refused retry does not establish the outcome of an earlier attempt. */
+export class UnconfirmedAPIError extends APIError {
+  constructor(error: APIError) {
+    super(error.status, error.code, error.requestId, error.retryAt);
+  }
+}
+
 /** A lost or retryable response does not prove the write failed. Keep the
  * prepared command so a deliberate retry cannot create a replacement write. */
 export function uncertain(error: unknown) {
+  if (error instanceof UnconfirmedAPIError) return true;
   if (
     error instanceof APIError &&
     error.status === 503 &&

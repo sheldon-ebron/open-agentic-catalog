@@ -173,6 +173,14 @@ describe("public runtime configuration", () => {
       decodeRuntime({ ...runtime, publicDiscoveryEnabled: enabled }),
     ).toEqual({ ...runtime, publicDiscoveryEnabled: enabled });
   });
+  it("keeps valid UI request budgets and ignores unusable hints", () => {
+    expect(decodeRuntime({ ...runtime, requestBytes: 2 << 20 })).toEqual({
+      ...runtime,
+      requestBytes: 2 << 20,
+    });
+    for (const requestBytes of [null, "2097152", 0, 0.5, (64 << 20) + 1])
+      expect(decodeRuntime({ ...runtime, requestBytes })).toEqual(runtime);
+  });
   it.each([null, "true", 1, {}])(
     "rejects invalid public discovery flag %j",
     (publicDiscoveryEnabled) => {

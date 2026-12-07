@@ -384,6 +384,8 @@ The archive root must match the `name` in `SKILL.md`. A standalone document cann
 
 Use ZIP or gzipped tar up to 16 MiB. Inspection permits up to 1024 files and 64 MiB after expansion. Each file can use up to 16 MiB. Paths allow 16 levels below the root; expansion cannot exceed 100 times the archive size. The deployment request limit also covers base64 expansion and JSON overhead, so it can reduce the upload limit.
 
+When preparing a save, the browser checks the encoded Version request against the request ceilings it knows. If it reports an overflow, choose a smaller archive. If an operator updates the limits, select **Refresh request limits** and prepare the save again. See [authoring limits](../reference/configuration.mdx#limits-for-authoring-and-package-intake).
+
 1. Select the complete **Skill archive**.
 2. Include a Git handoff, an OCI handoff, or both under **Immutable handoff**.
 3. Enter the exact Git commit and package directory, or the OCI digest reference.
@@ -659,13 +661,13 @@ Listing input stays in the workspace during correction. The next Listing save us
 
 | What happened | Action |
 | --- | --- |
-| Resource saved; Version refused | Select **Back to form**. Correct the content and save again. The Resource identity stays fixed. |
+| Resource saved and Version refused | Select **Back to form**. Correct the content and save against the acknowledged Resource. For a Skill archive, choose a smaller file or select **Refresh request limits** after the operator updates the deployment. |
 | Content saved; Listing needs a name or description | Select **Back to form**. Complete the Listing fields and save again. The acknowledged Version is reused. |
 | Listing created; its revision was refused | Select **Back to form**. Correct the Listing fields. The next save uses the acknowledged Listing. |
-| A save response is missing or unusable | Keep the dialog open. Select **Retry same command**. It keeps the captured keys, input and ETags. |
+| A save response is missing or unusable | Keep the dialog open. Select **Retry same command**. It keeps the captured keys, input and ETags. See [recovery after a UI gateway error](../reference/configuration.mdx#recover-a-save-after-a-ui-gateway-error). |
 | Another editor changed or sealed the Version | Preserve your input. Inspect current state before preparing another command. A sealed Version needs a new Version label. |
 
-Next and Back do not repeat acknowledged commands. After a partial save, the saved Resource identity and Version label stay fixed. Do not reload or start another item to recover an unknown outcome. Follow [command recovery](publishing.mdx#recover-a-conflict-or-missing-response) if the dialog is lost.
+The next save reuses acknowledged records. Once the Resource is saved, its Namespace, kind and identifier stay fixed. If the Version was refused, its label and content remain editable. Once the Version is acknowledged, continuing a partial Listing save reuses that Version. Keep the dialog open to recover an unknown outcome. Follow [command recovery](publishing.mdx#recover-a-conflict-or-missing-response) if the dialog is lost.
 
 ### Inspect findings and reviewer decisions
 
