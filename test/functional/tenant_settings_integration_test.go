@@ -48,7 +48,14 @@ func configureProcessTenantSettings(t *testing.T, f processFixture, cfg *config.
 		}
 	}))
 	t.Cleanup(peer.Close)
-	trustFile := filepath.Join(f.directory, "settings-peer-ca.pem")
+	configureProcessFederationPolicy(t, f, cfg, peer, "process-settings",
+		[]string{"00000000-0000-7000-8000-000000000001", "00000000-0000-7000-8000-000000000002"})
+	return peer.URL
+}
+
+func configureProcessFederationPolicy(t *testing.T, f processFixture, cfg *config.Config, peer *httptest.Server, profile string, tenants []string) {
+	t.Helper()
+	trustFile := filepath.Join(f.directory, profile+"-ca.pem")
 	if err := os.WriteFile(trustFile, pem.EncodeToMemory(&pem.Block{Type: "CERTIFICATE", Bytes: peer.Certificate().Raw}), 0600); err != nil {
 		t.Fatal(err)
 	}
@@ -56,18 +63,17 @@ func configureProcessTenantSettings(t *testing.T, f processFixture, cfg *config.
 	cfg.Worker.SourceMaintenanceInterval.Duration = time.Minute
 	cfg.Worker.DependencyRetryInitialDelay.Duration = time.Second
 	cfg.Worker.DependencyRetryCeiling.Duration = time.Second
-	policy := config.FederationPolicy{SchemaVersion: 1, PolicyID: "process-settings", Revision: 1,
+	policy := config.FederationPolicy{SchemaVersion: 1, PolicyID: profile, Revision: 1,
 		Public:          config.FederationPublicPolicy{Mode: "allowlist", Origins: []string{}},
-		PrivateProfiles: []config.FederationPrivateProfile{{Name: "process-settings", Origins: []string{peer.URL}, AddressRanges: []string{"127.0.0.1/32"}, AssignedTenantIDs: []string{"00000000-0000-7000-8000-000000000001", "00000000-0000-7000-8000-000000000002"}, TrustBundleFile: trustFile, TransportRef: "direct"}}}
+		PrivateProfiles: []config.FederationPrivateProfile{{Name: profile, Origins: []string{peer.URL}, AddressRanges: []string{"127.0.0.1/32"}, AssignedTenantIDs: tenants, TrustBundleFile: trustFile, TransportRef: "direct"}}}
 	raw, err := json.Marshal(policy)
 	if err != nil {
 		t.Fatal(err)
 	}
-	cfg.Federation.PolicyFile = filepath.Join(f.directory, "settings-policy.json")
+	cfg.Federation.PolicyFile = filepath.Join(f.directory, profile+"-policy.json")
 	if err := os.WriteFile(cfg.Federation.PolicyFile, raw, 0600); err != nil {
 		t.Fatal(err)
 	}
-	return peer.URL
 }
 
 type settingsExchange struct {

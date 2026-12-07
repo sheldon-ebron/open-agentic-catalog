@@ -6,6 +6,8 @@ import (
 	"context"
 	"net/http"
 	"net/http/httptest"
+	"net/url"
+	"reflect"
 	"testing"
 	"time"
 
@@ -14,6 +16,7 @@ import (
 	"github.com/open-agentic-catalog/open-agentic-catalog/internal/identity"
 	"github.com/open-agentic-catalog/open-agentic-catalog/internal/jobs"
 	"github.com/open-agentic-catalog/open-agentic-catalog/internal/platform/config"
+	"github.com/open-agentic-catalog/open-agentic-catalog/internal/platform/database"
 )
 
 // Start before the fixture populates discovery. Reindexing an empty Catalog
@@ -47,11 +50,49 @@ func qualifyReindexProfileChange(t *testing.T, ctx context.Context, f processFix
 		f.run(startup, f.command(startup, "catalogd", child.dsn, child.role, "--config", original), 1, "stage=startup")
 		cancel()
 	}
-	var absent bool
-	if err := owner.QueryRow(ctx, "SELECT to_regclass('public.catalog_semantic_schema') IS NULL").Scan(&absent); err != nil || !absent {
-		t.Fatalf("optional schema before operator setup: absent=%t err=%v", absent, err)
+	requireUninstalled := func() {
+		t.Helper()
+		var count int
+		err := owner.QueryRow(ctx, `SELECT count(*) FROM pg_catalog.pg_class AS c
+JOIN pg_catalog.pg_namespace AS n ON n.oid=c.relnamespace
+WHERE n.nspname='public' AND c.relname IN ('catalog_semantic_schema','semantic_generations','semantic_members','semantic_vectors')`).Scan(&count)
+		if err != nil || count != 0 {
+			t.Fatalf("optional schema appeared before apply: relations=%d err=%v", count, err)
+		}
 	}
+	type migrationPlan struct {
+		Core     []database.Migration        `json:"core"`
+		Semantic database.SemanticSchemaPlan `json:"semantic"`
+	}
+	planningURL, err := url.Parse(f.ownerDSN)
+	if err != nil {
+		t.Fatal("prepare the owned read-only migration connection")
+	}
+	options := planningURL.Query()
+	options.Set("default_transaction_read_only", "on")
+	planningURL.RawQuery = options.Encode()
+	planningDSN := planningURL.String()
+	plan := func() migrationPlan {
+		t.Helper()
+		var result migrationPlan
+		decodeProcessJSON(t, f.run(ctx, f.command(ctx, "catalogctl", planningDSN, "migrate", "plan", "--semantic", "--config", original), 0), &result)
+		return result
+	}
+	var core []database.Migration
+	decodeProcessJSON(t, f.run(ctx, f.command(ctx, "catalogctl", planningDSN, "migrate", "plan", "--config", original), 0), &core)
+	requireUninstalled()
+	before := plan()
+	if len(core) == 0 || !reflect.DeepEqual(before.Core, core) || before.Semantic.Applied ||
+		before.Semantic.Version < 1 || before.Semantic.Checksum == "" || before.Semantic.ExtensionSchema == "" {
+		t.Fatalf("unexpected combined migration plan before apply: %+v", before)
+	}
+	requireUninstalled()
 	f.run(ctx, f.command(ctx, "catalogctl", f.ownerDSN, "migrate", "apply", "--semantic", "--config", original), 0)
+	after := plan()
+	before.Semantic.Applied = true
+	if !reflect.DeepEqual(after, before) {
+		t.Fatalf("combined plan changed more than semantic installation status: before=%+v after=%+v", before, after)
+	}
 
 	enqueue := func(key string) string {
 		t.Helper()
