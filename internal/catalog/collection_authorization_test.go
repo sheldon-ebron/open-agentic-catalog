@@ -4,6 +4,7 @@ import (
 	"context"
 	"fmt"
 	"reflect"
+	"slices"
 	"testing"
 
 	"github.com/open-agentic-catalog/open-agentic-catalog/internal/identity"
@@ -356,6 +357,20 @@ func TestMemoryCollectionRepositoriesRejectPolicyChangesBeforeSelection(t *testi
 			}
 			return e
 		},
+		"collection entries": func() error {
+			rows, generation, e := f.repo.CollectionEntries(selected, guardrailTenantID, []string{listing})
+			if len(rows) != 0 || generation != "" {
+				t.Fatal("stale collection disclosure", rows, generation)
+			}
+			return e
+		},
+		"current release": func() error {
+			release, e := f.repo.CurrentListingRelease(selected, guardrailTenantID, listing)
+			if release != (ReleaseObservation{}) {
+				t.Fatal("stale release disclosure", release)
+			}
+			return e
+		},
 		"listing revisions": func() error {
 			rows, e := f.repo.ListListingRevisions(selected, guardrailTenantID, listing, HistoryPageRequest{Limit: 1})
 			if len(rows) != 0 {
@@ -405,6 +420,109 @@ func TestMemoryCollectionRepositoriesRejectPolicyChangesBeforeSelection(t *testi
 	if rows, err := f.repo.ListResources(fresh, "00000000-0000-7000-8000-000000000999", ResourceListRequest{Limit: 1}); identity.ErrorCodeOf(err) != identity.CodeForbidden || len(rows) != 0 {
 		t.Fatal("collection argument crossed tenant boundary", rows, err)
 	}
+}
+
+func TestMemoryCollectionEntriesGenerationTracksReadableCurrentReleases(t *testing.T) {
+	const (
+		hidden  = "00000000-0000-7000-8000-000000000400"
+		visible = "00000000-0000-7000-8000-000000000401"
+		other   = "00000000-0000-7000-8000-000000000402"
+		missing = "00000000-0000-7000-8000-000000000499"
+	)
+	f, _, _, _, grouped := collectionFixture(t)
+	ctx, _, err := identity.WithCollectionContext(grouped)
+	if err != nil {
+		t.Fatal(err)
+	}
+	read := func(wantIDs ...string) string {
+		t.Helper()
+		rows, generation, err := f.repo.CollectionEntries(ctx, guardrailTenantID, []string{hidden, visible, missing, other})
+		if err != nil || generation == "" {
+			t.Fatal("resolve collection entries", generation, err)
+		}
+		ids := make([]string, len(rows))
+		for i, row := range rows {
+			ids[i] = row.Listing.ID
+		}
+		if !slices.Equal(ids, wantIDs) {
+			t.Fatalf("collection returned %v, want %v", ids, wantIDs)
+		}
+		return generation
+	}
+	initial := read(visible, other)
+
+	hiddenRelease := f.repo.releases[f.repo.listings[hidden].CurrentReleaseID]
+	hiddenRelease.Revision++
+	f.repo.releases[hiddenRelease.ID] = hiddenRelease
+	if got := read(visible, other); got != initial {
+		t.Fatal("a hidden release changed the readable collection generation")
+	}
+
+	visibleRelease := f.repo.releases[f.repo.listings[visible].CurrentReleaseID]
+	visibleRelease.Revision++
+	visibleRelease.State = ReleaseDeprecated
+	f.repo.releases[visibleRelease.ID] = visibleRelease
+	deprecatedGeneration := read(visible, other)
+	if deprecatedGeneration == initial {
+		t.Fatal("a visible release disposition change kept the old generation")
+	}
+
+	visibleRelease.State = ReleaseRetired
+	f.repo.releases[visibleRelease.ID] = visibleRelease
+	retiredGeneration := read(other)
+	if retiredGeneration == deprecatedGeneration {
+		t.Fatal("a retired release kept the old generation")
+	}
+
+	resource := f.repo.resources[f.repo.listings[other].ResourceID]
+	now := f.clock.Now()
+	resource.DeletedAt = &now
+	f.repo.resources[resource.ID] = resource
+	if got := read(); got == retiredGeneration {
+		t.Fatal("a deleted Resource kept the old generation")
+	}
+}
+
+func TestCurrentListingReleaseRequiresReadableCurrentTarget(t *testing.T) {
+	const (
+		listingID    = "00000000-0000-7000-8000-000000000401"
+		otherListing = "00000000-0000-7000-8000-000000000402"
+		hidden       = "00000000-0000-7000-8000-000000000400"
+		releaseID    = "00000000-0000-7000-8000-000000000601"
+	)
+	f, _, _, _, grouped := collectionFixture(t)
+	listing := f.repo.listings[listingID]
+	resource := f.repo.resources[listing.ResourceID]
+	release := f.repo.releases[releaseID]
+	release.Revision = 9
+	f.repo.releases[releaseID] = release
+	want := ReleaseObservation{ReleaseID: releaseID, Revision: 9}
+	read := func(id string, want ReleaseObservation, code ErrorCode) {
+		t.Helper()
+		got, err := f.service.CurrentListingRelease(grouped, id)
+		if got != want || (code == "" && err != nil) || (code != "" && ErrorCodeOf(err) != code) {
+			t.Fatalf("current release = %+v, %v, want %+v (%s)", got, err, want, code)
+		}
+	}
+
+	read(listingID, want, "")
+	read(hidden, ReleaseObservation{}, CodeForbidden)
+
+	release.State = ReleaseDeprecated
+	release.Revision++
+	f.repo.releases[releaseID] = release
+	read(listingID, ReleaseObservation{ReleaseID: releaseID, Revision: 10}, "")
+
+	now := f.clock.Now()
+	deleted := resource
+	deleted.DeletedAt = &now
+	f.repo.resources[resource.ID] = deleted
+	read(listingID, ReleaseObservation{}, CodeNotFound)
+	f.repo.resources[resource.ID] = resource
+
+	listing.CurrentReleaseID = f.repo.listings[otherListing].CurrentReleaseID
+	f.repo.listings[listingID] = listing
+	read(listingID, ReleaseObservation{}, CodeNotFound)
 }
 
 func TestLocalShadowOnlyUsesVisibleCurrentReleases(t *testing.T) {

@@ -452,6 +452,115 @@ func reconcileDemoFromReads(t *testing.T, step demoStep, planned []demoRecoveryR
 	return response, found, err
 }
 
+func TestDemoCandidateRecoveryRequiresCompleteReadback(t *testing.T) {
+	const (
+		etag    = `"rev-7"`
+		content = `{"fixture":true}`
+	)
+	resourceID, versionID, revisionID := demoTestUUID(5201), demoTestUUID(5202), demoTestUUID(5203)
+	listingID, listingRevisionID := demoTestUUID(5204), demoTestUUID(5205)
+	versionCollection := "/api/v1/resources/" + resourceID + "/versions"
+	listing := "/api/v1/catalog-listings/" + listingID
+	version := map[string]string{
+		"id": versionID, "tenantId": demoTenant, "resourceId": resourceID, "version": "1.0.0", "candidateRevisionId": revisionID,
+	}
+	versionRevision := map[string]any{
+		"id": revisionID, "tenantId": demoTenant, "resourceVersionId": versionID, "createdBy": "local-contributor",
+		"representations": []map[string]string{{
+			"role": "metadata", "mediaType": "application/json", "validationState": "valid",
+			"contentDigest": fmt.Sprintf("sha256:%x", sha256.Sum256([]byte(content))),
+		}},
+	}
+	listingRecord := map[string]string{"id": listingID, "tenantId": demoTenant, "candidateRevisionId": listingRevisionID}
+	listingRevision := map[string]string{"id": listingRevisionID, "tenantId": demoTenant, "listingId": listingID, "displayName": "Saved listing"}
+	inventory := func(path, id string) demoRecoveryRead {
+		return demoRecoveryRead{uri: path + "?limit=6", status: http.StatusOK, body: map[string]any{"items": []map[string]string{{"id": id}}}}
+	}
+	for _, tc := range []struct {
+		name       string
+		step       demoStep
+		reads      []demoRecoveryRead
+		recovered  map[string]any
+		failedRead int
+	}{
+		{
+			name: "version candidate revision",
+			step: demoStep{Path: versionCollection, Actor: "local-contributor", Body: json.RawMessage(demoUnitJSON(t, map[string]any{
+				"version": "1.0.0", "representations": []map[string]string{{"role": "metadata", "mediaType": "application/json", "content": content}},
+			}))},
+			reads: []demoRecoveryRead{
+				inventory(versionCollection, versionID),
+				{uri: "/api/v1/resource-versions/" + versionID, status: http.StatusOK, etag: etag, body: version},
+				{uri: "/api/v1/version-revisions/" + revisionID, status: http.StatusOK, etag: `"rev-1"`, body: map[string]any{"revision": versionRevision}},
+			},
+			recovered:  map[string]any{"version": version, "revision": versionRevision},
+			failedRead: http.StatusNotFound,
+		},
+		{
+			name: "listing parent",
+			step: demoStep{Path: listing + "/revisions", Actor: "local-contributor", Body: json.RawMessage(`{"displayName":"Saved listing"}`)},
+			reads: []demoRecoveryRead{
+				inventory(listing+"/revisions", listingRevisionID),
+				{uri: "/api/v1/listing-revisions/" + listingRevisionID, status: http.StatusOK, etag: `"rev-1"`, body: listingRevision},
+				{uri: listing, status: http.StatusOK, etag: etag, body: listingRecord},
+			},
+			recovered:  map[string]any{"listing": listingRecord, "revision": listingRevision},
+			failedRead: http.StatusServiceUnavailable,
+		},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			response, found, err := reconcileDemoFromReads(t, tc.step, tc.reads)
+			if err != nil || !found || response.Header.Get("ETag") != etag || string(response.Body) != demoUnitJSON(t, tc.recovered) {
+				t.Fatalf("complete readback: found=%t ETag=%q body=%s err=%v", found, response.Header.Get("ETag"), response.Body, err)
+			}
+
+			// Leave inventory and the first exact read intact. Fail only the
+			// dependent read that completes the acknowledgement.
+			tc.reads[len(tc.reads)-1].status = tc.failedRead
+			tc.reads[len(tc.reads)-1].body = map[string]string{"detail": "private-fixture: incomplete recovery"}
+			response, found, err = reconcileDemoFromReads(t, tc.step, tc.reads)
+			if err == nil || !strings.Contains(err.Error(), fmt.Sprintf("HTTP %d, expected 200", tc.failedRead)) || strings.Contains(err.Error(), "private-fixture") {
+				t.Fatal("partial recovery lost its safe error classification", err)
+			}
+			if found || len(response.Body) != 0 || response.Header.Get("ETag") != "" {
+				t.Fatalf("partial recovery returned an acknowledgement: found=%t response=%+v", found, response)
+			}
+		})
+	}
+}
+
+func TestDemoPublisherDomainRecoveryRequiresExactApproval(t *testing.T) {
+	const etag = `"rev-7"`
+	publisherID := demoTestUUID(5206)
+	publisher := "/api/v1/publishers/" + publisherID
+	step := demoStep{
+		Path: publisher + "/publication-domains/" + demoDomain + ":approve", Actor: "local-admin",
+		Body: json.RawMessage(`{"reason":"Approve demo publication domain"}`),
+	}
+	for _, tc := range []struct {
+		name, domain string
+		found        bool
+	}{
+		{name: "requested domain approved", domain: demoDomain, found: true},
+		{name: "only another domain approved", domain: "other.example.com"},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			retained := map[string]any{"id": publisherID, "tenantId": demoTenant, "state": "approved", "approvedPublicationDomains": []string{tc.domain}}
+			response, found, err := reconcileDemoFromReads(t, step, []demoRecoveryRead{{uri: publisher, status: http.StatusOK, etag: etag, body: retained}})
+			if err != nil || found != tc.found {
+				t.Fatalf("domain recovery: found=%t want=%t err=%v", found, tc.found, err)
+			}
+			if found {
+				if response.Header.Get("ETag") != etag || string(response.Body) != demoUnitJSON(t, retained) {
+					t.Fatalf("recovered approval lost the publisher evidence: %+v", response)
+				}
+			} else if len(response.Body) != 0 || response.Header.Get("ETag") != "" {
+				t.Fatalf("unresolved domain approval returned acknowledgement evidence: %+v", response)
+			}
+		})
+	}
+}
+
 func TestDemoPublicationRecoveryRequiresExactRelease(t *testing.T) {
 	listingID, releaseID, submissionID := demoTestUUID(5101), demoTestUUID(5102), demoTestUUID(5103)
 	listingPath := "/api/v1/catalog-listings/" + listingID

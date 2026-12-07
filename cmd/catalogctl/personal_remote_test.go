@@ -1,4 +1,4 @@
-// Personal remote units use an injected transport, never sockets or application processes.
+// Personal command units use temporary files and injected transports.
 package main
 
 import (
@@ -9,10 +9,12 @@ import (
 	"os"
 	"path/filepath"
 	"reflect"
+	"slices"
 	"strings"
 	"testing"
 	"time"
 
+	"github.com/open-agentic-catalog/open-agentic-catalog/internal/jsondoc"
 	"github.com/open-agentic-catalog/open-agentic-catalog/internal/personal"
 )
 
@@ -307,6 +309,77 @@ func TestPersonalRestoreRejectsChangedStateAndIntent(t *testing.T) {
 	}
 	if strings.Contains(string(raw), "private\\nquery") {
 		t.Fatal("criteria copied into progress")
+	}
+}
+
+func TestPersonalResumeChecksExactIntentBeforeReadingCredentials(t *testing.T) {
+	file := personalTestFile()
+	input := personalTestBytes(t, file)
+	receipt, err := newPersonalRestore(file, input, []bool{true, false, true}, importTestPrincipal)
+	if err != nil {
+		t.Fatal(err)
+	}
+	dir := canonicalTempDir(t)
+	progressPath := filepath.Join(dir, "private", "progress.json")
+	backupPath := filepath.Join(dir, "backup.json")
+	state, err := openImportState(progressPath, false)
+	if err != nil {
+		t.Fatal(err)
+	}
+	err = savePersonalRestore(state, receipt)
+	before := bytes.Clone(state.previous)
+	state.close()
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	for _, tc := range []struct {
+		name, wantErr string
+		input         []byte
+		choices       []string
+	}{
+		{
+			name: "exact resume reaches credential read", wantErr: "remote: token file must be a readable regular file of at most 16 KiB",
+			input: input, choices: []string{"--create", "1", "--create", "3"},
+		},
+		{
+			name: "changed bytes refused before credential read", wantErr: "personal: progress is invalid or intent changed; preserve the original file and progress for investigation",
+			input: append(bytes.Clone(input), ' '), choices: []string{"--create", "1", "--create", "3"},
+		},
+		{
+			name: "changed selection refused before credential read", wantErr: "personal: progress is invalid or intent changed; preserve the original file and progress for investigation",
+			input: input, choices: []string{"--create", "1"},
+		},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			if err := os.WriteFile(backupPath, tc.input, 0600); err != nil {
+				t.Fatal(err)
+			}
+			// A missing explicit token file makes credential handling
+			// observable without a transport, issuer, or running Catalog.
+			args := slices.Concat([]string{
+				"resume", "--base-url", file.Origin, "--file", backupPath, "--state-file", progressPath,
+				"--token-file", filepath.Join(dir, "missing-token"), "--confirm",
+			}, tc.choices)
+			var output bytes.Buffer
+			err := runPersonal(t.Context(), args, func(string) string { return "" }, &output)
+			if err == nil || err.Error() != tc.wantErr {
+				t.Fatalf("resume error = %v, want %q", err, tc.wantErr)
+			}
+			var report personalRestoreReport
+			if err := jsondoc.Decode(output.Bytes(), &report); err != nil ||
+				report.Status != "refused" || report.Items == nil || len(report.Items) != 0 {
+				t.Fatalf("refused resume emitted unexpected output: %s, error=%v", output.String(), err)
+			}
+			reopened, err := openImportState(progressPath, true)
+			if err != nil {
+				t.Fatal("refused resume left progress locked or unreadable", err)
+			}
+			defer reopened.close()
+			if !bytes.Equal(reopened.previous, before) {
+				t.Fatal("refused resume changed the retained progress bytes")
+			}
+		})
 	}
 }
 
