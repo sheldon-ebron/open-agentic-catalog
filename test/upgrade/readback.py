@@ -68,9 +68,22 @@ def check_page(page, private, identity):
     items = page["items"]
     require(isinstance(items, list) and page.get("total") == len(items) and not page.get("pageToken"),
             "incomplete ARD List page")
+    check_release_entries(items, private, identity, "ARD List")
+
+
+def check_release_entries(items, private, identity, surface):
+    require(isinstance(items, list), f"{surface} did not return an entry array")
     matches = [item for item in items if item["identifier"] == identity["identifier"]]
-    require(len(matches) == 1 and matches[0].get("version") == identity["version"], "wrong ARD release or version")
-    require(all(item["identifier"] != private for item in items), "private draft disclosed")
+    require(len(matches) == 1 and matches[0].get("version") == identity["version"], f"{surface} changed the published identifier or version")
+    require(all(item["identifier"] != private for item in items), f"{surface} disclosed the private draft")
+    return matches[0]
+
+
+def check_manifests(ard, ai_catalog, private, identity):
+    entry = check_release_entries(ard["entries"], private, identity, "ARD manifest")
+    require(entry.get("@id") == identity["identifier"], "ARD @id differs from the published identifier")
+    require(ai_catalog.get("specVersion") == "1.0", "AI Catalog changed the pinned wire version")
+    check_release_entries(ai_catalog["entries"], private, identity, "AI Catalog")
 
 
 def active_snapshot(overview, host, seed, build):
@@ -104,6 +117,12 @@ def readback(inputs, phase, origin, seed, private, baseline, token, publication_
     validation_etag = etag if expected is None else expected["etag"]
     unchanged, _ = raw_get(origin, "/.well-known/ard.json", {"If-None-Match": validation_etag}, status=304)
     require(unchanged == b"", "conditional manifest returned bytes")
+    ai_bytes, ai_etag = raw_get(origin, "/.well-known/ai-catalog.json")
+    require(ai_etag, "AI Catalog response omitted its validator")
+    ai_validation_etag = ai_etag if expected is None else expected["aiCatalogEtag"]
+    unchanged_ai, _ = raw_get(origin, "/.well-known/ai-catalog.json", {"If-None-Match": ai_validation_etag}, status=304)
+    require(unchanged_ai == b"", "conditional AI Catalog returned bytes")
+    ard, ai_catalog = json.loads(manifest_bytes), json.loads(ai_bytes)
     result = {}
     for name in (("released",) if phase == "released" else ("released", "candidate")):
         client = inputs[name]
@@ -112,12 +131,14 @@ def readback(inputs, phase, origin, seed, private, baseline, token, publication_
             require(hashlib.file_digest(stream, "sha256").hexdigest() == client["cliSha256"], "CLI checksum changed")
         record = run_cli(binary, ["remote", "record", "--id", seeded["releaseId"]], origin, token)["data"]
         identity = record_identity(record, seeded)
+        check_manifests(ard, ai_catalog, private, identity)
         listed = run_cli(binary, ["discovery", "list", "--page-size", "100"], origin)
         check_page(listed["data"], private, identity)
         manifest = run_cli(binary, ["discovery", "manifest"], origin)
-        require(manifest["meta"]["etag"] == etag and manifest["data"] == json.loads(manifest_bytes),
+        require(manifest["meta"]["etag"] == etag and manifest["data"] == ard,
                 "CLI manifest differs from HTTP read")
         observed = {"record": identity, "etag": etag, "manifestSha256": hashlib.sha256(manifest_bytes).hexdigest(),
+                    "aiCatalogEtag": ai_etag, "aiCatalogSha256": hashlib.sha256(ai_bytes).hexdigest(),
                     "snapshotId": active["id"], "generation": active["generation"], "host": active["host"],
                     "audience": active["audience"], "ardProfile": active["ardProfile"], "aiCatalogProfile": active["aiCatalogProfile"]}
         if phase == "released":

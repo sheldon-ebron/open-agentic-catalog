@@ -1,5 +1,6 @@
 """Upgrade evidence must identify the same approved release and real client result."""
 
+import hashlib
 import json
 import os
 from pathlib import Path
@@ -59,6 +60,66 @@ class ClientEvidence(unittest.TestCase):
                      {"items": [item], "total": 2}, {"items": [item], "total": 1, "pageToken": "next"}):
             with self.subTest(page=page), self.assertRaises(ValueError):
                 readback.check_page(page, "draft", identity)
+
+    def test_paired_manifests_bind_exact_release_and_exclude_private_draft(self):
+        identity = readback.record_identity(self.record, self.seed)
+        item = {"identifier": "published", "version": "1.0"}
+        ard = {"entries": [{**item, "@id": "published"}]}
+        ai = {"specVersion": "1.0", "entries": [item]}
+        readback.check_manifests(ard, ai, "draft", identity)
+        for bad_ard, bad_ai in (({"entries": [{**item, "@id": "different"}]}, ai),
+                                (ard, {**ai, "specVersion": "0.9"}),
+                                (ard, {**ai, "entries": [{**item, "version": "2.0"}]}),
+                                (ard, {**ai, "entries": [item, {"identifier": "draft"}]})):
+            with self.subTest(ard=bad_ard, ai=bad_ai), self.assertRaises(ValueError):
+                readback.check_manifests(bad_ard, bad_ai, "draft", identity)
+
+    def test_readback_binds_ai_catalog_validator_and_bytes_to_released_baseline(self):
+        origin = "http://127.0.0.1:8081"
+        ard_path = "/.well-known/ard.json"
+        ai_path = "/.well-known/ai-catalog.json"
+        profiles = {"ardProfile": "ard", "aiCatalogProfile": "ai-catalog"}
+        seed = {"snapshotId": "selected", "snapshotEtag": '"ard"', "resources": [{**self.seed, "kind": "mcp_server"}]}
+        active = {**profiles, "id": "selected", "etag": '"ard"', "generation": 1,
+                  "host": "127.0.0.1", "audience": "anonymous", "state": "active"}
+        overview = {"hosts": [{"host": active["host"], "mode": "anonymous", "status": "recorded", "mismatches": [], "active": active}]}
+        entry = {"identifier": "published", "version": "1.0"}
+        ard = {"entries": [{**entry, "@id": "published"}]}
+        ai_bytes = b'{"specVersion":"1.0","entries":[{"identifier":"published","version":"1.0"}]}'
+        responses = {ard_path: (json.dumps(ard).encode(), '"ard"'), ai_path: (ai_bytes, '"ai"'),
+                     "/openapi/control-v1.yaml": (b"contract", None),
+                     "/api/v1/overview/publication": (json.dumps(overview).encode(), None)}
+
+        def get(base, path, headers=None, status=200):
+            self.assertEqual(base, origin)
+            body, etag = responses[path]
+            if status == 304:
+                self.assertIn(path, (ard_path, ai_path))
+                self.assertEqual(headers, {"If-None-Match": etag})
+                return b"", etag
+            return body, etag
+
+        cli_responses = {"record": {"data": self.record}, "list": {"data": {"items": [entry], "total": 1}},
+                         "manifest": {"meta": {"etag": '"ard"'}, "data": ard}}
+        with tempfile.TemporaryDirectory() as temporary, patch.object(readback, "raw_get", side_effect=get) as fetch, \
+             patch.object(readback, "run_cli", side_effect=lambda _binary, args, *_: cli_responses[args[1]]):
+            root = Path(temporary)
+            baseline = root / "baseline.json"
+            inputs = {}
+            for phase in ("released", "candidate"):
+                cli = root / phase
+                cli.write_bytes(phase.encode())
+                build = {**profiles, "version": phase, "commit": phase, "sourceState": "clean"}
+                inputs[phase] = {**build, "cli": str(cli), "cliSha256": artifacts.digest(cli),
+                                 "openapiSha256": hashlib.sha256(b"contract").hexdigest()}
+                responses["/version"] = (json.dumps(build).encode(), None)
+                evidence = readback.readback(inputs, phase, origin, seed, "draft", baseline, "reader", "operator")
+                self.assertEqual(evidence[phase]["aiCatalogEtag"], '"ai"')
+                self.assertEqual(evidence[phase]["aiCatalogSha256"], hashlib.sha256(ai_bytes).hexdigest())
+            fetch.assert_any_call(origin, ai_path, {"If-None-Match": '"ai"'}, status=304)
+            responses[ai_path] = (ai_bytes + b"\n", '"ai"')
+            with self.assertRaisesRegex(ValueError, "readback differs from released baseline"):
+                readback.readback(inputs, "candidate", origin, seed, "draft", baseline, "reader", "operator")
 
 
 class ReleaseEvidence(unittest.TestCase):
@@ -139,13 +200,16 @@ class ReleaseEvidence(unittest.TestCase):
     def test_missing_client_or_cleanup_cannot_report_a_pass(self):
         inputs = {"candidate": {"cliSha256": "new"}, "released": {"cliSha256": "old"}}
         retained = {"cliSha256": "old", "record": {"releaseId": "abc"}, "manifestSha256": "manifest",
+                    "aiCatalogSha256": "ai-manifest", "aiCatalogEtag": "ai-validator",
                     "snapshotId": "snapshot", "etag": "validator", "generation": 1, "host": "127.0.0.1",
                     "audience": "anonymous", "ardProfile": "ard", "aiCatalogProfile": "ai-catalog"}
         current = {**retained, "cliSha256": "new"}
         report = {"result": "passed", "cleanupPassed": True, "releasedClients": {"released": retained},
                   "candidateClients": {"released": retained, "candidate": current}}
         run.verify_report("helm", report, inputs)
-        for change in ({"cleanupPassed": False}, {"candidateClients": {"candidate": current}},
-                       {"candidateClients": {"released": retained, "candidate": {**current, "etag": "new"}}}):
+        for change in ({"cleanupPassed": False}, {"candidateClients": {"candidate": current}}, *(
+            {"candidateClients": {"released": retained, "candidate": {**current, field: "new"}}}
+            for field in ("etag", "aiCatalogEtag", "aiCatalogSha256")
+        )):
             with self.subTest(change=change), self.assertRaises(ValueError):
                 run.verify_report("helm", {**report, **change}, inputs)

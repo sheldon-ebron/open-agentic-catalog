@@ -245,16 +245,36 @@ function SnapshotRead(props: WorkspaceProps) {
                 ? "This snapshot cannot replace the last complete source view. Inspect retained retrievals and findings before retrying."
                 : read.data.reconcileCurrentView
                   ? "This Registry List snapshot updates the current indexed view. Missing entries leave current results without becoming authoritative upstream withdrawals."
-                  : "This is a retained complete snapshot. Its withdrawal authority determines whether absent entries can be marked withdrawn; it does not approve or adopt their content."}
+                  : "This is a retained complete snapshot. Check Withdrawal authority to see whether this sync can mark prior observations withdrawn. Approval and adoption are separate actions."}
             </p>
             <details>
               <summary>How snapshot withdrawal works</summary>
               <p>
-                A complete snapshot with withdrawal authority can mark earlier
-                entries as withdrawn when they are absent from it. Registry List
-                snapshots can remove absent entries from current results, but
-                cannot establish upstream withdrawal. Failed or incomplete
-                synchronization preserves the last complete source view.
+                <strong>Marked withdrawn</strong> counts previously current
+                observations that an authoritative sync marked withdrawn. The
+                count can include a replaced observation for the same source
+                key, for example when a JSON-LD context changes.
+              </p>
+              {read.data.state === "complete" &&
+                read.data.enumerationComplete && (
+                  <p>
+                    Use <a href="#snapshot-comparison">Compare saved entries</a>{" "}
+                    on two complete enumerations from the same source revision
+                    to distinguish <strong>Absent</strong> from{" "}
+                    <strong>Changed</strong>.
+                  </p>
+                )}
+              <p>
+                Run a separate Catalog search with only{" "}
+                <strong>Indexed external</strong> selected. Check the exact
+                identifier on the returned result to confirm current
+                discoverability.
+              </p>
+              <p>
+                Registry List snapshots can remove absent entries from current
+                results without establishing upstream withdrawal. Failed or
+                incomplete synchronization preserves the last complete source
+                view.
               </p>
             </details>
             <a

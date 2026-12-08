@@ -26,6 +26,7 @@ const processSourceProfile = "process-federation-state"
 
 type sourcePeerReply struct {
 	manifest, etag, cache string
+	mediaType             string
 	status                int
 	entered               chan<- struct{}
 	release               <-chan struct{}
@@ -64,7 +65,11 @@ func (p *sourcePeer) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 			return
 		}
 	}
-	w.Header().Set("Content-Type", "application/ard+json")
+	mediaType := reply.mediaType
+	if mediaType == "" {
+		mediaType = "application/ard+json"
+	}
+	w.Header().Set("Content-Type", mediaType)
 	if reply.etag != "" {
 		w.Header().Set("ETag", reply.etag)
 	}
@@ -230,6 +235,16 @@ func qualifyProcessFederationState(ctx context.Context, t *testing.T, f processF
 		caseFixture := fixture
 		caseFixture.t = t
 		qualifySavedIndexedSourceBinding(ctx, caseFixture, peer)
+	})
+	t.Run("AIR refresh distinguishes withdrawn observations from indexed results", func(t *testing.T) {
+		caseFixture := fixture
+		caseFixture.t = t
+		qualifyAIRRefresh(ctx, caseFixture, peer)
+	})
+	t.Run("unsupported AI Catalog refresh preserves complete membership", func(t *testing.T) {
+		caseFixture := fixture
+		caseFixture.t = t
+		qualifyAICatalogProfileRefresh(ctx, caseFixture, peer)
 	})
 }
 

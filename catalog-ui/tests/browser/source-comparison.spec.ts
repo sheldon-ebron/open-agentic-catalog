@@ -141,11 +141,22 @@ for (const location of ["root", "subpath"]) {
       },
     );
     await login(page, catalog, "local-admin", `/source-snapshots/${beforeID}`);
+    await page
+      .getByText("How snapshot withdrawal works", { exact: true })
+      .click();
+    await page
+      .getByRole("link", { name: "Compare saved entries", exact: true })
+      .click();
+    await expect(page).toHaveURL(/#snapshot-comparison$/);
+    await expect(page.locator("#snapshot-comparison")).toBeFocused();
     const after = page.getByRole("textbox", {
       name: "After snapshot ID",
       exact: true,
     });
     await expect(after).toBeVisible();
+    await page
+      .getByText("How snapshot withdrawal works", { exact: true })
+      .click();
     expect(queries).toHaveLength(0);
     await after.fill(afterID);
     await after.press("Enter");

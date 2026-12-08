@@ -597,7 +597,7 @@ Automatic admission uses the source override, then the tenant override, then `wo
 
 | Result | Interpretation and next check |
 | --- | --- |
-| Complete authoritative manifest traversal | Its membership can justify withdrawal of previously observed entries that are now absent. Check `withdrawalAuthority`. |
+| Complete authoritative manifest traversal | It can withdraw an observation when its source key is absent or changed normalization inputs replace an observation with the same entry bytes. Check `withdrawalAuthority`. |
 | Complete Registry List enumeration | It updates the current projection and marks unseen prior evidence stale. The pinned List profile does not prove withdrawal. |
 | Incomplete or failed synchronization | Preserve the last complete membership. Read the attempt findings, Job state and source `lastError`; do not interpret missing partial entries as withdrawal. |
 | Upstream unavailable or unpublished | A fetch failure cannot establish an empty inventory. Restore A's reachable active snapshot, then confirm a later complete sync. |
@@ -607,9 +607,17 @@ Automatic admission uses the source override, then the tenant override, then `wo
 Missing entries in a partial result do not withdraw the last complete inventory.
 :::
 
+**Marked withdrawn** counts previously current observations that this authoritative sync marked withdrawn. A change to a JSON-LD context can replace an observation for the same source key even when the entry bytes stay the same.
+
+Use [Compare saved entries](#compare-two-saved-synchronizations) on two complete enumerations from the same Source revision. **Absent** means the source key appears only in the before snapshot. **Changed** can include the replacement of an observation whose source key remains present.
+
+Run a separate Catalog search with only **Indexed external** selected. Confirm the exact identifier and version on the returned result. Search can return other identifiers as lexical matches. Check source attribution when you need to verify participation from a particular Source.
+
+For a planned peer profile or identifier change, [inspect the proposed endpoint](#inspect-and-connect-a). Review the profile and entry findings before the next sync. A peer can change identifier spelling under the same profile label. A change to the resolved endpoint, source type, profile or Registry interface requires a [replacement Source](#correct-an-unwanted-successful-synchronization).
+
 For a deliberate pause, send `POST /api/v1/federation/sources/{sourceId}:pause` with the current ETag and `{"reason":"Pause the partner during planned maintenance"}`. Resume through `:resume` with a new key, current ETag and reason. A manual sync while paused can return an accepted Job, then fail as `invalid_input` before any fetch. Do not use it to bypass pause.
 
-Inspect non-current observations with `freshness=all`. `stale` means current evidence no longer establishes freshness; it is not a remote deletion claim. `withdrawn` records authoritative absence. `source_removed` records the end of current participation after source removal. Retained history and adopted drafts remain separate from current external discovery.
+Inspect non-current observations with `freshness=all`. `stale` means current evidence no longer establishes freshness. `withdrawn` records that an authoritative sync withdrew this observation. `source_removed` records the end of current participation after source removal. Retained history and adopted drafts remain separate from current external discovery.
 
 To remove a source, preview with `{"intent":"remove"}`. Review the consequences, then send `POST /api/v1/federation/sources/{sourceId}:remove` with its current ETag, the returned `changePreviewDigest` and a reason. Success returns `204`. Removal preserves historical snapshot/observation evidence and adopted local Resources. Removed source and parent-history routes return `404`; authorized exact evidence reads remain available.
 

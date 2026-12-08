@@ -37,10 +37,6 @@ func TestFederationDocumentParsingPreservesInvalidEvidenceSafely(t *testing.T) {
 			}
 		})
 	}
-	unsupported := []byte(`{"specVersion":"2.0","entries":[]}`)
-	if _, err := parseDocumentWithContextInputs(unsupported, "application/ai-catalog+json", nil); catalog.ErrorCodeOf(err) != catalog.CodeUnsupportedProfile {
-		t.Fatalf("unsupported AI Catalog version returned %v", err)
-	}
 	openDocument, err := parseDocumentWithContextInputs([]byte(`{"entries":[],"futureField":true}`), "application/json", nil)
 	if err != nil || openDocument.sourceType != SourceARDManifest {
 		t.Fatalf("open standards document = %#v, %v", openDocument, err)
@@ -70,6 +66,27 @@ func TestFederationDocumentParsingPreservesInvalidEvidenceSafely(t *testing.T) {
 		if validARDResultData(raw) {
 			t.Fatalf("%s ARD result data was accepted", name)
 		}
+	}
+}
+
+func TestAICatalogDocumentVersionSelectsPinnedProfile(t *testing.T) {
+	t.Parallel()
+	const entries = `,"entries":[{"identifier":"urn:air:remote.example:weather","type":"application/a2a-agent-card+json","url":"https://remote.example/weather"}]}`
+	for _, version := range []string{"1.0", "1.1"} {
+		t.Run(version, func(t *testing.T) {
+			document, err := parseDocumentWithContextInputs([]byte(`{"specVersion":"`+version+`"`+entries), aiCatalogDocumentMediaType, nil)
+			if err != nil || document.sourceType != SourceAICatalog || document.profileID != "ai-catalog-1.0-b062278" || len(document.entries) != 1 {
+				t.Fatalf("selected AI Catalog profile = %s/%s with %d entries, %v", document.sourceType, document.profileID, len(document.entries), err)
+			}
+		})
+	}
+	for _, version := range []string{"0.9", "2.0"} {
+		t.Run(version, func(t *testing.T) {
+			document, err := parseDocumentWithContextInputs([]byte(`{"specVersion":"`+version+`"`+entries), aiCatalogDocumentMediaType, nil)
+			if catalog.ErrorCodeOf(err) != catalog.CodeUnsupportedProfile || len(document.entries) != 0 {
+				t.Fatalf("unsupported AI Catalog version returned %d entries, %v", len(document.entries), err)
+			}
+		})
 	}
 }
 
