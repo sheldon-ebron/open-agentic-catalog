@@ -2,6 +2,7 @@
 package catalog
 
 import (
+	"slices"
 	"strings"
 	"testing"
 )
@@ -36,6 +37,7 @@ func TestParseAIRIdentifier(t *testing.T) {
 		{name: "segment over length limit", value: "urn:air:example.com:" + strings.Repeat("n", 65), wantErr: true},
 		{name: "segment whitespace", value: "urn:air:example.com:agent name", wantErr: true},
 		{name: "namespace slash", value: "urn:air:example.com:team/one:agent", wantErr: true},
+		{name: "escaped slash", value: "urn:air:example.com:team%2Fagent", wantErr: true},
 		{name: "non-ASCII segment", value: "urn:air:example.com:ag\u00e9nt", wantErr: true},
 		{name: "dot segment", value: "urn:air:example.com:.", wantErr: true},
 		{name: "parent segment", value: "urn:air:example.com:..:agent", wantErr: true},
@@ -63,6 +65,26 @@ func TestParseAIRIdentifier(t *testing.T) {
 			}
 			if got.String() != tt.want {
 				t.Fatalf("got %q want %q", got.String(), tt.want)
+			}
+		})
+	}
+}
+
+func TestParseAIRIdentifierPreservesPinnedSegmentMeaning(t *testing.T) {
+	t.Parallel()
+	for _, test := range []struct {
+		input     string
+		namespace []string
+		name      string
+	}{
+		{input: "urn:air:EXAMPLE.com.:review", name: "review"},
+		{input: "urn:air:EXAMPLE.com.:review:skill", namespace: []string{"review"}, name: "skill"},
+		{input: "urn:air:EXAMPLE.com.:Tools:review:Assistant", namespace: []string{"Tools", "review"}, name: "Assistant"},
+	} {
+		t.Run(test.input, func(t *testing.T) {
+			parsed, err := ParseAIRIdentifier(test.input)
+			if err != nil || parsed.Publisher != "example.com" || !slices.Equal(parsed.Namespace, test.namespace) || parsed.Name != test.name {
+				t.Fatalf("parsed identifier = %#v, %v; want publisher example.com, namespace %v, name %q", parsed, err, test.namespace, test.name)
 			}
 		})
 	}

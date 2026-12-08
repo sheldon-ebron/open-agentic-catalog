@@ -2,7 +2,9 @@ package federation
 
 import (
 	"bytes"
+	"crypto/sha256"
 	"encoding/json"
+	"fmt"
 	"slices"
 	"strings"
 	"testing"
@@ -54,6 +56,67 @@ func TestObservationParsingPreservesVersionPresenceAndUnknownFields(t *testing.T
 	withoutVersion, err := parseDocumentWithContextInputs([]byte(`{"entries":[{"identifier":"urn:air:source.example:default:agent","displayName":"Agent","type":"application/a2a-agent-card+json","data":{"name":"Agent"}}]}`), "application/ard+json", nil)
 	if err != nil || len(withoutVersion.entries) != 1 || withoutVersion.entries[0].VersionPresent {
 		t.Fatalf("absent version was not preserved: %#v, %v", withoutVersion.entries, err)
+	}
+}
+
+func TestARDObservationKeepsPinnedIdentityAndExactOccurrenceEvidence(t *testing.T) {
+	t.Parallel()
+	const identifier = "urn:air:source.example:review"
+	const version = "Preview 01"
+	const entry = `{"identifier":%q,"displayName":"Review Agent","type":"application/a2a-agent-card+json","url":"https://resource.invalid/same-card"%s}`
+	source := Source{ID: "source", TenantID: "tenant", ProfileID: "ard-0.91-aa3e598", Revision: 1}
+	manager := &Manager{ids: id.Generator{}}
+	now := time.Date(2026, time.December, 7, 12, 0, 0, 0, time.UTC)
+	retrieval := "sha256:" + strings.Repeat("a", 64)
+	observe := func(t *testing.T, raw, location string) Observation {
+		t.Helper()
+		document, err := parseDocumentWithContextInputs([]byte(`{"entries":[`+raw+`]}`), ardDocumentMediaType, nil)
+		if err != nil || len(document.entries) != 1 {
+			t.Fatalf("expected one retained entry, got %d: %v", len(document.entries), err)
+		}
+		parsed := document.entries[0]
+		parsed.RetrievalDigest, parsed.EntryLocation = retrieval, location
+		observation, err := manager.observation(source.TenantID, source, "snapshot", parsed, 0, now)
+		if err != nil {
+			t.Fatal(err)
+		}
+		wantDigest := fmt.Sprintf("sha256:%x", sha256.Sum256([]byte(raw)))
+		if string(observation.RawEntry) != raw || observation.ExactEntryDigest != wantDigest ||
+			!observation.Occurrence.EvidenceComplete || observation.Occurrence.ExactEntryDigest != wantDigest ||
+			observation.Occurrence.RetrievalDigest != retrieval || observation.Occurrence.EntryLocation != location {
+			t.Fatalf("observation lost exact evidence for %s: %+v", location, observation)
+		}
+		return observation
+	}
+	plain := observe(t, fmt.Sprintf(entry, identifier, ""), "/entries/0")
+	alias := observe(t, fmt.Sprintf(entry, "urn:air:SOURCE.example.:review", ""), "/entries/1")
+	suffix := observe(t, fmt.Sprintf(entry, identifier+":skill", ""), "/entries/2")
+	versioned := observe(t, fmt.Sprintf(entry, identifier, fmt.Sprintf(`,"version":%q`, version)), "/entries/3")
+	for _, observation := range []Observation{plain, alias, suffix, versioned} {
+		if observation.NormalizedEntryDigest == "" || observation.SearchPublisher != "source.example" || observation.Kind != catalog.KindAgent || observation.Compatibility.Structural != "valid" {
+			t.Fatalf("supported AIR did not produce the expected Agent projection: %+v", observation)
+		}
+	}
+	if plain.Identifier != identifier || plain.SourceKey == "" || alias.Identifier != identifier || alias.SourceKey != plain.SourceKey ||
+		alias.ExactEntryDigest == plain.ExactEntryDigest || alias.NormalizedEntryDigest != plain.NormalizedEntryDigest ||
+		suffix.Identifier != identifier+":skill" || suffix.SourceKey == plain.SourceKey ||
+		plain.VersionPresent || versioned.Identifier != identifier || !versioned.VersionPresent || versioned.Version != version || versioned.SourceKey == plain.SourceKey {
+		t.Fatal("publisher spelling, name segments, and version presence did not establish the expected source keys")
+	}
+
+	slash := fmt.Sprintf(entry, "urn:air:source.example:tools/review", "")
+	for _, test := range []struct{ raw, location string }{
+		{slash, "/entries/4"},
+		{slash, "/entries/5"},
+		{fmt.Sprintf(entry, "urn:air:source.example:tools%2Freview", ""), "/entries/6"},
+	} {
+		observation := observe(t, test.raw, test.location)
+		wantKey := "entry:" + retrieval + ":" + test.location + ":" + observation.ExactEntryDigest
+		if observation.Identifier != "" || observation.NormalizedEntryDigest != "" || len(observation.NormalizedEntry) != 0 || observation.SearchPublisher != "" ||
+			observation.SourceKey != wantKey || observation.Compatibility.Structural != "invalid" ||
+			!hasFinding(observation.Compatibility.Findings, "ARD_ENTRY_SCHEMA_INVALID") || !hasFinding(observation.Compatibility.Findings, "ARD_IDENTIFIER_COMPATIBILITY") {
+			t.Fatalf("unsupported AIR spelling did not remain raw occurrence evidence at %s: %+v", test.location, observation)
+		}
 	}
 }
 

@@ -206,16 +206,6 @@ it("retains an exact snapshot across failed refresh and recovers without fetchin
     screen.getByRole("link", { name: "Source" }).getAttribute("href"),
   ).toBe("/unit/sources/source-a");
   expect(get).toHaveBeenCalledTimes(2);
-  const withdrawalHelp = screen
-    .getByText("How snapshot withdrawal works")
-    .closest("details")!;
-  expect(withdrawalHelp.open).toBe(false);
-  fireEvent.click(screen.getByText("How snapshot withdrawal works"));
-  expect(withdrawalHelp.open).toBe(true);
-  expect(withdrawalHelp.textContent).toContain(
-    "Failed or incomplete synchronization preserves the last complete source view.",
-  );
-  expect(get).toHaveBeenCalledTimes(2);
   expect(get).toHaveBeenLastCalledWith(
     "/api/v1/federation/snapshots/{snapshotId}",
     expect.objectContaining({ params: { path: { snapshotId: "snapshot-a" } } }),
@@ -305,18 +295,66 @@ it("keeps observation paging source-bound and resets the cursor on freshness cha
 
 it.each([
   {
-    state: "incomplete",
+    scenario: "authoritative manifest",
+    state: "complete",
+    enumerationComplete: true,
+    withdrawalAuthority: true,
     reconcileCurrentView: false,
+    withdrawn: 3,
+    comparable: true,
+    summary: "Approval and adoption are separate actions",
+  },
+  {
+    scenario: "incomplete attempt",
+    state: "incomplete",
+    enumerationComplete: false,
+    withdrawalAuthority: false,
+    reconcileCurrentView: false,
+    withdrawn: 0,
+    comparable: false,
     summary: "cannot replace the last complete source view",
   },
   {
+    scenario: "failed attempt",
+    state: "failed",
+    enumerationComplete: false,
+    withdrawalAuthority: false,
+    reconcileCurrentView: false,
+    withdrawn: 0,
+    comparable: false,
+    summary: "cannot replace the last complete source view",
+  },
+  {
+    scenario: "complete label without complete enumeration",
     state: "complete",
+    enumerationComplete: false,
+    withdrawalAuthority: false,
+    reconcileCurrentView: false,
+    withdrawn: 0,
+    comparable: false,
+    summary: "Check Withdrawal authority",
+  },
+  {
+    scenario: "complete Registry List",
+    state: "complete",
+    enumerationComplete: true,
+    withdrawalAuthority: false,
     reconcileCurrentView: true,
+    withdrawn: 0,
+    comparable: true,
     summary: "without becoming authoritative upstream withdrawals",
   },
 ])(
-  "explains retained snapshot outcome independently of withdrawal authority: %j",
-  async ({ state, reconcileCurrentView, summary }) => {
+  "explains withdrawal and comparison for $scenario",
+  async ({
+    state,
+    enumerationComplete,
+    withdrawalAuthority,
+    reconcileCurrentView,
+    withdrawn,
+    comparable,
+    summary,
+  }) => {
     const { props, get } = workspace();
     get.mockResolvedValue(
       reply({
@@ -324,32 +362,60 @@ it.each([
         sourceId: "source-a",
         sourceRevision: 1,
         state,
-        enumerationComplete: state === "complete",
-        withdrawalAuthority: false,
+        enumerationComplete,
+        withdrawalAuthority,
         reconcileCurrentView,
         memberCount: 7,
         added: 2,
         updated: 5,
-        withdrawn: 0,
+        withdrawn,
         startedAt: "2026-01-01T00:00:00Z",
         completedAt: "2026-01-01T00:01:00Z",
       }),
     );
     render(<SourceSnapshot {...props} id="snapshot-a" access={sourceAdmin} />);
-    await screen.findByRole("heading", {
-      name: `Snapshot: ${state === "complete" ? "Complete" : "Incomplete"}`,
-    });
+    const helpToggle = await screen.findByText("How snapshot withdrawal works");
+    const help = helpToggle.closest("details")!;
     for (const [label, value] of [
       ["Entry count", "7"],
       ["Added", "2"],
       ["Updated", "5"],
-      ["Marked withdrawn", "0"],
-      ["Withdrawal authority", "No"],
+      ["Marked withdrawn", String(withdrawn)],
+      ["Withdrawal authority", withdrawalAuthority ? "Yes" : "No"],
     ] as const)
-      expect(screen.getByText(label).nextElementSibling?.textContent).toBe(
-        value,
-      );
+      expect(
+        screen.getByText(label, { selector: "dt" }).nextElementSibling
+          ?.textContent,
+      ).toBe(value);
     expect(screen.getByText(new RegExp(summary))).toBeTruthy();
+    expect(help.open).toBe(false);
+    fireEvent.click(helpToggle);
+    expect(help.open).toBe(true);
+    expect(help.textContent).toContain(
+      "counts previously current observations that an authoritative sync marked withdrawn",
+    );
+    expect(help.textContent).toContain("when a JSON-LD context changes");
+    expect(help.textContent).toContain(
+      "Run a separate Catalog search with only Indexed external selected. Check the exact identifier",
+    );
+    expect(help.textContent).toContain(
+      "Failed or incomplete synchronization preserves the last complete source view.",
+    );
+    const compareLink = within(help).queryByRole("link", {
+      name: "Compare saved entries",
+    });
+    const comparisonPanel = screen
+      .getByRole("heading", { name: "Compare saved entries" })
+      .closest("section");
+    expect(compareLink?.getAttribute("href") ?? null).toBe(
+      comparable ? "#snapshot-comparison" : null,
+    );
+    expect(
+      help.textContent?.includes(
+        "on two complete enumerations from the same source revision to distinguish Absent from Changed",
+      ),
+    ).toBe(comparable);
+    expect(comparisonPanel?.id).toBe(comparable ? "snapshot-comparison" : "");
     expect(
       screen
         .getByRole("link", { name: "Browse source observations" })
@@ -359,6 +425,12 @@ it.each([
       screen.getByText("Snapshot and retrievals").closest("details"),
     ).toHaveProperty("open", false);
     expect(get).toHaveBeenCalledTimes(1);
+    expect(get).toHaveBeenCalledWith(
+      "/api/v1/federation/snapshots/{snapshotId}",
+      expect.objectContaining({
+        params: { path: { snapshotId: "snapshot-a" } },
+      }),
+    );
   },
 );
 

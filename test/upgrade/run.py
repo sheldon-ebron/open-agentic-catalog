@@ -23,7 +23,7 @@ def verify_report(mode, report, inputs):
         artifacts.require(set(report[phase]) == names, f"{mode} omitted a client read")
         for name, result in report[phase].items():
             artifacts.require(result["cliSha256"] == inputs[name]["cliSha256"], f"{mode} reported a different CLI")
-            for field in ("record", "manifestSha256", "snapshotId", "etag", "generation", "host", "audience", "ardProfile", "aiCatalogProfile"):
+            for field in ("record", "manifestSha256", "aiCatalogSha256", "snapshotId", "etag", "aiCatalogEtag", "generation", "host", "audience", "ardProfile", "aiCatalogProfile"):
                 artifacts.require(result[field] and result[field] == reference[field], f"{mode} changed retained {field}")
 
 
