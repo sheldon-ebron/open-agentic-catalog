@@ -163,11 +163,24 @@ func qualifyProcessLiveCredentialCursor(ctx context.Context, t *testing.T, f pro
 
 	fresh := page("", firstID, true)
 	freshSecond := page(fresh.NextCursor, secondID, false)
+	for _, item := range []catalog.CatalogSearchResult{second.Items[0], freshSecond.Items[0]} {
+		if item.Ratings == nil || item.Ratings.Receipt == "" || item.Artwork == nil || item.Artwork.Receipt == "" {
+			t.Fatal("owned live result is missing a rating or artwork receipt")
+		}
+		// Each response signs fresh receipts with their own expiration time.
+		item.Ratings.Receipt = ""
+		item.Artwork.Receipt = ""
+	}
+	if fresh.NextCursor == first.NextCursor || !reflect.DeepEqual(freshSecond, second) {
+		t.Fatal("live cursor recovery did not replace the cursor and preserve the page")
+	}
+	if contacts[1].Load() != 3 || contacts[0].Load() != beforeContacts+2 {
+		t.Fatal("live cursor recovery did not use the new credential for both pages")
+	}
 	after := readSource()
-	if fresh.NextCursor == first.NextCursor || !reflect.DeepEqual(freshSecond, second) || contacts[1].Load() != 3 ||
-		contacts[0].Load() != beforeContacts+2 || before.headers.Get("ETag") == "" ||
+	if before.headers.Get("ETag") == "" ||
 		after.headers.Get("ETag") != before.headers.Get("ETag") || !bytes.Equal(before.body, after.body) || readProjectionCounts() != [2]int{} {
-		t.Fatal("live cursor recovery changed peer results or retained source state")
+		t.Fatal("live cursor recovery changed retained source state")
 	}
 }
 

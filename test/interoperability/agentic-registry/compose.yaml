@@ -23,7 +23,7 @@ x-peer: &peer
 services:
   arr-db:
     dns: [127.0.0.1]
-    image: postgres:18.3-bookworm@sha256:80630f83606d8db77d30b3851b16a9f78be2d0d4dda6f7b82a1fdca5ebe3acba
+    image: postgres:18.7-bookworm@sha256:e742a2668255221388004f3a42b6150a2103f5054ab3a4a93ae9e4f01e551c35
     networks: [peerdata]
     environment:
       POSTGRES_PASSWORD: ${ARR_PASSWORD:?}
