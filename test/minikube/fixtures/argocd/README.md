@@ -10,6 +10,6 @@ The Git fixture's init container clones the immutable bundle into a Pod-owned vo
 | Dex v2.46.0 | [Dex source and license](https://github.com/dexidp/dex/tree/v2.46.0), Apache-2.0. Part of the upstream installation. |
 | Redis 8.10.1 Alpine | [Redis licensing](https://github.com/redis/redis/blob/8.10.1/LICENSE.txt), choice of RSALv2, SSPLv1 or AGPLv3 for the Redis source. Redis modules and Alpine packages have their own terms. |
 | Python 3.13.18, Git and Debian Bookworm | [Official Python image](https://github.com/docker-library/python), [Python license](https://docs.python.org/3/license.html), [Git GPLv2](https://git-scm.com/about/free-and-open-source) and Debian packages' individual copyright and license notices. |
-| Kubernetes 1.37.2 containerd preload | The [Minikube project](https://github.com/kubernetes/minikube) distributes the archive. The images and packages in the archive retain their individual licenses. The installer verifies the exact archive digest in the pin file. |
+| Kubernetes containerd preload pinned in `pins.json` | The [Minikube project](https://github.com/kubernetes/minikube) distributes the archive. The images and packages in the archive retain their individual licenses. The installer verifies the exact archive digest in the pin file. |
 
 For startup, sync and cleanup, see the [operator guide](../../../../documentation/src/content/docs/operations/argocd.mdx).

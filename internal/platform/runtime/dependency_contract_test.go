@@ -8,8 +8,6 @@ import (
 )
 
 type dependencyReview struct {
-	version      string
-	goVersion    string
 	license      string
 	purpose      string
 	resourceInfo string
@@ -88,16 +86,13 @@ func checkDirectDependencyInventory(t *testing.T, repository *os.Root) {
 			t.Errorf("documentation/src/content/docs/reference/dependencies.md is missing direct module %s", module)
 			continue
 		}
-		if review.version != version {
-			t.Errorf("dependency inventory records %s at %s, go.mod selects %s", module, review.version, version)
-		}
 		approved := approvedInventoryLicense(review.license, allowed)
 		// Runtime exclusion and replacement rejection are enforced by license-check.
 		rapidTestException := module == "pgregory.net/rapid" && version == "v1.3.0" && review.license == "MPL-2.0"
 		if !approved && !rapidTestException {
 			t.Errorf("dependency inventory records unapproved license %s for %s", review.license, module)
 		}
-		if review.goVersion == "" || review.purpose == "" || review.resourceInfo == "" {
+		if review.purpose == "" || review.resourceInfo == "" {
 			t.Errorf("dependency inventory has an incomplete review for %s", module)
 		}
 	}
@@ -190,19 +185,24 @@ func parseDirectGoModuleRequirements(t *testing.T, content string) map[string]st
 func parseDependencyReviews(t *testing.T, content string) map[string]dependencyReview {
 	t.Helper()
 
+	before, inventory, found := strings.Cut(content, "\n## Direct module inventory\n")
+	if !found {
+		t.Fatal("documentation/src/content/docs/reference/dependencies.md has no direct module inventory section")
+	}
+	inventory, _, _ = strings.Cut(inventory, "\n## ")
+	firstLine := strings.Count(before, "\n") + 3
 	reviews := make(map[string]dependencyReview)
-	for lineNumber, line := range strings.Split(content, "\n") {
+	for offset, line := range strings.Split(inventory, "\n") {
 		cells := strings.Split(line, "|")
-		if len(cells) != 8 || !strings.HasPrefix(strings.TrimSpace(cells[1]), "`") {
+		if len(cells) != 6 || !strings.HasPrefix(strings.TrimSpace(cells[1]), "`") {
 			continue
 		}
-		module := markdownCodeCell(t, lineNumber+1, cells[1])
+		lineNumber := firstLine + offset
+		module := markdownCodeCell(t, lineNumber, cells[1])
 		review := dependencyReview{
-			version:      markdownCodeCell(t, lineNumber+1, cells[2]),
-			goVersion:    markdownCodeCell(t, lineNumber+1, cells[3]),
-			license:      markdownCodeCell(t, lineNumber+1, cells[4]),
-			purpose:      strings.TrimSpace(cells[5]),
-			resourceInfo: strings.TrimSpace(cells[6]),
+			license:      markdownCodeCell(t, lineNumber, cells[2]),
+			purpose:      strings.TrimSpace(cells[3]),
+			resourceInfo: strings.TrimSpace(cells[4]),
 		}
 		if _, exists := reviews[module]; exists {
 			t.Errorf("documentation/src/content/docs/reference/dependencies.md lists %s more than once", module)

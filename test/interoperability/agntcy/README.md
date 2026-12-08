@@ -58,10 +58,10 @@ The separate `test-minikube-agntcy` target creates a disposable cluster. It does
 
 ```sh
 make agntcy-tools-install
-make test-minikube-agntcy MINIKUBE_PRELOAD_ARCHIVE=/absolute/path/to/preloaded-images-k8s-v18-v1.35.1-docker-overlay2-amd64.tar.lz4
+make test-minikube-agntcy
 ```
 
-Run each target alone. They ignore deployment `.env` files. The deployment target uses the [common Minikube prerequisites](../../minikube/README.md), Linux AMD64, the Apache `htpasswd` tool, eight CPUs, 12 GiB memory and at least 12 GiB free disk. The overall deadline is 40 minutes. Prepare the canonical image build cache through the normal [container workflow](../../../documentation/src/content/docs/contributing/build-and-release.md) first. Dependency acquisition belongs to that build stage; application compilation, license collection and router compilation run offline. A preload archive is optional; without one, Minikube acquires its pinned Kubernetes inputs.
+Run each target alone. They ignore deployment `.env` files. The deployment target uses the [common Minikube prerequisites](../../minikube/README.md), Linux AMD64, the Apache `htpasswd` tool, eight CPUs, 12 GiB memory and at least 12 GiB free disk. The overall deadline is 40 minutes. Prepare the canonical image build cache through the normal [container workflow](../../../documentation/src/content/docs/contributing/build-and-release.md) first. Dependency acquisition belongs to that build stage; application compilation, license collection and router compilation run offline. For an optional local preload archive, follow the [shared Minikube prerequisites](../../../documentation/src/content/docs/operations/deployment.mdx#maintained-local-minikube-verification).
 
 The installer uses `gh` for GitHub downloads and Helm for the released OCI chart. Fresh deployment uses Directory v1.8.0 at commit `337ddd89721bd66595c701c9675d6bfbb5a65997`. The installer verifies [deployment.json](deployment.json), including the source hash, CLI version, chart checksum and five Linux AMD64 image digests. It stores the source license and CLI dependency inventory under `.tools/agntcy/v1.8.0/`. The retained lab keeps its separate v1.7.1 [lock](lock.json), tools and exact admission checks.
 

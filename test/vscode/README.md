@@ -1,6 +1,6 @@
 # VS Code extension verification
 
-The optional [extension](../../extensions/vscode/README.md) uses its own npm lock and the locally packaged TypeScript SDK. The build installer owns pinned Node 24.22.1/npm 12.2.2 under `extensions/vscode/.tools/`, independently of SDK maintainer runtimes. It leaves the user's Node selection alone.
+The optional [extension](../../extensions/vscode/README.md) uses its own npm lock and the locally packaged TypeScript SDK. The build installer selects Node from `sdk/typescript/.nvmrc` and npm from `extensions/vscode/package.json`. It installs these under `extensions/vscode/.tools/`, independently of SDK maintainer runtimes. It leaves the user's Node selection alone.
 
 Run these targets separately from the repository root:
 
@@ -283,7 +283,7 @@ The fixture explicitly opens the returned authorization URL in its browser. The 
 
 ### Offline native MCP runners
 
-The runtime selection also runs `runners.mjs` serially. Install uvx 0.13.9 explicitly before test installation; its absolute executable and hash join the tool stamp. Docker must already be available on the local `/var/run/docker.sock`. The fixture selects that socket explicitly, uses isolated Docker/uvx configuration and never contacts a remote Docker context.
+The runtime selection also runs `runners.mjs` serially. Before test installation, install the uvx version required by `test/vscode/runner.py`. The tool stamp records its absolute path and hash. Docker must already be available on the local `/var/run/docker.sock`. The fixture selects that socket explicitly, uses isolated Docker/uvx configuration and never contacts a remote Docker context.
 
 The Docker fixture checks `/usr/bin/docker` and `/usr/bin/python3` before setup. Docker commands and cleanup use the same checked executable, and the normal editor profile links to it from the fixture's private tool directory. A separate control interrupts setup after image creation and verifies that the fixture removes its image even when an inert Docker command is earlier on `PATH`.
 

@@ -65,13 +65,15 @@ The report displays every finding; the check also enforces `dead_code_exceptions
 `test_unit_dead_code.py` tests pure report, discovery and exception-policy decisions. `test_functional_dead_code.py` runs bounded local launcher and Make fixtures, including target failure propagation; its stubs need no analyzer download. When changing the analyzer pin or its assumptions, explicitly qualify the actual binary after a version-qualified local installation:
 
 ```sh
+catalog_go_toolchain=$(awk '$1 == "go" {print "go" $2; exit}' go.mod)
+catalog_deadcode_version=$(awk '$1 == "DEADCODE_VERSION" {print $3; exit}' Makefile)
 mkdir -p output/deadcode-qualification/bin
-GOTOOLCHAIN=go1.27.4 GOWORK=off GOFLAGS=-mod=readonly CGO_ENABLED=0 \
+GOTOOLCHAIN="$catalog_go_toolchain" GOWORK=off GOFLAGS=-mod=readonly CGO_ENABLED=0 \
   GOBIN="$PWD/output/deadcode-qualification/bin" \
-  go install golang.org/x/tools/cmd/deadcode@v0.52.0
+  go install "golang.org/x/tools/cmd/deadcode@$catalog_deadcode_version"
 python3 -B test/packaging/dead_code_qualification.py \
   --tool output/deadcode-qualification/bin/deadcode \
-  --toolchain go1.27.4 --version v0.52.0
+  --toolchain "$catalog_go_toolchain" --version "$catalog_deadcode_version"
 ```
 
 Install for the host, without target `GOOS`/`GOARCH` overrides. The qualification verifies version metadata and exercises executable roots, orphan packages, dependency tests, functional tags, generated reporting, unsupported comment suppression, clean `null`, exit-zero findings and load failures in a disposable module. It also includes an invalid local clone outside selected roots.
@@ -101,8 +103,9 @@ See the [testing guide](../../documentation/src/content/docs/contributing/testin
 Qualify the actual pinned library and mutation integration explicitly after runner or dependency changes:
 
 ```sh
-python3 -B test/packaging/property_qualification.py --toolchain go1.27.4
-python3 -B test/packaging/mutation_qualification.py --toolchain go1.27.4
+catalog_go_toolchain=$(awk '$1 == "go" {print "go" $2; exit}' go.mod)
+python3 -B test/packaging/property_qualification.py --toolchain "$catalog_go_toolchain"
+python3 -B test/packaging/mutation_qualification.py --toolchain "$catalog_go_toolchain"
 ```
 
 The first owns a disposable module and verifies shrinking to a known counterexample, seed/file replay, the corrected regression, and rejection of missing/malformed replay, zero checks, short mode and deadline-reduced success. Its explicit-file control disables random checks before and after correcting the assertion, so random generation cannot substitute for artifact replay. This qualification-only control does not permit zero checks in the public target.
@@ -124,7 +127,8 @@ python3 -B -m unittest discover -s test/packaging -p 'test_*mutation.py'
 After changing the runner or tool pin, run the explicit actual-tool controls with the same toolchain selected by Make:
 
 ```sh
-python3 -B test/packaging/mutation_qualification.py --toolchain go1.27.4
+catalog_go_toolchain=$(awk '$1 == "go" {print "go" $2; exit}' go.mod)
+python3 -B test/packaging/mutation_qualification.py --toolchain "$catalog_go_toolchain"
 ```
 
 This command acquires the pinned tool into an owned temporary directory and tests strong/weak assertions, failed/skipped baselines, filename-independent tests and embedded fixtures, generated/tagged/child-package exclusions, compiler errors, panic, timeout, missing executor and signal failure. It removes its owned tools and fixtures. The process fixtures separately verify cancellation/deadline cleanup and output limits.

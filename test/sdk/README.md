@@ -31,7 +31,7 @@ The fixture also authors two dependencies on its Plugin Listing. One names the r
 For all four SDKs, install their prerequisites below, then run each target separately:
 
 ```sh
-make sdk-tools-install UV=/path/to/uv-0.13.9
+make sdk-tools-install UV=/path/to/uv
 make sdk-generate
 make sdk-check
 make sdk-package
@@ -62,7 +62,7 @@ Keep complete example fences and their helper names intact when editing the guid
 
 ### Go selection
 
-Use Go 1.27.4, Python 3.12-3.14, GNU Make and a C compiler for the race detector. Run these targets separately:
+Use the Go toolchain from the root `go.mod`, Python 3.12-3.14, GNU Make and a C compiler for the race detector. Run these targets separately:
 
 ```sh
 make sdk-tools-install SDK_LANGUAGE=go
@@ -108,10 +108,10 @@ Neither these commands nor consumer builds publish packages, create tags or chan
 
 ## Python SDK
 
-The independent [Python package](../../sdk/python/README.md) owns its `pyproject.toml`, typed sources and Apache license. Python 3.12-3.14 is supported. Maintainers also need Java 21, OpenSSL, the repository Go toolchain and pinned uv 0.13.9. Go compiles the reused composed Catalog fixture; it is not a Python SDK runtime dependency.
+The independent [Python package](../../sdk/python/README.md) owns its `pyproject.toml`, typed sources and Apache license. Python 3.12-3.14 is supported. Maintainers also need Java 21, OpenSSL, the repository Go toolchain and the uv version in `test/sdk/python/pyproject.toml`. Go compiles the reused composed Catalog fixture; it is not a Python SDK runtime dependency.
 
 ```sh
-make sdk-tools-install SDK_LANGUAGE=python UV=/path/to/uv-0.13.9
+make sdk-tools-install SDK_LANGUAGE=python UV=/path/to/uv
 make sdk-generate SDK_LANGUAGE=python
 make sdk-check SDK_LANGUAGE=python
 make sdk-package SDK_LANGUAGE=python
@@ -149,7 +149,7 @@ Successful checks remove their invocation-owned output under `output/sdk/python-
 
 ## JavaScript/TypeScript SDK
 
-The independent [ESM package](../../sdk/typescript/README.md) ships JavaScript and TypeScript declarations. Maintainer tooling uses Node 24.22.1 and separately acquired npm 12.2.2, acquired by the explicit SDK installer under `test/sdk/.tools/`. It also acquires Node 22.23.4 and 24.20.0 for compatibility checks. The declared Node 22 minimum is 22.23.4, matching the qualified maintained runtime; Node 24 starts at 24.20.0. Distributions have reviewed SHA-256 pins in `test/sdk/node-runtimes.json`; the SDK owns `.nvmrc`. Installation does not change your default Node. Maintainers also need OpenSSL and the repository Go toolchain. The SDK owns its npm manifest and lockfile. It does not use the UI installation.
+The independent [ESM package](../../sdk/typescript/README.md) ships JavaScript and TypeScript declarations. The SDK installer reads Node from `sdk/typescript/.nvmrc` and npm from `sdk/typescript/package.json`. It acquires those tools and the separate compatibility runtimes under `test/sdk/.tools/`. The declared Node 22 minimum is 22.23.4, matching the qualified maintained runtime; Node 24 starts at 24.20.0. Distributions have reviewed SHA-256 pins in `test/sdk/node-runtimes.json`; the SDK owns `.nvmrc`. Installation does not change your default Node. Maintainers also need OpenSSL and the repository Go toolchain. The SDK owns its npm manifest and lockfile. It does not use the UI installation.
 
 ```sh
 make sdk-tools-install SDK_LANGUAGE=typescript
@@ -197,7 +197,7 @@ Maintainers need Linux AMD64, Python 3.12+, rustup, Git, the GitHub CLI, a nativ
 
 Run `gh auth status` to check the GitHub CLI account. Run `gh auth login` if the CLI has no authenticated account. The installer uses `gh api` to download public source archives. That command requires authentication even for public repositories. Do not put a token in a command or repository file.
 
-Installation changes no personal default. The supported consumer floor is Rust 1.88.0; maintenance uses 1.99.1 with rustfmt, Clippy and matching `llvm-tools-preview`. The caller owns its Tokio runtime. No blocking, WASM or other-platform qualification is claimed.
+Installation changes no personal default. The supported consumer floor is Rust 1.88.0. Maintenance uses the compiler in `test/sdk/rust/tools.json` with rustfmt, Clippy and matching `llvm-tools-preview`. The caller owns its Tokio runtime. No blocking, WASM or other-platform qualification is claimed.
 
 Generator and analyzer locks use the maintenance compiler. SDK, consumer and report locks must also support the consumer floor.
 

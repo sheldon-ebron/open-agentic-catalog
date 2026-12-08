@@ -8,7 +8,7 @@ These optional checks run real Pi sessions with the unchanged pi-ard extension. 
 
 The runtime lock records each release date. The runtime overrides Pi's two cross-spawn 7.0.6 pins with 7.1.1 for CVE-2026-137197, CVE-2026-137198 and CVE-2026-137199. `inputs.json` records both early security updates with their archive integrity values. Source, manifest and lock digests bind the inputs used during acquisition.
 
-Use non-root Linux AMD64 with Python, GitHub CLI, bubblewrap and systemd. Use the repository's Node 22.23.4/npm 12.2.2 and Trivy pins from the [verification tool setup](../../ci/README.md). Reuse already installed matching tools. For a fresh Linux AMD64/Python 3.12 workflow environment, the `security` profile supplies both Node/npm and Trivy; do not run multiple profiles into an existing tool destination. Execution needs noninteractive permission for `sudo systemd-run` and `sudo systemctl` on the invocation-owned transient services. The launcher does not change sudo policy, enable user services or change host settings.
+Use non-root Linux AMD64 with Python, GitHub CLI, bubblewrap and systemd. Select the Node, npm and Trivy pins from the [verification tool setup](../../ci/README.md). Reuse already installed matching tools. For a fresh Linux AMD64/Python 3.12 workflow environment, the `security` profile supplies both Node/npm and Trivy; do not run multiple profiles into an existing tool destination. Execution needs noninteractive permission for `sudo systemd-run` and `sudo systemctl` on the invocation-owned transient services. The launcher does not change sudo policy, enable user services or change host settings.
 
 Run each target alone from the repository root:
 
@@ -52,12 +52,13 @@ Native controls verify the tool and page budgets before excess calls reach tool 
 
 Each invocation writes `output/interoperability/pi-ard/run-<id>/report.json`. A successful preparation requires every native control and cleanup to pass. Reports bind the source inputs, installed closure, scanner/database identity and observed runtime controls. Earlier failed runs remain separate. SIGKILL or host failure can prevent cleanup; inspect only the exact service/path recorded by that run.
 
-Run isolated Python decisions and local process/Make fixtures separately:
+Run the isolated Python decisions and local process and Make fixtures separately. The Node example uses the installation from the `security` profile. Select the same Node release if you supply your own executable.
 
 ```sh
 make test-tooling-unit
 go test -tags=functional ./test/interoperability -shuffle=on -count=1
-.tools/ci/node-v22.23.4-linux-x64/bin/node --test test/interoperability/pi-ard/script.unit.test.mjs
+catalog_node_version=$(cat catalog-ui/.nvmrc)
+".tools/ci/node-v$catalog_node_version-linux-x64/bin/node" --test test/interoperability/pi-ard/script.unit.test.mjs
 ```
 
 These helper suites do not import Pi or acquire packages. Only the explicit preparation and campaign targets run the independent host.

@@ -10,9 +10,9 @@ The documentation Node/npm toolchain builds only the manual. Backend Go builds a
 
 ## Install, build and preview locally
 
-Use Node 22.23.4, pinned in `documentation/.nvmrc`, with npm 12.2.2. The supported range is Node 22.23.4+ within major 22, matching Astro's minimum.
+Use the Node release in `documentation/.nvmrc` and the npm release in the `packageManager` field of `documentation/package.json`. The `engines.node` field gives the supported Node range.
 
-With nvm, run `nvm install` and `nvm use` inside `documentation/`. That Node distribution bundles npm 10.9.9. Run `npm install --global npm@12.2.2` for the active nvm installation and confirm that `npm --version` prints `12.2.2`. Return to the repository root to install the manual's dependencies:
+With nvm, run `nvm install` and `nvm use` inside `documentation/`. Run `npm install --global "$(node -p 'require("./package.json").packageManager')"` for the active Node installation. Compare `npm --version` with `packageManager`, then return to the repository root and install the manual's locked dependencies.
 
 ```sh
 make docs-install
@@ -306,6 +306,8 @@ Write for someone using, operating or contributing to the project. State what th
 
 These rules apply to usage, contribution, architecture, development, testing, deployment and operations documentation, including records and trackers. The published manual serves users, developers, architects and operators. Site inclusion determines publication location, not audience or writing standards. Keep useful evidence and chronology in records, but remove conversational history and repetitive session recaps from them too.
 
+For routinely updated dependencies, point to the manifest or pin file in the reader's checkout. Use a named placeholder for a version the reader selects in an example. Record exact versions when they define a supported compatibility boundary, identify a released artifact, or document reviewed evidence or an exception.
+
 ### Use Simplified Technical English
 
 Apply [ASD-STE100 Simplified Technical English](https://asd-ste100.org/) principles where practical. The rules below adapt those principles to software documentation. They do not establish full compliance with the standard's controlled dictionary and writing rules.
@@ -387,15 +389,15 @@ After navigation, theme, search or dependency changes, preview the built output 
 
 ## Dependencies and distributed assets
 
-ESLint 10.15.0, `@eslint/js` 10.0.1, globals 17.14.0 and typescript-eslint 8.73.0 are exact pinned MIT-licensed development dependencies. Their added lockfile entries declare MIT, Apache-2.0, BSD-2-Clause, BSD-3-Clause, ISC or BlueOak-1.0.0. They run during source verification.
+ESLint, `@eslint/js`, globals and typescript-eslint are MIT-licensed development dependencies pinned in `documentation/package.json`. Their lockfile entries declare MIT, Apache-2.0, BSD-2-Clause, BSD-3-Clause, ISC or BlueOak-1.0.0. They run during source verification.
 
 The existing generated dependency inventory and notices include their installed license texts; source lint does not introduce a runtime dependency on the UI or API-validation project.
 
-Astro diagnostics independently pin MIT-licensed `@astrojs/check` 0.9.12 and Apache-2.0-licensed TypeScript 6.0.3 as development dependencies. Their locked dependencies include language-server 2.17.3, Astro-to-TSX conversion and language-service helpers, with MIT, ISC and Apache-2.0 license metadata.
+Astro diagnostics use the pinned MIT-licensed `@astrojs/check` and Apache-2.0-licensed TypeScript development dependencies. The lock includes the language server, Astro-to-TSX conversion and language-service helpers with MIT, ISC and Apache-2.0 license metadata.
 
 Transitive formatter support is part of the language service; diagnostics do not run a formatter or introduce a formatting gate. These tools and their notices belong to the documentation project, not the service or product UI.
 
-Astro 7.4.13, Starlight 0.42.11 and starlight-openapi 0.27.1 are exact pinned MIT-licensed tools. `package-lock.json` fixes all direct and transitive dependency versions.
+Astro, Starlight and starlight-openapi are MIT-licensed build tools. `documentation/package-lock.json` records the direct and transitive dependency versions.
 
 A narrow `form-data` 4.0.6 override fixes the upstream snippet helper's vulnerable 4.0.5 dependency; review and remove that override when the upstream dependency is corrected. No request console is enabled.
 

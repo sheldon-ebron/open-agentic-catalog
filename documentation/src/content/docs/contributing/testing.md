@@ -171,7 +171,7 @@ The basic `test-minikube` scenario invokes the compiled coordinator for a failed
 
 Native Compose launcher tests check build and configuration validation before drain, then bounded healthy startup. Packaged profiles check real API, worker and database behavior. See the [deployment tool](../../../../../test/deployment/README.md) and [maintenance procedure](../operations/maintenance.mdx#coordinated-release-deployment).
 
-Compose tests the image/process contract without Kubernetes; Minikube tests the chart through standard Kubernetes behavior. Their owned clusters, fixed test database/identity, CNI, subnets, DNS and resource budgets are reproducibility inputs, not production prerequisites. Both charts support Kubernetes 1.34+. The schema gate checks 1.34.0 and the maintained runtime fixture uses 1.37.2. Linux AMD64 and ARM64 image builds and static inspection complement the functional tests without an engine or architecture certification matrix.
+Compose tests the image/process contract without Kubernetes; Minikube tests the chart through standard Kubernetes behavior. Their owned clusters, fixed test database/identity, CNI, subnets, DNS and resource budgets are reproducibility inputs, not production prerequisites. Both charts support Kubernetes 1.34+. The schema gate checks the 1.34.0 baseline. The maintained runtime fixture uses `MINIKUBE_KUBERNETES_VERSION` from the Makefile. Linux AMD64 and ARM64 image builds and static inspection complement the functional tests without an engine or architecture certification matrix.
 
 Retain fixture isolation and cleanup safeguards without requiring production cluster ownership. Validate namespace/release scoping and standard chart contracts with existing render tests and a focused owned fixture only if a concrete shared-cluster compatibility gap is found. Never adapt the destructive local launcher to discover or reset shared infrastructure.
 
@@ -395,7 +395,7 @@ Isolated units use controlled transports and local files. Memory-backed function
 
 The Python unit gate includes isolated version, pin and environment-policy checks. Broad local tooling tests use disposable Git repositories. They check paths with spaces, shallow/tagged/dirty/Git-less inputs, Make overrides and actual pinned version bumps.
 
-Install bump tooling with `make dev-tools-install`. For locked-installer qualification, set `CATALOG_TEST_UV=/path/to/uv-0.13.9` when selecting `test/packaging/test_functional_versioning.py`. For complete development-lock scanning and a known vulnerable metadata-only control, set `CATALOG_TEST_TRIVY=/path/to/trivy-0.76.2`.
+Install bump tooling with `make dev-tools-install`. For locked-installer qualification, set `CATALOG_TEST_UV=/path/to/uv` to the executable selected by [the uv pin](../../../../../test/ci/uv/requirements.txt). For development-lock scanning and its known vulnerable metadata control, set `CATALOG_TEST_TRIVY=/path/to/trivy` to the executable selected by [the Trivy pin](../../../../../test/packaging/trivy.json).
 
 Run these actual-tool selections with `go test -tags=functional -race -count=1 ./test/packaging`. `-count=1` prevents cached subprocess tests from hiding changed Python inputs. A skipped qualification is not a pass. Tests create no tag in the application repository. Cleanup fixtures remove only the owned shared environment and preserve `VERSION`, `pyproject.toml`, `uv.lock`, personal environments and retained data.
 
@@ -405,7 +405,7 @@ The security target separately scans every root uv.lock package plus the pinned 
 
 ## Python linting
 
-`make python-lint` runs read-only [Ruff](https://docs.astral.sh/ruff/) 0.17.4 checks on maintained Python under `test/`, `extensions/vscode/tooling/`, `examples/git-draft-delivery/`, `examples/langgraph/`, `examples/mcp-scanner/` and `examples/tutorials/local-oidc/`. It is included in `make check`, not `make verify`, Go builds or the default test suite. Install the shared pinned dev group with `make dev-tools-install`. The [build guide](build-and-release.md#shared-development-tools) documents uv 0.13.9 bootstrap, supported installed Python and exact environment/lock boundaries. Make prefers the owned `.tools/dev` executables automatically:
+`make python-lint` runs read-only [Ruff](https://docs.astral.sh/ruff/) checks on maintained Python under `test/`, `extensions/vscode/tooling/`, `examples/git-draft-delivery/`, `examples/langgraph/`, `examples/mcp-scanner/` and `examples/tutorials/local-oidc/`. It is included in `make check`, not `make verify`, Go builds or the default test suite. Install the shared pinned dev group with `make dev-tools-install`. The [build guide](build-and-release.md#shared-development-tools) documents the pinned uv bootstrap, supported installed Python and exact environment/lock boundaries. Make prefers the owned `.tools/dev` executables automatically:
 
 ```sh
 make dev-tools-install
@@ -880,7 +880,7 @@ Reports reside in `output/interoperability/minikube-agntcy-*/result.json`. They 
 
 ## Generated Go-client compatibility
 
-Use the repository's Go 1.27.4 toolchain, Python 3.10+, GNU Make and a C compiler for the race detector.
+Use the Go toolchain selected by `go.mod`, Python 3.10+, GNU Make and a C compiler for the race detector.
 
 Run `make client-go-tools-install` explicitly, then `make client-go-check` when changing the API contract, generator/runtime pins or compatibility tests. The check regenerates all operations twice and compiles them. It runs race-enabled, shuffled consumer tests against an authenticated in-memory Catalog. It also verifies codec and transport boundaries and checks that source files and module locks remain unchanged. No database, Compose stack or existing server is used.
 
@@ -899,7 +899,7 @@ The [compatibility harness](../../../../../test/clientcompat/README.md) owns set
 The [SDK overview](../../../../../sdk/README.md) links to the Go, Python, JavaScript/TypeScript and Rust consumer guides. The independent harness in `test/sdk/` owns package generation and qualification. Install its prerequisites, then run each command separately:
 
 ```sh
-make sdk-tools-install UV=/path/to/uv-0.13.9
+make sdk-tools-install UV=/path/to/uv
 make sdk-check
 make sdk-package
 ```
@@ -946,10 +946,10 @@ Launcher units run through `make test-tooling-unit`; actual Make/process tests r
 
 ## Python SDK verification
 
-The [Python SDK](../../../../../sdk/python/README.md) has independent runtime requirements and locked maintainer tools. Root application tests do not execute its tests. Install uv 0.13.9 explicitly, then run each target alone:
+The [Python SDK](../../../../../sdk/python/README.md) has independent runtime requirements and locked maintainer tools. Root application tests do not execute its tests. Install the uv version selected by `test/sdk/python/pyproject.toml`. Run each target alone.
 
 ```sh
-make sdk-tools-install SDK_LANGUAGE=python UV=/path/to/uv-0.13.9
+make sdk-tools-install SDK_LANGUAGE=python UV=/path/to/uv
 make sdk-check SDK_LANGUAGE=python
 ```
 
@@ -992,7 +992,7 @@ make sdk-tools-install SDK_LANGUAGE=typescript
 make sdk-check SDK_LANGUAGE=typescript
 ```
 
-The explicit SDK installer acquires pinned Node 24.22.1/npm 12.2.2 without changing your default Node. It also acquires Node 22.23.4 and 24.20.0. Existing unit, HTTP/TLS and installed-package workflows run under each runtime. Maintainers need OpenSSL and the repository Go toolchain. Installation also acquires the SDK's Chromium fixture. Use `make sdk-generate SDK_LANGUAGE=typescript` for intentional contract updates. Checks regenerate twice, compare the full OpenAPI declaration graph and use installed packages offline. Strict TypeScript, ESLint and Prettier checks cover maintained source and helpers.
+The SDK installer acquires Node from `sdk/typescript/.nvmrc` and npm from `sdk/typescript/package.json`. It acquires the compatibility runtimes from `test/sdk/node-runtimes.json` in the same private tool directory. Existing unit, HTTP/TLS and installed-package workflows run under each runtime. Maintainers need OpenSSL and the repository Go toolchain. Installation also acquires the SDK's Chromium fixture. Use `make sdk-generate SDK_LANGUAGE=typescript` for intentional contract updates. Checks regenerate twice, compare the full OpenAPI declaration graph and use installed packages offline. Strict TypeScript, ESLint and Prettier checks cover maintained source and helpers.
 
 Injected Fetch units run without listeners, subprocesses or databases. They check credentials, limits, raw bytes, provider time, cancellation, safe failures, metadata and explicit one-page behavior. Invalid provider values fail before transmission; subsequent valid calls still work. Both success and error statuses have malformed/null/empty JSON controls. Error decoding stays strict under every `parseAs` mode.
 
@@ -1034,7 +1034,7 @@ Native LLVM measures handwritten source lines for units and, separately, units p
 
 The [LangGraph example](../../../../../examples/langgraph/README.md) uses the maintained Python SDK for two read-only tools: Search local releases and inspect a selected exact release. Its framework packages live in a separate optional environment. They are not Python SDK requirements or Catalog image inputs.
 
-Install prerequisites explicitly with `make langgraph-tools-install UV=/path/to/uv-0.13.9`. Use installed Python 3.12-3.14 and the repository Go toolchain. Installation synchronizes `examples/langgraph/uv.lock`, checks the installed license inventory and records the compiler used by the HTTP fixture. It does not acquire a model or start services. Run each target separately:
+Install prerequisites with `make langgraph-tools-install UV=/path/to/uv`. Use the uv version in `examples/langgraph/pyproject.toml`. Use installed Python 3.12-3.14 and the repository Go toolchain. Installation synchronizes `examples/langgraph/uv.lock`, checks the installed license inventory and records the compiler used by the HTTP fixture. It does not acquire a model or start services. Run each target separately:
 
 | Target | Execution boundary |
 | --- | --- |
@@ -1272,7 +1272,7 @@ The suite fixes locale, timezone and viewports, disables screenshot animations, 
 
 The optional hook checks staged secrets, JSON/YAML, Go formatting, Python, shell, Markdown, Containerfiles, workflows and whitespace. It never formats, stages or stashes files. Partial staging is preserved. Unstaged source edits do not change the result. Complete analysis, test and security gates remain separate.
 
-In a POSIX development environment, install Git, Python 3.12+ and the standalone MIT-licensed [Gitleaks 8.30.1 binary](https://github.com/gitleaks/gitleaks/releases/tag/v8.30.1). Use your normal package manager or the upstream distribution for your OS and architecture. For a manual upstream download, verify the matching archive checksum before extraction. The owned Linux example below uses the repository's retained digest. Place the selected binary on `PATH`; `gitleaks version` must print `8.30.1`.
+In a POSIX development environment, install Git, Python 3.12+ and the standalone MIT-licensed Gitleaks release in `test/ci/pins.json`. Use your package manager or the upstream distribution for your OS and architecture. For a manual download, verify the matching archive checksum before extraction. Place the executable on `PATH` and compare `gitleaks version` with the repository pin.
 
 `make clean` removes a binary stored in the checkout-local `.tools/gitleaks/` directory. Repeat this installation procedure afterward. A scanner installed elsewhere on `PATH` remains in place.
 
@@ -1324,39 +1324,57 @@ Acquire Gitleaks only when the selected binary is absent:
 
 ```sh
 # catalog-hook-scanner
-hook_scanner_dir="$PWD/.tools/gitleaks/8.30.1"
 hook_scanner_pins="$PWD/test/ci/pins.json"
+hook_scanner_release=$(
+  python3 -I - "$hook_scanner_pins" <<'PY'
+import json
+from pathlib import Path
+import re
+import sys
+
+pin = json.loads(Path(sys.argv[1]).read_text())["archives"]["gitleaks"]
+version = pin["version"]
+filename = pin["filename"]
+if not re.fullmatch(r"[0-9]+\.[0-9]+\.[0-9]+", version) or filename != f"gitleaks_{version}_linux_x64.tar.gz":
+    raise SystemExit("Gitleaks archive pin must identify a Linux AMD64 release")
+print(f"{version}/{filename}")
+PY
+)
+hook_scanner_expected=${hook_scanner_release%%/*}
+hook_scanner_archive=${hook_scanner_release#*/}
+hook_scanner_dir="$PWD/.tools/gitleaks/$hook_scanner_expected"
 if (
+  [ -n "$hook_scanner_expected" ] && [ -n "$hook_scanner_archive" ] || exit 1
   if [ ! -x "$hook_scanner_dir/gitleaks" ]; then
     mkdir -p "$hook_scanner_dir" || exit 1
     hook_scanner_stage=$(mktemp -d "$hook_scanner_dir/.install.XXXXXXXX") || exit 1
     trap 'rm -rf -- "$hook_scanner_stage"' 0
     cd "$hook_scanner_stage" || exit 1
     curl --fail --location --max-time 120 --max-filesize 67108864 \
-      --output gitleaks_8.30.1_linux_x64.tar.gz \
-      https://github.com/gitleaks/gitleaks/releases/download/v8.30.1/gitleaks_8.30.1_linux_x64.tar.gz &&
-    python3 -I - "$hook_scanner_pins" <<'PY' &&
+      --output "$hook_scanner_archive" \
+      "https://github.com/gitleaks/gitleaks/releases/download/v$hook_scanner_release" &&
+    python3 -I - "$hook_scanner_pins" "$hook_scanner_archive" "$hook_scanner_expected" <<'PY' &&
 import hashlib
 import json
 from pathlib import Path
 import sys
 
 pin = json.loads(Path(sys.argv[1]).read_text())["archives"]["gitleaks"]
-archive = Path("gitleaks_8.30.1_linux_x64.tar.gz")
-if (pin["version"], pin["filename"]) != ("8.30.1", archive.name):
+archive = Path(sys.argv[2])
+if (pin["version"], pin["filename"]) != (sys.argv[3], archive.name):
     raise SystemExit("Gitleaks archive pin differs from this recipe")
 with archive.open("rb") as downloaded:
     actual = hashlib.file_digest(downloaded, "sha256").hexdigest()
 if actual != pin["sha256"]:
     raise SystemExit("Gitleaks archive checksum mismatch")
 PY
-    tar -xzf gitleaks_8.30.1_linux_x64.tar.gz gitleaks &&
+    tar -xzf "$hook_scanner_archive" gitleaks &&
     hook_scanner_version=$(./gitleaks version) &&
-    [ "$hook_scanner_version" = "8.30.1" ] &&
+    [ "$hook_scanner_version" = "$hook_scanner_expected" ] &&
     mv ./gitleaks "$hook_scanner_dir/gitleaks" || exit 1
   fi
   hook_scanner_version=$("$hook_scanner_dir/gitleaks" version) &&
-    [ "$hook_scanner_version" = "8.30.1" ]
+    [ "$hook_scanner_version" = "$hook_scanner_expected" ]
 ); then
   export PATH="$hook_scanner_dir:$PATH"
 else
@@ -1365,7 +1383,7 @@ else
 fi
 ```
 
-The Linux recipe verifies the retained archive hash in `test/ci/pins.json`, rather than downloading its expected checksum during installation. It stages downloads in its own temporary directory and removes that directory on exit. It selects `PATH` only after installation and version checks succeed. An existing executable must report the pinned version; otherwise the recipe refuses it without downloading a replacement.
+The Linux recipe reads the release, archive filename and expected checksum from `test/ci/pins.json`. It stages downloads in its own temporary directory and removes that directory on exit. It selects `PATH` only after installation and version checks succeed. An existing executable must report the pinned version; otherwise the recipe refuses it without downloading a replacement.
 
 Check the installed versions against the pins listed above:
 

@@ -62,7 +62,7 @@ Local Compose enables webhooks. Add `LOCAL_WEBHOOKS=off` to disable them, or `LO
 
 ### Optional: load sample data
 
-With Go 1.27.4 installed, populate a new development Catalog through its API:
+Use the Go version in `go.mod` to populate a new development Catalog through its API.
 
 ```sh
 make demo-seed DEMO_SAMPLE_SET=minimal DEMO_STATE_FILE=output/demo/quick-start.json
@@ -72,7 +72,7 @@ This creates three published examples (Agent, MCP Server and Skill), one draft a
 
 ## Run without containers
 
-Install GNU Make, Go 1.27.4, Python 3.12-3.14, Git and curl. Stop Compose or choose different ports before starting this alternative:
+Install the Go version in `go.mod`, plus GNU Make, Python 3.12-3.14, Git and curl. Stop Compose or choose different ports before starting this alternative.
 
 ```sh
 make run
@@ -90,7 +90,7 @@ The `local-admin` token is for development only. The optional sample command abo
 
 ### Browse with the UI
 
-With the in-memory backend still running, install Node.js 22.23.4 and npm 12.2.2, then run:
+With the in-memory backend still running, select the Node and npm versions recorded in `catalog-ui/.nvmrc` and `catalog-ui/package.json`. Follow the [UI setup guide](catalog-ui/README.md#local-development), then run:
 
 ```sh
 make ui-install
@@ -129,7 +129,7 @@ The full manual lives in [documentation/](documentation/README.md):
 - [Monitoring and tracing](documentation/src/content/docs/operations/observability.mdx), [webhooks](documentation/src/content/docs/operations/webhooks.mdx) and [backup and recovery](documentation/src/content/docs/operations/backup-restore.mdx)
 - [Architecture and diagrams](documentation/src/content/docs/architecture/overview.mdx) and [standards](documentation/src/content/docs/reference/standards.mdx)
 
-To browse the rendered manual locally, use Node.js 22.23.4 and npm 12.2.2:
+To browse the rendered manual locally, use the toolchain selected in `documentation/.nvmrc` and `documentation/package.json`. Follow the [documentation setup guide](documentation/src/content/docs/contributing/documentation.mdx#install-build-and-preview-locally).
 
 ```sh
 make docs-install
