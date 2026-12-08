@@ -31,7 +31,7 @@ Installation acquires immutable GitHub source through `gh` and digest-pinned ima
 
 [lock.json](lock.json) owns the source revision, complete source-tree digest and Linux AMD64 Registry, auth-server and MongoDB image digests. The Registry image's revision label, all Registry/auth Python files, native entrypoint, bootstrap script, scope JSON files, nginx templates and selected configuration must match that checkout.
 
-Registry 1.36.0 and auth-server 1.36.0 use the published upstream images for the same source commit. The installer verifies both revision labels and compares the installed native Python source, configuration and entrypoint bytes with that commit.
+The Registry and auth server use the published upstream images from the same release commit. The installer verifies both revision labels and compares the installed native Python source, configuration and entrypoint bytes with that commit.
 
 The closure inventory records every installed Python distribution, dependency metadata, license classifiers and license-file hashes, plus OS packages and copyright-file hashes. The source also retains the upstream frontend lock. This is HTTP API qualification; the peer's browser application is not executed.
 
