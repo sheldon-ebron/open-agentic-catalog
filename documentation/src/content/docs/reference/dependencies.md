@@ -2,7 +2,45 @@
 title: "Dependency and tooling policy"
 ---
 
-This reference covers Go dependencies, the separate UI, API-validation and documentation toolchains, and optional external test and monitoring tools. Each has a separate license, update process and verification scope. Build-only tools do not automatically become shipped dependencies. The direct Go module inventory below explains why each module is present. `go.mod` remains authoritative for selected versions. The documentation contract checks that every direct requirement has one review of its license, purpose and resource bounds.
+Start with the component you are changing. Package manifests declare requirements, lockfiles record resolved dependencies, and checksum files verify selected inputs. Container recipes and pin records identify images, tool archives and upstream revisions. Use the inputs from your checkout to find the selected versions.
+
+## Where dependencies are tracked
+
+### Application and clients
+
+| Component | Use | What it does | Dependency inputs |
+| --- | --- | --- | --- |
+| Go backend and CLI | Service and CLI runtime, Go builds and tests | Runs the Catalog API, worker and `catalogctl`. The optional UI's Go host and the service's Go tests share this module. | Root `go.mod` and `go.sum`. See the [direct Go module inventory](#direct-module-inventory). |
+| Catalog UI | Optional browser application | The React frontend supplies the browser interface. Its Go host handles sign-in and forwards API requests. | The host shares the root Go module. `catalog-ui/package.json` and `catalog-ui/package-lock.json` track browser packages, build tools and tests. `catalog-ui/.nvmrc` selects Node for development. See [UI dependency maintenance](#ui-dependency-maintenance). |
+| VS Code extension | Optional desktop client | Provides a Catalog client using the packaged TypeScript SDK. | `extensions/vscode/package.json` selects npm and declares package requirements. `extensions/vscode/package-lock.json` records the resolution. The build reuses Node from `sdk/typescript/.nvmrc`. Installed editor and fixture pins under `test/vscode/` are test-only. See [VS Code dependencies](#optional-vs-code-client-and-sdk-runtime). |
+| Go SDK | Optional client library | Gives Go consumers an independent client module. | `sdk/go/go.mod` and `sdk/go/go.sum`. |
+| TypeScript SDK | Optional client library | Gives JavaScript and TypeScript consumers an ESM client and type declarations. | `sdk/typescript/package.json`, `sdk/typescript/package-lock.json` and `sdk/typescript/.nvmrc`. |
+| Python SDK | Optional client library | Gives Python consumers a client with published dependency ranges. | `sdk/python/pyproject.toml` owns consumer requirements. `test/sdk/python/pyproject.toml` and `test/sdk/python/uv.lock` select separate maintainer and test tools. |
+| Rust SDK | Optional client library | Gives Rust consumers an async client. | `sdk/rust/Cargo.toml` and `sdk/rust/Cargo.lock`. Separate generation, audit and installed-package test inputs live under `test/sdk/rust/`. |
+| Integration examples | Optional examples and tutorials | Show standalone clients and services, such as the webhook publication report and LangGraph discovery assistant. | Language manifests and lockfiles in the owning directory under `examples/`. See the [examples directory guide](../../../../../examples/README.md). |
+| Standards profiles | Application validation and conformance tests | Supply pinned upstream specifications, schemas and related conformance inputs. | `schemas/PROFILES.md`, `schemas/checksums.txt` and the vendored profiles under `schemas/upstream/`. |
+
+### Build and deployment
+
+| Component | Use | What it does | Dependency inputs |
+| --- | --- | --- | --- |
+| Catalog image recipes | Image builds | Package the backend commands and the optional UI as separate images. | Root `Containerfile`, its compatibility copy `deployments/container/Dockerfile`, and `catalog-ui/Containerfile` select the build toolchain images. |
+| PostgreSQL and identity provider | Required in production | PostgreSQL holds Catalog state. A trusted issuer supplies signed access tokens. | Operators supply both services. The [deployment guide](../operations/deployment.mdx#required-dependencies) defines compatibility and configuration requirements. |
+| Local Compose and sign-in tutorial | Local development and tests | Start a local Catalog stack and provide an optional Keycloak sign-in environment. | `compose.yaml` pins local PostgreSQL. `examples/tutorials/local-oidc/compose.yaml` pins the tutorial's Keycloak image. |
+| PgBouncer and monitoring | Optional deployment infrastructure | Provide database pooling or collect and display metrics. The monitoring companion chart is separate. | `deployments/helm/open-agentic-catalog/values.yaml` pins PgBouncer. `deployments/monitoring/images.json` pins Prometheus and Grafana. |
+| Hybrid search | Optional runtime feature, disabled by default | Adds semantic retrieval with pgvector and an embedding endpoint. Core search works independently. | Operators select the endpoint and model. The [hybrid-search guide](../operations/hybrid-search.mdx) defines compatibility and setup. |
+
+### Development and verification
+
+| Component | Use | What it does | Dependency inputs |
+| --- | --- | --- | --- |
+| Documentation site | Manual build and verification | Builds the static manual. The optional UI image bundles the generated site. | `documentation/package.json`, `documentation/package-lock.json` and `documentation/.nvmrc`. See the [documentation toolchain](#selected-documentation-tooling). |
+| Shared development tools | Development and verification | Run source checks, coverage reporting and artifact scans. | Root `pyproject.toml` and `uv.lock` for shared Python tools. `Makefile` for Go analyzers. Standalone pins and the coverage tool module live under `test/packaging/`. |
+| CI and local Actions | Workflow tooling, with optional local `act` | Select runners and actions, and acquire verified tools for workflow execution. | `.github/workflows/` for runner and action selections. `test/ci/pins.json` and `test/ci/uv/requirements.txt` for bootstrap tools. `test/ci/markdown/` has a separate npm lock for Markdownlint. |
+| API and client qualification | Contract checks and tests | Lints and compares OpenAPI, qualifies generated Go clients, and runs generated HTTP tests. | npm and Go tool locks under `test/validation/`, Go module files under `test/clientcompat/`, and hashed Python tools under `test/apigenerated/`. |
+| Functional and interoperability harnesses | Test only | Start disposable service fixtures and exercise independent clients and peers. | Compose files under `test/functional/` and other harness directories. `test/interoperability/` keeps per-peer manifests, locks, revisions and artifact hashes. See the [test directory guide](../../../../../test/README.md). |
+| Local models and inference runtimes | Optional local examples and qualification | Supply models for local embedding and relevance runs or the LangGraph example and its model test. | Embedding pins live in `deployments/embeddings/profiles/` and `test/search-relevance/manifest.json`. LangGraph example and test pins live in `test/langgraph/model.json`. |
+| SonarQube and ZAP | Optional local analysis and selected security tests | SonarQube reports static analysis and coverage. ZAP exercises disposable API and browser fixtures. | `test/sonarqube/images.json` and `test/security/tool.json` pin the separately acquired scanner images. |
 
 ## Update dependencies locally
 
@@ -158,7 +196,7 @@ Review the complete installed inventory and current advisories when updating pin
 
 ## MCP interoperability tools
 
-`test/interoperability/mcp/package-lock.json` isolates Inspector 2.14.0 with its modular MCP SDK 2.4.0, Everything 2026.8.31 and Everything's SDK 1.32.2 from application dependencies. The source/npm identities and archive integrity are pinned in `provenance.json`; installation uses the digest-pinned Node 22.23.4 image and disables all lifecycle scripts. The published selected executables need none of those scripts. `make mcp-tools-install` records the immutable image and installed package/license/script inventory, including embedded manifests. `make test-interoperability-mcp` uses these installed Inspector/Everything tools offline. See [MCP control testing](../contributing/testing.md#local-mcp-interoperability-control).
+`test/interoperability/mcp/package-lock.json` keeps Inspector, Everything and their SDK dependencies separate from application dependencies. The adjacent `provenance.json` pins the source and npm identities and archive integrity. Installation uses the digest-pinned Node image in `test/interoperability/mcp/Containerfile` and disables lifecycle scripts. The selected executables work with those scripts disabled. `make mcp-tools-install` records the immutable image and installed package/license/script inventory, including embedded manifests. `make test-interoperability-mcp` uses these installed Inspector/Everything tools offline. See [MCP control testing](../contributing/testing.md#local-mcp-interoperability-control).
 
 `make mcp-catalog-tools-install` installs a separate independent Python Catalog client. Its `requirements.in` pins `mcp==2.3.0`; `test/interoperability/mcp/catalog/mcp-provenance.json` owns its upstream source and wheel identity. A temporary process observer records the unchanged SDK child's exit; it does not rewrite SDK source or protocol bytes. `make test-interoperability-mcp-catalog` checks Control tools over both stdio and stateless HTTP with these installed inputs. It does not use the Inspector npm client. See [Catalog MCP qualification](../contributing/testing.md#catalog-control-tools-over-stdio) for acquisition, transport scope and reports.
 
@@ -192,7 +230,7 @@ The UI pins [jsdiff 9.0.0](https://github.com/kpdecker/jsdiff/tree/db0b12ace208d
 
 Knip is the ISC-licensed development analyzer pinned in the UI manifest and installed by `ui-install`. `knip.json` preserves browser/lazy entries, tests and external Make/Containerfile roots while detecting unused helpers and test-only application modules. Generated schema exports/types, the compiler-consumed JSX runtime exports and the framework-consumed Playwright configuration export are the reporting exceptions; their files remain analyzed. The JSX bridge binds React's original public functions and Fragment for compact production calls; it adds no package and preserves automatic lazy chunks. Vite development retains React's stock development runtime. Checks inspect imports without loading the guarded Playwright configuration. See [UI dead-code analysis](../contributing/testing.md#ui-dead-code-analysis) for review, limits and functional tool qualification; no automatic removal or runtime dependency is added.
 
-ESLint, `@eslint/js`, typescript-eslint, eslint-plugin-react-hooks and globals are MIT-licensed development tools pinned in the UI manifest. They add static JavaScript/TypeScript and hook checks without runtime instrumentation or React Compiler configuration. The [typescript-eslint setup](https://typescript-eslint.io/getting-started/) and [React hook rules](https://react.dev/reference/eslint-plugin-react-hooks) describe the maintained checks. ESLint requires Node 22.13+, within the pinned Node 22.23.4 build toolchain. Make-based Go analysis and coverage use explicit project source roots so Go examples bundled inside npm packages are not counted as Catalog code.
+ESLint, `@eslint/js`, typescript-eslint, eslint-plugin-react-hooks and globals are MIT-licensed development tools pinned in the UI manifest. They add static JavaScript/TypeScript and hook checks without runtime instrumentation or React Compiler configuration. The [typescript-eslint setup](https://typescript-eslint.io/getting-started/) and [React hook rules](https://react.dev/reference/eslint-plugin-react-hooks) describe the maintained checks. Use the Node toolchain selected in `catalog-ui/.nvmrc` for these checks. Make-based Go analysis and coverage use explicit project source roots so Go examples bundled inside npm packages are not counted as Catalog code.
 
 Playwright Test uses Apache-2.0. `@types/node` uses MIT. Both are development-only UI lockfile inputs. The Chromium download is an upstream test tool with its own third-party notices, not a Catalog image asset or part of the shipped JavaScript. Installation is explicit, and ordinary builds require no browser download. See [Playwright fixtures](https://playwright.dev/docs/test-fixtures) for the setup/teardown model.
 
@@ -310,7 +348,7 @@ The generator retains speakeasy-api/openapi v1.25.6 and its go-yit helper: newer
 
 The independent [Go SDK module](../../../../../sdk/go/go.mod) has a separate consumer dependency closure. Its module files select the oapi-codegen runtime and YAML decoder, with go-jsonmerge and UUID as indirect dependencies. Their imported licenses are Apache-2.0, MIT or BSD-3-Clause. SDK verification applies the existing Go license policy; root application scans alone do not cover this module. It imports neither the application nor its generator. The SDK reuses the existing generator lock below and root analyzer pins through explicit `make sdk-tools-install SDK_LANGUAGE=go`. Review SDK advisories separately when its locks change. See [SDK verification](../contributing/testing.md#go-sdk-verification).
 
-The API tooling's separate source lint uses ESLint, `@eslint/js` and `globals`, all MIT-licensed. These are exact pinned npm development dependencies; their added lockfile entries declare MIT, Apache-2.0, BSD-2-Clause, BSD-3-Clause, ISC or BlueOak-1.0.0. They do not change the Redocly/oasdiff execution boundary or enter Catalog images. The documentation project pins the same tools independently and adds typescript-eslint 8.73.0 for its authored TypeScript.
+The API tooling's separate source lint uses ESLint, `@eslint/js` and `globals`, all MIT-licensed. These are exact pinned npm development dependencies; their added lockfile entries declare MIT, Apache-2.0, BSD-2-Clause, BSD-3-Clause, ISC or BlueOak-1.0.0. They do not change the Redocly/oasdiff execution boundary or enter Catalog images. `documentation/package.json` pins the manual's copies of these tools and typescript-eslint for its authored TypeScript.
 
 Generated Go-client qualification separately pins oapi-codegen v2.8.2 and its runtime v1.9.1 (both Apache-2.0), with the existing YAML v3.0.6 decoder (Apache-2.0/MIT). The generator and consumer have separate module locks under `test/clientcompat/`; their kin-openapi closures remain independent. The generator selects kin-openapi v0.153.0, `golang.org/x/mod` v0.42.0 and `golang.org/x/tools` v0.52.0. Its go-yit pin preserves the YAML v3 node API required by yaml-jsonpath. Recheck source, test and rebuilt-tool vulnerability results when these locks change. Earlier qualification results do not establish current security status. These local test-only modules do not change service dependencies, images or the Go import allowlist. Explicit `make client-go-tools-install` acquires the tools; checks use cached dependencies, local generation and owned loopback fixtures without contacting external Catalogs. See [client qualification](../contributing/testing.md#generated-go-client-compatibility) for usage, precision/transport limits and update gates.
 
@@ -368,6 +406,8 @@ The pinned closure also includes `golang.org/x/mod` v0.39.0. Binary advisory rev
 
 ## Direct module inventory
 
+`go.mod` remains authoritative for selected versions. The documentation contract checks that every direct requirement has one review of its license, purpose and resource bounds.
+
 | Module | License | Purpose and maintenance decision | Cancellation, streaming, and resource bounds |
 | --- | --- | --- | --- |
 | `pgregory.net/rapid` | `MPL-2.0` | Test-only structured generators, shrinking and replay under the exact exception above; no nonstandard module requirements. | Bounded synthetic inputs; ordinary Make suites fix 100 checks, seed 1 and one-second shrinking; the explicit property target validates counts up to 10,000 and a two-minute package timeout. |
@@ -424,7 +464,7 @@ The [pilot guide](../../../../../test/apigenerated/README.md#maintenance) record
 
 ## Optional VS Code client and SDK runtime
 
-The TypeScript SDK's `.nvmrc` and `package.json` select its maintainer Node and npm. `test/sdk/node-runtimes.json` records the runtime archive checksums. Its independent installer preserves the user's default Node and other npm projects. The extension build installer reuses that reviewed primary Node/npm pin in its own tool directory; it does not require the SDK maintainer's Go, compatibility runtimes or Chromium once a verified SDK archive exists. The optional [VS Code client](../../../../../extensions/vscode/README.md) consumes the locally packaged SDK. It does not copy generated declarations. Extension runtime code is excluded from backend and UI builds; the UI image packages only its published guide and screenshots.
+The TypeScript SDK's `.nvmrc` and `package.json` select its maintainer Node and npm. `test/sdk/node-runtimes.json` records the runtime archive checksums. The SDK installer preserves the user's default Node and other npm projects. The extension build installer uses Node from `sdk/typescript/.nvmrc` and npm from `extensions/vscode/package.json`. It installs both in its own tool directory. The optional [VS Code client](../../../../../extensions/vscode/README.md) builds, checks and packages with those tools and the verified SDK archive. The SDK maintainer's Go toolchain, compatibility runtimes and Chromium belong to separate workflows. Extension runtime code is excluded from backend and UI builds. The UI image packages only the published extension guide and screenshots.
 
 The extension bundles the Apache-2.0 [A2A JavaScript SDK 1.3.0](https://github.com/a2aproject/a2a-js/tree/v1.3.0) client for explicit A2A 1.0 JSON-RPC conversations. Its optional Express/gRPC dependencies are not installed or shipped. The pinned unchanged Hello World executor is acquired only for local functional tests.
 
