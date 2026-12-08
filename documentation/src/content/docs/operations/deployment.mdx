@@ -28,7 +28,7 @@ The procedures are based on public provider documentation and the Catalog's impl
 
 Local Make targets build and test images and charts without publishing them. This guide describes deployment of supplied artifacts.
 
-Both [Helm](https://helm.sh/docs/) charts support CNCF-certified [Kubernetes](https://kubernetes.io/docs/home/) 1.34+ distributions that meet the prerequisites below. This includes OpenShift. Kubernetes 1.34.0 is the chart and schema-validation baseline; the maintained Minikube runtime fixture uses 1.37.2. Use a maintained patch release of the selected Kubernetes distribution.
+Both [Helm](https://helm.sh/docs/) charts support CNCF-certified [Kubernetes](https://kubernetes.io/docs/home/) 1.34+ distributions that meet the prerequisites below. This includes OpenShift. Kubernetes 1.34.0 is the chart and schema-validation baseline. The Makefile selects the Minikube test version through `MINIKUBE_KUBERNETES_VERSION`. Use a maintained patch release of the selected Kubernetes distribution.
 
 Use the application Helm chart to deploy Catalog and the optional monitoring companion to add Prometheus/Grafana. Supply PostgreSQL, identity configuration and credentials as described below. See [build and release](../contributing/build-and-release.md) for image and chart build commands.
 
@@ -723,11 +723,12 @@ Use `make test-minikube-replicas` for three UI, three API and three worker repli
 
 Use `make test-minikube-peers` for federation between two independent Catalogs in one owned cluster. Each chart release uses a separate namespace, PostgreSQL instance, persistent claim and credentials. The scenario checks publication, synchronization, provenance, updates, withdrawal, outage recovery and retained state after process replacement. It uses eight CPUs and 12 GiB of memory. See [the cluster guide](../../../../../test/minikube/README.md#federation-between-two-independent-catalogs) for scope and limits. Application replicas and PostgreSQL replication remain separate tests.
 
-The maintained host contract is Linux amd64 with Docker, exact Minikube 1.39.0, a kubectl client within one minor of the pinned Kubernetes 1.37.2 server, and Helm 3.15+ or Helm 4. CI tooling pins Helm 4.3.1. The configured digest-bound Minikube base and PostgreSQL images must already exist in Docker. The basic profile requires at least 4 CPUs, 6 GiB memory, and 8 GiB free disk; topology requires 8 CPUs, 12 GiB memory, and 12 GiB free disk. When the isolated Minikube home cannot reuse a normal cache, pass an already present preload archive explicitly:
+Use Linux amd64 with the Docker driver and containerd. Use the `MINIKUBE_VERSION` and `MINIKUBE_KUBERNETES_VERSION` pins from the [Makefile](../../../../../Makefile) in your checkout. The kubectl client must be within one minor of the pinned server. Use Helm 3.15+ or Helm 4. CI selects Helm from [its tool pins](../../../../../test/ci/pins.json). The configured digest-bound Minikube base and PostgreSQL images must already exist in Docker. The basic profile requires at least 4 CPUs, 6 GiB memory, and 8 GiB free disk; topology requires 8 CPUs, 12 GiB memory, and 12 GiB free disk.
+
+If you have a local preload archive, match the pinned Kubernetes version, container runtime and host architecture. Keep the official filename because Minikube looks for that name in its cache. Use the optional `MINIKUBE_PRELOAD_ARCHIVE` argument with the selected scenario. Replace the placeholder with the official filename.
 
 ```sh
-make test-minikube MINIKUBE_PRELOAD_ARCHIVE=/absolute/path/to/preloaded-images-k8s-v18-v1.37.2-containerd-overlay2-amd64.tar.lz4
-make test-minikube-topology MINIKUBE_PRELOAD_ARCHIVE=/absolute/path/to/preloaded-images-k8s-v18-v1.37.2-containerd-overlay2-amd64.tar.lz4
+make test-minikube MINIKUBE_PRELOAD_ARCHIVE='/absolute/path/to/<official-preload-archive>'
 ```
 
 See [inotify limits for local clusters](#inotify-limits-for-local-clusters) if a node reports "Too many open files" or cannot create a file watcher.
@@ -738,7 +739,7 @@ The single-node scenario first names a nonexistent API database role in the char
 
 They cover API/worker health, product-port isolation, served version/OpenAPI identity and the governed smoke workflow. Pod recreation must retain state. One checksum change must roll Pods; an identical Helm reapply must not.
 
-The topology scenario installs two API and two worker replicas from the exact locally built application image across two labelled workers with opt-in hard role spread and exact Calico 3.32.2 image verification. It also runs the coordinated upgrade failure/retry checks across those nodes: complete drain before the migration hook, preserved Pods after invalid input, stopped runtimes after migration/startup failure, and recovery/reapply with unchanged governed records and two ready, separately placed replicas per role. It proves allowed private-HTTPS federation and a same-cluster decoy denied by NetworkPolicy through the actual application path; denial requires both the safe HTTP failure and an unchanged decoy request counter rather than an assumed timing threshold. It checks one cross-replica idempotent effect and audit record, plus deterministic worker lease takeover after owner loss.
+The topology scenario installs two API and two worker replicas from the exact locally built application image across two labelled workers with opt-in hard role spread and verification of the pinned Calico images. It also runs the coordinated upgrade failure/retry checks across those nodes: complete drain before the migration hook, preserved Pods after invalid input, stopped runtimes after migration/startup failure, and recovery/reapply with unchanged governed records and two ready, separately placed replicas per role. It proves allowed private-HTTPS federation and a same-cluster decoy denied by NetworkPolicy through the actual application path; denial requires both the safe HTTP failure and an unchanged decoy request counter rather than an assumed timing threshold. It checks one cross-replica idempotent effect and audit record, plus deterministic worker lease takeover after owner loss.
 
 It exercises both disruption budgets through the Eviction API. Checks cover readiness endpoint removal, bounded in-flight drain, direct API/worker Pod loss and retained spread through a Helm rollout. Traffic must continue through the surviving API when one worker node stops. Hard `DoNotSchedule` spread leaves one replacement per role Pending on the sole surviving worker. This is expected degraded availability. It does not indicate a rescheduling failure or establish production availability.
 

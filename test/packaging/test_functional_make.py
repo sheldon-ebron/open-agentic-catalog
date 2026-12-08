@@ -875,7 +875,7 @@ sys.exit(41 if json.dumps(call) == os.environ.get("FAIL_CALL") else 0)
         lint = next(shlex.split(line) for line in commands.splitlines() if "--dot --ignore" in line)
         ignored = [lint[i + 1] for i, word in enumerate(lint) if word == "--ignore"]
         self.assertIn(".venv", ignored)
-        self.assertIn("test/interoperability/mcp/node_modules", ignored)
+        self.assertIn("**/node_modules/**", ignored)
         self.assertNotIn("test/interoperability/mcp", ignored)
         self.assertNotIn("test/interoperability/mcp/README.md", ignored)
         for directory in ("openai", "huggingface", "context7/plugin"):

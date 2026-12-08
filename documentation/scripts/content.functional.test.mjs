@@ -92,17 +92,22 @@ test('hook scanner recipe stops on failures before selecting PATH', async t => {
   const source = fs.readFileSync(path.join(project, 'src/content/docs/contributing/testing.md'), 'utf8');
   const recipe = source.match(/```sh\n(# catalog-hook-scanner\n[\s\S]*?)\n```/);
   assert(recipe, 'The displayed scanner recipe must remain testable');
-  const prefix = ['mkdir', 'mktemp', 'archive-download', 'checksum-verify', 'extract', 'staged-version', 'install', 'installed-version'];
+  const version = '42.7.3';
+  const archive = `gitleaks_${version}_linux_x64.tar.gz`;
+  const checksum = createHash('sha256').update('fixture\n').digest('hex');
+  const changedPin = JSON.stringify({ archives: { gitleaks: { version: '42.7.4', filename: archive, sha256: checksum } } });
+  const prefix = ['read-pin', 'mkdir', 'mktemp', 'archive-download', 'checksum-verify', 'extract', 'staged-version', 'install', 'installed-version'];
   const cases = [
     { name: 'successful acquisition', calls: prefix, success: true },
     ...prefix.map((failure, index) => ({ name: failure, failure, calls: prefix.slice(0, index + 1) })),
-    { name: 'failed directory change', failure: 'cd', calls: prefix.slice(0, 2) },
-    { name: 'reject changed archive bytes', failure: 'tampered-archive', calls: prefix.slice(0, 4) },
-    { name: 'reject another archive identity', failure: 'pin-identity', calls: prefix.slice(0, 4) },
-    { name: 'partial extraction', failure: 'partial-extract', calls: prefix.slice(0, 5) },
-    { name: 'wrong downloaded version', failure: 'staged-version-wrong', calls: prefix.slice(0, 6) },
-    { name: 'reuse valid installation', existing: true, calls: ['installed-version'], success: true },
-    { name: 'refuse wrong installed version', existing: true, failure: 'installed-version-wrong', calls: ['installed-version'] },
+    { name: 'failed directory change', failure: 'cd', calls: prefix.slice(0, 3) },
+    { name: 'reject changed archive bytes', failure: 'tampered-archive', calls: prefix.slice(0, 5) },
+    { name: 'reject another archive identity', failure: 'pin-identity', calls: ['read-pin'] },
+    { name: 'reject a pin change during acquisition', failure: 'changed-pin', calls: prefix.slice(0, 5) },
+    { name: 'partial extraction', failure: 'partial-extract', calls: prefix.slice(0, 6) },
+    { name: 'wrong downloaded version', failure: 'staged-version-wrong', calls: prefix.slice(0, 7) },
+    { name: 'reuse valid installation', existing: true, calls: ['read-pin', 'installed-version'], success: true },
+    { name: 'refuse wrong installed version', existing: true, failure: 'installed-version-wrong', calls: ['read-pin', 'installed-version'] },
   ];
   for (const item of cases) await t.test(item.name, sub => {
     const directory = fs.mkdtempSync(path.join(os.tmpdir(), 'catalog-hook-recipe-'));
@@ -114,9 +119,9 @@ test('hook scanner recipe stops on failures before selecting PATH', async t => {
     fs.writeFileSync(path.join(pins, 'pins.json'), JSON.stringify({
       archives: {
         gitleaks: {
-          version: '8.30.1',
-          filename: item.failure === 'pin-identity' ? 'another-platform.tar.gz' : 'gitleaks_8.30.1_linux_x64.tar.gz',
-          sha256: createHash('sha256').update('fixture\n').digest('hex'),
+          version,
+          filename: item.failure === 'pin-identity' ? 'another-platform.tar.gz' : archive,
+          sha256: checksum,
         },
       },
     }));
@@ -128,7 +133,7 @@ test('hook scanner recipe stops on failures before selecting PATH', async t => {
       'case "$location" in */.install.*/*) step=staged-version ;; *) step=installed-version ;; esac',
       'printf "%s\\n" "$step" >> "$HOOK_TEST_LOG"',
       '[ "$HOOK_FAILURE" != "$step" ] || exit 31',
-      'if [ "$HOOK_FAILURE" = "$step-wrong" ]; then printf "%s\\n" 0.0.0; else printf "%s\\n" 8.30.1; fi',
+      'if [ "$HOOK_FAILURE" = "$step-wrong" ]; then printf "%s\\n" 0.0.0; else printf "%s\\n" "$HOOK_SCANNER_VERSION"; fi',
       '',
     ].join('\n'), { mode: 0o755 });
     const stub = [
@@ -136,8 +141,9 @@ test('hook scanner recipe stops on failures before selecting PATH', async t => {
       'name=$(basename "$0")',
       'step=$name',
       'case "$name" in',
-      ' curl) while [ "$1" != --output ]; do shift; done; output=$2; step=archive-download ;;',
-      ' python3) step=checksum-verify ;; tar) step=extract ;; mv) step=install ;;',
+      ' curl) while [ "$1" != --output ]; do shift; done; output=$2; url=$3; step=archive-download ;;',
+      ' python3) if [ "$#" -eq 3 ]; then step=read-pin; else step=checksum-verify; fi ;;',
+      ' tar) step=extract ;; mv) step=install ;;',
       'esac',
       'printf "%s\\n" "$step" >> "$HOOK_TEST_LOG"',
       '[ "$HOOK_FAILURE" != "$step" ] || exit 31',
@@ -145,9 +151,14 @@ test('hook scanner recipe stops on failures before selecting PATH', async t => {
       ' mkdir|mv) PATH="$HOOK_REAL_PATH" "$name" "$@" ;;',
       ' mktemp) stage=$(PATH="$HOOK_REAL_PATH" mktemp "$@") || exit 31;',
       '         if [ "$HOOK_FAILURE" = cd ]; then rm -rf -- "$stage"; fi; printf "%s\\n" "$stage" ;;',
-      ' curl) if [ "$HOOK_FAILURE" = tampered-archive ]; then printf "%s\\n" changed; else printf "%s\\n" fixture; fi > "$output" ;;',
+      ' curl) [ "$output" = "$HOOK_ARCHIVE" ] || exit 31;',
+      '       [ "$url" = "https://github.com/gitleaks/gitleaks/releases/download/v$HOOK_SCANNER_VERSION/$HOOK_ARCHIVE" ] || exit 31;',
+      '       if [ "$HOOK_FAILURE" = changed-pin ]; then',
+      '         printf "%s\\n" "$HOOK_CHANGED_PIN" > "$HOOK_PIN_FILE" || exit 31;',
+      '       fi;',
+      '       if [ "$HOOK_FAILURE" = tampered-archive ]; then printf "%s\\n" changed; else printf "%s\\n" fixture; fi > "$output" ;;',
       ' python3) PATH="$HOOK_REAL_PATH" python3 "$@" ;;',
-      ' tar) [ "$*" = "-xzf gitleaks_8.30.1_linux_x64.tar.gz gitleaks" ] || exit 31;',
+      ' tar) [ "$*" = "-xzf $HOOK_ARCHIVE gitleaks" ] || exit 31;',
       '      cp "$HOOK_FAKE_BINARY" ./gitleaks && chmod 755 ./gitleaks || exit 31;',
       '      [ "$HOOK_FAILURE" != partial-extract ] ;;',
       'esac',
@@ -156,7 +167,7 @@ test('hook scanner recipe stops on failures before selecting PATH', async t => {
     for (const name of ['mkdir', 'mktemp', 'curl', 'python3', 'tar', 'mv']) {
       fs.writeFileSync(path.join(bin, name), stub, { mode: 0o755 });
     }
-    const install = path.join(directory, '.tools/gitleaks/8.30.1');
+    const install = path.join(directory, '.tools/gitleaks', version);
     if (item.existing) {
       fs.mkdirSync(install, { recursive: true });
       fs.copyFileSync(fake, path.join(install, 'gitleaks'));
@@ -167,7 +178,9 @@ test('hook scanner recipe stops on failures before selecting PATH', async t => {
     const result = spawnSync('/bin/sh', ['-c', script], {
       cwd: directory, encoding: 'utf8', timeout: 5000, maxBuffer: 1 << 20,
       env: { ...process.env, PATH: initialPath, HOOK_REAL_PATH: process.env.PATH,
-        HOOK_FAILURE: item.failure ?? '', HOOK_TEST_LOG: log, HOOK_FAKE_BINARY: fake },
+        HOOK_FAILURE: item.failure ?? '', HOOK_TEST_LOG: log, HOOK_FAKE_BINARY: fake,
+        HOOK_SCANNER_VERSION: version, HOOK_ARCHIVE: archive,
+        HOOK_PIN_FILE: path.join(pins, 'pins.json'), HOOK_CHANGED_PIN: changedPin },
     });
     assert.equal(result.error, undefined, String(result.error));
     const calls = fs.readFileSync(log, 'utf8').trim().split('\n');

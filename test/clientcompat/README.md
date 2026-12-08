@@ -4,7 +4,7 @@ This harness generates a Go consumer from the unmodified [Control OpenAPI](../..
 
 ## Run
 
-Use the repository Go toolchain (currently Go 1.27.4), Python 3.10+, Make and a C compiler for Go's race detector. Run each target separately from the repository root:
+Use the Go toolchain selected by the repository's root `go.mod`, Python 3.10+, Make and a C compiler for Go's race detector. Run each target separately from the repository root:
 
 ```sh
 make client-go-tools-install

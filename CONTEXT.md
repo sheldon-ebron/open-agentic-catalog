@@ -565,7 +565,7 @@ The product deadline defaults to 10 seconds; socket timeouts are separate, with 
 
 ## Run the application locally
 
-Run these commands from the repository root with GNU Make, Python 3.12-3.14, Git and curl. Checkout pins are Go 1.27.4 and, for UI/documentation source builds, Node.js 22.23.4/npm 12.2.2. Compose needs Docker with the Compose plugin and BuildKit, but no host Go or Node.js. Follow the [README quickstart](README.md#quick-start) for the shortest persistent setup.
+Run these commands from the repository root with GNU Make, Python 3.12-3.14, Git and curl. Use the Go version in `go.mod`. For a UI or documentation build, select Node and npm from that project's `.nvmrc` and `package.json`. Compose needs Docker with the Compose plugin and BuildKit, but no host Go or Node.js. Follow the [README quickstart](README.md#quick-start) for the shortest persistent setup.
 
 ### Memory-backed API and worker
 

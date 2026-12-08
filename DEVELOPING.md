@@ -8,13 +8,13 @@ Run Make commands from the repository root with GNU Make. Managed builds and loc
 
 | Workflow | Start here |
 | --- | --- |
-| Backend development | Go 1.27.4. `make run` starts the in-memory API/worker; `make build` writes `catalogd` and `catalogctl` to `bin/`. No Python packages are needed to compile. |
+| Backend development | Use the Go version in `go.mod`. `make run` starts the in-memory API/worker; `make build` writes `catalogd` and `catalogctl` to `bin/`. No Python packages are needed to compile. |
 | Persistent local environment | Docker with the `docker compose` plugin and BuildKit. `make compose-up` starts PostgreSQL and the backend. Add `LOCAL_UI=on` for the UI and bundled manual. No host Go or Node.js is needed. |
 | Direct Docker | Build with Docker/BuildKit, or use a supplied image. No host Go is needed with an explicit build platform. Follow the [PostgreSQL procedure](documentation/src/content/docs/operations/docker.mdx) for separate roles and file inputs. |
-| UI development | The backend toolchain plus Node.js 22.23.4 and npm 12.2.2, recorded in `catalog-ui/.nvmrc` and `catalog-ui/package.json`. Run `make ui-install`, then `make ui-dev` against a backend on port 8080. See the [UI developer guide](catalog-ui/README.md). |
+| UI development | Use the backend toolchain plus the Node and npm versions in `catalog-ui/.nvmrc` and `catalog-ui/package.json`. Run `make ui-install`, then `make ui-dev` against a backend on port 8080. See the [UI developer guide](catalog-ui/README.md). |
 | SDKs and client examples | Follow the [SDK overview](sdk/README.md) for the selected Go, Python, TypeScript or Rust toolchain and isolated package checks. The [LangGraph example](examples/langgraph/README.md) has its own optional Python environment and explicit local model setup. |
 | Local SonarQube | Follow [setup, login and scanning](documentation/src/content/docs/contributing/testing.md#optional-local-sonarqube-dashboard). Separate Make targets start the local dashboard, ingest source/coverage and stop it while retaining history. |
-| Documentation | Node.js 22.23.4 and npm 12.2.2. Run `make docs-install`, then `make docs-build` and `make docs-preview`. See [documentation authoring](documentation/src/content/docs/contributing/documentation.mdx). |
+| Documentation | Use the Node and npm versions in `documentation/.nvmrc` and `documentation/package.json`. Run `make docs-install`, then `make docs-build` and `make docs-preview`. See [documentation authoring](documentation/src/content/docs/contributing/documentation.mdx). |
 
 These are run/build prerequisites, not the complete lint-tool inventory. Start with the [testing strategy and quality checks](documentation/src/content/docs/contributing/testing.md#start-here) for test layers, lint tools, schema/conformance checks, coverage, browser/deployment gates and performance tests. The [build guide](documentation/src/content/docs/contributing/build-and-release.md) covers container inspection, cross-compilation, licenses and chart packaging.
 
@@ -45,7 +45,7 @@ For documentation-only changes, use `make check`, which includes `docs-check`, p
 | Go package units and local functional tests | `go test -tags=functional ./cmd/catalogctl -shuffle=on -count=1`, substituting the affected package. |
 | UI behavior | `make test-ui` after `make ui-install` and the one-time `make ui-browser-install`. Use `make ui-test-unit` for isolated tests, `make ui-test` for local functional fixtures, and `make ui-check` for lint/type checks. |
 | Firefox or WebKit compatibility | After `make ui-engine-install`, run `make test-ui-engine UI_BROWSER_ENGINE=firefox` and repeat with `webkit`. Each engine runs the selected local journeys and a packaged OIDC session-recovery test. See [platform prerequisites and scope](documentation/src/content/docs/contributing/testing.md#qualify-firefox-and-webkit). |
-| Refresh dependencies | Run `make deps-update` or select one project with `DEPS=catalog-ui`. See [cutoffs and manual updates](documentation/src/content/docs/reference/dependencies.md#update-dependencies-locally). |
+| Refresh dependencies | Follow the [dependency update procedure](documentation/src/content/docs/reference/dependencies.md#update-dependencies-locally) for project selection, manual inputs and verification. |
 | UI appearance or dependencies | Use `make ui-visual` for appearance or dependency changes. Use `make ui-deps-check` for local dependency scans. `make ui-deps-audit` submits dependency metadata to the registry and remains maintainer-only. Follow [UI dependency maintenance](documentation/src/content/docs/reference/dependencies.md#ui-dependency-maintenance) for update and packaging checks. |
 | Reader documentation | `make docs-site-check` after `make docs-install`; `make docs-check` remains the source-only gate. |
 | Local workflow files | Use `make workflow-check` for syntax. Follow [local act setup and qualification](test/ci/README.md#local-workflow-commands) for the fixed local selections. Uploads remain disabled under act. |

@@ -52,6 +52,7 @@ Root [CONTEXT.md](../CONTEXT.md) consolidates application context for repository
 | --- | --- |
 | Load the app's working context in one file | Root [CONTEXT.md](../CONTEXT.md), a consolidated overview with explicit source and measurement baselines. |
 | Run and build | Root [README](../README.md), [Makefile](../Makefile) and [build guide](src/content/docs/contributing/build-and-release.md). |
+| Find or update a dependency | [Dependency inputs by component](src/content/docs/reference/dependencies.md#where-dependencies-are-tracked) and [local update procedure](src/content/docs/reference/dependencies.md#update-dependencies-locally). |
 | Current behavior | [application context](../CONTEXT.md#implemented-features-and-defaults). |
 | Design philosophy | [Design principles](src/content/docs/architecture/design.mdx): operational simplicity, infrastructure ownership, configuration, bounded recovery and evidence-driven changes. |
 | Architecture and decisions | [Architecture pages and diagrams](src/content/docs/architecture/overview.mdx), [ADRs](src/content/docs/architecture/decisions/index.md) and [design principles](src/content/docs/architecture/design.mdx); root [architecture](../DESIGN.md) is the repository entry point. |

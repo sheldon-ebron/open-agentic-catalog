@@ -114,6 +114,8 @@ Markdownlint uses the private native project under `test/ci/markdown/`. `markdow
 
 Keep direct version selection in each existing owning manifest. Fetch official artifact metadata during a deliberate update, compare the exact filename and reviewed SHA-256, and update the existing archive record. Do not retrieve a checksum manifest as the ordinary install-time trust anchor. Native project locks retain package sources and integrity.
 
+When updating the Gitleaks archive in `test/ci/pins.json`, align the hook's version check in `test/hooks/runner.py`. Verify the [pinned installation recipe](../../documentation/src/content/docs/contributing/testing.md#optional-owned-gitleaks-download-on-linux-amd64) and the [staged-file checks](../hooks/README.md).
+
 Run `make deps-update DEPS=test/ci/markdown` to refresh the lock and matching CLI pin with the repository cooldown, then review the dependency diff. The [dependency policy](../../documentation/src/content/docs/reference/dependencies.md#ci-bootstrap-and-source-tools) records the exact supported npm/Markdownlint security exceptions. Do not use forced upgrades or overrides to bypass incompatible ranges.
 
 Use the qualified Trivy and current advisory data to review the verified unpacked npm distribution with `trivy rootfs`. Check the bundled package inventory, including Undici. A source scan excludes installed tool trees, and default filesystem scanning does not inventory this lock-free distribution. No generated npm self-lock or custom SBOM converter is needed. This review belongs to pin qualification, not ordinary installation. Preserve lower-severity findings separately from failed High/Critical gates.

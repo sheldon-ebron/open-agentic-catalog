@@ -1,6 +1,6 @@
 # Dependency maintenance scripts
 
-These scripts update dependency manifests, lockfiles, and associated pins in the checkout. Run `make deps-update` from the repository root with the pinned tools. Set `DEPS` to a repository-relative project directory or `all`. Set `DAYS` to control the minimum age of newly selected releases. See the [dependency policy](../documentation/src/content/docs/reference/dependencies.md#update-dependencies-locally) for tool requirements, cutoff rules, and projects that require a separate update.
+These scripts update dependency manifests, lockfiles and associated pins. Run them through `make deps-update` from the repository root. Follow the [dependency update procedure](../documentation/src/content/docs/reference/dependencies.md#update-dependencies-locally) for tool selection, project selectors, cutoffs and separate updates.
 
 | File | Responsibility |
 | --- | --- |

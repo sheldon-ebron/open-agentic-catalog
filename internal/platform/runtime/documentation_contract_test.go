@@ -24,7 +24,7 @@ var (
 	adrIndexLink         = regexp.MustCompile(`^\[([0-9]{4})\]\(([^)]+)\)$`)
 	adrHeading           = regexp.MustCompile(`(?m)^title: "?ADR-([0-9]{4}):`)
 	adrStatus            = regexp.MustCompile(`(?m)^- Status: ([A-Za-z]+)$`)
-	skippedMarkdownTrees = map[string]struct{}{`.git`: {}, `.venv`: {}, `.tools`: {}, `.playwright-cli`: {}, `bin`: {}, `coverage`: {}, `objects`: {}, `schemas/upstream`: {}, `samples/upstream`: {}, `internal/adapter/testdata/upstream/openai`: {}, `internal/adapter/testdata/upstream/huggingface`: {}, `internal/adapter/testdata/upstream/context7/plugin`: {}, `specs`: {}, `output`: {}, `todo`: {}, `documentation/node_modules`: {}, `documentation/.astro`: {}, `documentation/dist`: {}, `documentation/src/content/docs/generated`: {}, `catalog-ui/node_modules`: {}, `catalog-ui/dist`: {}, `test/validation/node_modules`: {}, `test/interoperability/mcp/node_modules`: {}, `test/validation/.tools`: {}, `test/sdk/.tools`: {}, `examples/langgraph/.venv`: {}, `sdk/typescript/node_modules`: {}, `sdk/rust/target`: {}, `test/sdk/rust/consumer/target`: {}, `extensions/vscode/node_modules`: {}, `extensions/vscode/.tools`: {}, `extensions/vscode/dist`: {}, `test/vscode/.tools`: {}}
+	skippedMarkdownTrees = map[string]struct{}{`.git`: {}, `.venv`: {}, `.tools`: {}, `.playwright-cli`: {}, `bin`: {}, `coverage`: {}, `objects`: {}, `schemas/upstream`: {}, `samples/upstream`: {}, `internal/adapter/testdata/upstream/openai`: {}, `internal/adapter/testdata/upstream/huggingface`: {}, `internal/adapter/testdata/upstream/context7/plugin`: {}, `specs`: {}, `output`: {}, `todo`: {}, `documentation/.astro`: {}, `documentation/dist`: {}, `documentation/src/content/docs/generated`: {}, `catalog-ui/dist`: {}, `test/validation/.tools`: {}, `test/sdk/.tools`: {}, `examples/langgraph/.venv`: {}, `sdk/rust/target`: {}, `test/sdk/rust/consumer/target`: {}, `extensions/vscode/.tools`: {}, `extensions/vscode/dist`: {}, `test/vscode/.tools`: {}}
 )
 
 type indexedADR struct {
@@ -317,6 +317,7 @@ func TestDocumentationImageSourceSelection(t *testing.T) {
 
 func TestDocumentationSourceTreeBoundaries(t *testing.T) {
 	repository := fstest.MapFS{
+		"node_modules/tool/README.md":                                         &fstest.MapFile{},
 		"documentation/README.md":                                             &fstest.MapFile{},
 		"documentation/src/content/docs/guide.md":                             &fstest.MapFile{},
 		"documentation/src/content/docs/generated/spec.md":                    &fstest.MapFile{},
@@ -324,6 +325,8 @@ func TestDocumentationSourceTreeBoundaries(t *testing.T) {
 		".tools/agntcy/source/README.md":                                      &fstest.MapFile{},
 		".tools/dev/lib/third-party/README.md":                                &fstest.MapFile{},
 		"documentation/node_modules/tool/README.md":                           &fstest.MapFile{},
+		"test/ci/markdown/node_modules/tool/README.md":                        &fstest.MapFile{},
+		"test/ci/markdown/README.md":                                          &fstest.MapFile{},
 		"test/validation/node_modules/tool/README.md":                         &fstest.MapFile{},
 		"test/interoperability/mcp/node_modules/tool/README.md":               &fstest.MapFile{},
 		"test/interoperability/mcp/README.md":                                 &fstest.MapFile{},
@@ -350,7 +353,7 @@ func TestDocumentationSourceTreeBoundaries(t *testing.T) {
 		"output/private.md":                                                   &fstest.MapFile{},
 	}
 	got := serviceMarkdownFiles(t, repository)
-	want := []string{"documentation/README.md", "documentation/src/content/docs/architecture/overview.mdx", "documentation/src/content/docs/guide.md", "internal/adapter/testdata/upstream/README.md", "test/interoperability/mcp/README.md"}
+	want := []string{"documentation/README.md", "documentation/src/content/docs/architecture/overview.mdx", "documentation/src/content/docs/guide.md", "internal/adapter/testdata/upstream/README.md", "test/ci/markdown/README.md", "test/interoperability/mcp/README.md"}
 	if strings.Join(got, "\n") != strings.Join(want, "\n") {
 		t.Fatalf("documentation source audit boundary: got %v, want %v", got, want)
 	}
@@ -364,7 +367,8 @@ func serviceMarkdownFiles(t *testing.T, repository fs.FS) []string {
 			return walkErr
 		}
 		if entry.IsDir() {
-			if _, skip := skippedMarkdownTrees[name]; skip || strings.HasPrefix(path.Base(name), "objects-") {
+			base := path.Base(name)
+			if _, skip := skippedMarkdownTrees[name]; skip || base == "node_modules" || strings.HasPrefix(base, "objects-") {
 				return fs.SkipDir
 			}
 			return nil
