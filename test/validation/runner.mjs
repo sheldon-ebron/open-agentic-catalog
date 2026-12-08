@@ -13,6 +13,7 @@ export const CONTROL = path.join(ROOT, "api/openapi/control-v1.yaml");
 const CONFIG = path.join(DIRECTORY, "redocly.yaml");
 const REDOCLY = path.join(DIRECTORY, "node_modules/@redocly/cli/bin/cli.js");
 const OASDIFF = path.join(DIRECTORY, ".tools", process.platform === "win32" ? "oasdiff.exe" : "oasdiff");
+const OASDIFF_VERSION = "v1.39.0";
 const STAMP = path.join(DIRECTORY, ".tools/installed.json");
 const LOCKS = ["package.json", "package-lock.json", "tools/go.mod", "tools/go.sum"];
 const hash = (data) => createHash("sha256").update(data).digest("hex");
@@ -68,12 +69,12 @@ async function install() {
   });
   if (result.code) throw new Failure("oasdiff build failed; check Go prerequisites and module access", result.code);
   const metadata = await execute("go", ["version", "-m", OASDIFF], { cwd: DIRECTORY, env });
-  if (metadata.code || !/\tmod\tgithub.com\/oasdiff\/oasdiff\tv1\.37\.0\t/.test(metadata.stdout))
+  if (metadata.code || !metadata.stdout.includes(`\tmod\tgithub.com/oasdiff/oasdiff\t${OASDIFF_VERSION}\t`))
     throw new Failure("oasdiff executable does not match the pinned module");
   if (JSON.stringify(before) !== JSON.stringify(await identities())) throw new Failure("tool locks changed during installation");
   await writeFile(STAMP, JSON.stringify({ locks: before, binary: hash(await readFile(OASDIFF)) }, null, 2) + "\n");
   await prerequisites();
-  console.log("Installed Redocly " + (await pins())["@redocly/cli"] + " and oasdiff v1.37.0; no tools are shipped with Catalog.");
+  console.log(`Installed Redocly ${(await pins())["@redocly/cli"]} and oasdiff ${OASDIFF_VERSION}; no tools are shipped with Catalog.`);
 }
 
 // Keep diagnostics machine-readable: JSON escapes control characters in tool
@@ -183,7 +184,7 @@ export async function compare(base, candidate = CONTROL, breaking = false, show 
     }
     if (show) {
       console.log(JSON.stringify({
-        tool: "oasdiff", version: "v1.37.0", baselineSHA256: inputs[0].hash,
+        tool: "oasdiff", version: OASDIFF_VERSION, baselineSHA256: inputs[0].hash,
         candidateSHA256: inputs[1].hash, changes: report,
       }));
     }

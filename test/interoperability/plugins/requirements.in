@@ -24,4 +24,4 @@ tree-sitter-bash>=0.25
 setuptools>=83.0.0,==84.2.1
 wheel
 # Exact approved CA bundle security update.
-certifi==2026.10.23
+certifi==2026.11.20

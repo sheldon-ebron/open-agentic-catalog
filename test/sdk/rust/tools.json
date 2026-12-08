@@ -2,7 +2,7 @@
   "rust": "1.99.1",
   "msrv": "1.88.0",
   "host": "x86_64-unknown-linux-gnu",
-  "dependencyCutoff": "2026-11-20T11:41:00Z",
+  "dependencyCutoff": "2026-11-24T11:05:05Z",
   "securityFixes": [
     {
       "name": "pin-project-lite",

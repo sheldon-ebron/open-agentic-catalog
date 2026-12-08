@@ -149,7 +149,7 @@ Successful checks remove their invocation-owned output under `output/sdk/python-
 
 ## JavaScript/TypeScript SDK
 
-The independent [ESM package](../../sdk/typescript/README.md) ships JavaScript and TypeScript declarations. The SDK installer reads Node from `sdk/typescript/.nvmrc` and npm from `sdk/typescript/package.json`. It acquires those tools and the separate compatibility runtimes under `test/sdk/.tools/`. The declared Node 22 minimum is 22.23.4, matching the qualified maintained runtime; Node 24 starts at 24.20.0. Distributions have reviewed SHA-256 pins in `test/sdk/node-runtimes.json`; the SDK owns `.nvmrc`. Installation does not change your default Node. Maintainers also need OpenSSL and the repository Go toolchain. The SDK owns its npm manifest and lockfile. It does not use the UI installation.
+The independent [ESM package](../../sdk/typescript/README.md) ships JavaScript and TypeScript declarations. The SDK installer reads Node from `sdk/typescript/.nvmrc` and npm from `sdk/typescript/package.json`. It acquires those tools and the separate compatibility runtimes under `test/sdk/.tools/`. The declared Node 22 minimum is 22.23.4; Node 24 starts at 24.20.0. Distributions have reviewed SHA-256 pins in `test/sdk/node-runtimes.json`; the SDK owns `.nvmrc`. Installation does not change your default Node. Maintainers also need OpenSSL and the repository Go toolchain. The SDK owns its npm manifest and lockfile. It does not use the UI installation.
 
 ```sh
 make sdk-tools-install SDK_LANGUAGE=typescript
@@ -179,7 +179,7 @@ Successful checks retain the qualified npm tarball and its hash manifest under `
 
 ### TypeScript published discovery example
 
-The same gate qualifies [the standalone ARD List client](../../examples/typescript-ard-list/README.md) on all three pinned Node runtimes. It copies the actual `.mts` application beside the clean consumer's installed tarball. Type checking uses installed declarations. No SDK source link or additional runtime dependency enters that consumer.
+The same gate qualifies [the standalone ARD List client](../../examples/typescript-ard-list/README.md) on all pinned Node runtimes. It copies the actual `.mts` application beside the clean consumer's installed tarball. Type checking uses installed declarations. No SDK source link or additional runtime dependency enters that consumer.
 
 The example's isolated tests live under `typescript/ard-example/`. They use injected Fetch and temporary token files without listeners or subprocesses. The runner selects them explicitly after package installation. The SDK and example unit runs each require Node to report executed lines for the exact entry module selected for that run.
 

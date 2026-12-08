@@ -11,8 +11,8 @@
   "hostRevision": "f9a26365568127461c47a07a37dcb42c140a3ac5",
   "hostVersion": "1.5.0",
   "hostLicenseDigest": "0457f5bcec3b3b211605dfb5d1a49042fd638f3686a410fe099c24a25af13c48",
-  "node": "22.23.4",
-  "npm": "12.2.2",
+  "node": "22.23.5",
+  "npm": "12.2.3",
   "platform": "linux-x64",
   "bounds": {
     "seconds": 180,
@@ -28,18 +28,18 @@
     "httpBytes": 1000000
   },
   "hostPublished": "2026-11-02T11:05:31Z",
-  "runtimeManifestDigest": "d6785e57f852da936c67d1e68ae8b467d495f7f617a1042ea7153a54ce0d9968",
-  "runtimeLockDigest": "ce22a407e00d6ee0f07b4d1585285df635ca3b08bc8e76974186febedc8fa04a",
+  "runtimeManifestDigest": "ee7af2534c279a536c354377d9542cb3e0daf0ae097158f05964efafe60e2221",
+  "runtimeLockDigest": "8b5574573d07bad9b4e4ee0c1ba485f90eda35fd8a95198a1735cbfdde3b1293",
   "packagePaths": 124,
   "packageVersions": 123,
   "dispatcherVersion": "8.12.3",
   "ageExceptions": [
     {
       "name": "cross-spawn",
-      "version": "7.1.1",
-      "published": "2026-11-28T23:09:49.985Z",
-      "integrity": "sha512-5C1f5EJPk6MZcJQRmWrfv8T5Vo+9H/OIZTOJdrTAZlmQDeMdmZxMQD6IHJMkvmF253SajbDvJ8UHJy3xjj9tyA==",
-      "reason": "CVE-2026-137197, CVE-2026-137198 and CVE-2026-137199. Reviewed early security update on 2026-12-06."
+      "version": "7.1.2",
+      "published": "2026-11-29T03:57:00.653Z",
+      "integrity": "sha512-8BPK2r+sKWC8sDinRwLwrFMq2lXTBBwzYYEB9LiCznfMurOi4FOvQflq3XOLGG+HPdMSVpe+k/s96+AtDEOgPg==",
+      "reason": "CVE-2026-137197, CVE-2026-137198 and CVE-2026-137199. Alignment with the reviewed Catalog UI artifact approved on 2026-12-08."
     },
     {
       "name": "minimatch",
@@ -111,7 +111,7 @@
     "brace-expansion@5.0.12": "2026-09-14T21:59:00.288Z",
     "buffer-equal-constant-time@1.0.1": "2013-12-16T20:12:17.799Z",
     "chalk@6.0.0": "2026-07-26T14:51:07.269Z",
-    "cross-spawn@7.1.1": "2026-11-28T23:09:49.985Z",
+    "cross-spawn@7.1.2": "2026-11-29T03:57:00.653Z",
     "data-uri-to-buffer@4.0.1": "2023-01-13T00:47:12.963Z",
     "debug@4.4.3": "2025-09-13T17:25:19.732Z",
     "diff@8.0.4": "2026-03-23T11:24:30.551Z",

@@ -3,7 +3,7 @@
 const { createInterface } = require("node:readline");
 const { appendFileSync } = require("node:fs");
 if (
-  process.versions.node !== "24.22.1" ||
+  process.versions.node !== "24.22.3" ||
   process.env.OWNED_MCP_TOKEN !== "owned-stdio-secret" ||
   process.env.CATALOG_MCP_SENTINEL_SECRET
 )

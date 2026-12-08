@@ -9,6 +9,7 @@ import shutil
 import subprocess
 import sys
 import tempfile
+import tomllib
 import unittest
 from unittest.mock import patch
 
@@ -44,7 +45,8 @@ class HookTests(unittest.TestCase):
         self.linter_snapshots = []
         self.linter_results = {}
         pins = json.loads((repository / runner.LINTER_PINS).read_text())
-        self.versions = {"ruff": b"ruff 0.17.4", "actionlint": ("v" + pins["actionlint"]["version"]).encode(),
+        ruff = tomllib.loads((repository / "ruff.toml").read_text())["required-version"].removeprefix("==")
+        self.versions = {"ruff": f"ruff {ruff}".encode(), "actionlint": ("v" + pins["actionlint"]["version"]).encode(),
                          "shellcheck": ("version: " + pins["shellcheck"]).encode(),
                          "hadolint": ("Haskell Dockerfile Linter " + pins["hadolint"]).encode(),
                          "markdownlint": pins["markdownlint-cli"].encode()}

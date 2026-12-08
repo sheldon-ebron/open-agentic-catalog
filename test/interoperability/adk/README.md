@@ -123,7 +123,7 @@ Let Ctrl-C or SIGTERM cleanup finish before inspecting results. Completed, faile
 
 ## Dependency provenance and updates
 
-Installation downloads hash-locked wheels and builds a test-only image from the digest-pinned Python base. ADK 2.14.0, MCP 2.3.0 and the dependency closure use the fixed `2026-11-09T12:11:09Z` cutoff. Pinned pip 26.3 performs installation and dependency checks. The image then removes pip and its unused bundled libraries.
+Installation downloads hash-locked wheels and builds a test-only image from the digest-pinned Python base. `requirements.txt` records the selected wheel versions and release cutoff. The pinned pip performs installation and dependency checks. The image then removes pip and its unused bundled libraries.
 
 The installer verifies ADK's release revision, license, direct wheel hashes and installed adapter source bytes. Both upstream notices and the installed distribution/license inventory remain with the test tooling. These dependencies are outside application modules, SDK runtime dependencies and shipped Catalog images.
 

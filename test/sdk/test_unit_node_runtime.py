@@ -34,16 +34,18 @@ def npm_fixture(root, *, extra=None):
 
 class NodeRuntimeUnits(unittest.TestCase):
     def test_unsupported_host_stops_before_network(self):
+        version = (runtime.HERE.parents[1] / "sdk/typescript/.nvmrc").read_text().strip()
         with patch.object(runtime.platform, "system", return_value="Unsupported"), patch.object(runtime.urllib.request, "urlopen") as acquire:
             with self.assertRaisesRegex(RuntimeError, "No reviewed Node"):
-                runtime.install("24.22.1", "/unused")
+                runtime.install(version, "/unused")
             acquire.assert_not_called()
 
     def test_checksum_failure_does_not_activate_runtime_and_cleans_staging(self):
+        version = (runtime.HERE.parents[1] / "sdk/typescript/.nvmrc").read_text().strip()
         with tempfile.TemporaryDirectory() as directory, patch.object(runtime.platform, "system", return_value="Linux"), patch.object(runtime.platform, "machine", return_value="x86_64"), patch.object(runtime.urllib.request, "urlopen", return_value=io.BytesIO(b"untrusted archive")):
             destination = Path(directory).resolve()
             with self.assertRaisesRegex(RuntimeError, "checksum mismatch"):
-                runtime.install("24.22.1", destination)
+                runtime.install(version, destination)
             self.assertEqual(list(destination.iterdir()), [])
 
     def test_verified_archive_installs_once_without_changing_personal_paths(self):

@@ -180,7 +180,7 @@ Independent client and local HTTPS peer qualification pins `hf-discover` 1.3.7 a
 
 ## ADK interoperability tools
 
-The [native ADK qualification](../../../../../test/interoperability/adk/README.md) owns `test/interoperability/adk/requirements.in` and its generated hash lock. It selects [Google ADK Python 2.14.0](https://github.com/google/adk-python/tree/93814c3475916bf873236f4e30f6915b4b9c8698), MCP 2.3.0 and pip 26.3. The complete wheel closure uses the fixed `2026-11-09T12:11:09Z` cutoff. `provenance.json` retains the upstream revision, wheel identities and native adapter source hashes. `make adk-tools-install` verifies those inputs and notices, builds the digest-pinned Python image and records installed package/license metadata. Tests never acquire tools implicitly.
+The [native ADK qualification](../../../../../test/interoperability/adk/README.md) owns `test/interoperability/adk/requirements.in` and its generated hash lock. The lock records the Google ADK, MCP and pip versions, the complete wheel resolution and its release cutoff. `provenance.json` retains the cutoff, upstream revision, wheel identities and native adapter source hashes. `make adk-tools-install` verifies those inputs and notices, builds the digest-pinned Python image and records installed package/license metadata. Tests never acquire tools implicitly.
 
 These are execution-only dependencies, outside application modules and shipped Catalog images. ADK includes model-client libraries, but the selected native tools do not create a model or make inference requests. Qualification disables automatic Google mTLS discovery and OTel export, uses explicit private-CA trust and confines execution to owned loopback. It does not require Google credentials. Preserve full dependency/license inventories and current advisory results separately from runtime compatibility and base-image OS qualification.
 
@@ -388,7 +388,7 @@ These two tools use a lightweight maintenance rule rather than the complete arti
 
 Known findings may inform ordinary updates. Optional local tools do not require a separate release approval process. A future redistribution or production-bundling requirement needs its own scope decision.
 
-Prometheus uses [Apache-2.0](https://github.com/prometheus/prometheus/blob/v3.16.0/LICENSE). Grafana uses [AGPL-3.0](https://github.com/grafana/grafana/blob/v13.2.5/LICENSE). Whole images contain additional third-party components. Do not describe either source license as its complete image license.
+Prometheus uses [Apache-2.0](https://github.com/prometheus/prometheus/blob/v3.16.0/LICENSE). Grafana uses [AGPL-3.0](https://github.com/grafana/grafana/blob/v13.2.6/LICENSE). Whole images contain additional third-party components. Do not describe either source license as its complete image license.
 
 Refresh platform inventories, vulnerability findings and scan limitations when you update the selected images. Do not treat a historical scan as production or redistribution approval. SRE chooses production monitoring independently.
 
