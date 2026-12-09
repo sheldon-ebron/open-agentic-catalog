@@ -27,8 +27,10 @@ Acquire the pinned test infrastructure images explicitly:
 
 ```sh
 docker pull pgvector/pgvector:pg18@sha256:38681dc6eaf55308e2a4c6de392d131652dcfac70e1263e35cd9b5ea3fe39782
-docker pull quay.io/keycloak/keycloak:26.8.2@sha256:3879c623248408de29a5303178b5816c77e8dfef3890c361f8c0bbeaa979ba3b
+docker pull quay.io/keycloak/keycloak:26.8.2@sha256:7e66a96e4739239070aeaf72e4c5decf0f7f682cfc725b9f7ea2b336eaba38b3
 ```
+
+The Keycloak digest selects the November 19, 2026 rebuild of 26.8.2, which includes the OpenJDK fix for CVE-2026-114938. [Keycloak advisory](https://www.keycloak.org/2026/11/java4shell-vulnerability-cve-2026-114938)
 
 The launcher builds the small TLS frontend with the tutorial's pinned Go image. Docker can acquire that build image if needed. The launcher does not build the API or UI, install tools, or pull runtime images.
 

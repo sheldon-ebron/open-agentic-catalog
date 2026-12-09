@@ -81,17 +81,10 @@ SDK and sample Apache-2.0 notices are retained here and in the image. Other inst
 
 The image's pip is separately pinned to avoid retaining the old base-image installer.
 
-For an explicit dependency update, use the uv version in the root `pyproject.toml`. Preserve the fixed cutoff and approved package exceptions.
+For a routine lock refresh, use the uv version in the root `pyproject.toml`. The generated lock records the release cutoff. Review the dependency policy before selecting an early security fix or changing a direct pin.
 
 ```sh
-uv pip compile test/interoperability/a2a/requirements.in \
-  --exclude-newer 2026-10-10T13:32:13Z \
-  --generate-hashes --python-version 3.13 \
-  --output-file test/interoperability/a2a/requirements.txt \
-  --exclude-newer-package pip=2026-10-20T16:36:29.008409Z \
-  --exclude-newer-package certifi=2026-10-20T02:24:16.604828Z \
-  --exclude-newer-package pyasn1=2026-10-27T06:32:50Z \
-  --upgrade-package pyasn1 --refresh-package pyasn1
+make deps-update DEPS=test/interoperability/a2a
 ```
 
 Review exact upstream source changes, wheel/source agreement, notices and the full installed closure's advisories before qualification. The installer does not claim a live vulnerability scan or operating-system advisory clearance. Retain dated evidence under ignored `output/`.

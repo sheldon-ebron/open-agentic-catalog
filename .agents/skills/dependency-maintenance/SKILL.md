@@ -23,11 +23,17 @@ Follow the policy for that boundary. The imported Go closure has a strict licens
 
 Change the owning exact pins and regenerate only their lockfiles with the documented toolchain. Review the complete diff, including transitives, resolved sources and integrity fields. Do not hand-edit lockfile dependency graphs, use forced audit fixes, relax peer constraints or widen license/scan exceptions to make a check pass. Use an existing documented installation target; do not silently install the latest global analyzer or change personal tool configuration.
 
-For projects supported by the updater, set `DEPS` to the repository-relative project directory, as in `make deps-update DEPS=catalog-ui`. Review the diff and each project's outcome. A hold preserves that project's inputs while eligible projects can still change. Follow `scripts/README.md` for selection and the dependency policy for separately managed pins.
+### Package-manager refresh
+
+For projects supported by the updater, set `DEPS` to the repository-relative project directory, as in `make deps-update DEPS=catalog-ui`. Follow `scripts/README.md` for project selection. Review the diff and each project's outcome. A hold preserves that project's inputs while eligible projects can still change.
 
 For Go changes, run `go mod tidy` only when imports or requirements change and reconcile both module files plus the applicable direct-dependency inventory. Preserve separate locks in nested tool modules. For UI packages, follow UI dependency maintenance (`documentation/src/content/docs/reference/dependencies.md#ui-dependency-maintenance`), including lifecycle-script-free acquisition and the documented reasons for overrides. Documentation tooling follows its authoring/dependency procedure (`documentation/src/content/docs/contributing/documentation.mdx#dependencies-and-distributed-assets`), with its own notices and build-only license boundary.
 
-Coordinate toolchain/image pins with their actual Make, Containerfile, version checks and setup documentation; keep duplicate compatibility assets aligned. Use build and deployment (`.agents/skills/build-and-deployment/SKILL.md`) for affected packaging mechanics. A dependency-only update need not redesign UI screens or refactor application behavior.
+### Manual pin refresh
+
+Use the manual pin refresh table (`documentation/src/content/docs/reference/dependencies.md#manual-pin-refresh`) for toolchains, standalone tools, images, Actions and upstream fixture releases. Follow the component's release-age policy and verify the exact artifact. Update the owning pins and their matching checks together, including compatibility copies. Use the existing installer and the listed qualification steps. Record the selected artifact and the reason for any skipped candidate in the update review.
+
+Use build and deployment (`.agents/skills/build-and-deployment/SKILL.md`) for affected packaging mechanics.
 
 ## Verify the changed closure
 

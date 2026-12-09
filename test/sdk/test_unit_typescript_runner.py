@@ -90,8 +90,10 @@ class TypeScriptRunnerUnits(unittest.TestCase):
         self.assertNotEqual(env["NPM_CONFIG_USERCONFIG"], env["NPM_CONFIG_GLOBALCONFIG"])
 
     def test_primary_toolchain_is_exact(self):
-        runner.validate_runtime("v24.22.1\n", "12.2.2\n")
-        for node, npm in (("v22.23.4", "12.2.2"), ("v24.20.0", "12.2.2"), ("v24.22.1", "12.2.1"), ("v24.22.1", "10.9.9"), ("v24.22.1", "11.19.1")):
+        node_pin = "v" + (runner.SDK / ".nvmrc").read_text().strip()
+        npm_pin = json.loads((runner.SDK / "package.json").read_text())["packageManager"].removeprefix("npm@")
+        runner.validate_runtime(node_pin + "\n", npm_pin + "\n")
+        for node, npm in (("v22.23.4", npm_pin), ("v24.20.0", npm_pin), (node_pin, "12.2.1"), (node_pin, "10.9.9"), (node_pin, "11.19.1")):
             with self.assertRaisesRegex(RuntimeError, "Pinned Node"):
                 runner.validate_runtime(node, npm)
 

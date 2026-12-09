@@ -8,7 +8,7 @@ publish = false
 
 [dependencies]
 open-agentic-catalog = { path = "../../../../sdk/rust", version = "0.1.2" }
-serde = "1.0.229"
+serde = "1.0.228"
 serde_json = { version = "1.0.154", features = ["arbitrary_precision"] }
 time = { version = "0.3.55", features = ["parsing"] }
 tokio = { version = "1.54.1", features = ["macros", "rt-multi-thread", "time"] }

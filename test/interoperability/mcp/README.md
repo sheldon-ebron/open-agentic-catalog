@@ -15,7 +15,7 @@ It clears inherited Go flags and uses `GOTOOLCHAIN=local`, `GOPROXY=off` and `GO
 
 Installation acquires Inspector 2.14.0 and official Everything 2026.8.31 from the dedicated npm lock. Everything uses its compatible SDK 1.32.2. Inspector uses the core, client and server SDK modules at 2.4.0.
 
-`provenance.json` binds exact versions, archive locations, SHA-512 integrity and the registry's `gitHead` when published. Inspector's registry record does not publish `gitHead`. Its separate `sourceRevision` records the reviewed immutable commit. The installer compares registry fields and GitHub source package versions. It checks Everything's source license through `gh` and uses `npm ci --ignore-scripts` in the digest-pinned Node 22.23.4 image.
+`provenance.json` binds exact versions, archive locations, SHA-512 integrity and the registry's `gitHead` when published. Inspector's registry record does not publish `gitHead`. Its separate `sourceRevision` records the reviewed immutable commit. The installer compares registry fields and GitHub source package versions. It checks Everything's source license through `gh` and uses `npm ci --ignore-scripts` in the digest-pinned Node image selected by the `Containerfile`.
 
 No lifecycle script is needed by the selected published CLI/server artifacts; Inspector's recursive source-install script is deliberately disabled. Tool installation uses no unversioned `npx` or host npm installation and adds no application dependency. The Catalog stdio server separately uses its pinned Go MCP SDK.
 
