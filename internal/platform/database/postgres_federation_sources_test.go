@@ -118,7 +118,7 @@ func TestFederationSourcePageFailures(t *testing.T) {
 func TestFederationLiveSourceSelection(t *testing.T) {
 	failure := errors.New("source selection failure")
 	for _, mode := range []string{"catalog", "live", "referrals"} {
-		for _, outcome := range []string{"authenticated", "anonymous", "empty", "overflow", "query", "scan", "iteration", "hydrate", "invalid limit"} {
+		for _, outcome := range []string{"authenticated", "anonymous", "scoped approval", "empty", "overflow", "query", "scan", "iteration", "hydrate", "invalid limit"} {
 			t.Run(mode+"/"+outcome, func(t *testing.T) {
 				store, tx, ctx, source := federationAdapterFixture(t)
 				source.RetrievalMode = federation.RetrievalHybrid
@@ -137,7 +137,22 @@ func TestFederationLiveSourceSelection(t *testing.T) {
 				limit := 1
 				code := catalog.ErrorCode("")
 				reads := 1
+				var grants []string
 				switch outcome {
+				case "scoped approval":
+					source.EgressApproval = "sha256:" + strings.Repeat("b", 64)
+					source.NetworkProfile = "partner"
+					public := "sha256:" + strings.Repeat("a", 64)
+					other := "sha256:" + strings.Repeat("c", 64)
+					policy := federation.EgressPolicy{
+						Digest: source.PolicyDigest, PublicApproval: public,
+						PrivateApproval: map[federation.EgressGrant]string{
+							{TenantID: source.TenantID, Profile: source.NetworkProfile}:    source.EgressApproval,
+							{TenantID: "different-tenant", Profile: source.NetworkProfile}: other,
+						},
+					}
+					ctx = policy.SelectionContext(ctx)
+					grants = []string{public, source.EgressApproval}
 				case "empty":
 					rows.values = nil
 					reads = 0
@@ -207,6 +222,16 @@ func TestFederationLiveSourceSelection(t *testing.T) {
 				wantArgs := []any{source.TenantID, "catalog.example.com", audience, source.PolicyDigest, 2}
 				if mode == "catalog" {
 					wantArgs = []any{source.TenantID, source.PolicyDigest, 2}
+				}
+				if len(grants) > 0 {
+					wantArgs = append(wantArgs, grants)
+					argument := "$6"
+					if mode == "catalog" {
+						argument = "$4"
+					}
+					if !strings.Contains(tx.queryStatements[0], "revision.configuration->>'egressApproval'=ANY("+argument+"::text[])") {
+						t.Fatal("source selection did not bind effective grants before the row bound")
+					}
 				}
 				if !reflect.DeepEqual(tx.queryArguments, [][]any{wantArgs}) {
 					t.Fatalf("selection scope=%v", tx.queryArguments)

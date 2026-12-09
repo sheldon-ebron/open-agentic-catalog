@@ -249,3 +249,84 @@ func TestAdoptionCommitAdmissionRunsAfterPreparationAndBeforeMutation(t *testing
 		})
 	}
 }
+
+func TestURLAdoptionRequiresCurrentRetrievalPolicy(t *testing.T) {
+	for _, tc := range []struct {
+		name          string
+		appendVersion bool
+	}{
+		{name: "create a draft"},
+		{name: "append a version", appendVersion: true},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			fixture, input := adoptionFixture(t)
+			ctx := fixture.adminContext()
+			var prior ExternalObservationAdoption
+			if tc.appendVersion {
+				var err error
+				prior, err = fixture.service.AdoptExternalObservation(ctx, input)
+				if err != nil {
+					t.Fatal(err)
+				}
+				input.Version = "2.0.0"
+				input.Provenance.ObservationID = "observation-two"
+			}
+
+			const url = "https://source.example/adopted-agent.json"
+			input.Representation.URL = url
+			input.Representation.Data = nil
+			original := "sha256:" + strings.Repeat("a", 64)
+			successor := "sha256:" + strings.Repeat("b", 64)
+			body := []byte(`{"name":"Adopted Agent"}`)
+			port := &guardedFetchEvidencePort{fetchEvidencePort{
+				policy: original,
+				result: ExternalRepresentationFetchResult{
+					RequestedURL: url, FinalURL: url, Status: 200, MediaType: "application/json",
+					Body: body, ContentDigest: digestBytes(body), PolicyID: "test-policy",
+					PolicyRevision: 1, PolicyDigest: original, RetrievedAt: fixture.clock.now,
+				},
+			}}
+			fixture.service.externalFetcher = port
+			validator := fixture.service.validator
+			fixture.service.validator = guardrailValidator(func(ctx context.Context, kind Kind, representation RepresentationInput) ValidationResult {
+				port.policy = successor
+				return validator.Validate(ctx, kind, representation)
+			})
+			admissions := 0
+			input.AdmitCommit = func(ctx context.Context, commit func(context.Context) error) error {
+				admissions++
+				return commit(ctx)
+			}
+			adopt := func() (EvidenceSet, error) {
+				if tc.appendVersion {
+					result, err := fixture.service.AdoptExternalVersion(ctx, ExternalVersionAdoptionInput{
+						ResourceID: prior.Resource.ID, PriorVersionRevisionID: prior.VersionRevision.ID, Selection: input,
+					})
+					return result.Evidence, err
+				}
+				result, err := fixture.service.AdoptExternalObservation(ctx, input)
+				return result.Evidence, err
+			}
+			state := func() [8]int {
+				repo := fixture.repo
+				return [8]int{len(repo.resources), len(repo.versions), len(repo.versionRevisions), len(repo.listings),
+					len(repo.listingRevisions), len(repo.evidenceSets), len(repo.audit), len(repo.outbox)}
+			}
+			before := state()
+			retired, err := adopt()
+			if ErrorCodeOf(err) != CodePreconditionFailed || retired.ID != "" || admissions != 0 || state() != before {
+				t.Fatalf("retired validation reached adoption admission or persistence: evidence %q, admissions %d, state %v -> %v, error %v", retired.ID, admissions, before, state(), err)
+			}
+			if len(port.requests) != 1 || port.requests[0].ExpectedPolicyDigest != original {
+				t.Fatalf("retired adoption did not first fetch under the original policy: %+v", port.requests)
+			}
+
+			port.result.PolicyDigest = successor
+			port.result.PolicyRevision = 2
+			current, err := adopt()
+			if err != nil || admissions != 1 || len(current.ExternalRetrievals) != 1 || current.ExternalRetrievals[0].PolicyDigest != successor {
+				t.Fatalf("adoption under the successor failed: evidence %+v, admissions %d, error %v", current.ExternalRetrievals, admissions, err)
+			}
+		})
+	}
+}

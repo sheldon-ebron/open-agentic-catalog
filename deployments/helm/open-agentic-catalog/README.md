@@ -57,7 +57,7 @@ See the [deployment guide](../../../documentation/src/content/docs/operations/de
 
 For a fresh installation, the chart's pre-install Job creates the Catalog schema and configures runtime database permissions automatically. Supply the database, roles, Secrets and configuration listed above. No separate migration command or runtime drain is needed.
 
-The current schema runs through migration 000057 with exact privilege manifest v32. Documentation contract tests compare these values with embedded migrations and manifest code.
+The current schema runs through migration 000058 with exact privilege manifest v32. Documentation contract tests compare these values with embedded migrations and manifest code.
 
 For a fresh, single-tenant installation, start with a values file such as `catalog-values.yaml`. Replace the image repository and digest, public URL, issuer, access-token audience and tenant ID with your deployment's values. This example serves the authenticated Control API with no discovery hosts. The Secret references select existing keys in the release namespace.
 
@@ -220,7 +220,7 @@ Vault is optional. The default deployment needs no Vault server, VSO controller 
 
 Changing a Secret's contents under the same name does not change the Pod template. Roll the API after changing its database, cursor, or webhook environment-backed Secret; roll the worker after changing its database, cursor, or webhook environment-backed Secret. Coordinate cursor-key and webhook-key rotation with their documented protocols rather than replacing bytes in place.
 
-Federation credential files use the generation and revision contract in the configuration reference and can rotate through one atomic projected Secret because the resolver reads them per request. Roll both Deployments after changing policy or trust bytes under an unchanged external ConfigMap name, and verify the reported policy identity and digest before resuming affected sources. A change to the chart-managed policy document, policy reference, or `configEnv` changes a chart-owned checksum and rolls both Deployments automatically.
+Federation credential files use the generation and revision contract in the configuration reference and can rotate through one atomic projected Secret because the resolver reads them per request. With the default startup-only policy, roll both Deployments after changing policy or trust bytes under an unchanged external ConfigMap name. To enable live reload, use `configEnv.CATALOG_EGRESS_POLICY_RELOAD: "true"` with stable external references and follow the [egress policy publication and approval rules](../../../documentation/src/content/docs/reference/configuration.mdx#reload-mounted-egress-policy). Verify both roles report the intended active digest before resuming affected sources. A change to the chart-managed policy document, policy reference, or `configEnv` changes a chart-owned checksum and rolls both Deployments automatically.
 
 `podAnnotations` can carry operator annotations or a deliberate rollout marker. The chart owns `checksum/config`, `checksum/federation-policy`, `checksum/webhook-egress` and `checksum/database-trust-reference`; the values schema rejects attempts to replace any of them. Use a separate annotation key for an operator rollout marker. Service, ServiceAccount and UI Ingress annotation maps reject Helm hook and retention keys. These maps cannot set Helm hooks or retention policies.
 

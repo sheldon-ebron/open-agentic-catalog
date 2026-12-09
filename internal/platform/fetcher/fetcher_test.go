@@ -3,6 +3,7 @@ package fetcher
 import (
 	"context"
 	"errors"
+	"fmt"
 	"io"
 	"net/http"
 	"net/netip"
@@ -732,6 +733,46 @@ func TestFetcherTraceReportsHTTPOutcome(t *testing.T) {
 			result, err := f.Fetch(ctx, Request{URL: "https://example.com/catalog"})
 			if err != nil || result.Status != tc.status || len(trace.outcomes) != 1 || trace.outcomes[0] != tc.outcome {
 				t.Fatalf("status=%d trace=%v error=%v", result.Status, trace.outcomes, err)
+			}
+		})
+	}
+}
+
+func TestFetchRechecksGenerationBeforeEachRedirect(t *testing.T) {
+	for _, cutover := range []bool{false, true} {
+		t.Run(fmt.Sprint("cutover=", cutover), func(t *testing.T) {
+			outbound, err := New(Policy{Timeout: time.Second, MaxResponseBytes: 1024, MaxRedirects: 2}, fixedResolver{})
+			if err != nil {
+				t.Fatal(err)
+			}
+			requests, admissions := 0, 0
+			outbound.client.Transport = roundTripFunc(func(request *http.Request) (*http.Response, error) {
+				requests++
+				header := make(http.Header)
+				status := http.StatusNoContent
+				if request.URL.Path == "/first" {
+					status = http.StatusFound
+					header.Set("Location", "/next")
+				}
+				return &http.Response{StatusCode: status, Header: header, Body: io.NopCloser(strings.NewReader("")), Request: request}, nil
+			})
+			ctx := WithExchangeAdmission(t.Context(), func() error {
+				admissions++
+				if cutover && requests > 0 {
+					return ErrPolicyChanged
+				}
+				return nil
+			})
+			result, err := outbound.Fetch(ctx, Request{URL: "https://fixture.invalid/first"})
+			if admissions != 2 {
+				t.Fatalf("initial exchange and redirect needed two checks, got %d", admissions)
+			}
+			if cutover {
+				if !errors.Is(err, ErrPolicyChanged) || requests != 1 {
+					t.Fatalf("retired generation reached the redirect: requests=%d error=%v", requests, err)
+				}
+			} else if err != nil || result.Status != http.StatusNoContent || requests != 2 {
+				t.Fatalf("current generation failed to follow allowed redirect: requests=%d response=%+v error=%v", requests, result, err)
 			}
 		})
 	}

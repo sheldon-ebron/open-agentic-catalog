@@ -699,6 +699,13 @@ func requireJobPermission(ctx context.Context, kind, operation string) error {
 // Work may run again after interruption, so side effects must be retry-safe.
 type Handler func(context.Context, Job, func(int) error) (any, error)
 
+// CompletionAdmission lets a handler's result retain a local policy fence
+// through the durable completion. Rejecting admission follows handler failure
+// disposition without writing successful evidence.
+type CompletionAdmission interface {
+	AdmitJobCompletion(context.Context, func() error) error
+}
+
 // AttemptResult describes an attempt without private Job data or error text.
 // Committed is true only after the final state was successfully persisted.
 type AttemptResult struct {
@@ -973,13 +980,26 @@ func (w *Worker) RunOnce(ctx context.Context) (resultErr error) {
 			if attributed, ok := value.(CompletionEvidence); ok {
 				evidence = append(evidence, attributed.JobCompletionEvidence())
 			}
-			_, err = w.store.Complete(ctx, job.TenantID, job.ID, w.owner, w.clock.Now(), raw, evidence...)
-			if err == nil {
-				result = AttemptResult{Outcome: "succeeded", Committed: true}
-			} else {
-				result.Outcome = "dependency_error"
+			committing := false
+			complete := func() error {
+				committing = true
+				_, err := w.store.Complete(ctx, job.TenantID, job.ID, w.owner, w.clock.Now(), raw, evidence...)
+				return err
 			}
-			return err
+			if admission, ok := value.(CompletionAdmission); ok {
+				err = admission.AdmitJobCompletion(ctx, complete)
+			} else {
+				err = complete()
+			}
+			if committing {
+				if err == nil {
+					result = AttemptResult{Outcome: "succeeded", Committed: true}
+				} else {
+					result.Outcome = "dependency_error"
+				}
+				return err
+			}
+			handlerErr = err
 		}
 	}
 	class := FailureInternal

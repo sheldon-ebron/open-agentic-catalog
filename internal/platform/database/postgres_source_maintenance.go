@@ -6,6 +6,8 @@ package database
 import (
 	"context"
 	"errors"
+	"fmt"
+	"strings"
 	"time"
 
 	"github.com/jackc/pgx/v5"
@@ -51,7 +53,7 @@ WITH eligible AS (
     LEFT JOIN source_maintenance_state maintenance
       ON maintenance.tenant_id=source.tenant_id AND maintenance.source_id=source.id AND maintenance.source_revision=source.revision
    WHERE coalesce(settings.automatic_source_sync_enabled,true) AND source.status IN ('active','error') AND revision.update_mode='automatic'
-     AND revision.retrieval_mode IN ('indexed','hybrid') AND revision.policy_digest=$2
+     AND revision.retrieval_mode IN ('indexed','hybrid') AND ` + legacyAutomaticApproval + `
      AND (source.source_type<>'ard_registry' OR revision.registry_list_url<>'')
 ), due AS (
   SELECT tenant_id,source_id,revision,
@@ -62,6 +64,17 @@ WITH eligible AS (
     FROM eligible
 )
 `
+
+const legacyAutomaticApproval = `(coalesce(revision.configuration->>'egressApproval','')='' AND revision.policy_digest=$2)`
+
+func automaticSourceQuery(ctx context.Context, digest string, args []any) (string, []any) {
+	grants := federation.EgressApprovalDigests(ctx, digest, "")
+	if len(grants) == 0 {
+		return automaticSourceDueCTE, args
+	}
+	scoped := fmt.Sprintf("(%s OR revision.configuration->>'egressApproval'=ANY($%d::text[]))", legacyAutomaticApproval, len(args)+1)
+	return strings.Replace(automaticSourceDueCTE, legacyAutomaticApproval, scoped, 1), append(args, grants)
+}
 
 // ListDueAutomaticSources selects a SQL-limited cross-tenant worker batch using
 // database time and deterministic revision jitter. Only currently approved
@@ -79,9 +92,10 @@ func (p *PostgresSourceMaintenanceStore) ListDueAutomaticSources(ctx context.Con
 func listDueAutomaticSources(ctx context.Context, query interface {
 	Query(context.Context, string, ...any) (pgx.Rows, error)
 }, interval time.Duration, policy string, limit int) ([]federation.MaintenanceCandidate, error) {
-	rows, err := query.Query(ctx, automaticSourceDueCTE+`
+	cte, args := automaticSourceQuery(ctx, policy, []any{interval.String(), policy, limit})
+	rows, err := query.Query(ctx, cte+`
 SELECT tenant_id::text,source_id::text,revision,due_at FROM due
- WHERE due_at<=clock_timestamp() ORDER BY due_at,tenant_id,source_id LIMIT $3`, interval.String(), policy, limit)
+ WHERE due_at<=clock_timestamp() ORDER BY due_at,tenant_id,source_id LIMIT $3`, args...)
 	if err != nil {
 		return nil, translateError("list due automatic federation sources", err)
 	}
@@ -144,9 +158,10 @@ func admitAutomaticSyncTx(ctx context.Context, tx pgx.Tx, candidate federation.M
 		return jobs.Job{}, false, translateError("lock automatic federation source", err)
 	}
 	var dueAt time.Time
-	err := tx.QueryRow(ctx, automaticSourceDueCTE+`
+	cte, args := automaticSourceQuery(ctx, policy, []any{interval.String(), policy, candidate.TenantID, candidate.SourceID, candidate.SourceRevision})
+	err := tx.QueryRow(ctx, cte+`
 SELECT due_at FROM due WHERE tenant_id=$3 AND source_id=$4 AND revision=$5 AND due_at<=clock_timestamp()`,
-		interval.String(), policy, candidate.TenantID, candidate.SourceID, candidate.SourceRevision).Scan(&dueAt)
+		args...).Scan(&dueAt)
 	if errors.Is(err, pgx.ErrNoRows) {
 		return jobs.Job{}, false, catalog.E(catalog.CodePreconditionFailed, "automatic source is no longer due or eligible")
 	}

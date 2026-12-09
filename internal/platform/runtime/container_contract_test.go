@@ -782,6 +782,7 @@ func TestEnvironmentTemplateContract(t *testing.T) {
 		"CATALOG_COMPOSE_POSTGRES_PORT":                    false,
 		"CATALOG_COMPOSE_SUBNET":                           false,
 		"CATALOG_COMPOSE_FEDERATION_POLICY_FILE":           false,
+		"CATALOG_COMPOSE_EGRESS_POLICY_DIRECTORY":          false,
 		"CATALOG_COMPOSE_WEBHOOK_DIRECTORY":                false,
 		"CATALOG_COMPOSE_FEDERATION_CREDENTIALS_DIRECTORY": false,
 		"CATALOG_COMPOSE_FEDERATION_TRUST_DIRECTORY":       false,

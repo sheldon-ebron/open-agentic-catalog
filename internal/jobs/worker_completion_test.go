@@ -27,6 +27,36 @@ type completionFailureStore struct {
 // retained values rather than mix one of them with the caller's nanoseconds.
 type roundedFailureStore struct{ Store }
 
+type rejectedCompletion struct{}
+
+func (rejectedCompletion) AdmitJobCompletion(context.Context, func() error) error {
+	return &HandlerError{Class: FailurePolicyDenied, Safe: "Completion policy changed."}
+}
+
+func TestWorkerRejectsRetiredCompletionBeforeSavingEvidence(t *testing.T) {
+	now := time.Date(2026, 9, 27, 12, 0, 0, 0, time.UTC)
+	store := NewMemoryStore()
+	job := Job{ID: "retired-policy", TenantID: "tenant", Kind: "source.sync", State: StateQueued, AttemptLimit: 2, NotBefore: now, CreatedAt: now, UpdatedAt: now}
+	if _, _, err := store.Enqueue(t.Context(), job); err != nil {
+		t.Fatal(err)
+	}
+	worker, err := NewWorker(store, clock.NewFake(now), "worker", time.Minute, time.Second, time.Hour, map[string]Handler{
+		job.Kind: func(context.Context, Job, func(int) error) (any, error) {
+			return rejectedCompletion{}, nil
+		},
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := worker.RunOnce(t.Context()); err != nil {
+		t.Fatal(err)
+	}
+	retained, err := store.Get(t.Context(), job.TenantID, job.ID)
+	if err != nil || retained.State != StateFailed || retained.FailureClass != FailurePolicyDenied || len(retained.Result) != 0 {
+		t.Fatalf("retired attempt committed successful evidence: %+v, %v", retained, err)
+	}
+}
+
 // Admit cancellation after claim but before the store decides the final state.
 type cancellationBeforeFailureStore struct{ Store }
 

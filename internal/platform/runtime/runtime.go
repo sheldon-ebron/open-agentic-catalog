@@ -70,6 +70,7 @@ type Runtime struct {
 	Jobs               *jobs.Service
 	JobWorker          *jobs.Worker
 	SourceMaintainer   *federation.Maintainer
+	EgressReloaders    []EgressReloader
 	SemanticMaintainer interface{ Run(context.Context) error }
 	EmbeddingClient    *embeddings.Client
 	Housekeeper        interface{ Run(context.Context) error }
@@ -93,6 +94,8 @@ func (r *Runtime) Logger() *slog.Logger { return r.logger }
 type OutboxProcessor interface {
 	Run(context.Context) error
 }
+
+type EgressReloader interface{ Run(context.Context) error }
 
 type memoryIdentityEvidenceSink struct {
 	repository catalog.Repository
@@ -409,19 +412,37 @@ func buildWithTracing(ctx context.Context, options BuildOptions, startTracing fu
 	}
 	// Catalog URL representations and federation share this single outbound
 	// policy boundary; neither domain creates its own HTTP client.
-	routingPolicy, err := federationRoutingPolicy(configuration, options.Version)
-	if err != nil {
-		return nil, err
-	}
-	outbound, err := fetcher.NewRouter(routingPolicy, credentialResolver)
+	initialEgress, err := compileFederationGeneration(configuration, options.Version, credentialResolver)
 	if err != nil {
 		return nil, fmt.Errorf("configure federation routing: %w", err)
 	}
-	artworkService, err := newArtworkService(configuration, outbound)
-	if err != nil {
-		return nil, err
+	var egressReloaders []EgressReloader
+	var outbound federationEgressBoundary = initialEgress
+	representations := initialEgress.representations
+	var trustVerification federation.TrustVerifier = initialEgress.trust
+	var federationReload *egressPolicy[federationGeneration]
+	currentEgressConfig := func() config.Config { return configuration }
+	if configuration.EgressPolicyReload && configuration.Federation.PolicyFile != "" {
+		compile := func(policy config.FederationPolicy, digest string) (federationGeneration, error) {
+			candidate := configuration
+			candidate.Federation.Policy, candidate.Federation.PolicyDigest = policy, digest
+			if err := candidate.ListingMedia.Validate(policy); err != nil {
+				return federationGeneration{}, err
+			}
+			return compileFederationGeneration(candidate, options.Version, credentialResolver)
+		}
+		federationReload = newEgressPolicy(configuration, false, initialEgress, compile, logger, metrics, processInfo.ID())
+		outbound = reloadingFederation{federationReload}
+		representations = reloadingRepresentations{federationReload}
+		trustVerification = reloadingTrust{federationReload}
+		currentEgressConfig = func() config.Config { return federationReload.active.Load().value.configuration }
+		egressReloaders = append(egressReloaders, federationReload)
 	}
-	representations, err := newDemoArchiveOutbound(configuration, outbound)
+	currentMediaPolicy := func() (string, string) {
+		current := currentEgressConfig()
+		return mediaPolicyDigest(current), current.Federation.PolicyDigest
+	}
+	artworkService, err := newArtworkService(configuration, outbound, currentEgressConfig)
 	if err != nil {
 		return nil, err
 	}
@@ -441,10 +462,6 @@ func buildWithTracing(ctx context.Context, options BuildOptions, startTracing fu
 	if err != nil {
 		return nil, err
 	}
-	trustVerification, err := newTrustVerifier(configuration, outbound, credentialResolver)
-	if err != nil {
-		return nil, err
-	}
 	if memoryFederationStore != nil {
 		jobStore = memorySettingsJobs{Store: memoryTrustJobs{Store: jobStore, sources: memoryFederationStore}, settings: memorySettings}
 	}
@@ -457,6 +474,10 @@ func buildWithTracing(ctx context.Context, options BuildOptions, startTracing fu
 	// preserves that same tenant/host boundary for safety-driven revocation.
 	publicationManagers := make(map[string]*publication.Manager, len(publicationStores))
 	publicationConstructionLimiter := publication.NewConstructionLimiter()
+	var publicationPolicy publication.SnapshotActivationPolicy
+	if federationReload != nil {
+		publicationPolicy = outbound
+	}
 	discoveryHosts := make([]httpserver.DiscoveryHost, 0, len(configuration.Discovery.Hosts))
 	for _, host := range configuration.Discovery.Hosts {
 		binding := httpserver.DiscoveryHost{Host: host.Host, TenantID: host.TenantID, Mode: httpserver.DiscoveryMode(host.Mode), PublisherDomain: host.PublisherDomain, MCPEnabled: host.MCPEnabled}
@@ -465,8 +486,8 @@ func buildWithTracing(ctx context.Context, options BuildOptions, startTracing fu
 			if host.Mode == string(httpserver.DiscoveryAuthenticated) {
 				audience = publication.AudienceAuthenticated
 			}
-			manager, managerErr := publication.NewManager(publication.Options{Ratings: ratingStore, RatingsSharingEnabled: configuration.Ratings.SharingEnabled, RatingsMinimumSharedCount: configuration.Ratings.MinimumSharedCount, ArtworkAllowed: func(descriptor artwork.Descriptor) bool {
-				return artworkPublicDescriptorAllowed(configuration, descriptor)
+			manager, managerErr := publication.NewManager(publication.Options{Ratings: ratingStore, RatingsSharingEnabled: configuration.Ratings.SharingEnabled, RatingsMinimumSharedCount: configuration.Ratings.MinimumSharedCount, ActivationPolicy: publicationPolicy, ArtworkAllowed: func(descriptor artwork.Descriptor) bool {
+				return artworkPublicDescriptorAllowed(currentEgressConfig(), descriptor)
 			}, Semantic: semanticSearch, Records: catalogService, Store: publicationStores[host.Host], Clock: realClock, IDs: idGenerator, BaseURL: discoveryBaseURL(configuration.HTTP.PublicBaseURL, host.Host), PublisherDomain: host.PublisherDomain, ARDProfile: configuration.Publication.ARDProfile, AICatalogProfile: configuration.Publication.AICatalogProfile, CursorKey: cursorKey, DisplayName: "Open Agentic Catalog", Host: host.Host, Audience: audience, Evidence: repository, ConstructionLimiter: publicationConstructionLimiter, AcknowledgeOutboxAtCreation: !configuration.Webhooks.Enabled})
 			if managerErr != nil {
 				return nil, managerErr
@@ -544,12 +565,12 @@ func buildWithTracing(ctx context.Context, options BuildOptions, startTracing fu
 	if runsWorker {
 		// Handlers receive only durable, versioned payloads; composition translates
 		// their domain failures into the Job retry vocabulary.
-		sourceMaintainer, err = federation.NewMaintainer(maintenanceStore, realClock, idGenerator, configuration.Worker.SourceMaintenanceInterval.Duration, configuration.Federation.PolicyDigest, configuration.Jobs.MaxAttempts)
+		sourceMaintainer, err = federation.NewMaintainer(maintenanceStore, realClock, idGenerator, configuration.Worker.SourceMaintenanceInterval.Duration, configuration.Federation.PolicyDigest, configuration.Jobs.MaxAttempts, outbound)
 		if err != nil {
 			return nil, err
 		}
 		handlers := map[string]jobs.Handler{
-			jobs.TrustKind:         trustJobHandler(federationManager, logger),
+			jobs.TrustKind:         trustJobHandler(federationManager, logger, federationReload),
 			"source.sync":          sourceSyncJobHandler(federationManager.SyncAtRevision, metrics),
 			"publication.generate": publicationJobHandler(withdrawals.managers, metrics),
 		}
@@ -602,15 +623,30 @@ func buildWithTracing(ctx context.Context, options BuildOptions, startTracing fu
 		if senderErr != nil {
 			return nil, senderErr
 		}
+		var activeSender webhook.Sender = sender
+		if configuration.EgressPolicyReload && configuration.Webhooks.PolicyFile != "" {
+			compile := func(policy config.FederationPolicy, digest string) (webhook.Sender, error) {
+				candidate := configuration
+				candidate.Webhooks.Policy, candidate.Webhooks.PolicyDigest = policy, digest
+				routing, err := webhookRoutingPolicy(candidate, options.Version)
+				if err != nil {
+					return nil, err
+				}
+				return webhooksender.NewWithPolicy(routing)
+			}
+			state := newEgressPolicy(configuration, true, activeSender, compile, logger, metrics, processInfo.ID())
+			activeSender = reloadingWebhookSender{state}
+			egressReloaders = append(egressReloaders, state)
+		}
 		if runsAPI {
-			webhookService, err = webhook.NewService(webhookStore, cipher, sender, realClock, idGenerator, metrics)
+			webhookService, err = webhook.NewService(webhookStore, cipher, activeSender, realClock, idGenerator, metrics)
 			if err != nil {
 				return nil, err
 			}
 		}
 		if runsWorker {
 			metrics.SetComponent(observability.ComponentWebhookDelivery, observability.ComponentRunning)
-			webhookDispatcher, err = webhook.NewDispatcher(repository, webhookStore, cipher, sender, realClock, idGenerator, "webhook-"+workerID, configuration.Worker.LeaseDuration.Duration, configuration.Webhooks.MaxAttempts, configuration.Webhooks.PollInterval.Duration, configuration.Webhooks.RetryCeiling.Duration, metrics)
+			webhookDispatcher, err = webhook.NewDispatcher(repository, webhookStore, cipher, activeSender, realClock, idGenerator, "webhook-"+workerID, configuration.Worker.LeaseDuration.Duration, configuration.Webhooks.MaxAttempts, configuration.Webhooks.PollInterval.Duration, configuration.Webhooks.RetryCeiling.Duration, metrics)
 			if err != nil {
 				return nil, err
 			}
@@ -647,7 +683,7 @@ func buildWithTracing(ctx context.Context, options BuildOptions, startTracing fu
 		if settingsErr != nil {
 			return nil, settingsErr
 		}
-		httpService, err = httpserver.New(httpserver.Dependencies{CollectionStore: collectionStore, PublicationOverview: publicationSummaries, PersonalStore: personalStore, TenantSettings: settingsService, MCP: configuration.MCP, PublicBaseURL: configuration.HTTP.PublicBaseURL, AuthIssuer: configuration.Auth.Issuer, RatingsStore: ratingStore, Artwork: artworkService, MediaPolicyDigest: mediaPolicyDigest(configuration), Feedback: feedbackService, Catalog: catalogService, Identity: identityService, Federation: federationManager, Jobs: jobService, Webhooks: webhookService, Authenticator: authenticator, Idempotency: idempotencyStore, AtomicIdempotency: atomicIdempotencyStore, Logger: logger, DiscoveryHosts: discoveryHosts, MaxBodyBytes: configuration.HTTP.MaxBodyBytes, RequestTimeout: configuration.HTTP.RequestTimeout.Duration, ServiceVersion: options.Version, Process: processInfo, Role: string(options.Role), Commit: options.Commit, SourceState: options.SourceState, ARDProfile: configuration.Publication.ARDProfile, AICatalogProfile: configuration.Publication.AICatalogProfile, ProfileBundleDigest: profileReport.BundleDigest, ProfileArtifactCount: profileReport.ArtifactCount, CORSOrigins: configuration.HTTP.CORSOrigins, Readiness: repository.Ping, EnforceOAuthScopes: configuration.Auth.EnforceScopes, Capabilities: httpserver.CapabilitySnapshot{ServiceActivity: capabilityState(configuration.HTTP.ServiceActivityEnabled), SemanticSearch: capabilityState(configuration.SemanticSearch.Enabled), CredentialResolution: capabilityState(configuration.CredentialResolution.Enabled), ManagedMedia: httpserver.CapabilityUnavailable, SoftwareAssessment: httpserver.CapabilityUnavailable, Webhooks: capabilityState(configuration.Webhooks.Enabled)}, CursorKey: cursorKey, Observability: metrics, Tracing: tracePort})
+		httpService, err = httpserver.New(httpserver.Dependencies{CollectionStore: collectionStore, PublicationOverview: publicationSummaries, PersonalStore: personalStore, TenantSettings: settingsService, MCP: configuration.MCP, PublicBaseURL: configuration.HTTP.PublicBaseURL, AuthIssuer: configuration.Auth.Issuer, RatingsStore: ratingStore, Artwork: artworkService, CurrentMediaPolicy: currentMediaPolicy, Feedback: feedbackService, Catalog: catalogService, Identity: identityService, Federation: federationManager, Jobs: jobService, Webhooks: webhookService, Authenticator: authenticator, Idempotency: idempotencyStore, AtomicIdempotency: atomicIdempotencyStore, Logger: logger, DiscoveryHosts: discoveryHosts, MaxBodyBytes: configuration.HTTP.MaxBodyBytes, RequestTimeout: configuration.HTTP.RequestTimeout.Duration, ServiceVersion: options.Version, Process: processInfo, Role: string(options.Role), Commit: options.Commit, SourceState: options.SourceState, ARDProfile: configuration.Publication.ARDProfile, AICatalogProfile: configuration.Publication.AICatalogProfile, ProfileBundleDigest: profileReport.BundleDigest, ProfileArtifactCount: profileReport.ArtifactCount, CORSOrigins: configuration.HTTP.CORSOrigins, Readiness: repository.Ping, EnforceOAuthScopes: configuration.Auth.EnforceScopes, Capabilities: httpserver.CapabilitySnapshot{ServiceActivity: capabilityState(configuration.HTTP.ServiceActivityEnabled), SemanticSearch: capabilityState(configuration.SemanticSearch.Enabled), CredentialResolution: capabilityState(configuration.CredentialResolution.Enabled), ManagedMedia: httpserver.CapabilityUnavailable, SoftwareAssessment: httpserver.CapabilityUnavailable, Webhooks: capabilityState(configuration.Webhooks.Enabled)}, CursorKey: cursorKey, Observability: metrics, Tracing: tracePort})
 		if err != nil {
 			return nil, err
 		}
@@ -658,7 +694,7 @@ func buildWithTracing(ctx context.Context, options BuildOptions, startTracing fu
 			return nil, err
 		}
 	}
-	result := &Runtime{Config: configuration, Catalog: catalogService, Federation: federationManager, Publication: publicationManager, Publications: publicationManagers, Identity: identityService, Authenticator: authenticator, Jobs: jobService, JobWorker: jobWorker, SourceMaintainer: sourceMaintainer, Housekeeper: housekeeper, Webhooks: webhookService, WebhookDispatcher: webhookDispatcher, WebhookDrainer: webhookDrainer, OutboxProcessor: outboxProcessor, HTTP: httpService, Operations: operationsService, Repository: repository, Pool: pool, Observability: metrics, Process: processInfo, Tracing: tracingProvider, logger: logger}
+	result := &Runtime{Config: configuration, Catalog: catalogService, Federation: federationManager, Publication: publicationManager, Publications: publicationManagers, Identity: identityService, Authenticator: authenticator, Jobs: jobService, JobWorker: jobWorker, SourceMaintainer: sourceMaintainer, EgressReloaders: egressReloaders, Housekeeper: housekeeper, Webhooks: webhookService, WebhookDispatcher: webhookDispatcher, WebhookDrainer: webhookDrainer, OutboxProcessor: outboxProcessor, HTTP: httpService, Operations: operationsService, Repository: repository, Pool: pool, Observability: metrics, Process: processInfo, Tracing: tracingProvider, logger: logger}
 	result.EmbeddingClient = embeddingClient
 	if semanticMaintainerLoop != nil {
 		result.SemanticMaintainer = semanticMaintainerLoop

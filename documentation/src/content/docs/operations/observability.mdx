@@ -594,6 +594,12 @@ Each reason has a first WARN summary, then at most one on subsequent occurrences
 
 Filtering/suppression does not change counters, spans, audit or retry policy. Worker readiness reports state/metrics without per-probe logs; API readiness emits one INFO recovery only after a failed probe is followed by a successful probe. Reentering a supervised callback does not claim dependency recovery.
 
+### Observe egress policy reloads
+
+With live reload enabled, `egress_policy.started` and `egress_policy.activated` report the policy family, policy ID, revision and complete digest at INFO. Correlate each event with its role and `instance_id`. `egress_policy.rejected` reports the retained identity and a fixed reason code at WARN. Collect INFO logs from every running replica to verify convergence. A missing event or a successful `catalogctl diagnostics` invocation does not establish a running replica's active policy.
+
+`open_agentic_catalog_egress_policy_reloads_total` counts accepted and rejected candidates per process with fixed `family` and `outcome` labels. Identical inputs do not increment the counters. Unreadable or invalid inputs are counted each poll, with repeated warning reasons suppressed until the state changes. Policy digests, paths, URLs, credential values and raw errors are absent from metric labels.
+
 ### Inspect application logs
 
 Use the [logging configuration examples](../reference/configuration.mdx#logging-configuration) for direct processes and local Make/Compose launchers, or the [chart logging values](../../../../../deployments/helm/open-agentic-catalog/README.md#logging) for Kubernetes. Change the selected settings and restart or roll the affected processes. Log verbosity and format are not live controls.

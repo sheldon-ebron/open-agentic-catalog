@@ -254,6 +254,9 @@ func (f *Fetcher) Fetch(ctx context.Context, request Request) (Result, error) {
 		}
 		httpRequest.Header.Set(canonical, value)
 	}
+	if err := checkExchangeAdmission(ctx); err != nil {
+		return Result{}, err
+	}
 	if request.StatusOnly {
 		// Use the same hardened transport directly. http.Client processes Location
 		// before calling CheckRedirect and can read redirect bodies.
@@ -492,6 +495,9 @@ func secretQueryParameter(name string) bool {
 // checkRedirect reapplies URL policy and caller redirect restrictions at every
 // hop; permitted origin changes strip bearer and API-key headers.
 func (f *Fetcher) checkRedirect(request *http.Request, via []*http.Request) error {
+	if err := checkExchangeAdmission(request.Context()); err != nil {
+		return err
+	}
 	if len(via) > f.policy.MaxRedirects {
 		return fmt.Errorf("%w: redirect limit exceeded", ErrPolicyDenied)
 	}
@@ -517,6 +523,21 @@ func (f *Fetcher) checkRedirect(request *http.Request, via []*http.Request) erro
 
 type redirectPolicyContextKey struct{}
 type originChangePolicyContextKey struct{}
+
+type exchangeAdmissionContextKey struct{}
+
+// WithExchangeAdmission binds a fetch and every redirect to its runtime policy
+// generation. Admission is checked without holding a lock during network I/O.
+func WithExchangeAdmission(ctx context.Context, admit func() error) context.Context {
+	return context.WithValue(ctx, exchangeAdmissionContextKey{}, admit)
+}
+
+func checkExchangeAdmission(ctx context.Context) error {
+	if admit, ok := ctx.Value(exchangeAdmissionContextKey{}).(func() error); ok {
+		return admit()
+	}
+	return nil
+}
 
 // redirectsRejected reads the original request's explicit prohibition on all
 // redirects.

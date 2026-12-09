@@ -412,7 +412,9 @@ func (m *MemoryStore) listDiscoverySources(ctx context.Context, tenantID, host s
 			continue
 		}
 		items = append(items, source)
-		sort.Slice(items, func(i, j int) bool { return liveSourceSelectionLess(items[i], items[j], policyDigest) })
+		sort.Slice(items, func(i, j int) bool {
+			return liveSourceSelectionLess(items[i], items[j], selectionPolicy(ctx, policyDigest))
+		})
 		if len(items) > limit+1 {
 			items = items[:limit+1]
 		}
@@ -1213,7 +1215,9 @@ func (m *MemoryStore) ListCatalogLiveSources(ctx context.Context, tenantID, poli
 		}
 		if source.TenantID == tenantID && source.Status == SourceActive && (source.RetrievalMode == RetrievalLive || source.RetrievalMode == RetrievalHybrid) && source.Live.Enabled && !source.Live.ReferralOnly && source.RegistrySearchURL != "" {
 			items = append(items, source)
-			sort.Slice(items, func(i, j int) bool { return liveSourceSelectionLess(items[i], items[j], policyDigest) })
+			sort.Slice(items, func(i, j int) bool {
+				return liveSourceSelectionLess(items[i], items[j], selectionPolicy(ctx, policyDigest))
+			})
 			if len(items) > limit+1 {
 				items = items[:limit+1]
 			}
@@ -1230,9 +1234,9 @@ func (m *MemoryStore) ListCatalogLiveSources(ctx context.Context, tenantID, poli
 // cannot be consumed entirely by diagnostics for obsolete policy revisions.
 // Stale sources remain in the bounded tail when room exists so callers can
 // still report their safe policy_stale diagnostic.
-func liveSourceSelectionLess(left, right Source, policyDigest string) bool {
-	leftCurrent := left.PolicyDigest == policyDigest
-	rightCurrent := right.PolicyDigest == policyDigest
+func liveSourceSelectionLess(left, right Source, policy EgressPolicy) bool {
+	leftCurrent := policy.Approves(left)
+	rightCurrent := policy.Approves(right)
 	if leftCurrent != rightCurrent {
 		return leftCurrent
 	}

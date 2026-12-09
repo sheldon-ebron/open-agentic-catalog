@@ -112,7 +112,7 @@ func TestTrustMemorySourceFenceAndDelegation(t *testing.T) {
 func TestTrustHandlerRefusesMalformedWork(t *testing.T) {
 	for _, payload := range []json.RawMessage{[]byte(`{}`), nil} {
 		progress := 0
-		handler := trustJobHandler(nil, slog.New(slog.DiscardHandler))
+		handler := trustJobHandler(nil, slog.New(slog.DiscardHandler), nil)
 		_, err := handler(t.Context(), jobs.Job{Kind: jobs.TrustKind, PayloadVersion: 1, Payload: payload}, func(int) error { progress++; return nil })
 		var classified *jobs.HandlerError
 		if !errors.As(err, &classified) || classified.Class != jobs.FailureInvalidInput || progress != 0 {
@@ -190,7 +190,7 @@ func TestTrustHandlerRequiresWorkerAuthority(t *testing.T) {
 		t.Fatal(err)
 	}
 	progress := 0
-	handler := trustJobHandler(nil, slog.New(slog.DiscardHandler))
+	handler := trustJobHandler(nil, slog.New(slog.DiscardHandler), nil)
 	_, err = handler(t.Context(), jobs.Job{TenantID: "00000000-0000-7000-8000-000000000001", Kind: jobs.TrustKind, PayloadVersion: 1, Payload: payload}, func(int) error { progress++; return nil })
 	if catalog.ErrorCodeOf(err) != catalog.CodeForbidden || progress != 0 {
 		t.Fatal("unclaimed handler executed work", err)
@@ -382,6 +382,44 @@ func (s *trustScript) Fetch(ctx context.Context, r fetcher.Request) (fetcher.Res
 	}
 	return fetcher.Result{Status: 200, FinalURL: r.URL, MediaType: media, Body: body, PolicyDigest: s.digest}, nil
 }
+func TestTrustCompletionRejectsRetiredEgressPolicy(t *testing.T) {
+	cfg, _, _ := trustRuntimeFixture(t)
+	initial, err := compileFederationGeneration(cfg, "test", nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	policy := &egressPolicy[federationGeneration]{}
+	policy.active.Store(&egressGeneration[federationGeneration]{digest: cfg.Federation.PolicyDigest, value: initial})
+	digest, _, _ := initial.trust.Policy("owned")
+	result := guardedTrustAssessment{TrustAssessment: jobs.TrustAssessment{PolicyName: "owned", PolicyDigest: digest}, policy: policy}
+	var completed bool
+	if err := result.AdmitJobCompletion(t.Context(), func() error { completed = true; return nil }); err != nil || !completed {
+		t.Fatalf("current trust evidence rejected: %v", err)
+	}
+	canceled, cancel := context.WithCancel(t.Context())
+	cancel()
+	if err := result.AdmitJobCompletion(canceled, func() error {
+		t.Error("canceled assessment reached durable completion")
+		return nil
+	}); !errors.Is(err, context.Canceled) {
+		t.Fatalf("canceled assessment returned %v", err)
+	}
+	cfg.Federation.PolicyDigest = "sha256:" + strings.Repeat("b", 64)
+	next, err := compileFederationGeneration(cfg, "test", nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	policy.active.Store(&egressGeneration[federationGeneration]{digest: cfg.Federation.PolicyDigest, value: next})
+	err = result.AdmitJobCompletion(t.Context(), func() error {
+		t.Error("retired trust evidence reached durable completion")
+		return nil
+	})
+	var refusal *jobs.HandlerError
+	if !errors.As(err, &refusal) || refusal.Class != jobs.FailurePolicyDenied {
+		t.Fatalf("retired trust evidence returned %v", err)
+	}
+}
+
 func trustRuntimeFixture(t *testing.T) (config.Config, anstrust.Bundle, time.Time) {
 	t.Helper()
 	c := localRuntimeConfig()

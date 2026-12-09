@@ -39,6 +39,13 @@ type IDGenerator interface {
 	New(time.Time) (string, error)
 }
 
+// SnapshotActivationPolicy orders publication eligibility and activation with
+// deployment egress changes that affect external validation and media.
+type SnapshotActivationPolicy interface {
+	PolicyDigest() string
+	FinalizeEgress(context.Context, string, func() error) error
+}
+
 // Options binds one publication manager to one exact discovery host, tenant
 // audience, profile pair, and immutable snapshot store.
 type Options struct {
@@ -46,6 +53,7 @@ type Options struct {
 	RatingsSharingEnabled     bool
 	RatingsMinimumSharedCount int
 	ArtworkAllowed            func(artwork.Descriptor) bool
+	ActivationPolicy          SnapshotActivationPolicy
 	Semantic                  *catalog.SemanticSearch
 	Records                   RecordSource
 	Store                     Store
@@ -75,6 +83,7 @@ type Manager struct {
 	ratingsSharingEnabled       bool
 	ratingsMinimumSharedCount   int
 	artworkAllowed              func(artwork.Descriptor) bool
+	activationPolicy            SnapshotActivationPolicy
 	semantic                    *catalog.SemanticSearch
 	records                     RecordSource
 	store                       Store
@@ -124,7 +133,7 @@ func NewManager(options Options) (*Manager, error) {
 	if options.ConstructionLimiter == nil {
 		options.ConstructionLimiter = NewConstructionLimiter()
 	}
-	return &Manager{ratings: options.Ratings, ratingsSharingEnabled: options.RatingsSharingEnabled, ratingsMinimumSharedCount: options.RatingsMinimumSharedCount, artworkAllowed: options.ArtworkAllowed, semantic: options.Semantic, records: options.Records, store: options.Store, clock: options.Clock, ids: options.IDs, baseURL: strings.TrimSuffix(options.BaseURL, "/"), publisherDomain: options.PublisherDomain, ardProfile: options.ARDProfile, aiCatalogProfile: options.AICatalogProfile, cursorKey: append([]byte(nil), options.CursorKey...), displayName: options.DisplayName, host: options.Host, audience: options.Audience, evidence: options.Evidence, acknowledgeOutboxAtCreation: options.AcknowledgeOutboxAtCreation, constructionLimiter: options.ConstructionLimiter}, nil
+	return &Manager{ratings: options.Ratings, ratingsSharingEnabled: options.RatingsSharingEnabled, ratingsMinimumSharedCount: options.RatingsMinimumSharedCount, artworkAllowed: options.ArtworkAllowed, activationPolicy: options.ActivationPolicy, semantic: options.Semantic, records: options.Records, store: options.Store, clock: options.Clock, ids: options.IDs, baseURL: strings.TrimSuffix(options.BaseURL, "/"), publisherDomain: options.PublisherDomain, ardProfile: options.ARDProfile, aiCatalogProfile: options.AICatalogProfile, cursorKey: append([]byte(nil), options.CursorKey...), displayName: options.DisplayName, host: options.Host, audience: options.Audience, evidence: options.Evidence, acknowledgeOutboxAtCreation: options.AcknowledgeOutboxAtCreation, constructionLimiter: options.ConstructionLimiter}, nil
 }
 
 // BuildCandidate projects eligible releases into bounded immutable documents.
@@ -289,32 +298,7 @@ func (m *Manager) Activate(ctx context.Context, tenantID, snapshotID, reason str
 	if err != nil {
 		return Snapshot{}, catalog.Wrap(catalog.CodeInvalidArgument, "publication activation reason is invalid", err)
 	}
-	releaseConstruction, err := m.constructionLimiter.acquire(ctx)
-	if err != nil {
-		return Snapshot{}, err
-	}
-	defer releaseConstruction()
-	snapshot, err := m.store.Get(ctx, tenantID, snapshotID)
-	if err != nil {
-		return Snapshot{}, err
-	}
-	if err := m.validateSnapshotEligibility(ctx, snapshot); err != nil {
-		return Snapshot{}, err
-	}
-	priorID, err := m.currentActiveID(ctx, tenantID)
-	if err != nil {
-		return Snapshot{}, err
-	}
-	at := activationTime(m.clock.Now(), snapshot)
-	active := snapshot
-	active.State = SnapshotActive
-	active.ActivatedAt = &at
-	evidence, err := m.transitionEvidence(ctx, active, audit.ActionPublicationActivated, reason, priorID)
-	if err != nil {
-		return Snapshot{}, err
-	}
-	evidence.ExpectedActiveID = &priorID
-	return m.store.Activate(ctx, tenantID, snapshotID, at, evidence)
+	return m.activateEligibleSnapshot(ctx, tenantID, snapshotID, reason, audit.ActionPublicationActivated, m.store.Activate)
 }
 
 // Unpublish requires a bounded reason and retires the active snapshot with
@@ -360,6 +344,27 @@ func (m *Manager) Rollback(ctx context.Context, tenantID, snapshotID, reason str
 	if err != nil {
 		return Snapshot{}, catalog.Wrap(catalog.CodeInvalidArgument, "publication rollback reason is invalid", err)
 	}
+	return m.activateEligibleSnapshot(ctx, tenantID, snapshotID, reason, audit.ActionPublicationRolledBack, m.store.Rollback)
+}
+
+func (m *Manager) activateEligibleSnapshot(ctx context.Context, tenantID, snapshotID, reason, action string, apply func(context.Context, string, string, time.Time, ...MutationEvidence) (Snapshot, error)) (Snapshot, error) {
+	var active Snapshot
+	activate := func() error {
+		var err error
+		active, err = m.commitEligibleSnapshot(ctx, tenantID, snapshotID, reason, action, apply)
+		return err
+	}
+	if m.activationPolicy == nil {
+		err := activate()
+		return active, err
+	}
+	// Acquire the policy fence before the construction limiter. Safety
+	// withdrawals from URL revalidation use the same order.
+	err := m.activationPolicy.FinalizeEgress(ctx, m.activationPolicy.PolicyDigest(), activate)
+	return active, err
+}
+
+func (m *Manager) commitEligibleSnapshot(ctx context.Context, tenantID, snapshotID, reason, action string, apply func(context.Context, string, string, time.Time, ...MutationEvidence) (Snapshot, error)) (Snapshot, error) {
 	releaseConstruction, err := m.constructionLimiter.acquire(ctx)
 	if err != nil {
 		return Snapshot{}, err
@@ -380,12 +385,12 @@ func (m *Manager) Rollback(ctx context.Context, tenantID, snapshotID, reason str
 	active := snapshot
 	active.State = SnapshotActive
 	active.ActivatedAt = &at
-	evidence, err := m.transitionEvidence(ctx, active, audit.ActionPublicationRolledBack, reason, priorID)
+	evidence, err := m.transitionEvidence(ctx, active, action, reason, priorID)
 	if err != nil {
 		return Snapshot{}, err
 	}
 	evidence.ExpectedActiveID = &priorID
-	return m.store.Rollback(ctx, tenantID, snapshotID, at, evidence)
+	return apply(ctx, tenantID, snapshotID, at, evidence)
 }
 
 // Reactivation must advance at storage precision even when the wall clock has

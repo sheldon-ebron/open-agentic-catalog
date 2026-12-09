@@ -65,7 +65,7 @@ func (s *Server) signArtworkReceipt(ctx context.Context, item catalog.CatalogSea
 	live := item.Live
 	proof := artworkReceipt{Purpose: artworkReceiptPurpose, Tenant: actor.TenantID, Principal: actor.CommandPrincipal(), Authorization: authority,
 		Target:         federation.ArtworkTarget{SourceID: live.SourceID, PresentationGeneration: live.PresentationGeneration, Identifier: item.Identifier, VersionPresent: item.VersionPresent, Version: item.Version, Kind: item.Kind},
-		SourceRevision: live.SourceRevision, SourcePolicy: live.PolicyDigest, CredentialRevision: live.CredentialRevision, MediaPolicy: s.mediaPolicyDigest,
+		SourceRevision: live.SourceRevision, SourcePolicy: live.PolicyDigest, CredentialRevision: live.CredentialRevision, MediaPolicy: s.activeMediaPolicy(),
 		EntryDigest: artworkDigest(live.Entry), DescriptorDigest: artworkDigest((*artwork.Descriptor)(nil)), OverrideDigest: live.ArtworkOverrideDigest, Expires: s.now().Add(5 * time.Minute).Unix()}
 	if item.Artwork != nil {
 		proof.DescriptorDigest = artworkDigest(item.Artwork.Descriptor)
@@ -115,7 +115,7 @@ func (s *Server) verifyArtworkReceipt(ctx context.Context, token string) (artwor
 		return invalid()
 	}
 	var proof artworkReceipt
-	if jsondoc.Decode(raw, &proof) != nil || proof.Purpose != artworkReceiptPurpose || proof.Expires <= s.now().Unix() || proof.Expires > s.now().Add(5*time.Minute).Unix() || proof.MediaPolicy != s.mediaPolicyDigest || federation.ValidateArtworkTarget(proof.Target) != nil {
+	if jsondoc.Decode(raw, &proof) != nil || proof.Purpose != artworkReceiptPurpose || proof.Expires <= s.now().Unix() || proof.Expires > s.now().Add(5*time.Minute).Unix() || proof.MediaPolicy != s.activeMediaPolicy() || federation.ValidateArtworkTarget(proof.Target) != nil {
 		return invalid()
 	}
 	if proof.IconSource != "" && !artwork.ValidIconSource(proof.IconSource) || proof.ScreenshotsSource != "" && !artwork.ValidScreenshotsSource(proof.ScreenshotsSource) || proof.MutableIcon != (proof.IconSource == artwork.IconSourceNative) {
@@ -127,13 +127,25 @@ func (s *Server) verifyArtworkReceipt(ctx context.Context, token string) (artwor
 		return invalid()
 	}
 	source, err := s.federation.ArtworkSourceContext(ctx, proof.Target, proof.SourceRevision, true)
-	if err != nil || source.PolicyDigest != proof.SourcePolicy || source.CredentialRevision != proof.CredentialRevision {
+	if err != nil || !s.federation.MatchesRetrievalPolicy(source, proof.SourcePolicy) || source.CredentialRevision != proof.CredentialRevision {
 		return invalid()
 	}
 	if err := s.federation.ValidateLiveArtworkOverride(ctx, proof.Target, proof.OverrideDigest); err != nil {
 		return invalid()
 	}
 	return proof, nil
+}
+
+func (s *Server) activeMediaPolicy() string {
+	digest, _ := s.artworkPolicyIdentity()
+	return digest
+}
+
+func (s *Server) artworkPolicyIdentity() (mediaDigest, egressDigest string) {
+	if s.currentMediaPolicy != nil {
+		return s.currentMediaPolicy()
+	}
+	return s.mediaPolicyDigest, ""
 }
 
 // resolveArtwork is applied after ranking and paging. It performs no image I/O.
@@ -202,6 +214,7 @@ func (s *Server) handleArtworkRead(w http.ResponseWriter, r *http.Request) {
 	}
 	var presentation *artwork.Presentation
 	var err error
+	mediaPolicy := s.activeMediaPolicy()
 	if input.Slot != "icon" && input.Slot != "screenshot" || input.Slot == "icon" && input.Index != nil || input.Slot == "screenshot" && (input.Index == nil || *input.Index < 0 || *input.Index >= 8) {
 		s.fail(w, r, catalog.E(catalog.CodeInvalidArgument, "artwork slot is invalid"))
 		return
@@ -231,6 +244,7 @@ func (s *Server) handleArtworkRead(w http.ResponseWriter, r *http.Request) {
 		if err != nil {
 			break
 		}
+		mediaPolicy = proof.MediaPolicy
 		presentation = &artwork.Presentation{Descriptor: input.Descriptor, MutableIcon: proof.MutableIcon, IconSource: proof.IconSource, ScreenshotsSource: proof.ScreenshotsSource}
 		if artworkDigest(input.Descriptor) != proof.DescriptorDigest {
 			err = catalog.E(catalog.CodePreconditionFailed, "live artwork descriptor changed")
@@ -258,7 +272,7 @@ func (s *Server) handleArtworkRead(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	actor, _ := identity.FromContext(r.Context())
-	delivery, err := s.artwork.Deliver(r.Context(), actor.TenantID, *asset, input.Slot == "icon", input.Slot == "icon" && presentation.MutableIcon)
+	delivery, err := s.artwork.Deliver(artwork.WithExpectedMediaPolicy(r.Context(), mediaPolicy), actor.TenantID, *asset, input.Slot == "icon", input.Slot == "icon" && presentation.MutableIcon)
 	if err != nil {
 		s.fail(w, r, catalog.E(catalog.CodeDependencyUnavailable, "artwork could not be safely delivered"))
 		return
@@ -357,6 +371,7 @@ func (s *Server) handleArtworkOverrideSet(w http.ResponseWriter, r *http.Request
 		s.fail(w, r, catalog.E(catalog.CodeInvalidArgument, "artwork target is invalid"))
 		return
 	}
+	mediaPolicy, egressPolicy := s.artworkPolicyIdentity()
 	// Authorize and fence selection before any outbound image request.
 	if _, err := s.federation.GetSource(r.Context(), input.Target.SourceID); err != nil {
 		s.fail(w, r, err)
@@ -373,7 +388,7 @@ func (s *Server) handleArtworkOverrideSet(w http.ResponseWriter, r *http.Request
 			s.fail(w, r, err)
 			return
 		}
-		if proof.Target != input.Target {
+		if proof.Target != input.Target || proof.MediaPolicy != mediaPolicy {
 			s.fail(w, r, catalog.E(catalog.CodePreconditionFailed, "live artwork target changed"))
 			return
 		}
@@ -421,7 +436,7 @@ func (s *Server) handleArtworkOverrideSet(w http.ResponseWriter, r *http.Request
 	}
 	descriptorInput := artwork.Input{SchemaVersion: 1, Icon: input.Icon.Asset, Screenshots: input.Screenshots.Assets}
 	actor, _ := identity.FromContext(r.Context())
-	sealed, err := s.artwork.Seal(r.Context(), actor.TenantID, descriptorInput)
+	sealed, err := s.artwork.Seal(artwork.WithExpectedMediaPolicy(r.Context(), mediaPolicy), actor.TenantID, descriptorInput)
 	if err != nil {
 		if errors.Is(err, artwork.ErrInvalid) {
 			err = catalog.E(catalog.CodeInvalidArgument, "artwork failed image validation")
@@ -431,7 +446,16 @@ func (s *Server) handleArtworkOverrideSet(w http.ResponseWriter, r *http.Request
 		s.fail(w, r, err)
 		return
 	}
-	value, err := s.federation.SetArtworkOverride(r.Context(), input.Target, federation.ArtworkOverrideInput{SourceRevision: sourceRevision, Icon: federation.ArtworkIconSelection{Mode: input.Icon.Mode, Asset: sealed.Icon}, Screenshots: federation.ArtworkScreenshotSelection{Mode: input.Screenshots.Mode, Assets: sealed.Screenshots}, Reason: input.Reason}, expected)
+	var value federation.ArtworkOverride
+	save := func(ctx context.Context) error {
+		value, err = s.federation.SetArtworkOverride(ctx, input.Target, federation.ArtworkOverrideInput{SourceRevision: sourceRevision, Icon: federation.ArtworkIconSelection{Mode: input.Icon.Mode, Asset: sealed.Icon}, Screenshots: federation.ArtworkScreenshotSelection{Mode: input.Screenshots.Mode, Assets: sealed.Screenshots}, Reason: input.Reason}, expected)
+		return err
+	}
+	if egressPolicy == "" {
+		err = save(r.Context())
+	} else {
+		err = s.federation.FinalizeEgress(r.Context(), egressPolicy, save)
+	}
 	if err != nil {
 		s.fail(w, r, err)
 		return

@@ -63,6 +63,7 @@ func (p *PostgresIdempotencyStore) Execute(ctx context.Context, scope idempotenc
 // executeAtomic hands a locked command from reservation through response capture.
 // Incomplete execution is aborted before returning control to the lock owner.
 func (p *PostgresIdempotencyStore) executeAtomic(ctx context.Context, command *commandTransaction, scope idempotency.Scope, digest string, expiresAt time.Time, execute func(context.Context) idempotency.Response) (idempotency.Execution, error) {
+	defer command.releaseFinalization()
 	commandCompleted := false
 	defer func() {
 		if commandCompleted {

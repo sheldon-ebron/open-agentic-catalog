@@ -107,6 +107,29 @@ func TestCommandTransactionContextAndBoundaryValidation(t *testing.T) {
 	}
 }
 
+func TestCommandFinalizationFenceTransfersAndReleasesExactlyOnce(t *testing.T) {
+	command := &commandTransaction{}
+	ctx := withCommandTransaction(t.Context(), command)
+	released := 0
+	release := func() { released++ }
+	if CommandHoldsFinalization(ctx, "egress") || HoldCommandFinalization(t.Context(), "egress", release) {
+		t.Fatal("held a fence before owning a command")
+	}
+	if !HoldCommandFinalization(ctx, "egress", release) || !CommandHoldsFinalization(ctx, "egress") ||
+		CommandHoldsFinalization(ctx, "other") || HoldCommandFinalization(ctx, "egress", release) {
+		t.Fatal("one command did not exclusively own its named fence")
+	}
+	command.closed = true
+	if HoldCommandFinalization(ctx, "other", release) || released != 0 {
+		t.Fatal("closed command admitted a fence or released the retained fence early")
+	}
+	command.releaseFinalization()
+	command.releaseFinalization()
+	if released != 1 || CommandHoldsFinalization(ctx, "egress") {
+		t.Fatalf("command released the fence %d times", released)
+	}
+}
+
 func TestCommandTransactionKeepsWritesAndCompletionAtomic(t *testing.T) {
 	t.Parallel()
 	transaction := &fakeCommandTx{}

@@ -22,8 +22,59 @@ import (
 	"github.com/open-agentic-catalog/open-agentic-catalog/internal/catalog"
 	"github.com/open-agentic-catalog/open-agentic-catalog/internal/platform/config"
 	"github.com/open-agentic-catalog/open-agentic-catalog/internal/platform/observability"
+	platformruntime "github.com/open-agentic-catalog/open-agentic-catalog/internal/platform/runtime"
 	"github.com/open-agentic-catalog/open-agentic-catalog/internal/safeerr"
 )
+
+type testEgressReloader func(context.Context) error
+
+func (reload testEgressReloader) Run(ctx context.Context) error { return reload(ctx) }
+
+func TestEgressReloadersReportCompletionDuringShutdown(t *testing.T) {
+	synctest.Test(t, func(t *testing.T) {
+		ctx, cancel := context.WithCancel(t.Context())
+		defer cancel()
+		started := make(chan string, 2)
+		results := make(chan error, 2)
+		stopFailure := errors.New("controlled reload shutdown failure")
+		startEgressReloaders(ctx, []platformruntime.EgressReloader{
+			testEgressReloader(func(ctx context.Context) error {
+				started <- "federation"
+				<-ctx.Done()
+				return nil
+			}),
+			testEgressReloader(func(ctx context.Context) error {
+				started <- "webhook"
+				<-ctx.Done()
+				return stopFailure
+			}),
+		}, results)
+		synctest.Wait()
+		if len(started) != 2 || len(results) != 0 {
+			t.Fatal("each reload loop must run until process shutdown")
+		}
+		first, second := <-started, <-started
+		if first == second {
+			t.Fatal("the same reload loop started twice")
+		}
+		cancel()
+		synctest.Wait()
+		if len(results) != 2 {
+			t.Fatal("shutdown did not report both owned components")
+		}
+		failures := 0
+		for range 2 {
+			if err := <-results; errors.Is(err, stopFailure) {
+				failures++
+			} else if err != nil {
+				t.Fatal(err)
+			}
+		}
+		if failures != 1 {
+			t.Fatalf("reload failure reports = %d, want 1", failures)
+		}
+	})
+}
 
 func TestTopLevelHelpVersionAndUnknownRole(t *testing.T) {
 	previousVersion, previousCommit, previousState := version, commit, sourceState

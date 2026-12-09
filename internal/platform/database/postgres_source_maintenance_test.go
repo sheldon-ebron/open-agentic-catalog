@@ -138,10 +138,12 @@ func TestAdmitAutomaticSyncTxResultsAndBindings(t *testing.T) {
 		name     string
 		live     int
 		existing bool
+		scoped   bool
 	}{
 		{name: "new job with no live work", live: 0},
 		{name: "new job just below capacity", live: 2},
 		{name: "reuse retained waiting job", live: 1, existing: true},
+		{name: "scoped grant retained across policy generations", scoped: true},
 	} {
 		t.Run(tt.name, func(t *testing.T) {
 			f := newAutomaticAdmissionFixture()
@@ -159,7 +161,14 @@ func TestAdmitAutomaticSyncTxResultsAndBindings(t *testing.T) {
 				f.tx.queryRows[3] = scannerFunc(func(...any) error { return pgx.ErrNoRows })
 				f.tx.queryRows = append(f.tx.queryRows, scriptedValueRow(jobRepositoryValues(want)))
 			}
-			got, existing, err := admitAutomaticSyncTx(t.Context(), f.tx, f.candidate, f.job, time.Minute, admissionPolicy, 3, f.databaseNow)
+			ctx := t.Context()
+			grant := "sha256:" + strings.Repeat("d", 64)
+			if tt.scoped {
+				ctx = (federation.EgressPolicy{Digest: admissionPolicy, PrivateApproval: map[federation.EgressGrant]string{
+					{TenantID: f.candidate.TenantID, Profile: "peer"}: grant,
+				}}).SelectionContext(ctx)
+			}
+			got, existing, err := admitAutomaticSyncTx(ctx, f.tx, f.candidate, f.job, time.Minute, admissionPolicy, 3, f.databaseNow)
 			if err != nil || existing != tt.existing || !reflect.DeepEqual(got, want) {
 				t.Fatalf("admission = %#v, existing=%t, %v; want %#v, existing=%t", got, existing, err, want, tt.existing)
 			}
@@ -176,6 +185,12 @@ func TestAdmitAutomaticSyncTxResultsAndBindings(t *testing.T) {
 			}
 			if tt.existing {
 				wantQueries = append(wantQueries, []any{f.job.TenantID, f.job.Kind, f.job.DeduplicationKey})
+			}
+			if tt.scoped {
+				wantQueries[1] = append(wantQueries[1], []string{grant})
+				if !strings.Contains(f.tx.queryRowStatements[1], "revision.configuration->>'egressApproval'=ANY($6::text[])") {
+					t.Fatal("atomic admission did not bind the scoped grant")
+				}
 			}
 			if !reflect.DeepEqual(f.tx.queryRowArguments, wantQueries) || len(f.tx.queryRows) != 0 || len(f.tx.queryStatements) != 0 {
 				t.Fatalf("admission query bindings = %#v; want %#v", f.tx.queryRowArguments, wantQueries)

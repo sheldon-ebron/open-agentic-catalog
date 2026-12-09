@@ -114,6 +114,7 @@ type Source struct {
 	PolicyID                string                `json:"policyId"`
 	PolicyRevision          int64                 `json:"policyRevision"`
 	PolicyDigest            string                `json:"policyDigest"`
+	EgressApproval          string                `json:"-"`
 	CredentialRevision      string                `json:"credentialRevision,omitempty"`
 	Revision                int64                 `json:"revision"`
 	LastCompleteSnapshotID  string                `json:"lastCompleteSnapshotId,omitempty"`

@@ -17,6 +17,7 @@ func loadWebhookPolicy(cfg *Config) error {
 		return nil
 	}
 	isolated := *cfg
+	isolated.EgressPolicyReload = false
 	isolated.Federation.PolicyFile = cfg.Webhooks.PolicyFile
 	isolated.Federation.Policy = FederationPolicy{}
 	if err := loadFederationPolicy(&isolated); err != nil {

@@ -82,20 +82,21 @@ type ratingSubmitRequest struct {
 	Consent   *bool          `json:"consent,omitempty"`
 }
 
-func (s *Server) ratingAdmission(ctx context.Context, input ratingRequest) (ratings.Admission, error) {
+func (s *Server) ratingAdmission(ctx context.Context, input ratingRequest) (ratings.Admission, string, error) {
 	a := ratings.Admission{Target: input.Target, ReleaseID: input.ReleaseID}
 	if input.Receipt != "" {
 		proof, err := s.verifyRatingReceipt(ctx, input.Receipt)
 		if err != nil {
-			return a, err
+			return a, "", err
 		}
 		if proof.Admission.Target != a.Target || input.ReleaseID != "" {
-			return a, catalog.E(catalog.CodePreconditionFailed, "rating receipt target changed")
+			return a, "", catalog.E(catalog.CodePreconditionFailed, "rating receipt target changed")
 		}
 		a = proof.Admission
 		a.Live = true
+		return a, proof.Policy, nil
 	}
-	return a, nil
+	return a, "", nil
 }
 func (s *Server) handleRatingRead(w http.ResponseWriter, r *http.Request) {
 	var input ratingRequest
@@ -103,7 +104,7 @@ func (s *Server) handleRatingRead(w http.ResponseWriter, r *http.Request) {
 		s.fail(w, r, err)
 		return
 	}
-	a, err := s.ratingAdmission(r.Context(), input)
+	a, _, err := s.ratingAdmission(r.Context(), input)
 	if err != nil {
 		s.fail(w, r, err)
 		return
@@ -122,7 +123,7 @@ func (s *Server) handleRatingSubmit(w http.ResponseWriter, r *http.Request) {
 		s.fail(w, r, err)
 		return
 	}
-	a, err := s.ratingAdmission(r.Context(), ratingRequest{input.Target, input.ReleaseID, input.Receipt})
+	a, policyDigest, err := s.ratingAdmission(r.Context(), ratingRequest{input.Target, input.ReleaseID, input.Receipt})
 	if err != nil {
 		s.fail(w, r, err)
 		return
@@ -135,7 +136,16 @@ func (s *Server) handleRatingSubmit(w http.ResponseWriter, r *http.Request) {
 			return
 		}
 	}
-	record, err := s.ratings.Submit(r.Context(), a, input.Score, input.Consent, expected)
+	var record ratings.Record
+	save := func(ctx context.Context) error {
+		record, err = s.ratings.Submit(ctx, a, input.Score, input.Consent, expected)
+		return err
+	}
+	if policyDigest == "" {
+		err = save(r.Context())
+	} else {
+		err = s.federation.FinalizeEgress(r.Context(), policyDigest, save)
+	}
 	if err != nil {
 		s.fail(w, r, err)
 		return
@@ -339,7 +349,7 @@ func (s *Server) verifyRatingReceipt(ctx context.Context, token string) (ratingR
 	}
 	t := proof.Admission.Target
 	source, err := s.federation.ArtworkSourceContext(ctx, federation.ArtworkTarget{SourceID: t.SourceID, PresentationGeneration: t.PresentationGeneration, Identifier: t.Identifier, VersionPresent: t.VersionPresent, Version: t.Version, Kind: t.Kind}, proof.Admission.SourceRevision, true)
-	if err != nil || source.PolicyDigest != proof.Policy || source.CredentialRevision != proof.Credential {
+	if err != nil || !s.federation.MatchesRetrievalPolicy(source, proof.Policy) || source.CredentialRevision != proof.Credential {
 		return invalid()
 	}
 	return proof, nil

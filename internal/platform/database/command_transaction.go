@@ -42,6 +42,50 @@ type commandTransaction struct {
 	closed                 bool
 	cleanupOnce            sync.Once
 	cleanupDeadline        time.Time
+	finalization           map[any]func()
+}
+
+// CommandHoldsFinalization reports whether this command already owns the
+// publisher's local fence. Sequential writes in one command reuse the fence.
+func CommandHoldsFinalization(ctx context.Context, key any) bool {
+	command := commandTransactionFrom(ctx)
+	if command == nil {
+		return false
+	}
+	command.mu.Lock()
+	defer command.mu.Unlock()
+	_, held := command.finalization[key]
+	return held
+}
+
+// HoldCommandFinalization transfers an already acquired local fence to the
+// atomic command. Its release runs after the transaction commits or aborts.
+// A standalone repository operation retains ownership of its own fence.
+func HoldCommandFinalization(ctx context.Context, key any, release func()) bool {
+	command := commandTransactionFrom(ctx)
+	if command == nil {
+		return false
+	}
+	command.mu.Lock()
+	defer command.mu.Unlock()
+	if command.closed || command.finalization[key] != nil {
+		return false
+	}
+	if command.finalization == nil {
+		command.finalization = make(map[any]func())
+	}
+	command.finalization[key] = release
+	return true
+}
+
+func (c *commandTransaction) releaseFinalization() {
+	c.mu.Lock()
+	releases := c.finalization
+	c.finalization = nil
+	c.mu.Unlock()
+	for _, release := range releases {
+		release()
+	}
 }
 
 // abort records failure and rolls back any active command transaction under the

@@ -4772,6 +4772,24 @@
     },
     {
       "calls": [],
+      "method": "MatchesRetrievalPolicy",
+      "package": "federation",
+      "receiver": "Manager",
+      "roleConstants": [],
+      "source": "internal/federation/egress.go",
+      "policy": "internal"
+    },
+    {
+      "calls": [],
+      "method": "FinalizeEgress",
+      "package": "federation",
+      "receiver": "Manager",
+      "roleConstants": [],
+      "source": "internal/federation/egress.go",
+      "policy": "internal"
+    },
+    {
+      "calls": [],
       "method": "ResolveArtwork",
       "package": "federation",
       "receiver": "Manager",

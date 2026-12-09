@@ -80,10 +80,11 @@ type RepresentationValidator interface {
 }
 
 type ExternalRepresentationFetchRequest struct {
-	TenantID         string
-	URL              string
-	MediaType        string
-	MaxResponseBytes int64
+	TenantID             string
+	URL                  string
+	MediaType            string
+	MaxResponseBytes     int64
+	ExpectedPolicyDigest string
 }
 
 type ExternalRepresentationFetchResult struct {
@@ -735,6 +736,7 @@ func (s *Service) auditVersionRevisionRead(ctx context.Context, actor identity.A
 // publication.
 func (s *Service) RevalidateVersionRevision(ctx context.Context, revisionID string) (resultRevision VersionRevision, resultEvidence EvidenceSet, resultNamespaceID string, resultErr error) {
 	ctx = identity.WithPermissionContext(ctx)
+	ctx = s.bindExternalPolicy(ctx)
 	ctx, endTrace := StartTrace(ctx, "version revalidate", TraceInternal, "")
 	defer func() {
 		if resultErr != nil {
@@ -774,14 +776,15 @@ func (s *Service) RevalidateVersionRevision(ctx context.Context, revisionID stri
 	if err != nil {
 		return VersionRevision{}, EvidenceSet{}, "", err
 	}
-	evidence, err = s.repo.CreateValidationRun(ctx, CreateValidationRunParams{TenantID: actor.TenantID, VersionRevisionID: revision.ID, Evidence: evidence, Audit: audit, Outbox: outbox})
+	err = s.finalizeExternalPolicy(ctx, revisionHasExternalRepresentation(revision), func() error {
+		evidence, err = s.repo.CreateValidationRun(ctx, CreateValidationRunParams{TenantID: actor.TenantID, VersionRevisionID: revision.ID, Evidence: evidence, Audit: audit, Outbox: outbox})
+		if err == nil && evidence.State == EvidenceBlocked && revisionHasExternalRepresentation(revision) {
+			err = s.withdrawPublishedVersionRevision(ctx, actor.TenantID, revision.ID)
+		}
+		return err
+	})
 	if err != nil {
 		return VersionRevision{}, EvidenceSet{}, "", err
-	}
-	if evidence.State == EvidenceBlocked && revisionHasExternalRepresentation(revision) {
-		if err := s.withdrawPublishedVersionRevision(ctx, actor.TenantID, revision.ID); err != nil {
-			return VersionRevision{}, EvidenceSet{}, "", err
-		}
 	}
 	revision.EvidenceSetID = evidence.ID
 	return revision, evidence, resource.NamespaceID, nil
@@ -867,6 +870,7 @@ type CreateVersionInput struct {
 // revision and evidence for a namespace-authorized resource.
 func (s *Service) CreateVersion(ctx context.Context, resourceID string, input CreateVersionInput) (resultVersion ResourceVersion, resultRevision VersionRevision, resultEvidence EvidenceSet, resultErr error) {
 	ctx = identity.WithPermissionContext(ctx)
+	ctx = s.bindExternalPolicy(ctx)
 	ctx, endTrace := StartTrace(ctx, "version create", TraceInternal, "")
 	defer func() {
 		if resultErr != nil {
@@ -905,13 +909,18 @@ func (s *Service) CreateVersion(ctx context.Context, resourceID string, input Cr
 	if err != nil {
 		return ResourceVersion{}, VersionRevision{}, EvidenceSet{}, err
 	}
-	return s.repo.CreateVersion(ctx, CreateVersionParams{Version: version, VersionRevision: revision, Documents: documents, Evidence: evidence, Audit: audit, Outbox: outbox})
+	resultErr = s.finalizeExternalPolicy(ctx, revisionHasExternalRepresentation(revision), func() error {
+		resultVersion, resultRevision, resultEvidence, err = s.repo.CreateVersion(ctx, CreateVersionParams{Version: version, VersionRevision: revision, Documents: documents, Evidence: evidence, Audit: audit, Outbox: outbox})
+		return err
+	})
+	return resultVersion, resultRevision, resultEvidence, resultErr
 }
 
 // CreateVersionRevision validates replacement representations and appends an
 // immutable revision under the expected unsealed version revision.
 func (s *Service) CreateVersionRevision(ctx context.Context, versionID string, representations []RepresentationInput, expectedRevision int64) (resultVersion ResourceVersion, resultRevision VersionRevision, resultEvidence EvidenceSet, resultErr error) {
 	ctx = identity.WithPermissionContext(ctx)
+	ctx = s.bindExternalPolicy(ctx)
 	ctx, endTrace := StartTrace(ctx, "version revise", TraceInternal, "")
 	defer func() {
 		if resultErr != nil {
@@ -957,7 +966,11 @@ func (s *Service) CreateVersionRevision(ctx context.Context, versionID string, r
 	if err != nil {
 		return ResourceVersion{}, VersionRevision{}, EvidenceSet{}, err
 	}
-	return s.repo.CreateVersionRevision(ctx, CreateVersionParams{Version: version, VersionRevision: revision, Documents: documents, Evidence: evidence, ExpectedRevision: expectedRevision, Audit: audit, Outbox: outbox})
+	resultErr = s.finalizeExternalPolicy(ctx, revisionHasExternalRepresentation(revision), func() error {
+		resultVersion, resultRevision, resultEvidence, err = s.repo.CreateVersionRevision(ctx, CreateVersionParams{Version: version, VersionRevision: revision, Documents: documents, Evidence: evidence, ExpectedRevision: expectedRevision, Audit: audit, Outbox: outbox})
+		return err
+	})
+	return resultVersion, resultRevision, resultEvidence, resultErr
 }
 
 // buildVersionRevision prepares one immutable revision and its validation
@@ -1401,11 +1414,11 @@ func (s *Service) fetchExternalRepresentation(ctx context.Context, tenantID, raw
 	if s.externalFetcher == nil {
 		return ExternalRepresentationFetchResult{}, E(CodeDependencyUnavailable, "external representation retrieval is unavailable")
 	}
-	policyDigest := s.externalFetcher.PolicyDigest()
+	policyDigest := s.externalPolicyDigest(ctx)
 	if !sha256DigestPattern.MatchString(policyDigest) {
 		return ExternalRepresentationFetchResult{}, E(CodeDependencyUnavailable, "external representation routing policy identity is unavailable")
 	}
-	result, err := s.externalFetcher.FetchExternalRepresentation(ctx, ExternalRepresentationFetchRequest{TenantID: tenantID, URL: rawURL, MediaType: mediaType, MaxResponseBytes: maxResponseBytes})
+	result, err := s.externalFetcher.FetchExternalRepresentation(ctx, ExternalRepresentationFetchRequest{TenantID: tenantID, URL: rawURL, MediaType: mediaType, MaxResponseBytes: maxResponseBytes, ExpectedPolicyDigest: policyDigest})
 	if err != nil {
 		if IsPluginMediaType(mediaType) && ErrorCodeOf(err) == CodeValidationFailed {
 			return ExternalRepresentationFetchResult{}, E(CodeValidationFailed, "Plugin archive URL is invalid or denied by outbound policy")
@@ -1826,6 +1839,7 @@ func validateListingDiscoveryMetadata(tags, categories, queries []string) error 
 // review submission.
 func (s *Service) Submit(ctx context.Context, listingID string) (ReviewSubmission, error) {
 	ctx = identity.WithPermissionContext(ctx)
+	ctx = s.bindExternalPolicy(ctx)
 	actor, err := requireActor(ctx)
 	if err != nil {
 		return ReviewSubmission{}, err
@@ -1864,7 +1878,14 @@ func (s *Service) Submit(ctx context.Context, listingID string) (ReviewSubmissio
 	if err != nil {
 		return ReviewSubmission{}, err
 	}
-	return s.repo.Submit(ctx, SubmitParams{Submission: submission, Audit: audit, Outbox: outbox})
+	err = s.finalizeExternalPolicy(ctx, revisionHasExternalRepresentation(versionRevision), func() error {
+		submission, err = s.repo.Submit(ctx, SubmitParams{Submission: submission, Audit: audit, Outbox: outbox})
+		return err
+	})
+	if err != nil {
+		return ReviewSubmission{}, err
+	}
+	return submission, nil
 }
 
 // GetSubmission returns a review submission within the authenticated reader's
@@ -1898,6 +1919,7 @@ func (s *Service) GetSubmission(ctx context.Context, submissionID string) (Revie
 // separation-of-duties checks and optimistic concurrency.
 func (s *Service) DecideSubmission(ctx context.Context, submissionID, action, reason string, expectedRevision int64) (ReviewSubmission, ResourceVersion, error) {
 	ctx = identity.WithPermissionContext(ctx)
+	ctx = s.bindExternalPolicy(ctx)
 	actor, err := requireActor(ctx)
 	if err != nil {
 		return ReviewSubmission{}, ResourceVersion{}, err
@@ -1928,6 +1950,7 @@ func (s *Service) DecideSubmission(ctx context.Context, submissionID, action, re
 		return ReviewSubmission{}, ResourceVersion{}, E(CodeSeparationOfDuties, "a submitter cannot review the same submission")
 	}
 	expectedValidationEvidenceID := ""
+	var dependsOnEgress bool
 	mutationPriors := []time.Time{submission.SubmittedAt}
 	if action == "approve" {
 		revision, currentEvidence, validationErr := s.repo.GetVersionRevision(ctx, actor.TenantID, submission.VersionRevisionID)
@@ -1950,13 +1973,20 @@ func (s *Service) DecideSubmission(ctx context.Context, submissionID, action, re
 		}
 		mutationPriors = append(mutationPriors, version.UpdatedAt)
 		expectedValidationEvidenceID = currentEvidence.ID
+		dependsOnEgress = revisionHasExternalRepresentation(revision)
 	}
 	at := mutationTime(s.clock.Now(), mutationPriors...)
 	audit, outbox, err := s.evidenceAt(ctx, actor, "review_submission."+action, "review_submission", submissionID, reason, map[string]string{"action": action}, at)
 	if err != nil {
 		return ReviewSubmission{}, ResourceVersion{}, err
 	}
-	return s.repo.DecideSubmission(ctx, DecideSubmissionParams{ActorMembershipID: actor.MembershipID, ActorRealmID: actor.RealmID, TenantID: actor.TenantID, SubmissionID: submissionID, ExpectedRevision: expectedRevision, ExpectedValidationEvidenceID: expectedValidationEvidenceID, Actor: actor.Subject, Action: action, Reason: reason, At: at, Audit: audit, Outbox: outbox})
+	var decided ReviewSubmission
+	var version ResourceVersion
+	err = s.finalizeExternalPolicy(ctx, dependsOnEgress, func() error {
+		decided, version, err = s.repo.DecideSubmission(ctx, DecideSubmissionParams{ActorMembershipID: actor.MembershipID, ActorRealmID: actor.RealmID, TenantID: actor.TenantID, SubmissionID: submissionID, ExpectedRevision: expectedRevision, ExpectedValidationEvidenceID: expectedValidationEvidenceID, Actor: actor.Subject, Action: action, Reason: reason, At: at, Audit: audit, Outbox: outbox})
+		return err
+	})
+	return decided, version, err
 }
 
 type PublishInput struct {
@@ -1969,6 +1999,7 @@ type PublishInput struct {
 // a release atomically; it does not publish mutable draft state.
 func (s *Service) Publish(ctx context.Context, listingID string, input PublishInput, expectedRevision int64) (CatalogListing, ListingRelease, *ListingRelease, error) {
 	ctx = identity.WithPermissionContext(ctx)
+	ctx = s.bindExternalPolicy(ctx)
 	actor, err := requireActor(ctx)
 	if err != nil {
 		return CatalogListing{}, ListingRelease{}, nil, err
@@ -2080,7 +2111,14 @@ func (s *Service) Publish(ctx context.Context, listingID string, input PublishIn
 		}
 
 	}
-	return s.repo.Publish(ctx, PublishParams{TenantID: actor.TenantID, ListingID: listing.ID, SubmissionID: submission.ID, ExpectedRevision: expectedRevision, ExpectedValidationEvidenceID: currentEvidence.ID, PriorDisposition: disposition, PriorReason: priorReason, Actor: actor.Subject, Release: release, Audit: audit, Outbox: outbox})
+	var published CatalogListing
+	var current ListingRelease
+	var previous *ListingRelease
+	err = s.finalizeExternalPolicy(ctx, len(externalVerification) > 0, func() error {
+		published, current, previous, err = s.repo.Publish(ctx, PublishParams{TenantID: actor.TenantID, ListingID: listing.ID, SubmissionID: submission.ID, ExpectedRevision: expectedRevision, ExpectedValidationEvidenceID: currentEvidence.ID, PriorDisposition: disposition, PriorReason: priorReason, Actor: actor.Subject, Release: release, Audit: audit, Outbox: outbox})
+		return err
+	})
+	return published, current, previous, err
 }
 
 // validationEvidenceCurrent checks completed evidence against the active

@@ -17,6 +17,7 @@ import (
 	"os"
 	"path/filepath"
 	"strings"
+	"sync"
 	"sync/atomic"
 	"testing"
 	"time"
@@ -114,8 +115,23 @@ func TestDemoArchiveRealTLSAndFailures(t *testing.T) {
 
 // This qualifies the actual composition/configuration-to-inspection path, not a mocked success response.
 func TestDemoArchiveRuntimeInspection(t *testing.T) {
-	peer := httptest.NewTLSServer(demofixture.Handler())
+	requested, serveArchive := make(chan struct{}), make(chan struct{})
+	releaseArchive := sync.OnceFunc(func() { close(serveArchive) })
+	var holdArchive atomic.Bool
+	handler := demofixture.Handler()
+	peer := httptest.NewTLSServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		if holdArchive.Swap(false) {
+			close(requested)
+			select {
+			case <-serveArchive:
+			case <-r.Context().Done():
+				return
+			}
+		}
+		handler.ServeHTTP(w, r)
+	}))
 	defer peer.Close()
+	defer releaseArchive()
 	bundle := pem.EncodeToMemory(&pem.Block{Type: "CERTIFICATE", Bytes: peer.Certificate().Raw})
 	path := filepath.Join(canonicalTempDir(t), "archive-ca.pem")
 	if err := os.WriteFile(path, bundle, 0600); err != nil {
@@ -123,6 +139,11 @@ func TestDemoArchiveRuntimeInspection(t *testing.T) {
 	}
 	cfg := localRuntimeConfig()
 	cfg.Environment = "development"
+	cfg.Federation.RequestTimeout.Duration = 5 * time.Second
+	cfg.EgressPolicyReload = true
+	cfg.Federation.PolicyFile = filepath.Join(t.TempDir(), "egress.json")
+	federationPolicy := unitPolicy("demo-federation", 1)
+	writeReloadPolicy(t, cfg.Federation.PolicyFile, federationPolicy)
 	prepared := filepath.Join(canonicalTempDir(t), "prepared")
 	if err := demodata.Prepare(prepared, demodata.DefaultPlan("expanded", peer.URL)); err != nil {
 		t.Fatal(err)
@@ -143,6 +164,7 @@ func TestDemoArchiveRuntimeInspection(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
+	var reloadInput catalog.CreateVersionInput
 	for _, sample := range demodata.Samples() {
 		if sample.Kind != catalog.KindPlugin {
 			continue
@@ -151,7 +173,8 @@ func TestDemoArchiveRuntimeInspection(t *testing.T) {
 		if err != nil {
 			t.Fatal(err)
 		}
-		_, revision, evidence, err := runtime.Catalog.CreateVersion(ctx, resource.ID, catalog.CreateVersionInput{Version: "1.0.0", Representations: []catalog.RepresentationInput{demodata.Representation(sample, peer.URL)}})
+		input := catalog.CreateVersionInput{Version: "1.0.0", Representations: []catalog.RepresentationInput{demodata.Representation(sample, peer.URL)}}
+		_, revision, evidence, err := runtime.Catalog.CreateVersion(ctx, resource.ID, input)
 		if err != nil || evidence.State != catalog.EvidenceComplete || len(revision.Representations) != 1 || revision.Representations[0].Plugin == nil {
 			t.Fatalf("%s inspection: %v %+v", sample.Key, err, evidence)
 		}
@@ -159,6 +182,54 @@ func TestDemoArchiveRuntimeInspection(t *testing.T) {
 		if revision.Representations[0].ContentDigest != digest || len(revision.Representations[0].Plugin.Documents) < 2 {
 			t.Fatal("retained Plugin evidence mismatch")
 		}
+		reloadInput = input
+	}
+	if len(reloadInput.Representations) != 1 {
+		t.Fatal("no Plugin archive qualified before reload")
+	}
+	resource, err := runtime.Catalog.CreateResource(ctx, catalog.CreateResourceInput{NamespaceID: ns.ID, CanonicalIdentifier: "urn:air:demo.catalog.example.com:ide-plugins:policy-reload", Kind: catalog.KindPlugin})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(runtime.EgressReloaders) != 1 {
+		t.Fatal("expected one file-backed federation reloader")
+	}
+	policy, ok := runtime.EgressReloaders[0].(*egressPolicy[federationGeneration])
+	if !ok {
+		t.Fatal("runtime did not wire the federation policy reloader")
+	}
+	previous := policy.active.Load().value.representations.PolicyDigest()
+	finished := make(chan error, 1)
+	holdArchive.Store(true)
+	go func() {
+		_, _, _, err := runtime.Catalog.CreateVersion(ctx, resource.ID, reloadInput)
+		finished <- err
+	}()
+	select {
+	case <-requested:
+	case err := <-finished:
+		t.Fatalf("version intake did not fetch the archive: %v", err)
+	case <-time.After(5 * time.Second):
+		t.Fatal("version intake did not reach the TLS peer")
+	}
+	federationPolicy.Revision++
+	writeReloadPolicy(t, cfg.Federation.PolicyFile, federationPolicy)
+	policy.reload(ctx)
+	current := policy.active.Load().value.representations.PolicyDigest()
+	if current == previous {
+		t.Fatal("archive policy did not advance with federation")
+	}
+	releaseArchive()
+	if err := <-finished; catalog.ErrorCodeOf(err) != catalog.CodePreconditionFailed {
+		t.Fatalf("retired archive fetch returned %v", err)
+	}
+	versions, err := runtime.Catalog.ListVersions(ctx, resource.ID, catalog.HistoryPageRequest{Limit: 1})
+	if err != nil || len(versions) != 0 {
+		t.Fatalf("retired archive fetch retained a version: count=%d, err=%v", len(versions), err)
+	}
+	_, _, evidence, err := runtime.Catalog.CreateVersion(ctx, resource.ID, reloadInput)
+	if err != nil || evidence.State != catalog.EvidenceComplete || len(evidence.ExternalRetrievals) != 1 || evidence.ExternalRetrievals[0].PolicyDigest != current {
+		t.Fatalf("retry did not retain evidence under the successor policy: %v", err)
 	}
 }
 

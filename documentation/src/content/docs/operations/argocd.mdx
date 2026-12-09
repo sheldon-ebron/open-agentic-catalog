@@ -101,6 +101,12 @@ Inspect `status.operationState` in the Application. Verify the initiator, full h
 
 Verify the compared SHA, Healthy/Synced status, ready API and worker replica counts and running image identities. Reopen a known Catalog record as an authorized reader. Restore the saved HPAs only after that read succeeds. Leave full syncs manual.
 
+## Reconcile policy files without a Catalog upgrade
+
+For [live egress policy reload](../reference/configuration.mdx#reload-mounted-egress-policy), select stable external policy and trust ConfigMaps in the Catalog chart through the normal coordinated deployment. Manage those ConfigMaps in a separate Application in the workload namespace. Give the policy Application sole ownership of those objects and restrict its repository path and operator permissions to that policy. Policy-data commits sync through that Application. Leave the Catalog chart Application at its reviewed revision and keep its drain and migration-hook procedure for chart changes.
+
+After the policy-only sync, verify that the ConfigMap data and every running API and worker's [active digest](observability.mdx#observe-egress-policy-reloads) match the intended generation. Check the Catalog chart Application's operation history, Pod UIDs and restart counts when qualifying this flow. Contain urgent restrictions through the independent network boundary before publishing and lift the temporary restriction only after the required verification.
+
 ## Recover from an interrupted or failed sync
 
 A timeout can leave Argo CD working. Read the Application's current operation, revision, hook results, Job and Pods before sending another command. If an operation must be stopped, use `argocd app terminate-op "$APP"` and wait for terminal status. Check that the owner process has actually stopped in Kubernetes and PostgreSQL. A terminated operation can remove the Job and its Pod while PostgreSQL is still waiting on a lock for the old connection. Ask the database operator to identify the exact migration backend in `pg_stat_activity`, check its blockers with `pg_blocking_pids` and end that specific session if it remains blocked after its client has stopped. Canceling a statement can leave its connection open. Confirm it has ended and inspect committed state before retrying. Termination cannot undo SQL that already committed.

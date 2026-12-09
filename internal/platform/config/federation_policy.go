@@ -15,6 +15,7 @@ import (
 	"net/url"
 	"os"
 	"path/filepath"
+	"slices"
 	"sort"
 	"strings"
 
@@ -39,6 +40,33 @@ var privateAddressRanges = []netip.Prefix{
 
 var errFederationMountedFileTooLarge = safeerr.New("mounted federation file exceeds its size limit")
 
+// ReloadEgressPolicy reuses startup validation for the configured file only.
+// A second complete read detects a projection change during validation. Files
+// staged in a separate mount must use versioned paths that are never reused.
+func (c Config) ReloadEgressPolicy(webhooks bool) (FederationPolicy, string, error) {
+	return readConsistentEgressPolicy(func() (FederationPolicy, string, error) {
+		candidate := c
+		if webhooks {
+			err := loadWebhookPolicy(&candidate)
+			return candidate.Webhooks.Policy, candidate.Webhooks.PolicyDigest, err
+		}
+		err := loadFederationPolicy(&candidate)
+		return candidate.Federation.Policy, candidate.Federation.PolicyDigest, err
+	})
+}
+
+func readConsistentEgressPolicy(read func() (FederationPolicy, string, error)) (FederationPolicy, string, error) {
+	policy, digest, err := read()
+	if err != nil {
+		return FederationPolicy{}, "", err
+	}
+	_, confirmed, err := read()
+	if err != nil || digest == "" || confirmed != digest {
+		return FederationPolicy{}, "", safeerr.New("mounted egress policy generation is incomplete or changed during validation")
+	}
+	return policy, digest, nil
+}
+
 // loadFederationPolicy resolves mounted policy and trust inputs into normalized
 // in-memory bytes, then binds the complete effective policy to one digest.
 func loadFederationPolicy(cfg *Config) error {
@@ -58,6 +86,9 @@ func loadFederationPolicy(cfg *Config) error {
 		if err := json.Unmarshal(raw, &document); err != nil || containsNull(document) {
 			return safeerr.New("config: federation policy contains invalid or null values")
 		}
+		// A file is a complete replacement. An existing map or optional field
+		// could otherwise survive an omitted key during a live revocation.
+		policy = FederationPolicy{}
 		if err := jsondoc.Decode(raw, &policy); err != nil {
 			return fmt.Errorf("config: decode federation policy: %w", err)
 		}
@@ -65,6 +96,16 @@ func loadFederationPolicy(cfg *Config) error {
 	normalized, err := normalizeFederationPolicy(policy, cfg.Environment)
 	if err != nil {
 		return err
+	}
+	if cfg.EgressPolicyReload && cfg.Federation.PolicyFile != "" {
+		if normalized.Public.HasGrant() && normalized.Public.GrantRevision == 0 {
+			return safeerr.New("config: live federation policy requires a public grant revision for enabled public egress")
+		}
+		for _, profile := range normalized.PrivateProfiles {
+			if len(profile.GrantRevisions) != len(profile.AssignedTenantIDs) {
+				return safeerr.New("config: live federation policy requires a grant revision for every assigned tenant")
+			}
+		}
 	}
 	trustDigests, err := loadFederationTrustBundles(&normalized)
 	if err != nil {
@@ -83,6 +124,11 @@ func loadFederationPolicy(cfg *Config) error {
 	return nil
 }
 
+// HasGrant reports whether the public policy can authorize any destination.
+func (p FederationPublicPolicy) HasGrant() bool {
+	return p.Mode == fetcher.PublicAnyPublicHTTPS || p.Mode == fetcher.PublicAllowlist && len(p.Origins) > 0
+}
+
 // readBoundedPolicy enforces the policy-file ceiling and gives size failures a
 // policy-specific diagnostic.
 func readBoundedPolicy(filename string) ([]byte, error) {
@@ -99,11 +145,28 @@ func readBoundedPolicy(filename string) ([]byte, error) {
 // readBoundedFederationFile reads one byte beyond the configured ceiling to detect
 // overflow and closes the selected deployment file.
 func readBoundedFederationFile(filename string, maximum int64) ([]byte, error) {
+	info, err := os.Stat(filename)
+	if err != nil {
+		return nil, err
+	}
+	if !info.Mode().IsRegular() {
+		return nil, safeerr.New("mounted policy input must be a regular file")
+	}
+	return readSelectedFederationFile(filename, info, maximum)
+}
+
+// Opening the path can cross a projection swap. Read only the file selected
+// during the regular-file check.
+func readSelectedFederationFile(filename string, info os.FileInfo, maximum int64) ([]byte, error) {
 	file, err := os.Open(filename) // #nosec G304 -- the operator explicitly selects the policy path.
 	if err != nil {
 		return nil, err
 	}
 	defer func() { _ = file.Close() }()
+	opened, err := file.Stat()
+	if err != nil || !os.SameFile(info, opened) {
+		return nil, safeerr.New("mounted policy input changed while opening it")
+	}
 	raw, err := io.ReadAll(io.LimitReader(file, maximum+1))
 	if err != nil {
 		return nil, err
@@ -157,6 +220,9 @@ func loadFederationTrustBundles(policy *FederationPolicy) ([]trustBundleDigest, 
 func normalizeFederationPolicy(policy FederationPolicy, environment string) (FederationPolicy, error) {
 	if policy.SchemaVersion != 1 || !validFederationName(policy.PolicyID) || policy.Revision <= 0 {
 		return FederationPolicy{}, safeerr.New("config: federation policy identity is invalid")
+	}
+	if policy.Public.GrantRevision < 0 || policy.Public.GrantRevision > policy.Revision {
+		return FederationPolicy{}, safeerr.New("config: public egress grant revision is invalid")
 	}
 	switch policy.Public.Mode {
 	case fetcher.PublicDisabled:
@@ -216,6 +282,11 @@ func normalizeFederationPolicy(policy FederationPolicy, environment string) (Fed
 			return FederationPolicy{}, safeerr.New("config: federation private profile tenant assignments must be unique")
 		}
 		profile.AssignedTenantIDs = assignedTenantIDs
+		for tenant, revision := range profile.GrantRevisions {
+			if _, present := slices.BinarySearch(assignedTenantIDs, tenant); !present || revision < 1 || revision > policy.Revision {
+				return FederationPolicy{}, safeerr.New("config: private egress grant revision is invalid")
+			}
+		}
 		for _, tenantID := range profile.AssignedTenantIDs {
 			if !identity.ValidTenantID(tenantID) {
 				return FederationPolicy{}, safeerr.New("config: federation private profile contains an invalid tenant ID")

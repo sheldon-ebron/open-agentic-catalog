@@ -18,32 +18,40 @@ type artworkOutbound interface {
 type artworkFetcher struct {
 	outbound      artworkOutbound
 	configuration config.Config
+	current       func() config.Config
 }
 
 // Fetch builds a fresh credential-free request. Neither resource metadata nor
 // source credentials can choose the operator's exact origin/profile binding.
 func (f artworkFetcher) Fetch(ctx context.Context, request artwork.FetchRequest) (artwork.FetchResult, error) {
+	configuration := f.configuration
+	if f.current != nil {
+		configuration = f.current()
+	}
+	if expected := artwork.ExpectedMediaPolicy(ctx); expected != "" && expected != mediaPolicyDigest(configuration) {
+		return artwork.FetchResult{}, fetcher.ErrPolicyChanged
+	}
 	if !catalog.ValidExternalHTTPSURL(request.URL) || request.TenantID == "" {
 		return artwork.FetchResult{}, fetcher.ErrInvalidTarget
 	}
-	binding, allowed := f.configuration.ListingMedia.OriginBinding(request.URL)
+	binding, allowed := configuration.ListingMedia.OriginBinding(request.URL)
 	if !allowed {
 		return artwork.FetchResult{}, fetcher.ErrPolicyDenied
 	}
-	timeout := min(request.Timeout, f.configuration.Federation.RequestTimeout.Duration)
+	timeout := min(request.Timeout, configuration.Federation.RequestTimeout.Duration)
 	if timeout <= 0 {
 		return artwork.FetchResult{}, fetcher.ErrPolicyDenied
 	}
 	ctx, cancel := context.WithTimeout(ctx, timeout)
 	defer cancel()
-	maximum := min(request.MaxBytes, f.configuration.Federation.MaxResponseBytes)
+	maximum := min(request.MaxBytes, configuration.Federation.MaxResponseBytes)
 	if maximum <= 0 {
 		return artwork.FetchResult{}, fetcher.ErrPolicyDenied
 	}
 	result, err := f.outbound.Fetch(ctx, fetcher.Request{
 		URL: request.URL, Method: http.MethodGet, Accept: []string{"image/png", "image/jpeg"}, IdentityEncoding: true,
 		TenantID: request.TenantID, NetworkProfile: binding.NetworkProfile,
-		CredentialBinding: "", ExpectedCredentialRevision: "", ExpectedPolicyDigest: f.configuration.Federation.PolicyDigest,
+		CredentialBinding: "", ExpectedCredentialRevision: "", ExpectedPolicyDigest: configuration.Federation.PolicyDigest,
 		RejectRedirects: true, RejectOriginChanges: true, MaxResponseBytes: maximum, RedactQueryInErrors: true,
 	})
 	if err != nil {
@@ -55,14 +63,18 @@ func (f artworkFetcher) Fetch(ctx context.Context, request artwork.FetchRequest)
 	return artwork.FetchResult{Body: result.Body, MediaType: result.MediaType}, nil
 }
 
-func newArtworkService(configuration config.Config, outbound artworkOutbound) (*artwork.Service, error) {
+func newArtworkService(configuration config.Config, outbound artworkOutbound, current ...func() config.Config) (*artwork.Service, error) {
 	if outbound == nil {
 		return nil, fmt.Errorf("artwork outbound boundary is required")
 	}
 	if err := configuration.ListingMedia.Validate(configuration.Federation.Policy); err != nil {
 		return nil, err
 	}
-	return artwork.New(artworkFetcher{outbound: outbound, configuration: configuration}, configuration.ListingMedia.ArtworkLimits())
+	fetcher := artworkFetcher{outbound: outbound, configuration: configuration}
+	if len(current) > 0 {
+		fetcher.current = current[0]
+	}
+	return artwork.New(fetcher, configuration.ListingMedia.ArtworkLimits())
 }
 
 func mediaPolicyDigest(configuration config.Config) string {

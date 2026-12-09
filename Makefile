@@ -281,7 +281,7 @@ CATALOG_RUNTIME_ENV_VARS := CATALOG_DEMO_ARCHIVES CATALOG_LOG_LEVEL CATALOG_LOG_
 	CATALOG_FEDERATION_MAX_RESPONSE_BYTES CATALOG_FEDERATION_MAX_REDIRECTS \
 	CATALOG_FEDERATION_MAX_FANOUT CATALOG_FEDERATION_MAX_HOPS \
 	CATALOG_FEDERATION_MAX_LIVE_PAGES_PER_SOURCE \
-	CATALOG_FEDERATION_POLICY_FILE CATALOG_DISCOVERY_HOSTS \
+	CATALOG_FEDERATION_POLICY_FILE CATALOG_EGRESS_POLICY_RELOAD CATALOG_DISCOVERY_HOSTS \
 	CATALOG_PUBLICATION_ARD_PROFILE CATALOG_PUBLICATION_AI_CATALOG_PROFILE \
 	CATALOG_WEBHOOKS_ENABLED CATALOG_WEBHOOKS_MAX_ATTEMPTS CATALOG_WEBHOOKS_TIMEOUT \
 	CATALOG_WEBHOOKS_POLL_INTERVAL CATALOG_WEBHOOKS_RETRY_CEILING CATALOG_WEBHOOKS_POLICY_FILE CATALOG_SEMANTIC_SEARCH CATALOG_RATINGS_SHARING_ENABLED CATALOG_RATINGS_MINIMUM_SHARED_COUNT CATALOG_LISTING_MEDIA CATALOG_TRUST_VERIFICATION CATALOG_PUBLISHER_DOMAIN_VERIFICATION \
@@ -2032,6 +2032,7 @@ compose-check compose-up: export SOURCE_STATE = $(word 3,$(BUILD_IDENTITY))
 compose-check compose-up: export IMAGE := $(IMAGE)
 
 compose-check: ## Validate every maintained Compose model without starting containers
+	@CATALOG_COMPOSE_EGRESS_POLICY_DIRECTORY="$(CURDIR)/config" $(COMPOSE) --env-file /dev/null -f compose.yaml -f compose.egress-reload.yaml config --quiet
 	@CATALOG_COMPOSE_INTROSPECTION_PROFILE=config/postgres.json CATALOG_COMPOSE_INTROSPECTION_INPUTS_DIRECTORY=config $(COMPOSE) --env-file /dev/null -f compose.yaml -f compose.introspection.yaml config --quiet
 	@DEMO_A2A_IMAGE=open-agentic-catalog:a2a-check DEMO_MCP_IMAGE=open-agentic-catalog:mcp-check DEMO_RUNTIME_UID=1001 DEMO_RUNTIME_GID=1001 $(COMPOSE) --env-file /dev/null -f compose.yaml -f compose.demo-runtimes.yaml -p open-agentic-catalog-runtime-check config --quiet
 	@DEMO_ARCHIVE_UID=1001 DEMO_ARCHIVE_GID=1001 CATALOG_UI_INPUT_DIRECTORY="$(CURDIR)/config" $(COMPOSE) --env-file /dev/null -f compose.yaml -f compose.demo.yaml -f compose.ui.yaml -p open-agentic-catalog-demo-check config --quiet
@@ -2268,7 +2269,11 @@ test-functional-workflow: conformance-prerequisite
 			$(PYTHON) -c 'import json, sys; print(json.dumps(json.load(sys.stdin), sort_keys=True, separators=(",", ":")))'; \
 		}; \
 		set --; \
-		case "$${CATALOG_FUNCTIONAL_PROFILE:-default-off}" in webhooks|backup-restore|pitr-recovery|pitr-report) set -- --webhooks;; esac; \
+		case "$${CATALOG_FUNCTIONAL_PROFILE:-default-off}" in \
+			webhooks) set -- --webhooks --egress-reload;; \
+			peers) set -- --egress-reload;; \
+			backup-restore|pitr-recovery|pitr-report) set -- --webhooks;; \
+		esac; \
 		$(GO) run ./test/functional/fixture generate --directory "$$fixture_directory" --subnet "$$subnet" "$$@"; \
 		if [ -n "$$peer_overlay$$backup_overlay" ]; then CGO_ENABLED=0 GOOS=linux GOARCH=$(HOST_GOARCH) $(GO) build -o "$$fixture_directory/demo-archives" ./test/demo; fi; \
 		if [ -n "$$peer_overlay" ]; then $(PYTHON) test/functional/peers.py prepare; fi; \

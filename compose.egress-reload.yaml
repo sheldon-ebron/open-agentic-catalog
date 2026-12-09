@@ -1,0 +1,23 @@
+services:
+  api:
+    environment:
+      CATALOG_EGRESS_POLICY_RELOAD: "true"
+      CATALOG_FEDERATION_POLICY_FILE: /config/egress/policy.json
+    volumes:
+      - type: bind
+        source: ${CATALOG_COMPOSE_EGRESS_POLICY_DIRECTORY:?select the directory containing policy.json}
+        target: /config/egress
+        read_only: true
+        bind:
+          create_host_path: false
+  worker:
+    environment:
+      CATALOG_EGRESS_POLICY_RELOAD: "true"
+      CATALOG_FEDERATION_POLICY_FILE: /config/egress/policy.json
+    volumes:
+      - type: bind
+        source: ${CATALOG_COMPOSE_EGRESS_POLICY_DIRECTORY:?select the directory containing policy.json}
+        target: /config/egress
+        read_only: true
+        bind:
+          create_host_path: false

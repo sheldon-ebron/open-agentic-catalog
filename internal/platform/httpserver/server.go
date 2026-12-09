@@ -56,6 +56,7 @@ type Dependencies struct {
 	RatingsStore         ratings.Store
 	Artwork              *artwork.Service
 	MediaPolicyDigest    string
+	CurrentMediaPolicy   func() (mediaDigest, egressDigest string)
 	Process              *processinfo.Process
 	Role                 string
 	Catalog              *catalog.Service
@@ -121,6 +122,7 @@ type Server struct {
 	ratings              *ratings.Service
 	artwork              *artwork.Service
 	mediaPolicyDigest    string
+	currentMediaPolicy   func() (mediaDigest, egressDigest string)
 	process              *processinfo.Process
 	role                 string
 	catalog              *catalog.Service
@@ -216,7 +218,7 @@ func New(dependencies Dependencies) (*Server, error) {
 		anyMCP = anyMCP || binding.MCPEnabled
 		discovery[host] = binding
 	}
-	server := &Server{tenantSettings: dependencies.TenantSettings, artwork: dependencies.Artwork, mediaPolicyDigest: dependencies.MediaPolicyDigest, process: dependencies.Process, role: dependencies.Role, feedback: dependencies.Feedback, catalog: dependencies.Catalog, catalogSearch: catalogSearch, identity: dependencies.Identity, federation: dependencies.Federation, jobs: dependencies.Jobs, webhooks: dependencies.Webhooks, capabilities: capabilities, authenticator: dependencies.Authenticator, publicationOverview: dependencies.PublicationOverview, discovery: discovery, maxBodyBytes: dependencies.MaxBodyBytes, requestTimeout: dependencies.RequestTimeout, serviceVersion: dependencies.ServiceVersion, commit: dependencies.Commit, sourceState: buildinfo.State(dependencies.SourceState), ardProfile: dependencies.ARDProfile, aiCatalogProfile: dependencies.AICatalogProfile, profileBundleDigest: dependencies.ProfileBundleDigest, profileArtifactCount: dependencies.ProfileArtifactCount, enforceOAuthScopes: dependencies.EnforceOAuthScopes, readiness: dependencies.Readiness, logger: dependencies.Logger, cursorKey: append([]byte(nil), dependencies.CursorKey...), now: dependencies.Now, observability: dependencies.Observability}
+	server := &Server{tenantSettings: dependencies.TenantSettings, artwork: dependencies.Artwork, mediaPolicyDigest: dependencies.MediaPolicyDigest, currentMediaPolicy: dependencies.CurrentMediaPolicy, process: dependencies.Process, role: dependencies.Role, feedback: dependencies.Feedback, catalog: dependencies.Catalog, catalogSearch: catalogSearch, identity: dependencies.Identity, federation: dependencies.Federation, jobs: dependencies.Jobs, webhooks: dependencies.Webhooks, capabilities: capabilities, authenticator: dependencies.Authenticator, publicationOverview: dependencies.PublicationOverview, discovery: discovery, maxBodyBytes: dependencies.MaxBodyBytes, requestTimeout: dependencies.RequestTimeout, serviceVersion: dependencies.ServiceVersion, commit: dependencies.Commit, sourceState: buildinfo.State(dependencies.SourceState), ardProfile: dependencies.ARDProfile, aiCatalogProfile: dependencies.AICatalogProfile, profileBundleDigest: dependencies.ProfileBundleDigest, profileArtifactCount: dependencies.ProfileArtifactCount, enforceOAuthScopes: dependencies.EnforceOAuthScopes, readiness: dependencies.Readiness, logger: dependencies.Logger, cursorKey: append([]byte(nil), dependencies.CursorKey...), now: dependencies.Now, observability: dependencies.Observability}
 	if dependencies.CollectionStore != nil {
 		server.collections, err = collections.New(dependencies.CollectionStore, ratingClock{now: dependencies.Now}, id.Generator{})
 		if err != nil {

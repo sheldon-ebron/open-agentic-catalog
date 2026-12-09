@@ -20,11 +20,13 @@ import urllib.parse
 from federation import Client, current_group_contributions, key, observations, snapshot_items, sync, wait_job
 from http_client import fixture_tls_context, ClientFailure
 from journeys import header
-from runner import Failure, command, http_failure_details, read_document, record_scenario_failure, write_document
+from runner import (Failure, assert_egress_policy_activated, command, egress_policy_events, http_failure_details,
+                    publish_egress_policy, read_document, record_scenario_failure, write_document)
 
 
 ARD_SEARCH_PATH = "/ard/v1/search"
 CONTROL_SEARCH_PATH = "/api/v1/catalog/search"
+FEDERATION_SOURCES_PATH = "/api/v1/federation/sources"
 TENANT = "00000000-0000-7000-8000-000000000001"
 KINDS = ["agent", "mcp_server", "skill", "plugin"]
 PUBLIC_B = "peer-b.test"
@@ -112,6 +114,8 @@ def prepare(environment):
     policy["privateProfiles"].append(route)
     write_document(directory / "policy.json", policy)
     (directory / "policy.json").chmod(0o444)
+    (directory / "reload-policy").mkdir(mode=0o755)
+    publish_egress_policy(directory / "reload-policy/policy.json", policy)
     for name, token in (("peer-reader", "peer-local-reader"), ("peer-other", "peer-other-tenant-admin"), ("peer-wrong-deployment", "local-reader")):
         (directory / "credentials" / (name + ".token")).write_text(token, encoding="ascii")
         (directory / "credentials" / (name + ".token")).chmod(0o444)
@@ -337,10 +341,10 @@ class Peers:
                 "scope": {"kinds": KINDS}, "updateMode": "manual_review", "networkProfile": "peer-catalog", "reason": "Approve owned peer"}
         if credential:
             body["credentialBinding"] = credential
-        return mutate(self.b, "/api/v1/federation/sources", body, 201)[0]
+        return mutate(self.b, FEDERATION_SOURCES_PATH, body, 201)[0]
 
     def change_source(self, source, patch):
-        path = "/api/v1/federation/sources/" + source["id"]
+        path = f"{FEDERATION_SOURCES_PATH}/{source['id']}"
         current, headers = self.b.request("GET", path)
         preview, _ = mutate(self.b, path + "/change-previews", {"intent": "update", **patch})
         changed, _ = mutate(self.b, path, {**patch, "changePreviewDigest": preview["digest"], "reason": "Owned peer scope or live change"}, etag=header(headers, "ETag"), method="PATCH")
@@ -357,14 +361,14 @@ class Peers:
         assert done["id"] == job["id"], "peer Job identity changed"
 
     def synchronize(self, source):
-        current = self.b.request("GET", "/api/v1/federation/sources/" + source["id"])[0]
+        current = self.b.request("GET", f"{FEDERATION_SOURCES_PATH}/{source['id']}")[0]
         job = sync(self.b, source["id"], current["revision"], "peer")["job"]
         self.finish_job(job)
         return observations(self.b, source["id"])
 
     def capture_correction_evidence(self, source, identifier):
         """Bind one complete generation to exact bytes and retained provenance."""
-        current = self.b.request("GET", "/api/v1/federation/sources/" + source["id"])[0]
+        current = self.b.request("GET", f"{FEDERATION_SOURCES_PATH}/{source['id']}")[0]
         assert current["id"] == source["id"], "correction returned another source"
         snapshot = self.b.request("GET", "/api/v1/federation/snapshots/" + current["lastCompleteSnapshotId"])[0]
         assert snapshot["id"] == current["lastCompleteSnapshotId"] and snapshot["sourceId"] == source["id"] and snapshot["state"] == "complete" and snapshot["enumerationComplete"], "correction lacks a complete source snapshot"
@@ -398,7 +402,7 @@ class Peers:
 
     def failure_recovery(self, source, fault, recover):
         before = observations(self.b, source["id"])
-        last = self.b.request("GET", "/api/v1/federation/sources/" + source["id"])[0]
+        last = self.b.request("GET", f"{FEDERATION_SOURCES_PATH}/{source['id']}")[0]
         snapshots = {item["id"] for item in snapshot_items(self.b, source["id"])}
         try:
             fault()
@@ -406,7 +410,7 @@ class Peers:
             failed = self.wait(lambda: next((item for item in snapshot_items(self.b, source["id"])
                 if item["id"] not in snapshots and item["state"] == "failed"), None))
             assert not failed["enumerationComplete"] and not failed.get("withdrawalAuthority"), "failed peer enumeration gained authority"
-            retained = self.b.request("GET", "/api/v1/federation/sources/" + source["id"])[0]
+            retained = self.b.request("GET", f"{FEDERATION_SOURCES_PATH}/{source['id']}")[0]
             assert retained["lastCompleteSnapshotId"] == last["lastCompleteSnapshotId"], "failed peer sync replaced complete snapshot"
             assert observations(self.b, source["id"]) == before, "peer outage changed membership"
             events = self.b.request("GET", "/api/v1/audit-events?" + urllib.parse.urlencode({"action": "source.sync.failed", "targetType": "source_snapshot", "targetId": failed["id"], "limit": 10}))[0]["items"]
@@ -418,7 +422,7 @@ class Peers:
             self.synchronize(source)
         else:
             self.finish_job(job)
-        recovered = self.b.request("GET", "/api/v1/federation/sources/" + source["id"])[0]
+        recovered = self.b.request("GET", f"{FEDERATION_SOURCES_PATH}/{source['id']}")[0]
         assert recovered["lastCompleteSnapshotId"] != last["lastCompleteSnapshotId"] and not recovered.get("lastError"), "peer recovery did not advance complete state"
         assert any(item["id"] == recovered["lastCompleteSnapshotId"] and item["state"] == "complete" and item["enumerationComplete"] for item in snapshot_items(self.b, source["id"])), "peer recovery lacks complete enumeration"
         assert {item["id"] for item in observations(self.b, source["id"])} == {item["id"] for item in before}, "peer recovery changed observation identities"
@@ -445,6 +449,7 @@ class Peers:
         tls = fixture_tls_context(self.fixture / "trust/functional-ca.pem")
         self.public = HostClient("https://127.0.0.1:" + self.env["CATALOG_COMPOSE_FIXTURE_PORT"], host=PUBLIC_A + ":8443", ssl_context=tls)
         self.private = HostClient(self.public.base_url, "peer-local-reader", PRIVATE_A + ":8443", tls)
+        egress_startup = self.wait(lambda: egress_policy_events(self.compose, "federation", "egress_policy.started", 1))
         self.passed("startup")
 
         self.phase("seed")
@@ -529,17 +534,31 @@ class Peers:
         self.check_index(indexed, initial, ids, source)
         self.check_indexed_overview(indexed)
         correction_history = [self.capture_correction_evidence(source, items[0]["resource"]["canonicalIdentifier"])]
-        self.other.request("GET", "/api/v1/federation/sources/" + source["id"], expected=(404,))
+        self.other.request("GET", f"{FEDERATION_SOURCES_PATH}/{source['id']}", expected=(404,))
         for item in indexed:
             self.other.request("GET", "/api/v1/observations/" + item["id"] + "/raw", expected=(404,))
-        Client(self.b.base_url, "local-reader").request("GET", "/api/v1/federation/sources/" + source["id"], expected=(403,))
-        mutate(self.other, "/api/v1/federation/sources/" + source["id"] + "/change-previews", {"intent": "remove"}, 404)
+        Client(self.b.base_url, "local-reader").request("GET", f"{FEDERATION_SOURCES_PATH}/{source['id']}", expected=(403,))
+        mutate(self.other, f"{FEDERATION_SOURCES_PATH}/{source['id']}/change-previews", {"intent": "remove"}, 404)
         self.check_no_adoption()
         self.passed("index")
 
         self.phase("unchanged")
+        policy_path = self.fixture / "reload-policy/policy.json"
+        policy = read_document(policy_path)
+        policy["revision"] = 2
+        profile = next(profile for profile in policy["privateProfiles"] if profile["name"] == "peer-catalog")
+        extra_tenant = "00000000-0000-7000-8000-000000000002"
+        profile["assignedTenantIds"].append(extra_tenant)
+        profile["grantRevisions"][extra_tenant] = 2
+        publish_egress_policy(policy_path, policy)
+        egress_active = self.wait(lambda: egress_policy_events(self.compose, "federation", "egress_policy.activated", 2), interval=0.5)
+        assert_egress_policy_activated(egress_startup, egress_active)
+        assert {x["identifier"]: x for x in registry_members(self.b_public) if x["type"] != "application/ai-registry+json"} == self.baseline_entries, "reload changed the active publication"
         again = self.synchronize(source)
         assert {x["id"] for x in again} == {x["id"] for x in indexed}, "unchanged peer sync duplicated observations"
+        current = self.b.request("GET", f"{FEDERATION_SOURCES_PATH}/{source['id']}")[0]
+        snapshot = self.b.request("GET", "/api/v1/federation/snapshots/" + current["lastCompleteSnapshotId"])[0]
+        assert current["revision"] == source["revision"] and snapshot["policyDigest"] == egress_active["worker"][1], "reloaded peer sync did not preserve approval and record current policy"
         self.check_indexed_overview(indexed)
         self.check_combined(indexed)
         self.check_control_declarations(indexed)
@@ -715,6 +734,10 @@ class Peers:
             "discoveryAssignments": [{"host": PRIVATE_B, "audience": "authenticated"}]})
         self.compose("start", "peer-archives")
         fresh = [self.create_item("freshpeer-" + kind, kind) for kind in KINDS]
+        plugin = next(item for item in self.b_items if item["resource"]["kind"] == "plugin")
+        revision = plugin["version"]["revision"]["id"]
+        validated, _ = mutate(self.b_owner.author, "/api/v1/version-revisions/" + revision + ":validate", {}, 201)
+        assert validated["revision"]["id"] == revision and validated["evidence"]["state"] == "complete", "new policy did not revalidate the retained Plugin archive"
         self.snapshot(self.publisher_client, PUBLIC_A)
         self.compose("stop", "--timeout", "10", "peer-archives")
         fresh_ids = {x["resource"]["canonicalIdentifier"] for x in fresh}
@@ -755,7 +778,7 @@ class Peers:
             self.b.request("POST", "/api/v1/federation/source-inspections", access, expected=(400,), headers={"Idempotency-Key": key("peer-denied")})
         # Qualify the actual source credential in inspection and worker sync.
         authenticated = self.connect(PRIVATE_A, "peer-reader")
-        assert "syncInterval" not in self.b.request("GET", "/api/v1/federation/sources/" + authenticated["id"] + "?includeSyncInterval=true")[0]
+        assert "syncInterval" not in self.b.request("GET", f"{FEDERATION_SOURCES_PATH}/{authenticated['id']}?includeSyncInterval=true")[0]
         private_index = self.synchronize(authenticated)
         assert private["resource"]["canonicalIdentifier"] in {x["identifier"] for x in private_index}, "authenticated peer credential not used by worker"
         assert draft["resource"]["canonicalIdentifier"] not in {x["identifier"] for x in private_index}, "authenticated sync imported draft"
@@ -1172,14 +1195,14 @@ class Peers:
         for kind in KINDS:
             observation = next(x for x in indexed if x["kind"] == kind and (x["identifier"] == agent_identifier if kind == "agent" else "freshpeer" in x["identifier"]))
             occurrences = self.b.request("GET", "/api/v1/observations/" + observation["id"] + "/occurrences?limit=100")[0]["items"]
-            complete = self.b.request("GET", "/api/v1/federation/sources/" + observation["sourceId"])[0]["lastCompleteSnapshotId"]
+            complete = self.b.request("GET", f"{FEDERATION_SOURCES_PATH}/{observation['sourceId']}")[0]["lastCompleteSnapshotId"]
             occurrence = next(x for x in occurrences if x["snapshotId"] == complete)
             assert occurrence["evidenceComplete"], "adoption occurrence incomplete"
             body = {field: occurrence[field] for field in ("snapshotId", "retrievalDigest", "entryLocation")}
             body.update(namespaceId=self.b_owner.namespace, publisherId=self.b_owner.publisher)
             path = "/api/v1/observations/" + observation["id"] + ":adopt"
             Client(self.b.base_url, "local-reader").request("POST", path, body, expected=(403,), headers={"Idempotency-Key": key("reader-adopt")})
-            source = self.b.request("GET", "/api/v1/federation/sources/" + observation["sourceId"])[0]
+            source = self.b.request("GET", f"{FEDERATION_SOURCES_PATH}/{observation['sourceId']}")[0]
             original_scope = copy.deepcopy(source["scope"])
             source = self.change_source(source, {"scope": {**original_scope, "excludedIdentifiers": [observation["identifier"]]}})
             self.b.request("POST", path, body, expected=(412,), headers={"Idempotency-Key": key("excluded-adopt")})
@@ -1225,7 +1248,7 @@ class Peers:
         return adopted
 
     def automatic(self, source, item, adopted):
-        path = "/api/v1/federation/sources/" + source["id"]
+        path = f"{FEDERATION_SOURCES_PATH}/{source['id']}"
         effective = json.loads(self.compose("exec", "-T", "worker", "/usr/local/bin/catalogctl", "config", "validate", "--config", "/config/config.json", "--role", "worker", capture=True))
         assert effective["configuration"]["worker"]["sourceMaintenanceInterval"] == "1m0s", "worker cadence differs from fixture policy"
         source = self.change_source(source, {"updateMode": "automatic", "syncInterval": "65s"})
@@ -1267,7 +1290,7 @@ class Peers:
     def check_interval_inheritance(self, source):
         """A reviewed reset follows the current tenant policy, even across a command replay."""
         settings = "/api/v1/tenant-settings"
-        path = "/api/v1/federation/sources/" + source["id"]
+        path = f"{FEDERATION_SOURCES_PATH}/{source['id']}"
         expanded = path + "?includeSyncInterval=true"
         policy, policy_headers = self.b.request("GET", settings)
         original = policy["effective"]["automaticSourceSyncInterval"]
@@ -1311,7 +1334,7 @@ class Peers:
         self.snapshot(self.publisher_client, PUBLIC_A)
         indexed = self.synchronize(source)
         self.check_adopted(adopted)
-        snapshot_id = self.b.request("GET", "/api/v1/federation/sources/" + source["id"])[0]["lastCompleteSnapshotId"]
+        snapshot_id = self.b.request("GET", f"{FEDERATION_SOURCES_PATH}/{source['id']}")[0]["lastCompleteSnapshotId"]
         for previous in adopted:
             observation = next(row for row in indexed if row["identifier"] == previous["resource"]["canonicalIdentifier"])
             assert observation["version"] == "2.0.0", "upstream version missing"
@@ -1403,7 +1426,7 @@ class Peers:
 
     def wait_automatic(self, source, previous):
         def read():
-            current = self.b.request("GET", "/api/v1/federation/sources/" + source["id"])[0]
+            current = self.b.request("GET", f"{FEDERATION_SOURCES_PATH}/{source['id']}")[0]
             if current.get("lastCompleteSnapshotId") == previous:
                 return None
             snapshot = next((x for x in snapshot_items(self.b, source["id"]) if x["id"] == current.get("lastCompleteSnapshotId")), None)
@@ -1418,7 +1441,7 @@ class Peers:
         return self.wait(read, timeout=120)
 
     def pause_resume(self, source, fresh_ids):
-        path = "/api/v1/federation/sources/" + source["id"]
+        path = f"{FEDERATION_SOURCES_PATH}/{source['id']}"
         source = mutate(self.b, path + ":pause", {"reason": "Owned pause"}, etag='"rev-' + str(source["revision"]) + '"')[0]
         # Manual sync is an asynchronous command: acceptance is not execution
         # approval. The worker must refuse a paused revision without fetching
@@ -1462,7 +1485,7 @@ class Peers:
         self.check_no_adoption()
 
     def remove_source(self, source, adopted):
-        path = "/api/v1/federation/sources/" + source["id"]
+        path = f"{FEDERATION_SOURCES_PATH}/{source['id']}"
         stale = '"rev-' + str(source["revision"]) + '"'
         source = self.change_source(source, {"updateMode": "manual_review"})
         _, headers = self.b.request("GET", path)
@@ -1475,7 +1498,7 @@ class Peers:
         assert retained_snapshots, "no snapshot evidence exists before removal"
         mutate(self.b, path + ":remove", body, 204, etag=header(headers, "ETag"))
         self.b.request("GET", path, expected=(404,))
-        self.other.request("GET", "/api/v1/federation/sources/" + source["id"] + "/snapshots", expected=(404,))
+        self.other.request("GET", f"{FEDERATION_SOURCES_PATH}/{source['id']}/snapshots", expected=(404,))
         # The removed parent route is hidden; immutable evidence remains
         # available through its exact snapshot identity, not that parent List.
         self.b.request("GET", path + "/snapshots", expected=(404,))

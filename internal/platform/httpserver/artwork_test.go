@@ -26,13 +26,17 @@ import (
 )
 
 type artworkHTTPFetcher struct {
-	calls  int
-	body   []byte
-	err    error
-	tenant string
+	calls        int
+	body         []byte
+	err          error
+	tenant       string
+	activePolicy func() string
 }
 
-func (f *artworkHTTPFetcher) Fetch(_ context.Context, r artwork.FetchRequest) (artwork.FetchResult, error) {
+func (f *artworkHTTPFetcher) Fetch(ctx context.Context, r artwork.FetchRequest) (artwork.FetchResult, error) {
+	if expected := artwork.ExpectedMediaPolicy(ctx); f.activePolicy != nil && expected != "" && expected != f.activePolicy() {
+		return artwork.FetchResult{}, artwork.ErrUnavailable
+	}
 	f.calls++
 	f.tenant = r.TenantID
 	return artwork.FetchResult{Body: f.body, MediaType: "image/png"}, f.err
@@ -233,6 +237,7 @@ func TestIndexedArtworkReadRechecksSelectionBeforeImageContact(t *testing.T) {
 		change                          func(*catalog.CatalogSearchResult)
 		withdrawn, shadowed, ineligible bool
 		batchFailure                    bool
+		reloadPolicy                    bool
 		status                          int
 		code                            catalog.ErrorCode
 		searches, batches, images       int
@@ -246,6 +251,7 @@ func TestIndexedArtworkReadRechecksSelectionBeforeImageContact(t *testing.T) {
 		{name: "explicit indexed artwork with local counterpart", slot: "icon", shadowed: true, status: 200, searches: 1, batches: 1, images: 1},
 		{name: "artwork context unavailable", slot: "icon", batchFailure: true, status: 503, code: catalog.CodeDependencyUnavailable, searches: 1, batches: 1},
 		{name: "source no longer eligible", slot: "icon", ineligible: true, status: 404, code: catalog.CodeNotFound, searches: 1, batches: 1},
+		{name: "policy changed between selection and delivery", slot: "icon", reloadPolicy: true, status: 503, code: catalog.CodeDependencyUnavailable, searches: 1, batches: 1},
 		{name: "missing screenshot", slot: "screenshot", index: artworkIndex(1), status: 404, code: catalog.CodeNotFound, searches: 1, batches: 1},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
@@ -261,6 +267,8 @@ func TestIndexedArtworkReadRechecksSelectionBeforeImageContact(t *testing.T) {
 				t.Fatal(err)
 			}
 			fetch.calls = 0
+			mediaPolicy := "initial"
+			fetch.activePolicy = func() string { return mediaPolicy }
 			source := federationFixtureSource()
 			source.ArtworkEnabled = true
 			target := federation.ArtworkTarget{SourceID: source.ID, PresentationGeneration: 1, Identifier: federationFixtureAIR, VersionPresent: true, Version: "1.0", Kind: catalog.KindAgent}
@@ -298,6 +306,9 @@ func TestIndexedArtworkReadRechecksSelectionBeforeImageContact(t *testing.T) {
 				if tc.batchFailure {
 					return nil, catalog.Wrap(catalog.CodeDependencyUnavailable, "artwork unavailable", errors.New("private-fixture-storage"))
 				}
+				if tc.reloadPolicy {
+					mediaPolicy = "successor"
+				}
 				return map[federation.ArtworkTarget]federation.ArtworkReadContext{target: {Source: source, Eligible: !tc.ineligible, Candidates: federation.ArtworkCandidates{Publisher: &descriptor}}}, nil
 			}}, publicPolicyFetcher{}, clock.NewFake(projectionTime), id.Generator{})
 			if err != nil {
@@ -305,6 +316,7 @@ func TestIndexedArtworkReadRechecksSelectionBeforeImageContact(t *testing.T) {
 			}
 			server := projectionServer(nil)
 			server.catalogSearch, server.federation, server.artwork = search, manager, media
+			server.currentMediaPolicy = func() (string, string) { return mediaPolicy, "" }
 			server.maxBodyBytes = artworkReadMaximum
 			ctx := identityfixture.WithActor(t.Context(), projectionActor(identity.RoleReader))
 			body, err := json.Marshal(artworkReadRequest{Origin: "indexed", Target: &target, Slot: tc.slot, Index: tc.index})
@@ -618,6 +630,19 @@ type artworkSetStore struct {
 	writes         int
 }
 
+type receiptEgressBoundary struct {
+	publicPolicyFetcher
+	finalize func(string, func() error) error
+}
+
+func (b receiptEgressBoundary) EgressPolicy() federation.EgressPolicy {
+	return federation.EgressPolicy{Digest: b.PolicyDigest()}
+}
+
+func (b receiptEgressBoundary) FinalizeEgress(_ context.Context, digest string, complete func() error) error {
+	return b.finalize(digest, complete)
+}
+
 func (s *artworkSetStore) ArtworkReadBatch(ctx context.Context, tenant string, requests []federation.ArtworkReadRequest) (map[federation.ArtworkTarget]federation.ArtworkReadContext, error) {
 	if len(requests) != 1 {
 		return nil, errors.New("expected one indexed artwork target")
@@ -656,7 +681,19 @@ func TestArtworkOverrideAdmissionRejectsInvalidCommandsBeforeImageContact(t *tes
 	source.Live.Enabled = true
 	source.PresentationGeneration = 1
 	store := &artworkSetStore{artworkReceiptStore: artworkReceiptStore{source: source}}
-	manager, err := federation.NewManager(store, publicPolicyFetcher{}, clock.NewFake(projectionTime), id.Generator{})
+	var retired bool
+	var admissionCalls int
+	boundary := receiptEgressBoundary{finalize: func(digest string, complete func() error) error {
+		admissionCalls++
+		if digest != source.PolicyDigest {
+			t.Fatalf("finalization used %q, want %q", digest, source.PolicyDigest)
+		}
+		if retired {
+			return catalog.E(catalog.CodePreconditionFailed, "artwork egress policy changed")
+		}
+		return complete()
+	}}
+	manager, err := federation.NewManager(store, boundary, clock.NewFake(projectionTime), id.Generator{})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -667,6 +704,7 @@ func TestArtworkOverrideAdmissionRejectsInvalidCommandsBeforeImageContact(t *tes
 	}
 	server := projectionServer(nil)
 	server.artwork, server.federation = media, manager
+	server.mediaPolicyDigest = "fixture-media"
 	server.maxBodyBytes = artworkReadMaximum
 	ctx := identityfixture.WithActor(t.Context(), projectionActor(identity.RoleTenantAdmin))
 	target := federation.ArtworkTarget{SourceID: source.ID, PresentationGeneration: 1, Identifier: federationFixtureAIR, Kind: catalog.KindAgent}
@@ -698,6 +736,16 @@ func TestArtworkOverrideAdmissionRejectsInvalidCommandsBeforeImageContact(t *tes
 		t.Fatalf("valid suppression lost command binding: %d %#v", response.Code, store.saved)
 	}
 	retained := store.saved
+	if admissionCalls != 0 {
+		t.Fatalf("static artwork unexpectedly used the live fence: %d calls", admissionCalls)
+	}
+	server.currentMediaPolicy = func() (string, string) { return "fixture-media", source.PolicyDigest }
+	retired = true
+	requireProjectionProblem(t, invoke(input, ""), http.StatusPreconditionFailed, catalog.CodePreconditionFailed)
+	if admissionCalls != 1 || store.saveCalls != 1 {
+		t.Fatalf("retired artwork reached persistence: %d admissions, %d writes", admissionCalls, store.saveCalls)
+	}
+	retired = false
 	invalidReceipt := input
 	invalidReceipt.Receipt += ".changed"
 	requireProjectionProblem(t, invoke(invalidReceipt, ""), http.StatusPreconditionFailed, catalog.CodePreconditionFailed)
@@ -708,7 +756,7 @@ func TestArtworkOverrideAdmissionRejectsInvalidCommandsBeforeImageContact(t *tes
 	store.failure = catalog.E(catalog.CodeConflict, "owned persistence conflict")
 	response = invoke(input, "")
 	requireProjectionProblem(t, response, http.StatusConflict, catalog.CodeConflict)
-	if store.writes != 1 || fetch.calls != 0 || response.Header().Get("ETag") != "" {
+	if admissionCalls != 2 || store.writes != 1 || fetch.calls != 0 || response.Header().Get("ETag") != "" {
 		t.Fatal("failed persistence reported a successful revision or fetched an image")
 	}
 	store.failure = nil

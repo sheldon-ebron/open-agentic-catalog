@@ -442,7 +442,7 @@ func (m *Manager) ResolveArtwork(ctx context.Context, items []catalog.CatalogSea
 			continue
 		}
 		if item.Live != nil {
-			if read.Source.Revision != item.Live.SourceRevision || EffectivePresentationGeneration(read.Source) != item.Live.PresentationGeneration || read.Source.PolicyDigest != item.Live.PolicyDigest || read.Source.CredentialRevision != item.Live.CredentialRevision || read.Source.Status != SourceActive || !read.Source.Live.Enabled {
+			if read.Source.Revision != item.Live.SourceRevision || EffectivePresentationGeneration(read.Source) != item.Live.PresentationGeneration || !m.MatchesRetrievalPolicy(read.Source, item.Live.PolicyDigest) || read.Source.CredentialRevision != item.Live.CredentialRevision || read.Source.Status != SourceActive || !read.Source.Live.Enabled {
 				continue
 			}
 			var entry map[string]json.RawMessage

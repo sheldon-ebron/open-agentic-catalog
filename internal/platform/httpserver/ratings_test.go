@@ -1,7 +1,10 @@
 package httpserver
 
 import (
+	"bytes"
 	"encoding/json"
+	"net/http"
+	"net/http/httptest"
 	"strings"
 	"testing"
 	"time"
@@ -19,12 +22,18 @@ func TestLiveRatingProofCannotTransferOrOutliveAuthority(t *testing.T) {
 	source.Live.Enabled = true
 	source.PresentationGeneration = 1
 	store := &artworkReceiptStore{source: source}
-	manager, err := federation.NewManager(store, publicPolicyFetcher{}, clock.NewFake(projectionTime), id.Generator{})
+	var admittedDigest string
+	boundary := receiptEgressBoundary{finalize: func(digest string, _ func() error) error {
+		admittedDigest = digest
+		return catalog.E(catalog.CodePreconditionFailed, "rating egress policy changed")
+	}}
+	manager, err := federation.NewManager(store, boundary, clock.NewFake(projectionTime), id.Generator{})
 	if err != nil {
 		t.Fatal(err)
 	}
 	server := projectionServer(nil)
 	server.federation = manager
+	server.maxBodyBytes = 8192
 	ctx := identityfixture.WithActor(t.Context(), projectionActor(identity.RoleTenantAdmin))
 	item := catalog.CatalogSearchResult{Identifier: federationFixtureAIR, Kind: catalog.KindAgent, Live: &catalog.LiveSearchEvidence{SourceID: source.ID, SourceRevision: source.Revision, PresentationGeneration: 1, PolicyDigest: source.PolicyDigest, Entry: json.RawMessage(`{"identifier":"urn:air:peer.example:default:fixture"}`)}}
 	proof, err := server.signRatingReceipt(ctx, item)
@@ -76,12 +85,24 @@ func TestLiveRatingProofCannotTransferOrOutliveAuthority(t *testing.T) {
 		t.Fatal("tenant transfer")
 	}
 	input := ratingRequest{Target: ratingItemAdmission(item).Target, Receipt: proof}
-	if _, err = server.ratingAdmission(ctx, input); err != nil {
+	if _, digest, err := server.ratingAdmission(ctx, input); err != nil || digest != item.Live.PolicyDigest {
+		t.Fatalf("rating admission returned policy %q, err=%v", digest, err)
+	}
+	raw, err := json.Marshal(ratingSubmitRequest{Target: input.Target, Receipt: proof, Score: 5})
+	if err != nil {
 		t.Fatal(err)
+	}
+	request := httptest.NewRequestWithContext(ctx, http.MethodPost, "/ratings/submit", bytes.NewReader(raw))
+	request.Header.Set("Content-Type", "application/json")
+	response := httptest.NewRecorder()
+	server.handleRatingSubmit(response, request)
+	requireProjectionProblem(t, response, http.StatusPreconditionFailed, catalog.CodePreconditionFailed)
+	if admittedDigest != item.Live.PolicyDigest {
+		t.Fatalf("rating completion was not fenced by the receipt's policy: %q", admittedDigest)
 	}
 	input.Target.VersionPresent = true
 	input.Target.Version = "1"
-	if _, err = server.ratingAdmission(ctx, input); err == nil {
+	if _, _, err = server.ratingAdmission(ctx, input); err == nil {
 		t.Fatal("target substitution")
 	}
 	broken := *item.Live

@@ -26,6 +26,36 @@ func (p *fetchEvidencePort) FetchExternalRepresentation(_ context.Context, reque
 	return p.result, p.err
 }
 
+type guardedFetchEvidencePort struct{ fetchEvidencePort }
+
+func (p *guardedFetchEvidencePort) FinalizeExternalPolicy(_ context.Context, digest string, complete func() error) error {
+	if digest != p.policy {
+		return E(CodePreconditionFailed, "external fetch authority changed")
+	}
+	return complete()
+}
+
+func TestExternalFinalizationUsesAuthorityOfOriginalFetch(t *testing.T) {
+	port := &guardedFetchEvidencePort{fetchEvidencePort{policy: "sha256:" + strings.Repeat("a", 64)}}
+	service := &Service{externalFetcher: port}
+	ctx := service.bindExternalPolicy(t.Context())
+	completions := 0
+	save := func() error {
+		completions++
+		return nil
+	}
+	if err := service.finalizeExternalPolicy(ctx, true, save); err != nil || completions != 1 {
+		t.Fatalf("current evidence could not complete: %d writes, %v", completions, err)
+	}
+	port.policy = "sha256:" + strings.Repeat("b", 64)
+	if err := service.finalizeExternalPolicy(ctx, true, save); ErrorCodeOf(err) != CodePreconditionFailed || completions != 1 {
+		t.Fatalf("retired evidence reached persistence: %d writes, %v", completions, err)
+	}
+	if err := service.finalizeExternalPolicy(ctx, false, save); err != nil || completions != 2 {
+		t.Fatalf("inline input depended on external policy: %d writes, %v", completions, err)
+	}
+}
+
 func TestExternalFetchChecksObservedBytesAndRequestPolicyBindings(t *testing.T) {
 	t.Parallel()
 	const url = "https://content.example.com/agent.json"
@@ -58,7 +88,7 @@ func TestExternalFetchChecksObservedBytesAndRequestPolicyBindings(t *testing.T) 
 			port := &fetchEvidencePort{policy: policy, result: candidate}
 			s := &Service{externalFetcher: port}
 			result, err := s.fetchExternalRepresentation(t.Context(), guardrailTenantID, url, "application/json", tc.budget)
-			wantRequest := ExternalRepresentationFetchRequest{TenantID: guardrailTenantID, URL: url, MediaType: "application/json", MaxResponseBytes: tc.budget}
+			wantRequest := ExternalRepresentationFetchRequest{TenantID: guardrailTenantID, URL: url, MediaType: "application/json", MaxResponseBytes: tc.budget, ExpectedPolicyDigest: valid.PolicyDigest}
 			if !reflect.DeepEqual(port.requests, []ExternalRepresentationFetchRequest{wantRequest}) {
 				t.Fatalf("outbound request = %+v; want %+v", port.requests, wantRequest)
 			}

@@ -92,6 +92,129 @@ func nestedHTTPSAgentDocument(name string) string {
 	return fmt.Sprintf(`{"specVersion":"1.0","entries":[{"identifier":"urn:air:remote.example:default:%s","displayName":%q,"type":"application/a2a-agent-card+json","data":{"name":%q}}]}`, name, name, name)
 }
 
+type syncCutoverStore struct {
+	*MemoryStore
+	afterMembershipRead func()
+}
+
+func (s *syncCutoverStore) ListCurrentObservations(ctx context.Context, tenant, source string, limit int) ([]Observation, bool, error) {
+	observations, overflow, err := s.MemoryStore.ListCurrentObservations(ctx, tenant, source, limit)
+	if s.afterMembershipRead != nil {
+		s.afterMembershipRead()
+	}
+	return observations, overflow, err
+}
+
+type syncCutoverFetcher struct {
+	Fetcher
+	policy         EgressPolicy
+	beforeFinalize func()
+}
+
+func (f *syncCutoverFetcher) PolicyDigest() string { return f.policy.Digest }
+func (f *syncCutoverFetcher) EgressPolicy() EgressPolicy {
+	return f.policy
+}
+
+func (f *syncCutoverFetcher) FinalizeEgress(_ context.Context, digest string, complete func() error) error {
+	if f.beforeFinalize != nil {
+		f.beforeFinalize()
+	}
+	if f.policy.Digest != digest {
+		return catalog.E(catalog.CodePreconditionFailed, "test policy changed before finalization")
+	}
+	return complete()
+}
+
+func TestSourceResumeFencesPolicyCutover(t *testing.T) {
+	server, router := newFederationHTTPSOrigin(t, http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
+		w.Header().Set("Content-Type", aiCatalogDocumentMediaType)
+		_, _ = io.WriteString(w, nestedHTTPSAgentDocument("retained"))
+	}))
+	outbound := &syncCutoverFetcher{Fetcher: router, policy: EgressPolicy{ID: "https-discovery-test", Revision: 7, Digest: router.PolicyDigest()}}
+	evidence := &recordingFederationEvidence{}
+	manager, err := NewManager(NewMemoryStore(evidence), outbound, clock.Real{}, id.Generator{}, WithEvidenceSink(evidence, true))
+	if err != nil {
+		t.Fatal(err)
+	}
+	ctx := auditEvidenceContext()
+	source := connectNestedHTTPSSource(t, ctx, manager, server.URL)
+	paused, err := manager.SetStatus(ctx, source.ID, SourcePaused, source.Revision, StatusChangeInput{Reason: "Pause the fixture"})
+	if err != nil {
+		t.Fatal(err)
+	}
+	auditCount, outboxCount := len(evidence.audit), len(evidence.outbox)
+	outbound.beforeFinalize = func() {
+		outbound.policy.Revision++
+		outbound.policy.Digest = "sha256:" + strings.Repeat("b", 64)
+	}
+	_, err = manager.SetStatus(ctx, source.ID, SourceActive, paused.Revision, StatusChangeInput{Reason: "Resume the fixture"})
+	if catalog.ErrorCodeOf(err) != catalog.CodePreconditionFailed {
+		t.Fatalf("resume under a superseded policy returned %v", err)
+	}
+	current, err := manager.GetSource(ctx, source.ID)
+	if err != nil || current.Status != SourcePaused || current.Revision != paused.Revision || len(evidence.audit) != auditCount || len(evidence.outbox) != outboxCount {
+		t.Fatalf("superseded policy resumed the source or retained evidence: %+v, %v", current, err)
+	}
+}
+
+func TestSyncCutoverAfterLastExchangePreservesRetainedMembership(t *testing.T) {
+	var empty atomic.Bool
+	var contacts atomic.Int64
+	server, router := newFederationHTTPSOrigin(t, http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
+		contacts.Add(1)
+		w.Header().Set("Content-Type", aiCatalogDocumentMediaType)
+		if empty.Load() {
+			_, _ = io.WriteString(w, `{"specVersion":"1.0","entries":[]}`)
+			return
+		}
+		_, _ = io.WriteString(w, nestedHTTPSAgentDocument("retained"))
+	}))
+	outbound := &syncCutoverFetcher{Fetcher: router, policy: EgressPolicy{ID: "https-discovery-test", Revision: 7, Digest: router.PolicyDigest()}}
+	evidence := &recordingFederationEvidence{}
+	store := &syncCutoverStore{MemoryStore: NewMemoryStore(evidence)}
+	manager, err := NewManager(store, outbound, clock.Real{}, id.Generator{}, WithEvidenceSink(evidence, true))
+	if err != nil {
+		t.Fatal(err)
+	}
+	ctx := auditEvidenceContext()
+	source := connectNestedHTTPSSource(t, ctx, manager, server.URL)
+	before, err := syncNestedHTTPSSource(t, ctx, manager, source, evidence)
+	if err != nil || before.State != SnapshotComplete || before.MemberCount != 1 {
+		t.Fatalf("baseline synchronization: %+v, %v", before, err)
+	}
+	empty.Store(true)
+	contactsBefore := contacts.Load()
+	var cutover bool
+	store.afterMembershipRead = func() {
+		cutover = true
+		outbound.policy.Revision++
+		outbound.policy.Digest = "sha256:" + strings.Repeat("b", 64)
+	}
+	jobID, err := (id.Generator{}).New(manager.clock.Now())
+	if err != nil {
+		t.Fatal(err)
+	}
+	jobContext := audit.WithJobExecution(ctx, audit.JobExecution{ID: jobID, Kind: "source.sync", Attempt: 1, Initiator: auditEvidenceMembershipID, Trigger: "manual"})
+	auditCount, outboxCount := len(evidence.audit), len(evidence.outbox)
+	_, err = manager.SyncAtRevision(jobContext, source.ID, source.Revision)
+	if !cutover || contacts.Load() != contactsBefore+1 || catalog.ErrorCodeOf(err) != catalog.CodePreconditionFailed {
+		t.Fatalf("sync failed to reach the cutover fence: cutover=%t, contacts=%d, err=%v", cutover, contacts.Load()-contactsBefore, err)
+	}
+	current, err := manager.GetSource(ctx, source.ID)
+	if err != nil || current.LastCompleteSnapshotID != before.ID || current.Revision != source.Revision {
+		t.Fatalf("cutover changed the current source snapshot: %+v, %v", current, err)
+	}
+	members, err := manager.ObservationPage(ctx, ObservationListRequest{SourceID: source.ID, CurrentOnly: true, Limit: 10})
+	if err != nil || len(members) != 1 || members[0].SnapshotID != before.ID || members[0].Identifier != "urn:air:remote.example:default:retained" {
+		t.Fatalf("cutover changed retained membership: %+v, %v", members, err)
+	}
+	snapshots, err := store.ListSnapshots(ctx, source.TenantID, source.ID, 10)
+	if err != nil || len(snapshots) != 1 || snapshots[0].ID != before.ID || len(evidence.audit) != auditCount || len(evidence.outbox) != outboxCount {
+		t.Fatalf("retired generation retained completion evidence: snapshots=%d, audit=%d, outbox=%d, err=%v", len(snapshots), len(evidence.audit)-auditCount, len(evidence.outbox)-outboxCount, err)
+	}
+}
+
 func TestSyncPreservesMembershipWhenEmbeddedHTMLManifestIsPaged(t *testing.T) {
 	const identifier = "urn:air:remote.example:default:alpha"
 	const entry = `{"identifier":"` + identifier + `","displayName":"Alpha","type":"application/a2a-agent-card+json","data":{},"extensions":{"org.agntcy.dir.catalog.v1.Paging":{"nextPageToken":"entry-token"}}}`

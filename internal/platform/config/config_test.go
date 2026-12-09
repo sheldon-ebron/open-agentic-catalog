@@ -240,6 +240,7 @@ func TestEveryEnvironmentOverrideIsUniqueAndApplied(t *testing.T) {
 		"CATALOG_FEDERATION_MAX_FANOUT":                 "3",
 		"CATALOG_FEDERATION_MAX_LIVE_PAGES_PER_SOURCE":  "3",
 		"CATALOG_FEDERATION_MAX_HOPS":                   "2",
+		"CATALOG_EGRESS_POLICY_RELOAD":                  "true",
 		"CATALOG_FEDERATION_POLICY_FILE":                "/etc/open-agentic-catalog/federation/policy.json",
 		"CATALOG_WEBHOOKS_POLICY_FILE":                  "/etc/open-agentic-catalog/webhooks/policy.json",
 		"CATALOG_DISCOVERY_HOSTS":                       `[{"host":"catalog.example.net","tenantId":"00000000-0000-7000-8000-000000000002","mode":"authenticated","publisherDomain":"publisher.example.net"}]`,
@@ -283,6 +284,7 @@ func TestEveryEnvironmentOverrideIsUniqueAndApplied(t *testing.T) {
 		t.Fatal(err)
 	}
 	want := Config{
+		EgressPolicyReload:          true,
 		PublisherDomainVerification: PublisherDomainVerification{Mode: "optional", LookupTimeout: Duration{7 * time.Second}},
 		MCP:                         MCP{Enabled: true, MaxToolBytes: 4096, MaxConcurrency: 2, AllowedOrigins: []string{"https://console.example.net"}},
 		TrustVerification:           TrustVerification{Timeout: Duration{7 * time.Second}},

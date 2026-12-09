@@ -58,7 +58,7 @@ func (m *Manager) CheckSourceHealth(ctx context.Context, sourceID string) (Sourc
 	started := time.Now()
 	probe, cancel := context.WithDeadline(ctx, started.Add(sourceHealthTimeout))
 	defer cancel()
-	access := accessForSource(source, true)
+	access := m.approvedAccess(ctx, source)
 	outbound := access.request(source.Endpoint, fetcher.Request{StatusOnly: true})
 	result, err := m.fetcher.Fetch(probe, outbound)
 	if ctx.Err() != nil {

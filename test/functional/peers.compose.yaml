@@ -44,6 +44,9 @@ services:
         aliases: [peer-a.test, private-a.test, peer-b.test]
   api:
     environment:
+      CATALOG_EGRESS_POLICY_RELOAD: "true"
+      CATALOG_FEDERATION_POLICY_FILE: /config/reload-policy/policy.json
+      CATALOG_LOG_FORMAT: json
       CATALOG_FEDERATION_VERSION_ADOPTION_ENABLED: "true"
       CATALOG_FEDERATION_MAX_LIVE_PAGES_PER_SOURCE: "3"
       CATALOG_PUBLIC_BASE_URL: https://peer-b.test:8443
@@ -55,16 +58,21 @@ services:
       CATALOG_CREDENTIAL_RESOLUTION_ENABLED: "true"
       CATALOG_CREDENTIAL_RESOLUTION_DIRECTORY: /etc/open-agentic-catalog/federation/credentials
     volumes:
+      - ${CATALOG_FUNCTIONAL_FIXTURE_DIRECTORY:?}/reload-policy:/config/reload-policy:ro
       - ${CATALOG_FUNCTIONAL_FIXTURE_DIRECTORY:?}/archives/cert.pem:/config/archives-cert.pem:ro
       - ${CATALOG_FUNCTIONAL_FIXTURE_DIRECTORY:?}/archives/allowlist.json:/config/archives-allowlist.json:ro
       - ${CATALOG_FUNCTIONAL_FIXTURE_DIRECTORY:?}/credentials:/etc/open-agentic-catalog/federation/credentials:ro
   worker:
     environment:
+      CATALOG_EGRESS_POLICY_RELOAD: "true"
+      CATALOG_FEDERATION_POLICY_FILE: /config/reload-policy/policy.json
+      CATALOG_LOG_FORMAT: json
       CATALOG_FEDERATION_MAX_LIVE_PAGES_PER_SOURCE: "3"
       CATALOG_DEMO_ARCHIVES: '{"origin":"https://${CATALOG_FUNCTIONAL_ARCHIVE_IP:?}:8443","trustBundleFile":"/config/archives-cert.pem","allowlistFile":"/config/archives-allowlist.json"}'
       CATALOG_CREDENTIAL_RESOLUTION_ENABLED: "true"
       CATALOG_CREDENTIAL_RESOLUTION_DIRECTORY: /etc/open-agentic-catalog/federation/credentials
     volumes:
+      - ${CATALOG_FUNCTIONAL_FIXTURE_DIRECTORY:?}/reload-policy:/config/reload-policy:ro
       - ${CATALOG_FUNCTIONAL_FIXTURE_DIRECTORY:?}/archives/cert.pem:/config/archives-cert.pem:ro
       - ${CATALOG_FUNCTIONAL_FIXTURE_DIRECTORY:?}/archives/allowlist.json:/config/archives-allowlist.json:ro
       - ${CATALOG_FUNCTIONAL_FIXTURE_DIRECTORY:?}/credentials:/etc/open-agentic-catalog/federation/credentials:ro

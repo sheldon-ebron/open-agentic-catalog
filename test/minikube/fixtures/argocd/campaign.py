@@ -67,6 +67,11 @@ def wait(description, read, seconds=120):
 
 
 class Campaign:
+    policy_app = "catalog-egress-policy"
+    policy_maps = {"federation": policy_app, "webhook": "catalog-webhook-egress"}
+    webhook_key = "catalog-webhook-key"
+    invalid_policy_marker = "local-egress-policy-rejection-sentinel"
+
     def __init__(self, profile, ns, directory, kubectl, values, images, addr):
         self.work = Path(directory)
         require(
@@ -161,6 +166,35 @@ class Campaign:
 
         git("init", "-b", "fixture")
         initial = json.loads(self.values.read_text())
+        initial["configEnv"]["CATALOG_EGRESS_POLICY_RELOAD"] = "true"
+        initial["configEnv"]["CATALOG_LOG_FORMAT"] = "json"
+        initial["configEnv"]["CATALOG_WEBHOOKS_ENABLED"] = "true"
+        initial["configEnv"]["CATALOG_WEBHOOKS_TIMEOUT"] = "2s"
+        initial["secrets"]["webhookEncryption"] = {"name": self.webhook_key, "key": "key"}
+        initial.setdefault("federation", {}).setdefault("policy", {})["existingConfigMap"] = self.policy_maps["federation"]
+        initial.setdefault("webhooks", {})["egressConfigMap"] = self.policy_maps["webhook"]
+        policy_path = checkout / "egress"
+        policy_path.mkdir()
+
+        def write_policy(family, revision):
+            document = {
+                "schemaVersion": 1,
+                "policyId": "argocd-" + family,
+                "revision": revision,
+                "public": {"mode": "disabled"},
+            }
+            data = self.invalid_policy_marker if revision is None else json.dumps(document)
+            manifest = {
+                "apiVersion": "v1",
+                "kind": "ConfigMap",
+                "metadata": {"name": self.policy_maps[family]},
+                "data": {"policy.json": data},
+            }
+            (policy_path / (family + ".yaml")).write_text(yaml.safe_dump(manifest))
+            git("add", "egress")
+
+        for family in self.policy_maps:
+            write_policy(family, 1)
         # Keep failed Job evidence beyond even the one-hour maximum harness timeout.
         initial["migration"]["ttlSecondsAfterFinished"] = 7200
         self.evidence["namespaceUID"] = self.get("namespace/" + self.ns)["metadata"]["uid"]
@@ -187,6 +221,15 @@ class Campaign:
                 "tree": git("rev-parse", "HEAD:chart"),
             }
         self.evidence["inputs"] = commits
+        write_policy("federation", 2)
+        write_policy("webhook", None)
+        git("commit", "-m", "federation successor and invalid webhook policy")
+        git("branch", "policy-rejected")
+        rejected = git("rev-parse", "HEAD")
+        write_policy("webhook", 2)
+        git("commit", "-m", "repaired webhook policy")
+        git("branch", "policy-repaired")
+        self.evidence["policyInputs"] = {"rejected": rejected, "repaired": git("rev-parse", "HEAD")}
         metadata = yaml.safe_load(git("show", "initial:chart/Chart.yaml"))
         self.evidence["chart"] = {
             "name": metadata["name"],
@@ -217,7 +260,8 @@ class Campaign:
             if kind == "ConfigMap" and name == "argocd-rbac-cm":
                 obj["data"] = {
                     "policy.csv": "\n".join(
-                        "p, maintenance, applications, " + action + ", " + PROJECT + "/" + APP + ", allow"
+                        "p, maintenance, applications, " + action + ", " + PROJECT + "/" + application_name + ", allow"
+                        for application_name in (APP, self.policy_app)
                         for action in ("get", "sync")
                     )
                     + "\np, maintenance, projects, get, "
@@ -520,6 +564,10 @@ class Campaign:
             },
             api="argoproj.io/v1alpha1",
         )
+        self.apply("Secret", self.webhook_key, {"stringData": {"key": base64.b64encode(os.urandom(32)).decode()}}, ns=self.ns)
+        self.apply("Application", self.policy_app, {"spec": self.policy_application(self.sha("initial"))}, api="argoproj.io/v1alpha1")
+        self.verify_policy_manifest(self.sha("initial"))
+        self.cli("app", "sync", self.policy_app)
         self.apply(
             "Application",
             APP,
@@ -538,6 +586,140 @@ class Campaign:
         require(not self.app().get("operation") and self.drained(), "first-install refusal started Catalog")
         self.k("delete", "configmap/catalog-migration")
         self.sync("initial", initial=True)
+        self.reload_egress()
+
+    def policy_application(self, revision):
+        return {
+            "project": PROJECT,
+            "source": {"repoURL": GIT, "path": "egress", "targetRevision": revision},
+            "destination": {"server": CLUSTER, "namespace": self.ns},
+            "syncPolicy": {"automated": {"enabled": False}},
+        }
+
+    def verify_policy_manifest(self, revision):
+        manifest = self.cli("app", "manifests", self.policy_app, "--revision", revision)
+        objects = [item for item in yaml.safe_load_all(manifest) if item]
+        names = {item.get("metadata", {}).get("name") for item in objects}
+        require(
+            len(objects) == len(self.policy_maps) and names == set(self.policy_maps.values()),
+            "policy Application must render exactly the fixture's policy ConfigMaps",
+        )
+        for item in objects:
+            metadata = item["metadata"]
+            require(
+                item.get("apiVersion") == "v1" and item.get("kind") == "ConfigMap"
+                and metadata.get("namespace", self.ns) == self.ns
+                and "argocd.argoproj.io/hook" not in metadata.get("annotations", {}),
+                "policy Application can control resources outside its ConfigMaps",
+            )
+
+    def reload_egress(self):
+        """Sync an independent policy commit and see each live runtime adopt it."""
+
+        def runtimes():
+            return {
+                (role, pod["metadata"]["name"]): (
+                    pod["metadata"]["uid"],
+                    next(
+                        s["restartCount"]
+                        for s in pod["status"]["containerStatuses"]
+                        if s["name"] == "catalog-" + role
+                    ),
+                )
+                for role in ROLES
+                for pod in self.pods(role)
+            }
+
+        def events(pods, family, name, revision):
+            found = {}
+            for role, pod in pods:
+                logs = self.k("logs", pod, "-c", "catalog-" + role)
+                require(self.invalid_policy_marker not in logs, "runtime logs exposed rejected policy contents")
+                for line in logs.splitlines():
+                    if not line.startswith("{"):
+                        continue
+                    event = json.loads(line)
+                    if (
+                        event.get("policy_family") == family
+                        and event.get("event") == "egress_policy." + name
+                        and event.get("revision") == revision
+                    ):
+                        require(
+                            event["role"] == role and event["policy_id"] == "argocd-" + family
+                            and re.fullmatch("sha256:[a-f0-9]{64}", event["digest"]),
+                            "runtime egress event did not identify the active policy",
+                        )
+                        if name == "rejected":
+                            require(event["reason"] == "invalid_input", "unexpected policy failure classification")
+                        found[(role, pod)] = (event["instance_id"], event["digest"])
+            return found if found.keys() == pods.keys() else None
+
+        pods = runtimes()
+        started = {family: wait(
+            "missing startup evidence for " + family,
+            lambda family=family: events(pods, family, "started", 1),
+        ) for family in self.policy_maps}
+        chart_before = self.app()
+        policy_uids = {name: self.get("configmap/" + name)["metadata"]["uid"] for name in self.policy_maps.values()}
+        grant_ledger = self.ledger()
+
+        def sync_policy(stage):
+            revision = self.evidence["policyInputs"][stage]
+            self.verify_policy_manifest(revision)
+            self.k(
+                "patch",
+                "application/" + self.policy_app,
+                "--type=merge",
+                "-p",
+                json.dumps({"spec": {"source": {"targetRevision": revision}}}),
+                ns=ARGO,
+            )
+            self.cli("app", "sync", self.policy_app)
+
+        sync_policy("rejected")
+        federation = wait("missing federation activation", lambda: events(pods, "federation", "activated", 2), seconds=150)
+        rejected = wait("missing webhook rejection", lambda: events(pods, "webhook", "rejected", 1), seconds=150)
+        require(rejected == started["webhook"], "invalid webhook policy replaced the preceding generation")
+        sync_policy("repaired")
+        webhook = wait("missing webhook activation", lambda: events(pods, "webhook", "activated", 2), seconds=150)
+        require(
+            runtimes() == pods, "policy-only sync replaced or restarted runtime Pods"
+        )
+        digests = {}
+        for family, activated in (("federation", federation), ("webhook", webhook)):
+            require(
+                all(activated[key][0] == started[family][key][0] for key in pods),
+                "policy-only sync replaced a Catalog process",
+            )
+            matches = {value[1] for value in activated.values()}
+            require(
+                len(matches) == 1 and all(activated[key][1] != started[family][key][1] for key in pods),
+                "runtime policies did not converge to a successor digest",
+            )
+            digests[family] = matches.pop()
+            name = self.policy_maps[family]
+            policy_after = self.get("configmap/" + name)
+            require(
+                policy_after["metadata"]["uid"] == policy_uids[name]
+                and json.loads(policy_after["data"]["policy.json"])["revision"] == 2,
+                "policy ConfigMap did not update in place",
+            )
+        chart_after = self.app()
+        require(
+            chart_after["spec"] == chart_before["spec"]
+            and chart_after["status"]["operationState"]
+            == chart_before["status"]["operationState"]
+            and self.ledger() == grant_ledger,
+            "policy-only sync touched the chart or migration state",
+        )
+        self.evidence["egressReload"] = {
+            "gitRevisions": self.evidence["policyInputs"],
+            "policyDigests": digests,
+            "processes": len(pods),
+            "webhookRejectionRetainedStartupPolicy": True,
+        }
+        self.record()
+
 
     def sha(self, phase):
         return self.evidence["inputs"][phase]["sha"]
@@ -558,9 +740,19 @@ class Campaign:
             self.cli("account", "can-i", "sync", "applications", PROJECT + "/" + APP).strip().lower() == "yes",
             "maintenance identity cannot sync this Application",
         )
+        apps = {obj["metadata"]["name"]: obj for obj in self.get("applications", ns=ARGO)["items"]}
         require(
-            len(self.get("applications", ns=ARGO)["items"]) == 1 and not self.get("applicationsets", ns=ARGO)["items"],
+            set(apps) == {APP, self.policy_app} and not self.get("applicationsets", ns=ARGO)["items"],
             "another Application or ApplicationSet can control this install",
+        )
+        policy = apps[self.policy_app]
+        require(
+            policy["spec"] in (
+                self.policy_application(self.sha("initial")),
+                self.policy_application(self.evidence["policyInputs"]["repaired"]),
+            )
+            and not policy["metadata"].get("ownerReferences"),
+            "unapproved policy-only Application authority",
         )
         self.guard_hpa()
         obj = self.app()

@@ -209,6 +209,18 @@ func assetLimits(l Limits, icon bool) (int64, int, int64) {
 	return l.MaxScreenshotBytes, l.MaxScreenshotEdge, l.MaxScreenshotPixels
 }
 
+type mediaPolicyContextKey struct{}
+
+// WithExpectedMediaPolicy binds one delivery to the policy that authorized its receipt.
+func WithExpectedMediaPolicy(ctx context.Context, digest string) context.Context {
+	return context.WithValue(ctx, mediaPolicyContextKey{}, digest)
+}
+
+func ExpectedMediaPolicy(ctx context.Context) string {
+	digest, _ := ctx.Value(mediaPolicyContextKey{}).(string)
+	return digest
+}
+
 type FetchRequest struct {
 	TenantID string
 	URL      string
