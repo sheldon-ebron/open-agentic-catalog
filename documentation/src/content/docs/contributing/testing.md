@@ -2226,6 +2226,8 @@ The scenario checks dedicated and shared Catalog configurations against one fres
 
 Separate clients supply wrong-audience and wrong-organization tokens. With scope enforcement enabled, the administrator and a namespace reader both request `catalog.read` and `tenant.admin`. Only the administrator can create a namespace. The reader can list and open its assigned namespace. A sibling stays out of its directory and a direct read returns HTTP 403.
 
+An optional Keycloak mapper issues a test token with `tenant.admin` in `scope` and `catalog.read` in `scp`. The harness uses the same token before and after recreating the API with `CATALOG_AUTH_SCOPE_CLAIM=scp`, then restores the default. It checks the effective scopes, namespace read, service-activity access, and refusal of a token carrying only the unselected claim. The PostgreSQL process suite uses separately signed local tokens to verify that blank, null, and array-valued selected claims fail scope checks while the caller retains its current assignments.
+
 Stopping the provider checks known-key outage behavior. Verifier tests retain deterministic malformed-document, key-rotation and injected-clock expiry matrices. They need no Admin API simulator or 15-minute wait.
 
 The target runs this bounded sequence:

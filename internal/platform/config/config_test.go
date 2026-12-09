@@ -213,6 +213,7 @@ func TestEveryEnvironmentOverrideIsUniqueAndApplied(t *testing.T) {
 		"CATALOG_AUTH_TENANCY_MODE":                     "shared",
 		"CATALOG_AUTH_DEDICATED_TENANT_ID":              "00000000-0000-7000-8000-000000000002",
 		"CATALOG_AUTH_ORGANIZATION_CLAIM":               "organization_id",
+		"CATALOG_AUTH_SCOPE_CLAIM":                      "scp",
 		"CATALOG_AUTH_ENFORCE_SCOPES":                   "true",
 		"CATALOG_VALIDATION_MAX_FINDINGS":               "32",
 		"CATALOG_VALIDATION_MAX_DIAGNOSTIC_BYTES":       "4096",
@@ -300,7 +301,7 @@ func TestEveryEnvironmentOverrideIsUniqueAndApplied(t *testing.T) {
 			CORSOrigins:            []string{"https://one.example.net", "https://two.example.net"},
 		},
 		Database: Database{Driver: "postgres", DSN: "postgres://catalog.example.net/catalog", MaxConnections: 23, MaxConnLifetime: Duration{45 * time.Minute}, MaxConnIdleTime: Duration{3 * time.Minute}, HealthCheckPeriod: Duration{15 * time.Second}},
-		Auth:     Auth{Mode: "oidc", Issuer: "https://identity.example.net", TrustBundleFile: "/etc/open-agentic-catalog/oidc/trust/ca.pem", Audience: "catalog-audience", TenancyMode: "shared", DedicatedTenantID: "00000000-0000-7000-8000-000000000002", OrganizationClaim: "organization_id", EnforceScopes: true},
+		Auth:     Auth{Mode: "oidc", Issuer: "https://identity.example.net", TrustBundleFile: "/etc/open-agentic-catalog/oidc/trust/ca.pem", Audience: "catalog-audience", TenancyMode: "shared", DedicatedTenantID: "00000000-0000-7000-8000-000000000002", OrganizationClaim: "organization_id", ScopeClaim: new("scp"), EnforceScopes: true},
 		Jobs:     Jobs{MaxAttempts: 7, RetryCeiling: Duration{5500 * time.Millisecond}},
 		Worker: Worker{
 			DependencyRetryInitialDelay: Duration{Duration: time.Second},

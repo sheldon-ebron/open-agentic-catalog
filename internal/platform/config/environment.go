@@ -57,6 +57,10 @@ var environmentOverrides = []environmentOverride{
 	stringOverride("CATALOG_AUTH_TENANCY_MODE", func(c *Config) *string { return &c.Auth.TenancyMode }),
 	stringOverride("CATALOG_AUTH_DEDICATED_TENANT_ID", func(c *Config) *string { return &c.Auth.DedicatedTenantID }),
 	stringOverride("CATALOG_AUTH_ORGANIZATION_CLAIM", func(c *Config) *string { return &c.Auth.OrganizationClaim }),
+	{name: "CATALOG_AUTH_SCOPE_CLAIM", apply: func(c *Config, value string) error {
+		c.Auth.ScopeClaim = &value
+		return nil
+	}},
 	boolOverride("CATALOG_AUTH_ENFORCE_SCOPES", func(c *Config) *bool { return &c.Auth.EnforceScopes }),
 	intOverride("CATALOG_VALIDATION_MAX_FINDINGS", func(c *Config) *int { return &c.Validation.MaxFindings }),
 	intOverride("CATALOG_VALIDATION_MAX_DIAGNOSTIC_BYTES", func(c *Config) *int { return &c.Validation.MaxDiagnosticBytes }),

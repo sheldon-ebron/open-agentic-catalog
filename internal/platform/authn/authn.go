@@ -54,6 +54,9 @@ func New(ctx context.Context, configuration config.Auth, resolver identity.Resol
 		if configuration.TrustBundleFile != "" {
 			return nil, errors.New("development authentication cannot configure OIDC private trust")
 		}
+		if configuration.ScopeClaim != nil {
+			return nil, errors.New("development authentication cannot configure an OIDC scope claim")
+		}
 		users := make(map[string]identity.Principal, len(configuration.DevelopmentTokens))
 		for token, user := range configuration.DevelopmentTokens {
 			if strings.TrimSpace(token) == "" || strings.ContainsAny(token, "\r\n") || strings.TrimSpace(user.Subject) == "" || !identity.ValidTenantID(user.TenantID) {
@@ -107,6 +110,7 @@ type OIDC struct {
 	tenancyMode       string
 	dedicatedTenantID string
 	organizationClaim string
+	scopeClaim        string
 	client            *http.Client
 	now               func() time.Time
 	keyCacheTTL       time.Duration
@@ -149,7 +153,7 @@ func (o *OIDC) Authenticate(ctx context.Context, token string) (identity.Actor, 
 		}
 		principal.ExternalOrganization = organization
 	}
-	if scopes, ok := claims["scope"].(string); ok {
+	if scopes, ok := claims[o.scopeClaim].(string); ok {
 		for _, scope := range strings.Fields(scopes) {
 			principal.Claims["scope:"+scope] = "true"
 		}
@@ -166,6 +170,10 @@ func (o *OIDC) Authenticate(ctx context.Context, token string) (identity.Actor, 
 func newOIDC(ctx context.Context, configuration config.Auth, resolver identity.Resolver, now func() time.Time) (*OIDC, error) {
 	if now == nil {
 		return nil, errors.New("OIDC clock is required")
+	}
+	scopeClaim, err := configuration.OIDCScopeClaim()
+	if err != nil {
+		return nil, err
 	}
 	client := newOIDCHTTPClient(configuration.Issuer)
 	var trustBundleDigest string
@@ -195,6 +203,7 @@ func newOIDC(ctx context.Context, configuration config.Auth, resolver identity.R
 		tenancyMode:       configuration.TenancyMode,
 		dedicatedTenantID: configuration.DedicatedTenantID,
 		organizationClaim: configuration.OrganizationClaim,
+		scopeClaim:        scopeClaim,
 		client:            client,
 		trustBundleDigest: trustBundleDigest,
 		now:               now,

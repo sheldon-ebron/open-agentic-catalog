@@ -519,7 +519,7 @@ For Control MCP, both `/mcp` and `/.well-known/oauth-protected-resource/mcp` use
 
 If your policies isolate the API, permit controller traffic to its TCP port 8080. Preserve required API access to DNS, PostgreSQL and the configured issuer. This option does not create backend network policies.
 
-The UI keeps its separate ingress and `/docs/` routes. Do not route MCP through the UI session host. Restart API Pods after changing runtime settings or issuer inputs. See the [MCP OAuth instructions](../../../documentation/src/content/docs/guides/mcp-server.mdx#oauth-discovery-and-permissions) for client registration and audience mapping.
+The UI keeps its separate ingress and `/docs/` routes. Do not route MCP through the UI session host. The optional `configEnv.CATALOG_AUTH_SCOPE_CLAIM` selects the `scope` or `scp` JWT string. Omit it for `scope`. Select the same value for every API replica, and enable the ceiling independently through `CATALOG_AUTH_ENFORCE_SCOPES`. Restart API Pods after changing runtime settings or issuer inputs. See the [MCP OAuth instructions](../../../documentation/src/content/docs/guides/mcp-server.mdx#oauth-discovery-and-permissions) for client registration and audience mapping.
 
 ## Live tenant policy and deployment defaults
 

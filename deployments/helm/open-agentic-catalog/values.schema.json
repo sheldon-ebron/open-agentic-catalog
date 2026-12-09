@@ -698,6 +698,7 @@
             {"type": "null"}
           ]
         },
+        "CATALOG_AUTH_SCOPE_CLAIM": {"type": "string", "enum": ["scope", "scp"]},
         "CATALOG_AUTH_ENFORCE_SCOPES": {"enum": ["true", "false"]},
         "CATALOG_JOBS_MAX_ATTEMPTS": {"type": "string", "pattern": "^(?:[1-9]|1[0-9]|20)$"},
         "CATALOG_JOBS_RETRY_CEILING": {"type": "string", "minLength": 1},

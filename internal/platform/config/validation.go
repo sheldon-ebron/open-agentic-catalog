@@ -337,6 +337,9 @@ func (c Config) validateAuth() error {
 		return safeerr.New("config: auth.mode must be development or oidc")
 	}
 	if c.Auth.Mode == "oidc" {
+		if _, err := c.Auth.OIDCScopeClaim(); err != nil {
+			return err
+		}
 		if path := c.Auth.TrustBundleFile; path != "" && (strings.TrimSpace(path) != path || strings.ContainsAny(path, "\x00\r\n") || filepath.Clean(path) != path || c.Environment == "production" && !filepath.IsAbs(path)) {
 			return safeerr.New("config: auth.trustBundleFile must be a clean file path, absolute in production")
 		}
@@ -361,7 +364,7 @@ func (c Config) validateAuth() error {
 		}
 		return nil
 	}
-	if c.Auth.Issuer != "" || c.Auth.TrustBundleFile != "" || c.Auth.Audience != "" || c.Auth.TenancyMode != "" || c.Auth.DedicatedTenantID != "" || c.Auth.OrganizationClaim != "" || c.Auth.EnforceScopes {
+	if c.Auth.Issuer != "" || c.Auth.TrustBundleFile != "" || c.Auth.Audience != "" || c.Auth.TenancyMode != "" || c.Auth.DedicatedTenantID != "" || c.Auth.OrganizationClaim != "" || c.Auth.ScopeClaim != nil || c.Auth.EnforceScopes {
 		return safeerr.New("config: development auth cannot retain OIDC-only settings")
 	}
 	if len(c.Auth.DevelopmentTokens) == 0 {

@@ -1,10 +1,12 @@
 # Access-token authentication
 
-[authn.go](authn.go) implements exact development-token lookup and OIDC access-token verification. Both paths resolve current Catalog membership after identifying the principal. Issuer scopes remain claims; they do not create Catalog roles or bypass namespace and tenant authorization.
+[authn.go](authn.go) implements exact development-token lookup and OIDC access-token verification. Both paths resolve current Catalog membership after identifying the principal. OIDC reads the one string claim selected by `auth.scopeClaim`, defaulting to `scope` and also accepting `scp`. The resulting scopes constrain current Catalog permissions when scope enforcement is enabled.
 
 OIDC requests use the configured issuer's dedicated bounded client. The verifier rejects ambiguous JWT JSON, checks an explicit asymmetric algorithm allowlist and refreshes expired verifier state without falling back to stale keys on failure. [trust.go](trust.go) loads certificate-only private PEM roots into that client's isolated pool and retains a byte digest for diagnostics.
 
 Run `go test ./internal/platform/authn -race -shuffle=on -count=1` for isolated development identity, signed-token validation, current-membership handoff, controlled discovery/JWKS responses, cache refresh and trust-file tests. The [OIDC units](oidc_unit_test.go) use local signing keys, the real verifier and an injected clock without a server. Add `-tags=functional` for the complete suite, including real local issuer/JWKS exchanges, rotation, outage and private TLS isolation. Trust-file units generate certificate bytes without a server. The [authentication configuration](../../../documentation/src/content/docs/reference/configuration.mdx) owns deployment inputs; [identity](../../identity) owns compact current-membership resolution and scoped permission policy. Classified policy-store outages become safe 503 at the HTTP boundary, while invalid identity retains generic 401.
+
+`make test-process-postgres` exercises both claim conventions using a local HTTPS issuer and keys. The [scope qualification](../../../test/functional/oauth_scope_integration_test.go) tests the compiled API, current PostgreSQL grants, replay, Control Search continuation, conditional ARD reads, and both HTTP MCP endpoints.
 
 The public-factory unit checks configured audience and dedicated/shared tenancy through signed tokens and independently expected membership inputs. Its serial, in-memory transport override denies unexpected requests and restores the process default during cleanup. Private trust installation on an actual HTTPS transport remains qualified by the separate functional tests.
 

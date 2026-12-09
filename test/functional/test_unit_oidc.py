@@ -82,7 +82,13 @@ class OIDCTests(unittest.TestCase):
             value = oidc.realm_template("private-secret")
         self.assertCountEqual([client["clientId"] for client in value["clients"]],
                               ["catalog", "namespace-reader", "namespace-reader-control", "unknown", "wrong-audience", "wrong-organization"])
-        scopes = {scope["name"] for scope in value["clientScopes"]}
+        fixture_scope, = [scope for scope in value["clientScopes"] if scope["name"] == oidc.SCP_FIXTURE_SCOPE]
+        self.assertEqual(fixture_scope["attributes"]["include.in.token.scope"], "false")
+        mapper, = fixture_scope["protocolMappers"]
+        self.assertEqual(mapper["config"]["claim.name"], "scp")
+        self.assertEqual(mapper["config"]["jsonType.label"], "String")
+        self.assertEqual(mapper["config"]["claim.value"], "catalog.read")
+        scopes = {scope["name"] for scope in value["clientScopes"]} - {oidc.SCP_FIXTURE_SCOPE}
         self.assertEqual(scopes, {"catalog.read", "catalog.write", "catalog.review", "tenant.admin", "publishers.read"})
         for client in value["clients"]:
             self.assertTrue(client["serviceAccountsEnabled"])
@@ -91,7 +97,7 @@ class OIDCTests(unittest.TestCase):
             self.assertFalse(client["publicClient"])
             self.assertEqual(client["secret"], "private-secret")
             self.assertEqual(client["defaultClientScopes"], [])
-            expected = {"catalog": scopes, "namespace-reader": scopes, "namespace-reader-control": {"catalog.read"}}
+            expected = {"catalog": scopes | {oidc.SCP_FIXTURE_SCOPE}, "namespace-reader": scopes, "namespace-reader-control": {"catalog.read"}}
             self.assertEqual(set(client["optionalClientScopes"]), expected.get(client["clientId"], set()))
 
     def test_progress_and_identity_cannot_be_skipped(self):
@@ -108,5 +114,7 @@ class OIDCTests(unittest.TestCase):
             report = json.loads(json.dumps(base))
             del report[field]
             self.assertFalse(runner.finalize(report, list(runner.OIDC_STEPS), "", True))
+        incomplete = {**base, "oidcCases": runner.OIDC_CASES[:-1]}
+        self.assertFalse(runner.finalize(incomplete, list(runner.OIDC_STEPS), "", True))
         self.assertTrue(runner.finalize(base, list(runner.OIDC_STEPS), "", True))
         self.assertEqual(base["qualification"], "independent-oidc-profile")

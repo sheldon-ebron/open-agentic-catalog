@@ -113,6 +113,7 @@ configEnv:
   CATALOG_AUTH_AUDIENCE: operator-api
   CATALOG_AUTH_TENANCY_MODE: shared
   CATALOG_AUTH_ORGANIZATION_CLAIM: tenant
+  CATALOG_AUTH_SCOPE_CLAIM: scp
   CATALOG_AUTH_ENFORCE_SCOPES: "true"
 `
 	if err := os.WriteFile(operator, []byte(values), 0o600); err != nil {
@@ -126,6 +127,7 @@ configEnv:
 	for key, want := range map[string]string{
 		"CATALOG_AUTH_ISSUER": "https://operator.example", "CATALOG_AUTH_AUDIENCE": "operator-api",
 		"CATALOG_AUTH_TENANCY_MODE": "shared", "CATALOG_AUTH_ORGANIZATION_CLAIM": "tenant",
+		"CATALOG_AUTH_SCOPE_CLAIM":    "scp",
 		"CATALOG_AUTH_ENFORCE_SCOPES": "true", "CATALOG_CREDENTIAL_RESOLUTION_ENABLED": "true",
 	} {
 		if data[key] != want {

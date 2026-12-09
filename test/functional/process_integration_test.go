@@ -499,6 +499,9 @@ func TestPostgresProcesses(t *testing.T) {
 			qualifyPoolerTLSRenewal(t, qualified, cfg, settingsPeer, namespace.ID)
 		})
 	} else {
+		t.Run("OIDC scope selection preserves current PostgreSQL authority", func(t *testing.T) {
+			qualifyProcessOAuthScopeClaim(ctx, t, fixture, owner, cfg, roleDSN("api"))
+		})
 		t.Run("publication host changes from authenticated to anonymous", func(t *testing.T) {
 			qualifyPublicationAudienceChange(ctx, t, fixture, owner, cfg, roleDSN("api"))
 		})
@@ -529,6 +532,7 @@ type processFixture struct {
 	coverageDirectory string
 	ownerDSN          string
 	tenantID          string
+	environment       []string
 }
 
 func (f processFixture) configuration(name string, cfg config.Config) string {
@@ -547,7 +551,7 @@ func (f processFixture) configuration(name string, cfg config.Config) string {
 func (f processFixture) command(ctx context.Context, binary, dsn string, args ...string) *exec.Cmd {
 	f.t.Helper()
 	command := exec.CommandContext(ctx, filepath.Join(f.directory, binary), args...) // #nosec G204,G702 -- only the two binaries built in this owned fixture.
-	command.Env = []string{"CATALOG_DATABASE_DSN=" + dsn}
+	command.Env = append([]string{"CATALOG_DATABASE_DSN=" + dsn}, f.environment...)
 	command.WaitDelay = time.Second
 	if f.coverageDirectory != "" {
 		directory, err := os.MkdirTemp(f.coverageDirectory, binary+"-")

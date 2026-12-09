@@ -17,6 +17,7 @@ from runner import Failure, command, port, write_document, OIDC_CASES
 
 
 TENANT = "00000000-0000-7000-8000-000000000001"
+SCP_FIXTURE_SCOPE = "catalog-fixture-scp"
 
 
 def check_search_activity(admin, *, restarted_from=None):
@@ -283,6 +284,12 @@ def realm_template(secret):
     catalog_scopes = ["catalog.read", "catalog.write", "catalog.review", "tenant.admin", "publishers.read"]
     realm["clientScopes"] = [{"name": scope, "protocol": "openid-connect", "attributes": {"include.in.token.scope": "true"}}
                              for scope in catalog_scopes]
+    realm["clientScopes"].append({
+        "name": SCP_FIXTURE_SCOPE, "protocol": "openid-connect", "attributes": {"include.in.token.scope": "false"},
+        "protocolMappers": [{"name": "fixture-scp", "protocol": "openid-connect", "protocolMapper": "oidc-hardcoded-claim-mapper",
+                             "config": {"claim.name": "scp", "claim.value": "catalog.read", "jsonType.label": "String",
+                                        "access.token.claim": "true", "id.token.claim": "false"}}],
+    })
     # Separate ordinary clients exercise issuer-issued claims, without an
     # Admin API, password flow, custom provider or token-signing shortcut.
     for name, audience, organization in (("catalog", "open-agentic-catalog", "owned"),
@@ -295,7 +302,7 @@ def realm_template(secret):
             "clientId": name, "secret": secret, "enabled": True, "protocol": "openid-connect",
             "publicClient": False, "serviceAccountsEnabled": True, "standardFlowEnabled": False,
             "directAccessGrantsEnabled": False, "implicitFlowEnabled": False,
-            "defaultClientScopes": [], "optionalClientScopes": {"catalog": catalog_scopes, "namespace-reader": catalog_scopes,
+            "defaultClientScopes": [], "optionalClientScopes": {"catalog": [*catalog_scopes, SCP_FIXTURE_SCOPE], "namespace-reader": catalog_scopes,
                 "namespace-reader-control": ["catalog.read"]}.get(name, []),
             "protocolMappers": [
                 {"name": "catalog-audience", "protocol": "openid-connect", "protocolMapper": "oidc-audience-mapper",
@@ -310,6 +317,7 @@ def realm_template(secret):
 class OIDCJourney:
     def __init__(self):
         self.env = dict(os.environ)
+        self.env.pop("CATALOG_AUTH_SCOPE_CLAIM", None)
         self.fixture = Path(self.env["CATALOG_FUNCTIONAL_FIXTURE_DIRECTORY"])
         self.state = Path(self.env["CATALOG_FUNCTIONAL_STATE_DIRECTORY"])
         self.project = "open-agentic-catalog-functional-" + self.env["CATALOG_FUNCTIONAL_SUFFIX"]
@@ -372,6 +380,47 @@ class OIDCJourney:
         if not isinstance(token, str) or not 0 < len(token) <= 32768 or len(token.split(".")) != 3:
             raise Failure("oidc-token-shape")
         return token
+
+    def verify_scope_claim_selector(self, membership_id, namespace_id):
+        # Both signed tokens belong to the same retained member. The optional
+        # mapper emits scp without adding its value to scope.
+        conflicting = Client(self.base, self.token(scope="tenant.admin " + SCP_FIXTURE_SCOPE))
+        scope_only = Client(self.base, self.token(scope="catalog.read tenant.admin"))
+        namespace_path = "/api/v1/namespaces/" + namespace_id
+
+        def expect_scopes(client, scopes):
+            caller, _ = client.request("GET", "/api/v1/me")
+            if (caller["membershipId"] != membership_id or caller["tenantId"] != TENANT or
+                    not caller["scopeEnforcement"] or caller["scopes"] != scopes):
+                raise Failure("oidc-selected-scope-membership")
+
+        def expect_read_refusal(client):
+            problem, headers = client.request("GET", namespace_path, expected=(403,))
+            if problem["code"] != "FORBIDDEN" or header(headers, "WWW-Authenticate") != 'Bearer error="insufficient_scope", scope="catalog.read"':
+                raise Failure("oidc-selected-scope-namespace-refusal")
+
+        expect_scopes(conflicting, ["tenant.admin"])
+        conflicting.request("GET", "/api/v1/service-activity")
+        expect_read_refusal(conflicting)
+
+        # Exercise the shipped Compose environment wiring and replace only the API.
+        self.env["CATALOG_AUTH_SCOPE_CLAIM"] = "scp"
+        self.compose("up", "--detach", "--no-deps", "--no-build", "--force-recreate", "api")
+        self.ready()
+        expect_scopes(conflicting, ["catalog.read"])
+        namespace, _ = conflicting.request("GET", namespace_path)
+        if namespace["id"] != namespace_id or namespace["tenantId"] != TENANT:
+            raise Failure("oidc-selected-scope-namespace-read")
+        check_activity_refusal(conflicting, challenge='Bearer error="insufficient_scope", scope="tenant.admin"')
+        expect_scopes(scope_only, [])
+        expect_read_refusal(scope_only)
+
+        self.env.pop("CATALOG_AUTH_SCOPE_CLAIM")
+        self.compose("up", "--detach", "--no-deps", "--no-build", "--force-recreate", "api")
+        self.ready()
+        expect_scopes(conflicting, ["tenant.admin"])
+        conflicting.request("GET", "/api/v1/service-activity")
+        expect_read_refusal(conflicting)
 
     def verify_namespace_scope_retry(self, limited, scoped, membership_id):
         for client, has_admin_scope in ((limited, False), (scoped, True)):
@@ -871,6 +920,9 @@ class OIDCJourney:
         self.phase = "review-submit-recovery"
         self.verify_review_submitter(reader_membership)
         self.record("review-submit-recovery")
+        self.phase = "scope-claim-selector"
+        self.verify_scope_claim_selector(shared["membershipId"], visible["id"])
+        self.record("scope-claim-selector")
         self.phase = "identity-report"
         print("Independent HTTPS provider, tenancy, membership/realm, outage, discovery and scope cases passed.")
         identifier = self.compose("ps", "-q", "oidc", capture=True).decode().strip()

@@ -77,6 +77,7 @@ type AuthReport struct {
 	TenancyMode              string `json:"tenancyMode,omitempty"`
 	DedicatedTenantID        string `json:"dedicatedTenantId,omitempty"`
 	OrganizationClaim        string `json:"organizationClaim,omitempty"`
+	ScopeClaim               string `json:"scopeClaim,omitempty"`
 	EnforceScopes            bool   `json:"enforceScopes"`
 	DevelopmentIdentityCount int    `json:"developmentIdentityCount,omitempty"`
 }
@@ -99,6 +100,10 @@ type FederationReport struct {
 // Report builds the safe configuration projection without reading injected files.
 // Credential values, development tokens and database DSNs never enter the result.
 func (c Config) Report() Report {
+	var scopeClaim string
+	if c.Auth.Mode == "oidc" {
+		scopeClaim, _ = c.Auth.OIDCScopeClaim()
+	}
 	trustReport := c.TrustVerification.Report()
 	trustReport.PolicyDigest = c.TrustVerification.PolicyDigest(c.Federation.PolicyDigest)
 	return Report{
@@ -132,6 +137,7 @@ func (c Config) Report() Report {
 			TenancyMode:              c.Auth.TenancyMode,
 			DedicatedTenantID:        c.Auth.DedicatedTenantID,
 			OrganizationClaim:        c.Auth.OrganizationClaim,
+			ScopeClaim:               scopeClaim,
 			EnforceScopes:            c.Auth.EnforceScopes,
 			DevelopmentIdentityCount: len(c.Auth.DevelopmentTokens),
 		},

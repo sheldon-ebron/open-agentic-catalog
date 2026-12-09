@@ -104,7 +104,7 @@ For local passwords, start with [one Catalog and two prepared accounts](oidc-key
 Catalog is an OAuth resource server with selected OIDC clients. An OIDC provider can support the protocol while differing from these client requirements:
 
 - The API requires a signed JWT access token with its configured `aud`. A `client_id` claim does not replace `aud`.
-- Only a whitespace-separated string `scope` supplies the optional OAuth ceiling. Catalog does not read `scp`, scope arrays or provider `permissions` claims.
+- One whitespace-separated JWT string supplies the optional OAuth ceiling. `auth.scopeClaim` defaults to `scope` and also accepts `scp`. Catalog uses the selected claim exclusively and ignores arrays, provider permissions and roles.
 - Browser and human CLI login require the ID token's `sub` to equal the access-token subject returned by `/api/v1/me`. There is no configurable `oid`, email or username substitution.
 - The UI and CLI confine issuer HTTP requests to the configured origin, including discovery, token and signing-key requests. Authorization endpoints must also use that origin.
 - The UI and CLI send code/PKCE parameters and configured scopes. Select their API audience through issuer registration. The VS Code native client sends its configured `audience` in the authorization request.
@@ -119,7 +119,7 @@ Use dedicated tenancy unless you need an explicit organization mapping within on
 1. Select the exact issuer URL and a Catalog API audience. Use HTTPS in production. Configure the issuer to issue compact, asymmetrically signed JWT access tokens with that audience. Opaque access tokens do not meet the API contract.
 2. Set `auth.mode` to `oidc`, `auth.issuer` to the exact issuer, and `auth.audience` to the API audience. Tokens need matching `iss` and `aud`, a non-empty `sub`, and valid `iat` and `exp` claims. Optional `nbf` must also be valid.
 3. Select one tenant mapping. Dedicated mode uses `auth.tenancyMode: dedicated` and `auth.dedicatedTenantId`; omit `organizationClaim`. Shared mode uses `auth.tenancyMode: shared` and `auth.organizationClaim`; omit `dedicatedTenantId`. Shared tokens must contain the configured claim as one bounded string.
-4. Decide whether to enable `auth.enforceScopes`. When enabled, the token's OAuth scopes limit permitted actions. Scopes never grant Catalog permissions. Arrange the required scopes with the issuer and the client that obtains the token.
+4. Decide whether to enable `auth.enforceScopes`. Select `auth.scopeClaim: scp` if the issuer supplies a string `scp`. When enabled, the token's OAuth scopes limit permitted actions. Scopes never grant Catalog permissions. Arrange the required scopes with the issuer and the client that obtains the token.
 5. Configure issuer trust before starting the API. Use [OIDC private trust](../reference/configuration.mdx#oidc-private-trust) for private certificate authorities. This API trust input does not configure the UI, federation or webhooks.
 6. Apply migrations and provision the initial Catalog identity through the [schema-owner bootstrap procedure](database-roles.mdx#initial-catalog-identity-provisioning). Provision the exact issuer realm, tenant or external organization mapping, subject membership and initial administrator authority.
 7. Start the API with its own least-privilege database identity. Obtain a token through the issuer's supported client procedure. Verify an authenticated `GET /api/v1/me` and an intended authorized read.
