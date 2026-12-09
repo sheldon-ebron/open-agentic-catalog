@@ -14,6 +14,52 @@ from publication_report_test_helpers import evidence as report_evidence
 
 
 class RunnerTests(unittest.TestCase):
+    def test_egress_policy_events_require_convergence_on_existing_processes(self):
+        first, next_digest = ("sha256:" + digit * 64 for digit in ("a", "b"))
+
+        def event(role, instance, digest, family="webhook"):
+            return json.dumps({"role": role, "instance_id": instance, "event": "egress_policy.activated",
+                               "policy_family": family, "revision": 2, "digest": digest})
+
+        logs = {
+            "api": "\n".join(("unstructured output", "null", event("api", "api-1", first, "federation"),
+                              event("api", "api-1", next_digest))),
+            "worker": event("worker", "worker-1", first),
+        }
+
+        def compose(*args, capture):
+            self.assertEqual(args[:-1], ("logs", "--no-log-prefix", "--tail", "100"))
+            self.assertTrue(capture)
+            return logs[args[-1]]
+
+        startup = {"api": ("api-1", first), "worker": ("worker-1", first)}
+        self.assertIsNone(runner.egress_policy_events(compose, "webhook", "egress_policy.activated", 1))
+        self.assertIsNone(runner.egress_policy_events(compose, "webhook", "egress_policy.activated", 2))
+        logs["worker"] = event("worker", "worker-1", next_digest)
+        active = runner.egress_policy_events(compose, "webhook", "egress_policy.activated", 2)
+        self.assertEqual(active, {"api": ("api-1", next_digest), "worker": ("worker-1", next_digest)})
+        runner.assert_egress_policy_activated(startup, active)
+        for invalid in ({"api": ("api-2", next_digest), "worker": active["worker"]}, startup):
+            with self.assertRaisesRegex(runner.Failure, "activation-changed-process-or-retained-digest"):
+                runner.assert_egress_policy_activated(startup, invalid)
+        for invalid in (event("api", "worker-1", next_digest), event("worker", "", next_digest),
+                        event("worker", "worker-1", "invalid")):
+            logs["worker"] = invalid
+            with self.assertRaisesRegex(runner.Failure, "invalid-egress-policy-event"):
+                runner.egress_policy_events(compose, "webhook", "egress_policy.activated", 2)
+
+    def test_publish_egress_policy_replaces_the_readable_file(self):
+        with tempfile.TemporaryDirectory() as directory:
+            path = Path(directory) / "policy.json"
+            previous, candidate = {"revision": 1}, {"revision": 2}
+            runner.publish_egress_policy(path, previous)
+            with path.open() as retained:
+                runner.publish_egress_policy(path, candidate)
+                self.assertEqual(json.load(retained), previous)
+            self.assertEqual(json.loads(path.read_text()), candidate)
+            self.assertEqual(stat.S_IMODE(path.stat().st_mode), 0o444)
+            self.assertEqual(list(path.parent.iterdir()), [path])
+
     def test_cleanup_removes_only_the_owned_mount_probe_and_verifies_removal(self):
         for remove_fails in (False, True):
             with self.subTest(remove_fails=remove_fails), tempfile.TemporaryDirectory() as directory, \

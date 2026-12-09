@@ -48,6 +48,71 @@ type publicationIDs struct{}
 
 func (publicationIDs) New(time.Time) (string, error) { return "snapshot-1", nil }
 
+type activationPolicyFixture struct {
+	digest  string
+	advance bool
+}
+
+func (p *activationPolicyFixture) PolicyDigest() string { return p.digest }
+
+func (p *activationPolicyFixture) FinalizeEgress(_ context.Context, digest string, complete func() error) error {
+	if p.advance {
+		p.digest += "-successor"
+		p.advance = false
+	}
+	if digest != p.digest {
+		return catalog.E(catalog.CodePreconditionFailed, "publication eligibility policy changed")
+	}
+	return complete()
+}
+
+func TestPublicationActivationAndRollbackFencePolicyCutover(t *testing.T) {
+	const tenant = "tenant-1"
+	key := sha256.Sum256([]byte("publication-activation-policy"))
+	policy := &activationPolicyFixture{digest: "initial"}
+	store := NewMemoryStore()
+	manager, err := NewManager(Options{
+		Records: publicationRecordSource{records: []catalog.CatalogRecord{eligiblePublicationRecord()}},
+		Store:   store, Clock: publicationClock{now: time.Date(2026, 8, 29, 12, 0, 0, 0, time.UTC)},
+		IDs: publicationIDs{}, BaseURL: "https://catalog.example.com", PublisherDomain: "catalog.example.com",
+		ARDProfile: "ard-test", AICatalogProfile: "ai-catalog-test", CursorKey: key[:], ActivationPolicy: policy,
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	ctx := publicationContext(t.Context(), tenant)
+	snapshot, err := manager.BuildCandidate(ctx, tenant)
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, step := range []struct {
+		apply func(context.Context, string, string, string) (Snapshot, error)
+		state SnapshotState
+	}{
+		{manager.Activate, SnapshotCandidate},
+		{manager.Rollback, SnapshotRetired},
+	} {
+		policy.advance = true
+		if _, err := step.apply(ctx, tenant, snapshot.ID, "Approve the fixture snapshot"); catalog.ErrorCodeOf(err) != catalog.CodePreconditionFailed {
+			t.Fatalf("transition under a superseded policy returned %v", err)
+		}
+		retained, err := store.Get(ctx, tenant, snapshot.ID)
+		if err != nil || retained.State != step.state {
+			t.Fatalf("superseded policy changed snapshot state: %+v, %v", retained, err)
+		}
+		if _, err := store.Active(ctx, tenant); catalog.ErrorCodeOf(err) != catalog.CodeNotFound {
+			t.Fatalf("superseded policy changed the active pointer: %v", err)
+		}
+		active, err := step.apply(ctx, tenant, snapshot.ID, "Approve the fixture snapshot")
+		if err != nil || active.ID != snapshot.ID || active.State != SnapshotActive {
+			t.Fatalf("current policy did not admit activation: %+v, %v", active, err)
+		}
+		if _, err := manager.Unpublish(ctx, tenant, "Retire the fixture snapshot"); err != nil {
+			t.Fatal(err)
+		}
+	}
+}
+
 func TestSnapshotValidationCoversBothRepresentationsAndArtifacts(t *testing.T) {
 	record := eligiblePublicationRecord()
 	key := sha256.Sum256([]byte("publication-manager-test"))

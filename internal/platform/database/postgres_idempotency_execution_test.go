@@ -112,6 +112,7 @@ func TestExecuteAtomicCompletesBoundResponse(t *testing.T) {
 			parent, cancel := context.WithCancel(audit.WithExecution(t.Context(), attribution))
 			defer cancel()
 			calls := 0
+			fenceReleases := 0
 			got, err := (&PostgresIdempotencyStore{}).executeAtomic(parent, f.command, f.scope, f.response.Digest, f.expires, func(ctx context.Context) idempotency.Response {
 				calls++
 				wantAttribution := attribution
@@ -131,6 +132,14 @@ func TestExecuteAtomicCompletesBoundResponse(t *testing.T) {
 					}); err != nil {
 						t.Fatal(err)
 					}
+					if !HoldCommandFinalization(ctx, "egress", func() {
+						fenceReleases++
+						if f.completion.commits != 1 || mode == "aborted failure response" && work.rollbacks != 1 {
+							t.Error("policy fence was released before the transaction outcome was retained")
+						}
+					}) {
+						t.Fatal("command did not accept the finalization fence after a write")
+					}
 				}
 				if mode == "canceled after write" {
 					cancel()
@@ -149,6 +158,9 @@ func TestExecuteAtomicCompletesBoundResponse(t *testing.T) {
 			}
 			if audit.ExecutionFrom(parent) != attribution || commandTransactionFrom(parent) != nil {
 				t.Fatal("execution changed the parent context")
+			}
+			if mode != "without writes" && fenceReleases != 1 {
+				t.Fatalf("completed command released its policy fence %d times", fenceReleases)
 			}
 			if f.completion.commits != 1 || f.completion.commitCtx != nil || f.completion.commitDeadline.IsZero() || !f.completion.commitDeadline.Equal(f.command.cleanupDeadline) {
 				t.Fatal("response completion lost its cancellation-independent cleanup deadline")
@@ -205,10 +217,19 @@ func TestExecuteAtomicWithholdsResponseOnFailure(t *testing.T) {
 				wantErr, wantCommits = failure, 1
 			}
 			calls := 0
+			fenceReleases := 0
 			got, err := (&PostgresIdempotencyStore{}).executeAtomic(t.Context(), f.command, f.scope, f.response.Digest, f.expires, func(ctx context.Context) idempotency.Response {
 				calls++
 				if err := f.command.run(ctx, pgx.TxOptions{}, func(pgx.Tx) error { return nil }); err != nil {
 					t.Fatal(err)
+				}
+				if !HoldCommandFinalization(ctx, "egress", func() {
+					fenceReleases++
+					if f.completion.commits != wantCommits || mode != "commit failure" && f.completion.rollbacks != 1 {
+						t.Error("policy fence was released before the commit attempt or rollback finished")
+					}
+				}) {
+					t.Fatal("command did not accept the finalization fence after a write")
 				}
 				response := f.response
 				if mode == "digest mismatch" {
@@ -225,6 +246,9 @@ func TestExecuteAtomicWithholdsResponseOnFailure(t *testing.T) {
 			if mode != "commit failure" && f.completion.rollbacks != 1 {
 				t.Fatalf("failed execution rollbacks = %d; want 1", f.completion.rollbacks)
 			}
+			if fenceReleases != 1 {
+				t.Fatalf("failed command released its policy fence %d times", fenceReleases)
+			}
 		})
 	}
 }
@@ -236,11 +260,20 @@ func TestExecuteAtomicPanicAbortsBeforeReturningToLockOwner(t *testing.T) {
 	defer cancel()
 	panicValue := &struct{ message string }{message: "executor panicked"}
 	var recovered any
+	fenceReleases := 0
 	func() {
 		defer func() { recovered = recover() }()
 		_, _ = (&PostgresIdempotencyStore{}).executeAtomic(parent, f.command, f.scope, f.response.Digest, f.expires, func(ctx context.Context) idempotency.Response {
 			if err := f.command.run(ctx, pgx.TxOptions{}, func(pgx.Tx) error { return nil }); err != nil {
 				t.Fatal(err)
+			}
+			if !HoldCommandFinalization(ctx, "egress", func() {
+				fenceReleases++
+				if f.completion.rollbacks != 1 {
+					t.Error("panicking command released its policy fence before rollback")
+				}
+			}) {
+				t.Fatal("command did not accept the finalization fence after a write")
 			}
 			cancel()
 			panic(panicValue)
@@ -254,5 +287,8 @@ func TestExecuteAtomicPanicAbortsBeforeReturningToLockOwner(t *testing.T) {
 	}
 	if f.completion.rollbackCtx != nil || f.completion.rollbackDeadline.IsZero() || !f.completion.rollbackDeadline.Equal(f.command.cleanupDeadline) {
 		t.Fatal("panic rollback lost the cancellation-independent cleanup deadline")
+	}
+	if fenceReleases != 1 {
+		t.Fatalf("panicking command released its policy fence %d times", fenceReleases)
 	}
 }

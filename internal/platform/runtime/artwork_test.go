@@ -30,6 +30,28 @@ func mediaRuntimeConfiguration() config.Config {
 	return c
 }
 
+func TestArtworkAdapterRejectsRetiredReceiptBeforeFetch(t *testing.T) {
+	cfg := mediaRuntimeConfiguration()
+	cfg.Federation.PolicyDigest = "sha256:" + strings.Repeat("a", 64)
+	var requests []fetcher.Request
+	outbound := mediaOutboundFunc(func(_ context.Context, request fetcher.Request) (fetcher.Result, error) {
+		requests = append(requests, request)
+		return fetcher.Result{Status: http.StatusOK, MediaType: "image/png", Body: []byte("fixture")}, nil
+	})
+	adapter := artworkFetcher{outbound: outbound, configuration: cfg, current: func() config.Config { return cfg }}
+	retired := artwork.WithExpectedMediaPolicy(t.Context(), mediaPolicyDigest(cfg))
+	cfg.Federation.PolicyDigest = "sha256:" + strings.Repeat("b", 64)
+	request := artwork.FetchRequest{TenantID: "tenant-a", URL: "https://images.internal.example/i.png", MaxBytes: 1024, Timeout: time.Second}
+	if _, err := adapter.Fetch(retired, request); !errors.Is(err, fetcher.ErrPolicyChanged) || len(requests) != 0 {
+		t.Fatalf("retired artwork reached the outbound boundary: calls=%d, err=%v", len(requests), err)
+	}
+	current := artwork.WithExpectedMediaPolicy(t.Context(), mediaPolicyDigest(cfg))
+	got, err := adapter.Fetch(current, request)
+	if err != nil || got.MediaType != "image/png" || len(requests) != 1 || requests[0].ExpectedPolicyDigest != cfg.Federation.PolicyDigest {
+		t.Fatalf("current artwork did not use the successor policy: result=%+v requests=%+v err=%v", got, requests, err)
+	}
+}
+
 func TestArtworkAdapterUsesOnlyOperatorOriginBinding(t *testing.T) {
 	c := mediaRuntimeConfiguration()
 	var calls int

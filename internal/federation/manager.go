@@ -357,6 +357,9 @@ func (m *Manager) InspectWithAccess(ctx context.Context, input InspectionInput) 
 		return Inspection{}, catalog.Wrap(catalog.CodeInternal, "create source inspection identifier", err)
 	}
 	access := newSourceAccess(actor.TenantID, input.NetworkProfile, input.CredentialBinding, input.URL)
+	if policy := m.currentEgress(); policy.ID != "" {
+		access.expectedPolicyDigest = policy.Digest
+	}
 	discovered, err := m.discover(ctx, input.URL, access, "")
 	if err != nil {
 		outcome := classifyOutboundOutcome(err)
@@ -391,7 +394,11 @@ func (m *Manager) InspectWithAccess(ctx context.Context, input InspectionInput) 
 	if err != nil {
 		return Inspection{}, err
 	}
-	return m.store.SaveInspection(ctx, inspection, evidence)
+	err = m.finalizeEgress(ctx, inspection.PolicyDigest, func() error {
+		inspection, err = m.store.SaveInspection(ctx, inspection, evidence)
+		return err
+	})
+	return inspection, err
 }
 
 // retainInspectionFailure records bounded attribution and configuration
@@ -1244,6 +1251,9 @@ func (m *Manager) Connect(ctx context.Context, input ConnectInput) (Source, erro
 	if err != nil {
 		return Source{}, err
 	}
+	if err := m.recordEgressApproval(&source); err != nil {
+		return Source{}, err
+	}
 	configurationDigest, err := sourceConfigurationDigest(source)
 	if err != nil {
 		return Source{}, catalog.Wrap(catalog.CodeInternal, "digest source configuration", err)
@@ -1256,7 +1266,11 @@ func (m *Manager) Connect(ctx context.Context, input ConnectInput) (Source, erro
 	if err != nil {
 		return Source{}, err
 	}
-	return m.store.CreateSource(ctx, source, evidence)
+	err = m.finalizeEgress(ctx, source.PolicyDigest, func() error {
+		source, err = m.store.CreateSource(ctx, source, evidence)
+		return err
+	})
+	return source, err
 }
 
 // GetInspection returns one unexpired or historical inspection to an authorized source administrator.
@@ -1324,7 +1338,9 @@ func (m *Manager) Referrals(ctx context.Context, host string, audience Discovery
 	if err := identity.RequireInternalTarget(ctx, "federation.discover", actor.TenantID, host); err != nil {
 		return nil, false, catalog.PermissionError("discovery host binding is required", err)
 	}
-	sources, partial, err := m.store.ListDiscoveryReferralSources(ctx, actor.TenantID, host, audience, m.fetcher.PolicyDigest(), m.maxFanout)
+	policy := m.currentEgress()
+	ctx = policy.SelectionContext(ctx)
+	sources, partial, err := m.store.ListDiscoveryReferralSources(ctx, actor.TenantID, host, audience, policy.Digest, m.maxFanout)
 	if err != nil {
 		return nil, false, err
 	}
@@ -1344,7 +1360,11 @@ func (m *Manager) Referrals(ctx context.Context, host string, audience Discovery
 // sourceUsesCurrentPolicy reports whether the source's approved digest matches
 // the active outbound policy.
 func (m *Manager) sourceUsesCurrentPolicy(source Source) bool {
-	return validProfileReference(source.PolicyID) && source.PolicyRevision > 0 && validPolicyDigest(source.PolicyDigest) && source.PolicyDigest == m.fetcher.PolicyDigest()
+	return sourceUsesPolicy(source, m.currentEgress())
+}
+
+func sourceUsesPolicy(source Source, policy EgressPolicy) bool {
+	return validProfileReference(source.PolicyID) && source.PolicyRevision > 0 && validPolicyDigest(source.PolicyDigest) && policy.Approves(source)
 }
 
 // sourceEligibleForDiscovery checks source status and administrator-selected
@@ -1486,7 +1506,15 @@ func (m *Manager) PreviewChange(ctx context.Context, sourceID string, input Patc
 	if err != nil {
 		return ChangePreview{}, err
 	}
-	return m.store.SaveChangePreview(ctx, preview, evidence)
+	if input.InspectionID == "" {
+		return m.store.SaveChangePreview(ctx, preview, evidence)
+	}
+	var saved ChangePreview
+	err = m.finalizeEgress(ctx, proposed.PolicyDigest, func() error {
+		saved, err = m.store.SaveChangePreview(ctx, preview, evidence)
+		return err
+	})
+	return saved, err
 }
 
 // UpdateSource validates the expected revision and required preview/inspection
@@ -1571,7 +1599,14 @@ func (m *Manager) UpdateSource(ctx context.Context, sourceID string, input Patch
 	}
 	evidence.ExpectedStatus = source.Status
 	evidence.ExpectedObservationSet = &currentSet
-	return m.store.UpdateSource(ctx, proposed, expectedRevision, evidence)
+	if input.InspectionID == "" {
+		return m.store.UpdateSource(ctx, proposed, expectedRevision, evidence)
+	}
+	err = m.finalizeEgress(ctx, proposed.PolicyDigest, func() error {
+		proposed, err = m.store.UpdateSource(ctx, proposed, expectedRevision, evidence)
+		return err
+	})
+	return proposed, err
 }
 
 // hasSourcePatch reports whether at least one supported source configuration
@@ -1626,6 +1661,9 @@ func (m *Manager) TestSourceAtRevision(ctx context.Context, sourceID string, exp
 	}
 	source = validated
 	access := accessForSource(source, false)
+	if policy := m.currentEgress(); policy.ID != "" {
+		access.expectedPolicyDigest = policy.Digest
+	}
 	discovered, err := m.discover(ctx, source.Endpoint, access, source.ProfileID)
 	if err != nil {
 		failure := catalog.Wrap(catalog.CodeDependencyUnavailable, "test source", err)
@@ -1675,6 +1713,9 @@ func (m *Manager) TestSourceAtRevision(ctx context.Context, sourceID string, exp
 	source.PolicyID = result.PolicyID
 	source.PolicyRevision = result.PolicyRevision
 	source.PolicyDigest = result.PolicyDigest
+	if err := m.recordEgressApproval(&source); err != nil {
+		return TestResult{}, err
+	}
 	source.CredentialRevision = result.CredentialRevision
 	source.Revision++
 	source.UpdatedAt = test.TestedAt
@@ -1683,6 +1724,7 @@ func (m *Manager) TestSourceAtRevision(ctx context.Context, sourceID string, exp
 	before.PolicyID = validated.PolicyID
 	before.PolicyRevision = validated.PolicyRevision
 	before.PolicyDigest = validated.PolicyDigest
+	before.EgressApproval = validated.EgressApproval
 	before.CredentialRevision = validated.CredentialRevision
 	before.UpdatedAt = validated.UpdatedAt
 	beforeDigest, err := sourceStateDigest(before)
@@ -1698,7 +1740,10 @@ func (m *Manager) TestSourceAtRevision(ctx context.Context, sourceID string, exp
 		return TestResult{}, err
 	}
 	evidence.ExpectedStatus = before.Status
-	if _, err := m.store.UpdateSource(ctx, source, expectedRevision, evidence); err != nil {
+	if err := m.finalizeEgress(ctx, source.PolicyDigest, func() error {
+		_, err := m.store.UpdateSource(ctx, source, expectedRevision, evidence)
+		return err
+	}); err != nil {
 		if catalog.ErrorCodeOf(err) == catalog.CodePreconditionFailed {
 			if auditErr := m.retainSourceTest(ctx, actor, before, test, outboundOutcomeNegative); auditErr != nil {
 				return TestResult{}, auditErr
@@ -1853,8 +1898,12 @@ func (m *Manager) SetStatus(ctx context.Context, sourceID string, status SourceS
 	if err != nil {
 		return Source{}, err
 	}
-	if status == SourceActive && !m.sourceUsesCurrentPolicy(source) {
-		return Source{}, catalog.E(catalog.CodePreconditionFailed, "source must pass a test under the active federation policy before it can resume")
+	var policy EgressPolicy
+	if status == SourceActive {
+		policy = m.currentEgress()
+		if !sourceUsesPolicy(source, policy) {
+			return Source{}, catalog.E(catalog.CodePreconditionFailed, "source must pass a test under the active federation policy before it can resume")
+		}
 	}
 	if source.Status == status {
 		return Source{}, catalog.E(catalog.CodeInvalidTransition, "source already has the requested status")
@@ -1905,7 +1954,15 @@ func (m *Manager) SetStatus(ctx context.Context, sourceID string, status SourceS
 	}
 	evidence.ExpectedStatus = before.Status
 	evidence.ExpectedObservationSet = observationSet
-	return m.store.UpdateSource(ctx, source, expectedRevision, evidence)
+	if status != SourceActive {
+		return m.store.UpdateSource(ctx, source, expectedRevision, evidence)
+	}
+	var resumed Source
+	err = m.finalizeEgress(ctx, policy.Digest, func() error {
+		resumed, err = m.store.UpdateSource(ctx, source, expectedRevision, evidence)
+		return err
+	})
+	return resumed, err
 }
 
 // normalizeAndValidateSource closes the cross-field source contract after an
@@ -2217,6 +2274,9 @@ func (m *Manager) applyConnectivityInspection(ctx context.Context, tenantID stri
 	proposed.PolicyID = inspection.PolicyID
 	proposed.PolicyRevision = inspection.PolicyRevision
 	proposed.PolicyDigest = inspection.PolicyDigest
+	if err := m.recordEgressApproval(&proposed); err != nil {
+		return Source{}, err
+	}
 	proposed.CredentialRevision = inspection.CredentialRevision
 	proposed.InspectionID = inspection.ID
 	return proposed, nil
@@ -2515,20 +2575,25 @@ func (m *Manager) sync(ctx context.Context, sourceID string, expectedRevision in
 	if expectedRevision > 0 && source.Revision != expectedRevision {
 		return Snapshot{}, catalog.E(catalog.CodePreconditionFailed, "source changed after the sync was requested")
 	}
-	if !m.sourceUsesCurrentPolicy(source) {
+	policy := m.currentEgress()
+	if !sourceUsesPolicy(source, policy) {
 		return Snapshot{}, catalog.E(catalog.CodePreconditionFailed, "source must pass a test under the active federation policy before it can synchronize")
+	}
+	activeSource := source
+	if policy.ID != "" {
+		activeSource.PolicyID, activeSource.PolicyRevision, activeSource.PolicyDigest = policy.ID, policy.Revision, policy.Digest
 	}
 	now := catalog.TransitionTime(m.clock.Now(), source.UpdatedAt)
 	snapshotID, err := m.ids.New(now)
 	if err != nil {
 		return Snapshot{}, catalog.Wrap(catalog.CodeInternal, "create source snapshot identifier", err)
 	}
-	snapshot := Snapshot{ID: snapshotID, TenantID: actor.TenantID, SourceID: source.ID, SourceRevision: source.Revision, State: SnapshotRunning, PolicyID: source.PolicyID, PolicyRevision: source.PolicyRevision, PolicyDigest: source.PolicyDigest, CredentialRevision: source.CredentialRevision, StartedAt: now}
-	run := newSyncRun(source)
+	snapshot := Snapshot{ID: snapshotID, TenantID: actor.TenantID, SourceID: source.ID, SourceRevision: source.Revision, State: SnapshotRunning, PolicyID: activeSource.PolicyID, PolicyRevision: activeSource.PolicyRevision, PolicyDigest: activeSource.PolicyDigest, CredentialRevision: source.CredentialRevision, StartedAt: now}
+	run := newSyncRun(activeSource)
 	syncCtx, cancel := context.WithTimeout(ctx, maxSyncDuration)
 	defer cancel()
 	syncCtx = context.WithValue(syncCtx, syncRunContextKey{}, run)
-	entries, bodyDigest, credentialRevision, complete, findings, err := m.enumerate(syncCtx, source)
+	entries, bodyDigest, credentialRevision, complete, findings, err := m.enumerate(syncCtx, activeSource)
 	complete = complete && !run.partial
 	snapshot.Retrievals, snapshot.RetrievalStates, snapshot.RetrievalInvalidations = run.snapshotEvidence()
 	// New retrieval evidence must lie within this run's ordered interval.
@@ -2567,7 +2632,7 @@ func (m *Manager) sync(ctx context.Context, sourceID string, expectedRevision in
 		commitCtx, commitCancel := context.WithTimeout(context.WithoutCancel(ctx), 5*time.Second)
 		defer commitCancel()
 		commitCtx = audit.WithJobExecution(commitCtx, mustJobExecution(ctx))
-		evidence, evidenceErr := m.syncEvidence(commitCtx, actor, source, snapshot, string(func() SyncFailureClass { class, _ := ClassifySyncError(err); return class }()))
+		evidence, evidenceErr := m.syncEvidence(commitCtx, actor, activeSource, snapshot, string(func() SyncFailureClass { class, _ := ClassifySyncError(err); return class }()))
 		if evidenceErr != nil {
 			return snapshot, errors.Join(err, evidenceErr)
 		}
@@ -2626,11 +2691,14 @@ func (m *Manager) sync(ctx context.Context, sourceID string, expectedRevision in
 	if !complete {
 		failureClass = string(SyncFailureDependency)
 	}
-	evidence, err := m.syncEvidence(ctx, actor, source, snapshot, failureClass)
+	evidence, err := m.syncEvidence(ctx, actor, activeSource, snapshot, failureClass)
 	if err != nil {
 		return Snapshot{}, err
 	}
-	snapshot, _, err = m.store.CommitSync(ctx, snapshot, observations, source, source.Revision, evidence)
+	err = m.finalizeEgress(ctx, snapshot.PolicyDigest, func() error {
+		snapshot, _, err = m.store.CommitSync(ctx, snapshot, observations, source, source.Revision, evidence)
+		return err
+	})
 	if err != nil {
 		return Snapshot{}, err
 	}
@@ -3244,9 +3312,11 @@ func (m *Manager) LiveSearch(ctx context.Context, request LiveSearchRequest) (Li
 	}
 	var sources []Source
 	var sourcesTruncated bool
+	policy := m.currentEgress()
+	ctx = policy.SelectionContext(ctx)
 	switch {
 	case request.CatalogTenant:
-		sources, sourcesTruncated, err = m.store.ListCatalogLiveSources(ctx, actor.TenantID, m.fetcher.PolicyDigest(), directLimit)
+		sources, sourcesTruncated, err = m.store.ListCatalogLiveSources(ctx, actor.TenantID, policy.Digest, directLimit)
 	case request.Administrative && len(request.SourceIDs) > 0:
 		sources = make([]Source, 0, len(request.SourceIDs))
 		for _, sourceID := range request.SourceIDs {
@@ -3260,9 +3330,9 @@ func (m *Manager) LiveSearch(ctx context.Context, request LiveSearchRequest) (Li
 			sources = append(sources, source)
 		}
 	case request.Administrative:
-		sources, sourcesTruncated, err = m.store.ListCatalogLiveSources(ctx, actor.TenantID, m.fetcher.PolicyDigest(), directLimit)
+		sources, sourcesTruncated, err = m.store.ListCatalogLiveSources(ctx, actor.TenantID, policy.Digest, directLimit)
 	default:
-		sources, sourcesTruncated, err = m.store.ListDiscoveryLiveSources(ctx, actor.TenantID, request.DiscoveryHost, request.Audience, m.fetcher.PolicyDigest(), directLimit)
+		sources, sourcesTruncated, err = m.store.ListDiscoveryLiveSources(ctx, actor.TenantID, request.DiscoveryHost, request.Audience, policy.Digest, directLimit)
 	}
 	if err != nil {
 		return LiveSearchResponse{}, err

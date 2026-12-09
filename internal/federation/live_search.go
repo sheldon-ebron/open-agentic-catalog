@@ -76,7 +76,9 @@ func (m *Manager) traverseLivePeers(ctx context.Context, tenantID string, reques
 		if source.Referrals.Enabled && !request.DirectOnly {
 			hopLimit = min(source.Referrals.MaxHops, m.maxHops)
 		}
-		first = append(first, newLiveSearchPeer(source, 0, hopLimit))
+		peer := newLiveSearchPeer(source, 0, hopLimit)
+		peer.access = m.approvedAccess(ctx, source)
+		first = append(first, peer)
 		visitedSources[source.ID] = struct{}{}
 		visitedEndpoints[endpoint] = struct{}{}
 	}
@@ -122,7 +124,11 @@ func (m *Manager) traverseLivePeers(ctx context.Context, tenantID string, reques
 			return sources, nil, catalog.Wrap(catalog.CodeInternal, "encode bounded live federation request", err)
 		}
 		if peer.pages == 0 {
-			sources = append(sources, peer.source)
+			contact := peer.source
+			if validPolicyDigest(peer.access.expectedPolicyDigest) {
+				contact.PolicyDigest = peer.access.expectedPolicyDigest
+			}
+			sources = append(sources, contact)
 		}
 		if peer.token != "" {
 			peer.usedTokens[peer.token] = struct{}{}
@@ -211,7 +217,9 @@ func (m *Manager) traverseLivePeers(ctx context.Context, tenantID string, reques
 					appendLiveDiagnostic(&peer.response, LiveDiagnostic{SourceID: source.ID, Status: "fanout_limited", Message: "A duplicate configured Registry endpoint was skipped."})
 					continue
 				}
-				first = append(first, newLiveSearchPeer(source, peer.depth+1, peer.hopLimit))
+				child := newLiveSearchPeer(source, peer.depth+1, peer.hopLimit)
+				child.access = m.approvedAccess(ctx, source)
+				first = append(first, child)
 				visitedSources[source.ID] = struct{}{}
 				visitedEndpoints[endpoint] = struct{}{}
 				visitedRegistryIDs[registryID] = struct{}{}
@@ -290,7 +298,7 @@ func (m *Manager) livePeerStillApproved(ctx context.Context, request LiveSearchR
 		peer.fail("failed", "Source access could not be verified within the live query.")
 		return false
 	}
-	if !m.sourceUsesCurrentPolicy(current) {
+	if !m.MatchesRetrievalPolicy(current, peer.access.expectedPolicyDigest) {
 		peer.invalid = true
 		peer.fail("policy_stale", "Source policy evidence is not current.")
 		return false
@@ -351,7 +359,7 @@ func (m *Manager) livePageCandidates(ctx context.Context, request LiveSearchRequ
 		if !scopeMatches(source.Scope, entry) {
 			continue
 		}
-		candidate := LiveResult{SourceRevision: source.Revision, PresentationGeneration: EffectivePresentationGeneration(source), PolicyDigest: source.PolicyDigest, CredentialRevision: source.CredentialRevision, Identifier: projection.Identifier, Version: projection.Version, VersionPresent: versionPresent, Score: score, SourceID: source.ID, Source: projection.Source, RespondingURL: source.RegistrySearchURL, Entry: raw}
+		candidate := LiveResult{SourceRevision: source.Revision, PresentationGeneration: EffectivePresentationGeneration(source), PolicyDigest: peer.access.expectedPolicyDigest, CredentialRevision: source.CredentialRevision, Identifier: projection.Identifier, Version: projection.Version, VersionPresent: versionPresent, Score: score, SourceID: source.ID, Source: projection.Source, RespondingURL: source.RegistrySearchURL, Entry: raw}
 
 		item := liveSearchCandidate{peer: peer, live: candidate}
 		if request.CatalogTenant {

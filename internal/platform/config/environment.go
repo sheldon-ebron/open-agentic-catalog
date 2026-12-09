@@ -87,6 +87,7 @@ var environmentOverrides = []environmentOverride{
 	intOverride("CATALOG_FEDERATION_MAX_LIVE_PAGES_PER_SOURCE", func(c *Config) *int { return &c.Federation.MaxLivePagesPerSource }),
 	intOverride("CATALOG_FEDERATION_MAX_HOPS", func(c *Config) *int { return &c.Federation.MaxHops }),
 	stringOverride("CATALOG_FEDERATION_POLICY_FILE", func(c *Config) *string { return &c.Federation.PolicyFile }),
+	boolOverride("CATALOG_EGRESS_POLICY_RELOAD", func(c *Config) *bool { return &c.EgressPolicyReload }),
 	{name: "CATALOG_DISCOVERY_HOSTS", apply: applyDiscoveryHosts},
 	stringOverride("CATALOG_PUBLICATION_ARD_PROFILE", func(c *Config) *string { return &c.Publication.ARDProfile }),
 	stringOverride("CATALOG_PUBLICATION_AI_CATALOG_PROFILE", func(c *Config) *string { return &c.Publication.AICatalogProfile }),

@@ -441,7 +441,8 @@ func sourceStateDigest(source Source) (string, error) {
 		Status              SourceStatus `json:"status"`
 		ConfigurationDigest string       `json:"configurationDigest"`
 		PolicyDigest        string       `json:"policyDigest"`
-	}{source.Revision, source.Status, configurationDigest, source.PolicyDigest})
+		EgressApproval      string       `json:"egressApproval,omitempty"`
+	}{source.Revision, source.Status, configurationDigest, source.PolicyDigest, source.EgressApproval})
 	if err != nil {
 		return "", err
 	}

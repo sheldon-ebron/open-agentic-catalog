@@ -379,7 +379,7 @@ SELECT table_record.relname,constraint_record.conname,constraint_record.contype,
 	}
 
 	digest := sha256.Sum256([]byte(inventory.String()))
-	// PostgreSQL 18 through migration 000057, including the nullable source sync interval constraint.
+	// PostgreSQL 18 through migration 000058. Migration 000058 adds an index and leaves constraints unchanged.
 	if hex.EncodeToString(digest[:]) != "1081e0cb6575b3732a04401a1e50a893367e045d8673e1d71e462fffdc724cdc" {
 		return fmt.Errorf("catalog constraint inventory or definition drifted (observed digest %x)", digest)
 	}

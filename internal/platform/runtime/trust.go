@@ -132,7 +132,29 @@ func (v *trustVerifier) Assess(ctx context.Context, p jobs.TrustPayload, guard f
 	return b, result, err
 }
 
-func trustJobHandler(manager *federation.Manager, logger *slog.Logger) jobs.Handler {
+type guardedTrustAssessment struct {
+	jobs.TrustAssessment
+	policy *egressPolicy[federationGeneration]
+}
+
+func (r guardedTrustAssessment) AdmitJobCompletion(ctx context.Context, complete func() error) error {
+	generation := r.policy.active.Load()
+	digest, _, ok := generation.value.trust.Policy(r.PolicyName)
+	if !ok || digest != r.PolicyDigest {
+		return trustExecutionFailure(catalog.E(catalog.CodePreconditionFailed, "trust routing policy changed before completion"))
+	}
+	committing := false
+	err := (reloadingFederation{r.policy}).FinalizeEgress(ctx, generation.digest, func() error {
+		committing = true
+		return complete()
+	})
+	if !committing && err != nil {
+		return trustExecutionFailure(err)
+	}
+	return err
+}
+
+func trustJobHandler(manager *federation.Manager, logger *slog.Logger, policy *egressPolicy[federationGeneration]) jobs.Handler {
 	return func(ctx context.Context, job jobs.Job, progress func(int) error) (any, error) {
 		p, err := jobs.DecodeTrustPayload(job)
 		if err != nil {
@@ -155,6 +177,9 @@ func trustJobHandler(manager *federation.Manager, logger *slog.Logger) jobs.Hand
 			outcome = "current_registration"
 		}
 		logger.DebugContext(ctx, "trust assessment checks completed", "event", "trust.assessment_checked", "component", "job_worker", "outcome", outcome)
+		if policy != nil {
+			return guardedTrustAssessment{TrustAssessment: result, policy: policy}, nil
+		}
 		return result, nil
 	}
 }

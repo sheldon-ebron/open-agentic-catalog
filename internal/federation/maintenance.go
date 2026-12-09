@@ -46,16 +46,21 @@ type Maintainer struct {
 	ids         IDGenerator
 	interval    time.Duration
 	policy      string
+	active      activeEgressPolicy
 	maxAttempts int
 }
 
 // NewMaintainer validates the maintenance store, clock, IDs, cadence and policy
 // binding.
-func NewMaintainer(store MaintenanceStore, clock Clock, ids IDGenerator, interval time.Duration, policyDigest string, maxAttempts int) (*Maintainer, error) {
+func NewMaintainer(store MaintenanceStore, clock Clock, ids IDGenerator, interval time.Duration, policyDigest string, maxAttempts int, active ...activeEgressPolicy) (*Maintainer, error) {
 	if store == nil || clock == nil || ids == nil || interval < time.Minute || interval > 24*time.Hour || !validPolicyDigest(policyDigest) || maxAttempts < 1 || maxAttempts > 20 {
 		return nil, errors.New("automatic source maintainer configuration is invalid")
 	}
-	return &Maintainer{store: store, clock: clock, ids: ids, interval: interval, policy: policyDigest, maxAttempts: maxAttempts}, nil
+	maintainer := &Maintainer{store: store, clock: clock, ids: ids, interval: interval, policy: policyDigest, maxAttempts: maxAttempts}
+	if len(active) != 0 {
+		maintainer.active = active[0]
+	}
+	return maintainer, nil
 }
 
 // Run performs source maintenance at the configured cadence until cancellation
@@ -89,7 +94,12 @@ func (m *Maintainer) Run(ctx context.Context) error {
 // concurrent source changes while propagating real dependency failures.
 func (m *Maintainer) Scan(ctx context.Context) error {
 	now := m.clock.Now()
-	candidates, err := m.store.ListDueAutomaticSources(ctx, now, m.interval, m.policy, maintenanceBatchLimit)
+	policy := EgressPolicy{Digest: m.policy}
+	if m.active != nil {
+		policy = m.active.EgressPolicy()
+	}
+	ctx = policy.SelectionContext(ctx)
+	candidates, err := m.store.ListDueAutomaticSources(ctx, now, m.interval, policy.Digest, maintenanceBatchLimit)
 	if err != nil {
 		return err
 	}
@@ -110,11 +120,21 @@ func (m *Maintainer) Scan(ctx context.Context) error {
 			return err
 		}
 		job := jobs.Job{ID: jobID, TenantID: candidate.TenantID, Kind: "source.sync", Actor: audit.InitiatorSourceMaintainer, PayloadVersion: 2, Payload: payload, State: jobs.StateQueued, NotBefore: now, AttemptLimit: m.maxAttempts, DeduplicationKey: sourceSyncDeduplicationKey(candidate.SourceID, candidate.SourceRevision), CreatedAt: now, UpdatedAt: now}
-		if _, _, err := m.store.AdmitAutomaticSync(ctx, candidate, job, m.interval, m.policy, maintenanceLiveLimit); err != nil {
-			if catalog.ErrorCodeOf(err) == catalog.CodePreconditionFailed || catalog.ErrorCodeOf(err) == catalog.CodeNotFound || catalog.ErrorCodeOf(err) == catalog.CodeConflict {
+		admit := func() error {
+			_, _, err := m.store.AdmitAutomaticSync(ctx, candidate, job, m.interval, policy.Digest, maintenanceLiveLimit)
+			return err
+		}
+		var admitErr error
+		if m.active != nil {
+			admitErr = m.active.FinalizeEgress(ctx, policy.Digest, admit)
+		} else {
+			admitErr = admit()
+		}
+		if admitErr != nil {
+			if catalog.ErrorCodeOf(admitErr) == catalog.CodePreconditionFailed || catalog.ErrorCodeOf(admitErr) == catalog.CodeNotFound || catalog.ErrorCodeOf(admitErr) == catalog.CodeConflict {
 				continue
 			}
-			return err
+			return admitErr
 		}
 	}
 	return nil
@@ -189,7 +209,7 @@ func (m *memoryMaintenanceStore) ListDueAutomaticSources(ctx context.Context, no
 			return nil, err
 		}
 		source := item.source
-		if !automaticSourceEligible(source, policy) {
+		if !automaticSourceEligible(source, selectionPolicy(ctx, policy)) {
 			continue
 		}
 		err := m.withPolicy(ctx, source.TenantID, interval, 5, func(enabled bool, effective time.Duration, _ int) error {
@@ -285,7 +305,7 @@ func (m *memoryMaintenanceStore) admit(ctx context.Context, candidate Maintenanc
 	m.sources.mu.RLock()
 	source, ok := m.sources.sources[candidate.SourceID]
 	defer m.sources.mu.RUnlock()
-	if !ok || source.TenantID != candidate.TenantID || source.Revision != candidate.SourceRevision || !automaticSourceEligible(source, policy) {
+	if !ok || source.TenantID != candidate.TenantID || source.Revision != candidate.SourceRevision || !automaticSourceEligible(source, selectionPolicy(ctx, policy)) {
 		return jobs.Job{}, false, catalog.E(catalog.CodePreconditionFailed, "automatic source is no longer eligible")
 	}
 	if m.scheduleLocked(source).due(interval).After(job.CreatedAt) {
@@ -319,6 +339,6 @@ func (m *memoryMaintenanceStore) admit(ctx context.Context, candidate Maintenanc
 
 // automaticSourceEligible requires the supported active automatic-sync
 // configuration and current approved policy.
-func automaticSourceEligible(source Source, policy string) bool {
-	return (source.Status == SourceActive || source.Status == SourceError) && source.UpdateMode == UpdateAutomatic && (source.RetrievalMode == RetrievalIndexed || source.RetrievalMode == RetrievalHybrid) && source.PolicyDigest == policy && validPolicyDigest(source.PolicyDigest) && (source.Type != SourceRegistry || source.RegistryListURL != "")
+func automaticSourceEligible(source Source, policy EgressPolicy) bool {
+	return (source.Status == SourceActive || source.Status == SourceError) && source.UpdateMode == UpdateAutomatic && (source.RetrievalMode == RetrievalIndexed || source.RetrievalMode == RetrievalHybrid) && policy.Approves(source) && validPolicyDigest(source.PolicyDigest) && (source.Type != SourceRegistry || source.RegistryListURL != "")
 }

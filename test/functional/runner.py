@@ -55,7 +55,7 @@ WEBHOOK_STEPS = {
     "enabled-webhooks": ["optional-webhooks"],
 }
 WEBHOOK_CASES = [
-    "signed-delivery-and-authorization", "duplicate-and-out-of-order-reconciliation",
+    "live-egress-policy-reload", "signed-delivery-and-authorization", "duplicate-and-out-of-order-reconciliation",
     "retry-throttle-loss-and-readiness", "database-outage-and-dispatcher-recovery", "routine-and-emergency-signing-rotation",
     "api-test-admission", "worker-loss-and-lease-recovery",
     "encryption-key-replacement-and-old-backup", "two-workers-and-competing-tenant",
@@ -119,7 +119,7 @@ def valid_oidc_identity(value):
 
 
 WEBHOOK_WAITS = (
-    "api-ready", "api-health", "delivery", "throttle-waiting", "retry-recovery", "terminal-response", "retry-exhaustion",
+    "api-ready", "api-health", "delivery", "egress-policy-convergence", "throttle-waiting", "retry-recovery", "terminal-response", "retry-exhaustion",
     "initial-housekeeping", "delivery-parent-acknowledged", "delivery-markers-elapsed", "delivery-cleanup", "test-active",
     "accepted-before-loss", "crash-disconnected", "crash-lease-expired", "crash-parent-acknowledged", "two-worker-drain", "capacity-drain", "disabled-endpoint-drain",
     "database-down", "dispatcher-recovered", "persisted-retry-metric",
@@ -488,6 +488,38 @@ def write_document(path, document):
     finally:
         if os.path.exists(name):
             os.unlink(name)
+
+
+def publish_egress_policy(path, policy):
+    """Make a complete readable policy visible in the mounted directory at once."""
+    candidate = path.with_suffix(".next")
+    write_document(candidate, policy)
+    candidate.chmod(0o444)
+    candidate.replace(path)
+
+
+def egress_policy_events(compose, family, event, revision):
+    """Read bounded policy activation identity from both local process logs."""
+    observed = {}
+    for role in ("api", "worker"):
+        output = compose("logs", "--no-log-prefix", "--tail", "100", role, capture=True)
+        for line in output.splitlines():
+            try:
+                row = json.loads(line)
+            except ValueError:
+                continue
+            if not isinstance(row, dict) or (row.get("event"), row.get("policy_family"), row.get("revision")) != (event, family, revision):
+                continue
+            instance, digest = row.get("instance_id"), row.get("digest")
+            if row.get("role") != role or not isinstance(instance, str) or not instance or not isinstance(digest, str) or not DIGEST.fullmatch(digest):
+                raise Failure("invalid-egress-policy-event")
+            observed[role] = (instance, digest)
+    return observed if len(observed) == 2 and len({digest for _, digest in observed.values()}) == 1 else None
+
+
+def assert_egress_policy_activated(startup, active):
+    if any(instance != startup[role][0] or digest == startup[role][1] for role, (instance, digest) in active.items()):
+        raise Failure("egress-policy-activation-changed-process-or-retained-digest")
 
 
 def command(arguments, environment, seconds, limit=MAX_CHILD_OUTPUT, capture=False, failed_stdout=None):

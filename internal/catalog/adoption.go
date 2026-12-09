@@ -16,6 +16,7 @@ import (
 // selected external evidence remains provenance; it never becomes approval.
 func (s *Service) AdoptExternalObservation(ctx context.Context, input ExternalObservationAdoptionInput) (ExternalObservationAdoption, error) {
 	ctx = identity.WithPermissionContext(ctx)
+	ctx = s.bindExternalPolicy(ctx)
 	actor, err := requirePermission(ctx, "resource.create", input.NamespaceID)
 	if err != nil {
 		return ExternalObservationAdoption{}, err
@@ -106,14 +107,17 @@ func (s *Service) AdoptExternalObservation(ctx context.Context, input ExternalOb
 		return ExternalObservationAdoption{}, err
 	}
 	params := AdoptExternalObservationParams{SourceAdmissionRevision: input.SourceAdmissionRevision, Resource: resource, Version: version, VersionRevision: revision, Documents: documents, Evidence: evidence, Listing: listing, ListingRevision: listingRevision, Audit: audit, Outbox: outbox}
-	if input.AdmitCommit == nil {
-		return s.repo.AdoptExternalObservation(ctx, params)
-	}
 	var adopted ExternalObservationAdoption
-	err = input.AdmitCommit(ctx, func(ctx context.Context) error {
+	commit := func(ctx context.Context) error {
 		var commitErr error
 		adopted, commitErr = s.repo.AdoptExternalObservation(ctx, params)
 		return commitErr
+	}
+	err = s.finalizeExternalPolicy(ctx, revisionHasExternalRepresentation(revision), func() error {
+		if input.AdmitCommit != nil {
+			return input.AdmitCommit(ctx, commit)
+		}
+		return commit(ctx)
 	})
 	return adopted, err
 }

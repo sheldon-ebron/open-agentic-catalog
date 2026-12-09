@@ -364,7 +364,7 @@ func (s *Server) accessReplayAdmission(r *http.Request, authority idempotency.Re
 			if json.NewDecoder(r.Body).Decode(&input) != nil {
 				return catalog.E(catalog.CodeForbidden, "rating replay target is unavailable")
 			}
-			admission, err := s.ratingAdmission(r.Context(), ratingRequest{input.Target, input.ReleaseID, input.Receipt})
+			admission, _, err := s.ratingAdmission(r.Context(), ratingRequest{input.Target, input.ReleaseID, input.Receipt})
 			if err != nil {
 				return err
 			}

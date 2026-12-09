@@ -61,6 +61,7 @@ type Config struct {
 	Jobs                        Jobs                        `json:"jobs"`
 	Worker                      Worker                      `json:"worker"`
 	Federation                  Federation                  `json:"federation"`
+	EgressPolicyReload          bool                        `json:"egressPolicyReload,omitempty"`
 	Discovery                   Discovery                   `json:"discovery"`
 	Publication                 Publication                 `json:"publication"`
 	Webhooks                    Webhooks                    `json:"webhooks"`
@@ -218,18 +219,20 @@ type FederationPolicy struct {
 }
 
 type FederationPublicPolicy struct {
-	Mode    string   `json:"mode"`
-	Origins []string `json:"origins,omitempty"`
+	Mode          string   `json:"mode"`
+	Origins       []string `json:"origins,omitempty"`
+	GrantRevision int64    `json:"grantRevision,omitempty"`
 }
 
 type FederationPrivateProfile struct {
-	Name              string   `json:"name"`
-	Origins           []string `json:"origins"`
-	AddressRanges     []string `json:"addressRanges"`
-	AssignedTenantIDs []string `json:"assignedTenantIds"`
-	TrustBundleFile   string   `json:"trustBundleFile,omitempty"`
-	TrustBundlePEM    []byte   `json:"-"`
-	TransportRef      string   `json:"transportRef"`
+	Name              string           `json:"name"`
+	Origins           []string         `json:"origins"`
+	AddressRanges     []string         `json:"addressRanges"`
+	AssignedTenantIDs []string         `json:"assignedTenantIds"`
+	GrantRevisions    map[string]int64 `json:"grantRevisions,omitempty"`
+	TrustBundleFile   string           `json:"trustBundleFile,omitempty"`
+	TrustBundlePEM    []byte           `json:"-"`
+	TransportRef      string           `json:"transportRef"`
 }
 
 type Discovery struct {

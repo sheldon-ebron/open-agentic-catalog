@@ -62,6 +62,7 @@ func (s *Service) AdoptionVersionProof(ctx context.Context, resourceID, revision
 // It deliberately uses Version-created evidence, preserving Resource origin.
 func (s *Service) AdoptExternalVersion(ctx context.Context, input ExternalVersionAdoptionInput) (ExternalVersionAdoption, error) {
 	ctx = identity.WithPermissionContext(ctx)
+	ctx = s.bindExternalPolicy(ctx)
 	r, prior, proof, err := s.AdoptionVersionProof(ctx, input.ResourceID, input.PriorVersionRevisionID)
 	if err != nil {
 		return ExternalVersionAdoption{}, err
@@ -105,11 +106,12 @@ func (s *Service) AdoptExternalVersion(ctx context.Context, input ExternalVersio
 		result, e = s.repo.AdoptExternalVersion(ctx, params)
 		return e
 	}
-	if selection.AdmitCommit == nil {
-		err = commit(ctx)
-	} else {
-		err = selection.AdmitCommit(ctx, commit)
-	}
+	err = s.finalizeExternalPolicy(ctx, revisionHasExternalRepresentation(revision), func() error {
+		if selection.AdmitCommit != nil {
+			return selection.AdmitCommit(ctx, commit)
+		}
+		return commit(ctx)
+	})
 	return result, err
 }
 

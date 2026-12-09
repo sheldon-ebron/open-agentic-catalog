@@ -130,6 +130,12 @@ For Kubernetes, run `make test-minikube-spire-renewal` with the [Minikube prereq
 
 The [Compose example writer](../../../../../test/interoperability/spire/renew.py) uses a 100-second registration, polls the Workload API every two seconds and retires superseded files after their expiry plus 30 seconds. Size your own renewal and retention margins for the issuer, delivery latency, maximum fetch duration and clock accuracy of your deployment. Keep tokens, private keys and authorization headers out of diagnostics.
 
+## Apply a live federation policy revision
+
+Use the [deployment policy reload settings](../reference/configuration.mdx#reload-mounted-egress-policy) to opt in on both runtime roles. Before the first live edit, retest existing sources that need scoped approvals while their current routes are still allowed. When adding another tenant to an existing private profile, keep the current assignment revisions unchanged and assign the new tenant the new policy revision. Check the [active digest across replicas](observability.mdx#observe-egress-policy-reloads) before testing new routes.
+
+For restrictive changes, restrict the independent network boundary first and pause affected sources as applicable. Once the fleet converges, retest and explicitly resume still-authorized paused sources. A revoked grant stays unusable. Restore it through a fresh policy and grant revision and an authorized Source test. The health check can report `policy_changed` without contacting the source. It leaves the approval and last complete snapshot intact.
+
 ## Manage sources in the UI
 
 **Synchronization** controls scheduling. **Manual synchronization** starts on an explicit request. **Automatic source updates** schedules the same governed ingestion path. Neither provides a source-change approval queue or local publication approval.

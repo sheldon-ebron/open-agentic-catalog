@@ -44,7 +44,7 @@ func (s *trustProgressStore) Heartbeat(ctx context.Context, tenant, id, owner st
 }
 
 func TestTrustWorkerRetainsPrivateEvidenceAndAudit(t *testing.T) {
-	for _, scenario := range []string{"valid", "signature", "unsupported framework", "credential current", "credential rotated", "credential rotated during evidence", "outage recovery", "outage exhausted", "source dependency", "progress write failure", "source changed", "cancelled", "cancel during evidence", "lease lost"} {
+	for _, scenario := range []string{"valid", "policy changed before completion", "signature", "unsupported framework", "credential current", "credential rotated", "credential rotated during evidence", "outage recovery", "outage exhausted", "source dependency", "progress write failure", "source changed", "cancelled", "cancel during evidence", "lease lost"} {
 		t.Run(scenario, func(t *testing.T) {
 			c, b, now := trustRuntimeFixture(t)
 			if scenario == "unsupported framework" {
@@ -111,7 +111,23 @@ func TestTrustWorkerRetainsPrivateEvidenceAndAudit(t *testing.T) {
 			if _, _, err = store.Enqueue(t.Context(), job); err != nil {
 				t.Fatal(err)
 			}
-			worker, err := jobs.NewWorker(store, clk, "owned-worker", time.Minute, time.Millisecond, time.Minute, map[string]jobs.Handler{jobs.TrustKind: trustJobHandler(manager, slog.New(slog.DiscardHandler))})
+			policy := &egressPolicy[federationGeneration]{}
+			policy.active.Store(&egressGeneration[federationGeneration]{digest: c.Federation.PolicyDigest, value: federationGeneration{trust: v}})
+			execute := trustJobHandler(manager, slog.New(slog.DiscardHandler), policy)
+			handler := func(ctx context.Context, job jobs.Job, progress func(int) error) (any, error) {
+				result, err := execute(ctx, job, progress)
+				if err == nil && scenario == "policy changed before completion" {
+					next := c
+					next.Federation.PolicyDigest = audit.DigestBytes([]byte("next egress policy"))
+					verifier, compileErr := newTrustVerifier(next, script, nil)
+					if compileErr != nil {
+						return nil, compileErr
+					}
+					policy.active.Store(&egressGeneration[federationGeneration]{digest: next.Federation.PolicyDigest, value: federationGeneration{trust: verifier}})
+				}
+				return result, err
+			}
+			worker, err := jobs.NewWorker(store, clk, "owned-worker", time.Minute, time.Millisecond, time.Minute, map[string]jobs.Handler{jobs.TrustKind: handler})
 			if err != nil {
 				t.Fatal(err)
 			}
@@ -191,6 +207,14 @@ func TestTrustWorkerRetainsPrivateEvidenceAndAudit(t *testing.T) {
 			if scenario == "lease lost" {
 				if retained.State != jobs.StateRunning || retained.LeaseOwner != "replacement-worker" || len(retained.Result) > 0 || script.calls != 1 {
 					t.Fatal("lost lease completed or fetched further evidence")
+				}
+				return
+			}
+			if scenario == "policy changed before completion" {
+				records, err := repository.AuditEvents(t.Context(), job.TenantID, catalog.AuditEventListRequest{Filters: audit.Query{Action: audit.ActionSourceTrustCompleted}, Limit: 1})
+				if retained.State != jobs.StateFailed || retained.FailureClass != jobs.FailurePolicyDenied || len(retained.Result) != 0 || err != nil || len(records) != 0 || script.calls == 0 {
+					t.Fatalf("retired assessment reached completion: state=%s class=%s result=%d audit=%d calls=%d err=%v",
+						retained.State, retained.FailureClass, len(retained.Result), len(records), script.calls, err)
 				}
 				return
 			}

@@ -303,6 +303,7 @@ configEnv:
   CATALOG_FEDERATION_MAX_LIVE_PAGES_PER_SOURCE: "1"
   CATALOG_FEDERATION_MAX_FANOUT: "3"
   CATALOG_FEDERATION_MAX_HOPS: "2"
+  CATALOG_EGRESS_POLICY_RELOAD: "false"
   CATALOG_FEDERATION_POLICY_FILE: /etc/open-agentic-catalog/federation/policy/policy.json
   CATALOG_DISCOVERY_HOSTS: '[{"host":"catalog.example.com","tenantId":"00000000-0000-7000-8000-000000000001","mode":"anonymous","publisherDomain":"catalog.example.com"}]'
   CATALOG_PUBLICATION_ARD_PROFILE: ard-0.91-aa3e598

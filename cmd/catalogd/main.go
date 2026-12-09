@@ -107,7 +107,7 @@ func runArgsServing(arguments []string, serve func(*http.Server) error) (compone
 	if role == config.RoleWorker || role == config.RoleAll {
 		operationsServer = operationsHTTPServer(runtime.Config.Worker.OperationsAddress, runtime.Operations.Handler(), logger)
 	}
-	componentCount := 0
+	componentCount := len(runtime.EgressReloaders)
 	if role == config.RoleAPI || role == config.RoleAll {
 		componentCount++
 	}
@@ -223,9 +223,16 @@ func runArgsServing(arguments []string, serve func(*http.Server) error) (compone
 			return err
 		})
 	}
+	startEgressReloaders(ctx, runtime.EgressReloaders, errorsChannel)
 	runtime.Observability.SetLifecycle(observability.LifecycleRunning)
 	remainingComponents, operationsExited, componentError = waitForComponentExit(ctx, stop, logger, errorsChannel, operationsErrors, componentCount)
 	return componentError
+}
+
+func startEgressReloaders(ctx context.Context, reloaders []platformruntime.EgressReloader, results chan<- error) {
+	for _, reloader := range reloaders {
+		go componentResult(results, func() error { return reloader.Run(ctx) })
+	}
 }
 
 // waitForComponentExit starts cancellation on the first component completion

@@ -254,6 +254,7 @@ type Registry struct {
 	databaseSeconds     map[databaseKey]float64
 	housekeeping        housekeepingMetric
 	webhookAttempts     map[webhookAttemptKey]durationMetric
+	egressReloads       [2][2]uint64
 	jobRetries          map[string]retryMetric
 	webhookRetries      retryMetric
 	poolSnapshot        func() PoolSnapshot
@@ -670,6 +671,7 @@ func (r *Registry) Render(ctx context.Context) []byte {
 	writeMetricHeader(&output, "open_agentic_catalog_http_active_requests", "HTTP requests currently executing.", "gauge")
 	fmt.Fprintf(&output, "open_agentic_catalog_http_active_requests %d\n", active)
 	writeHTTPMetrics(&output, httpValues)
+	r.writeEgressReloadMetrics(&output)
 	writeOperationMetrics(&output, operations)
 	writeJobMetrics(&output, activeJobs, jobs)
 	writeDatabaseMetrics(&output, databaseValues, databaseSeconds)

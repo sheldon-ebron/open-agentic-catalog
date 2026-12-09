@@ -260,7 +260,12 @@ func marshalFederationSourceConfiguration(source federation.Source) ([]byte, err
 	source.LastSyncAt = nil
 	source.LastError = ""
 	source.LatestCompletedSync = nil
-	return json.Marshal(source)
+	return json.Marshal(retainedSourceConfiguration{Source: source, EgressApproval: source.EgressApproval})
+}
+
+type retainedSourceConfiguration struct {
+	federation.Source
+	EgressApproval string `json:"egressApproval,omitempty"`
 }
 
 // saveFederationSourceRevision inserts immutable configuration with
@@ -421,8 +426,14 @@ func (p *PostgresFederationStore) listDiscoverySources(ctx context.Context, tena
                        AND (coalesce(revision.configuration#>>'{referrals,enabled}','false')<>'true'
                             OR coalesce(revision.configuration#>>'{referrals,anonymousDisclosureAcknowledged}','false')='true')`
 		}
-		query += ` ORDER BY (coalesce(revision.configuration->>'policyDigest','')=$4) DESC,source.id LIMIT $5`
-		rows, err := tx.Query(ctx, query, tenantID, host, audience, policyDigest, limit+1)
+		args := []any{tenantID, host, audience, policyDigest, limit + 1}
+		if grants := federation.EgressApprovalDigests(ctx, policyDigest, tenantID); len(grants) > 0 {
+			query += ` ORDER BY (CASE WHEN coalesce(revision.configuration->>'egressApproval','')='' THEN revision.policy_digest=$4 ELSE revision.configuration->>'egressApproval'=ANY($6::text[]) END) DESC,source.id LIMIT $5`
+			args = append(args, grants)
+		} else {
+			query += ` ORDER BY (coalesce(revision.configuration->>'egressApproval','')='' AND coalesce(revision.configuration->>'policyDigest','')=$4) DESC,source.id LIMIT $5`
+		}
+		rows, err := tx.Query(ctx, query, args...)
 		if err != nil {
 			return page{}, translateError("select bounded discovery sources", err)
 		}
@@ -619,10 +630,12 @@ func readFederationSource(ctx context.Context, tx pgx.Tx, tenantID, idValue stri
 // credential, audience and referral evidence before combining it with mutable sync
 // state.
 func decodeFederationSource(raw, currentRaw []byte, status federation.SourceStatus, revision int64, snapshotID string, lastSync *time.Time, updated time.Time, hasRevision bool, retrievalMode, policyID string, policyRevision int64, policyDigest, credentialRevision string, assignmentsRaw, referralsRaw []byte) (federation.Source, error) {
-	var source federation.Source
-	if err := json.Unmarshal(raw, &source); err != nil {
+	var retained retainedSourceConfiguration
+	if err := json.Unmarshal(raw, &retained); err != nil {
 		return federation.Source{}, catalog.Wrap(catalog.CodeInternal, "decode federation source", err)
 	}
+	source := retained.Source
+	source.EgressApproval = retained.EgressApproval
 	var current struct {
 		LastError string `json:"lastError"`
 	}
@@ -1312,7 +1325,7 @@ func (p *PostgresFederationStore) ListCatalogLiveSources(ctx context.Context, te
 		truncated bool
 	}
 	page, err := withTenantRead(ctx, p.repository.pool, tenantID, func(tx pgx.Tx) (sourcePage, error) {
-		rows, err := tx.Query(ctx, `
+		query := `
       SELECT source.id::text
         FROM federation_sources source
         JOIN federation_source_revisions revision
@@ -1320,8 +1333,15 @@ func (p *PostgresFederationStore) ListCatalogLiveSources(ctx context.Context, te
        WHERE source.tenant_id=$1 AND source.status='active' AND revision.retrieval_mode IN ('live','hybrid')
          AND revision.configuration#>>'{live,enabled}'='true'
          AND coalesce(revision.configuration#>>'{live,referralOnly}','false')<>'true'
-         AND coalesce(revision.configuration->>'registrySearchUrl','')<>''
-       ORDER BY (coalesce(revision.configuration->>'policyDigest','')=$2) DESC,source.id LIMIT $3`, tenantID, policyDigest, limit+1)
+         AND coalesce(revision.configuration->>'registrySearchUrl','')<>''`
+		args := []any{tenantID, policyDigest, limit + 1}
+		if grants := federation.EgressApprovalDigests(ctx, policyDigest, tenantID); len(grants) > 0 {
+			query += ` ORDER BY (CASE WHEN coalesce(revision.configuration->>'egressApproval','')='' THEN revision.policy_digest=$2 ELSE revision.configuration->>'egressApproval'=ANY($4::text[]) END) DESC,source.id LIMIT $3`
+			args = append(args, grants)
+		} else {
+			query += ` ORDER BY (coalesce(revision.configuration->>'egressApproval','')='' AND coalesce(revision.configuration->>'policyDigest','')=$2) DESC,source.id LIMIT $3`
+		}
+		rows, err := tx.Query(ctx, query, args...)
 		if err != nil {
 			return sourcePage{}, translateError("select bounded live Catalog sources", err)
 		}

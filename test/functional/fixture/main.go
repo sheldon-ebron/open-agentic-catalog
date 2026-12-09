@@ -123,6 +123,7 @@ func generate(arguments []string) error {
 	directory := flags.String("directory", "", "output directory")
 	subnet := flags.String("subnet", "", "fixture network subnet")
 	webhooks := flags.Bool("webhooks", false, "generate isolated optional webhook inputs")
+	egressReload := flags.Bool("egress-reload", false, "include grant revisions for live federation policy reload")
 	if err := flags.Parse(arguments); err != nil {
 		return err
 	}
@@ -180,19 +181,23 @@ func generate(arguments []string) error {
 	if err := writeFixtureFile(filepath.Join(cleanDirectory, "oidc-jwks.json"), []byte(`{"keys":[]}`)); err != nil {
 		return err
 	}
+	profile := map[string]any{
+		"name":              "functional-fixture",
+		"origins":           []string{fixtureOrigin},
+		"addressRanges":     []string{prefix.String()},
+		"assignedTenantIds": []string{fixtureTenant},
+		"trustBundleFile":   "/etc/open-agentic-catalog/federation/trust/functional-ca.pem",
+		"transportRef":      "direct",
+	}
+	if *egressReload {
+		profile["grantRevisions"] = map[string]int{fixtureTenant: 1}
+	}
 	policy := map[string]any{
-		"schemaVersion": 1,
-		"policyId":      "functional-fixture",
-		"revision":      1,
-		"public":        map[string]any{"mode": "allowlist", "origins": []string{}},
-		"privateProfiles": []map[string]any{{
-			"name":              "functional-fixture",
-			"origins":           []string{fixtureOrigin},
-			"addressRanges":     []string{prefix.String()},
-			"assignedTenantIds": []string{fixtureTenant},
-			"trustBundleFile":   "/etc/open-agentic-catalog/federation/trust/functional-ca.pem",
-			"transportRef":      "direct",
-		}},
+		"schemaVersion":   1,
+		"policyId":        "functional-fixture",
+		"revision":        1,
+		"public":          map[string]any{"mode": "allowlist", "origins": []string{}},
+		"privateProfiles": []map[string]any{profile},
 	}
 	rawPolicy, err := json.MarshalIndent(policy, "", "  ")
 	if err != nil {

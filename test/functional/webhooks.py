@@ -25,8 +25,9 @@ from journeys import directory_items, header
 from http_client import fixture_tls_context, ClientFailure, request
 from postgres_archive import dump_archive, temporary_archive
 from operations import COMPONENTS, check_process_identity, diagnostics
-from runner import (Failure, WEBHOOK_CASES, WEBHOOK_STATES, command, record_scenario_failure,
-                    valid_webhook_database, valid_webhook_failure, write_document)
+from runner import (Failure, WEBHOOK_CASES, WEBHOOK_STATES, assert_egress_policy_activated, command, egress_policy_events,
+                    publish_egress_policy, read_document, record_scenario_failure, valid_webhook_database,
+                    valid_webhook_failure, write_document)
 
 
 TENANT = "00000000-0000-7000-8000-000000000001"
@@ -464,12 +465,32 @@ class Journey:
             problem, _ = self.api.request("GET", "/api/v1/overview/" + name, expected=(404,))
             assert problem["code"] == "NOT_FOUND", "disabled webhook overview returned the wrong refusal"
         self.compose("stop", "--timeout", "20", "api", "worker", enabled=False)
+        path = self.fixture / "webhooks/policy.json"
+        policy = read_document(path)
+        route = policy["privateProfiles"][0]
+        original_tenants = route["assignedTenantIds"]
+        route["assignedTenantIds"] = [tenant for tenant in original_tenants if tenant != TENANT]
+        publish_egress_policy(path, policy)
+        self.env.update(CATALOG_EGRESS_POLICY_RELOAD="true", CATALOG_LOG_FORMAT="json")
         self.compose("up", "--detach", "--no-deps", "--force-recreate", "api", "worker")
         self.ready(restarting=True)
+        startup = self.wait("egress-policy-convergence", lambda: egress_policy_events(self.compose, "webhook", "egress_policy.started", 1))
+        processes = self.process_identities()
         endpoint = self.register()
         endpoint = self.management(endpoint)
         self.configure(endpoint)
+        before = self.stats()["ids"]
+        if self.test(endpoint)["state"] == "succeeded" or self.stats()["ids"] != before:
+            raise Failure("webhook-egress-contacted-unassigned-tenant")
+        route["assignedTenantIds"] = original_tenants
+        policy["revision"] = 2
+        publish_egress_policy(path, policy)
+        active = self.wait("egress-policy-convergence", lambda: egress_policy_events(self.compose, "webhook", "egress_policy.activated", 2), seconds=60)
+        assert_egress_policy_activated(startup, active)
+        if self.process_identities() != processes or self.test(endpoint)["state"] != "succeeded":
+            raise Failure("webhook-egress-reload-did-not-enable-test")
         namespace, delivery = self.mutation(endpoint)
+        self.record("live-egress-policy-reload")
         if delivery["eventId"] not in self.stats()["ids"]:
             raise Failure("worker-signature-not-verified")
         # Qualify the diagnostic against a known successful pair in real PostgreSQL.

@@ -22,6 +22,7 @@ type Report struct {
 	Jobs                        Jobs                        `json:"jobs"`
 	Worker                      Worker                      `json:"worker"`
 	Federation                  FederationReport            `json:"federation"`
+	EgressPolicyReload          bool                        `json:"egressPolicyReload"`
 	Discovery                   Discovery                   `json:"discovery"`
 	Publication                 Publication                 `json:"publication"`
 	Webhooks                    WebhooksReport              `json:"webhooks"`
@@ -108,6 +109,7 @@ func (c Config) Report() Report {
 	trustReport := c.TrustVerification.Report()
 	trustReport.PolicyDigest = c.TrustVerification.PolicyDigest(c.Federation.PolicyDigest)
 	return Report{
+		EgressPolicyReload:  c.EgressPolicyReload,
 		DemoArchivesEnabled: c.DemoArchives.Origin != "",
 		LogLevel:            c.LogLevel, LogFormat: c.LogFormat,
 		Tracing: TracingReport{

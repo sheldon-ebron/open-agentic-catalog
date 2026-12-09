@@ -29,12 +29,27 @@ func (f externalRepresentationFetcher) PolicyDigest() string {
 	return f.outbound.PolicyDigest()
 }
 
+func (f externalRepresentationFetcher) FinalizeExternalPolicy(ctx context.Context, digest string, complete func() error) error {
+	if live, ok := f.outbound.(reloadingRepresentations); ok {
+		generation := live.policy.active.Load()
+		if generation.value.representations.PolicyDigest() != digest {
+			return catalog.E(catalog.CodePreconditionFailed, "external representation policy changed before finalization")
+		}
+		return reloadingFederation(live).FinalizeEgress(ctx, generation.digest, complete)
+	}
+	return complete()
+}
+
 // FetchExternalRepresentation performs a bounded same-origin retrieval and
 // copies response bytes into domain-owned evidence. Plugin URL denials become
 // validation failures; other outbound errors retain their original classification.
 func (f externalRepresentationFetcher) FetchExternalRepresentation(ctx context.Context, request catalog.ExternalRepresentationFetchRequest) (catalog.ExternalRepresentationFetchResult, error) {
 	if f.outbound == nil {
 		return catalog.ExternalRepresentationFetchResult{}, errors.New("external representation outbound fetcher is unavailable")
+	}
+	expectedPolicyDigest := request.ExpectedPolicyDigest
+	if expectedPolicyDigest == "" {
+		expectedPolicyDigest = f.outbound.PolicyDigest()
 	}
 	result, err := f.outbound.Fetch(ctx, fetcher.Request{
 		URL:                  request.URL,
@@ -43,7 +58,7 @@ func (f externalRepresentationFetcher) FetchExternalRepresentation(ctx context.C
 		Accept:               []string{request.MediaType},
 		RejectOriginChanges:  true,
 		TenantID:             request.TenantID,
-		ExpectedPolicyDigest: f.outbound.PolicyDigest(),
+		ExpectedPolicyDigest: expectedPolicyDigest,
 		MaxResponseBytes:     request.MaxResponseBytes,
 	})
 	if err != nil {
