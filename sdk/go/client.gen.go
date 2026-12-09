@@ -42522,6 +42522,8 @@ type GetAICatalogResponse struct {
 	HTTPResponse *http.Response
 	// ApplicationaiCatalogJSON200 the response for an HTTP 200 `application/ai-catalog+json` response
 	ApplicationaiCatalogJSON200 *AICatalogResponse
+	// JSON400 the response for an HTTP 400 `application/json` response
+	JSON400 *ARDErrorResponse
 	// JSON401 the response for an HTTP 401 `application/json` response
 	JSON401 *ARDErrorResponse
 	// JSON403 the response for an HTTP 403 `application/json` response
@@ -42539,6 +42541,11 @@ type GetAICatalogResponse struct {
 // GetApplicationaiCatalogJSON200 returns the response for an HTTP 200 `application/ai-catalog+json` response
 func (r GetAICatalogResponse) GetApplicationaiCatalogJSON200() *AICatalogResponse {
 	return r.ApplicationaiCatalogJSON200
+}
+
+// GetJSON400 returns the response for an HTTP 400 `application/json` response
+func (r GetAICatalogResponse) GetJSON400() *ARDErrorResponse {
+	return r.JSON400
 }
 
 // GetJSON401 returns the response for an HTTP 401 `application/json` response
@@ -42611,6 +42618,8 @@ type GetARDManifestResponse struct {
 	HTTPResponse *http.Response
 	// JSON200 the response for an HTTP 200 `application/json` response
 	JSON200 *ARDManifestResponse
+	// JSON400 the response for an HTTP 400 `application/json` response
+	JSON400 *ARDErrorResponse
 	// JSON401 the response for an HTTP 401 `application/json` response
 	JSON401 *ARDErrorResponse
 	// JSON403 the response for an HTTP 403 `application/json` response
@@ -42628,6 +42637,11 @@ type GetARDManifestResponse struct {
 // GetJSON200 returns the response for an HTTP 200 `application/json` response
 func (r GetARDManifestResponse) GetJSON200() *ARDManifestResponse {
 	return r.JSON200
+}
+
+// GetJSON400 returns the response for an HTTP 400 `application/json` response
+func (r GetARDManifestResponse) GetJSON400() *ARDErrorResponse {
+	return r.JSON400
 }
 
 // GetJSON401 returns the response for an HTTP 401 `application/json` response
@@ -62595,6 +62609,13 @@ func ParseGetAICatalogResponse(rsp *http.Response) (result *GetAICatalogResponse
 	case rsp.StatusCode == 304:
 		break // No content-type
 
+	case strings.Contains(rsp.Header.Get("Content-Type"), "json") && rsp.StatusCode == 400:
+		var dest ARDErrorResponse
+		if err := json.Unmarshal(bodyBytes, &dest); err != nil {
+			return nil, err
+		}
+		response.JSON400 = &dest
+
 	case strings.Contains(rsp.Header.Get("Content-Type"), "json") && rsp.StatusCode == 401:
 		var dest ARDErrorResponse
 		if err := json.Unmarshal(bodyBytes, &dest); err != nil {
@@ -62717,6 +62738,13 @@ func ParseGetARDManifestResponse(rsp *http.Response) (result *GetARDManifestResp
 
 	case rsp.StatusCode == 304:
 		break // No content-type
+
+	case strings.Contains(rsp.Header.Get("Content-Type"), "json") && rsp.StatusCode == 400:
+		var dest ARDErrorResponse
+		if err := json.Unmarshal(bodyBytes, &dest); err != nil {
+			return nil, err
+		}
+		response.JSON400 = &dest
 
 	case strings.Contains(rsp.Header.Get("Content-Type"), "json") && rsp.StatusCode == 401:
 		var dest ARDErrorResponse

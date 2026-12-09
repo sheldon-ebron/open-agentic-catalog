@@ -20,9 +20,12 @@ The Catalog does not need to become an identity provider. The owning platform, U
 
 The Catalog API is a token verifier, not an OAuth authorization server. It does not implement login, passwords, sessions, consent, PKCE, token issuance, refresh, client registration, or an identity directory. The optional browser host owns its OIDC client login, PKCE and encrypted sessions under [ADR-0018](0018-optional-catalog-browser-client.md). The separate [human CLI login](../../reference/commands.md#human-cli-login) owns an explicit private credential file and serialized refresh. Both clients send the user's access token without changing API authority.
 
-Production callers present a signed JSON Web Token (JWT) access token whose audience includes the Catalog. A standalone deployment configures the trusted issuer and verification keys. An integrated platform may pass through, exchange, or mint a Catalog-audience token, but the resulting token must preserve a verified actor and organization identity. The Catalog validates signature, algorithm, issuer, audience, subject, issued-at time, expiry, optional not-before time and bounded clock skew. If validation cannot complete, it fails closed.
+Production callers present a bearer access token whose audience includes the Catalog. Each deployment selects one verifier. Both bind the verified issuer, audience, subject and time limits before resolving the Catalog membership.
 
-Opaque bearer tokens and a generic trusted-header mode are not part of the production contract. They may be added only through a later adapter with an equivalent verified identity boundary. Fixed bearer tokens remain development and test fixtures and cannot start in a production profile.
+- OIDC verifies signed JSON Web Token (JWT) access tokens with the configured issuer's discovered keys. It enforces its asymmetric algorithm allowlist, required issued-at and expiry times, valid optional not-before time and bounded clock skew.
+- OAuth introspection verifies externally acquired bearer access tokens, including opaque tokens, through one resource-bound HTTPS endpoint. The API authenticates to that endpoint with its separate confidential client and validates the active response. It makes a bounded exchange for each protected bearer request, with no retries or caching. Endpoint failure denies the request without making the API unready. See the [introspection profile](../../reference/configuration.mdx#oauth-introspection-profile).
+
+Ingress identity headers grant no Catalog authority. Fixed bearer credentials remain available only in explicitly configured development profiles. Private Control and authenticated ARD HTTP MCP use OIDC in production.
 
 ### Tenancy modes
 
@@ -39,7 +42,7 @@ Shared mode keys the mapping by identity realm and external organization key. An
 
 The Catalog owns domain authorization: action permissions, assignment scopes, record visibility, ownership, lifecycle rules, separation of duties and audit. It stores memberships and scoped assignments in PostgreSQL. The identity provider does not need to carry Catalog namespace UUIDs. A future identity-provider group reconciliation feature would require a reviewed administrative allowlist and could never grant a role directly from a request-time claim.
 
-OAuth scopes or equivalent upstream grants are an optional coarse ceiling. They can reduce what a token may do. Their absence does not require a duplicate permission model. A broad scope never expands a narrower Catalog permission or assignment.
+OAuth scopes optionally limit what the token may do. OIDC reads the one configured string claim, `scope` by default or `scp`. Introspection reads the active response's standard string `scope`. Both require current Catalog permission on each protected operation. A broad scope never expands a narrower Catalog grant. See the [scope requirements by route family](../../reference/api-conventions.md#authentication-and-authorization).
 
 Human and service callers use the same verified-token, tenant, authorization, row-level security, and audit path. Service credentials or workload identities are obtained outside the Catalog and map to explicit service actors; they do not bypass domain controls.
 
@@ -63,13 +66,15 @@ A selected deployment still qualifies its actual issuer, token-acquisition owner
 
 Client credentials fits the automated real-provider scenario because it represents an application or service caller without automating login, consent, browser redirects, or passwords. The real-provider path proves a Catalog service membership. Human membership classification and denial remain testable with controlled signed OIDC tokens because actor type is Catalog-owned membership state rather than a trusted token role; the actual human login and token acquisition flow belongs to the owning UI, IDE, CLI, platform, or selected-deployment test. Direct Access Grants and other password flows are not introduced merely to manufacture a human token.
 
-The default verifier continues to use the embedded maintained public roots. The verifier accepts one optional bounded private certificate authority (CA) bundle. Only the dedicated configured-issuer discovery and discovered-key transport use it. An internal enterprise issuer and the isolated HTTPS provider test need no process-wide root override.
+The [local introspection process tests](../../../../../../test/functional/README.md#oauth-introspection-qualification) use a separate loopback HTTPS issuer to issue opaque access tokens and exercise the resource-bound verification endpoint. They cover refresh-token refusal, revocation, provider failure, protected replay, current Catalog authorization and private trust.
+
+Both verifiers use the embedded public roots and accept one optional bounded private certificate authority (CA) bundle on their dedicated HTTPS transport. OIDC uses it for discovery and key retrieval. Introspection uses it for the configured endpoint.
 
 The bundle does not disable hostname or chain verification. It creates no general trust store, client-certificate support or provider-specific adapter.
 
 ## Rationale
 
-- One signed-token boundary integrates with product UIs, IDE extensions, CLIs, automation, platform clients, and standalone identity providers without duplicating their login flows.
+- A common verified-bearer boundary lets Catalog clients use an external issuer for login and token acquisition. An operator can select local JWT validation or require a current decision from a resource-bound introspection endpoint.
 - Audience binding prevents a token intended for another service from becoming a Catalog credential.
 - Dedicated tenancy keeps the common self-managed deployment simple while preserving a safe path to shared deployments.
 - Internal tenant UUID mapping prevents callers from selecting another tenant and keeps external organization identifiers out of persistence keys.
@@ -78,13 +83,13 @@ The bundle does not disable hostname or chain verification. It creates no genera
 
 ## Consequences
 
-- Deployment configuration supplies tenancy mode, trusted issuer and audience, optional issuer-specific private trust, tenant or organization mapping, and optional OAuth scope enforcement. The verifier uses a fixed asymmetric-algorithm allowlist and bounded time rules, not configurable algorithms or clock skew. The verified `sub` identifies the subject; Catalog membership supplies actor type and authority. Direct token roles, groups, and tenant UUIDs do not grant Catalog authority.
+- Deployment configuration supplies verifier mode, trusted issuer and audience, optional private trust, tenancy settings, and optional OAuth scope enforcement. Introspection additionally requires a configured endpoint and API-only credential. The verified `sub` identifies the subject. Catalog membership supplies actor type and authority. Catalog ignores token roles, groups and tenant UUIDs.
 - Shared deployments require durable, explicit identity-realm-to-tenant mappings. Operator commands suspend and reactivate realms. Membership administration supports suspension, reactivation and terminal offboarding. Suspending the final active realm requires operators to unpublish active snapshots and disable every configured discovery host for that tenant. The [realm command](../../operations/database-roles.mdx#identity-realm-administration) checks these prerequisites; it does not change hosts or snapshots. v1 does not add a tenant Control API or hard-delete workflow.
-- The signed JWT access-token verifier, dedicated and shared tenant resolver, durable human and service memberships, tenant and exact-namespace assignments, final-administrator protection, optional scope ceiling, key-rotation refresh, and fixed bounded provider-outage behavior are implemented. `catalogctl identity provision` establishes explicit identity state without inferring authority from token claims or historical activity.
+- Both verifiers use the dedicated and shared tenant resolver, durable human and service memberships, scoped assignments, final-administrator protections and optional OAuth scope ceiling. `catalogctl identity provision` establishes explicit identity state. Catalog derives authority from current assignments.
 - The dedicated verifier supports the optional bounded `auth.trustBundleFile` input. Public roots remain the default, private certificates never enter other clients' pools, and process-wide root overrides are not a supported substitute. Trust loads at API startup; diagnostics report configured presence and the exact loaded content digest, not the file path or PEM bytes.
 - Further identity-provider group mapping, if a demonstrated integration requirement later needs it, requires a separate reviewed design and explicit allowlist. It may only create or reconcile Catalog-owned assignments through an administrative boundary and can never become a direct request-time role grant.
 - No authorization-server, login UI, token exchange, or credential issuance code belongs in `catalogd`. The optional UI host's client login and session boundary remains separate under ADR-0018.
-- No identity-provider SDK, Keycloak extension, provider database, realm administration API, or provider availability check belongs in the runtime or readiness path.
+- The runtime uses protocol-level verification with configured endpoints. Provider administration stays outside Catalog. Readiness remains independent of provider availability.
 
 ## Verification
 

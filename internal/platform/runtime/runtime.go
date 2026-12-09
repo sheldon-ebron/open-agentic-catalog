@@ -636,7 +636,7 @@ func buildWithTracing(ctx context.Context, options BuildOptions, startTracing fu
 		if err != nil {
 			return nil, err
 		}
-		if verifier, ok := authenticator.(*authn.OIDC); ok {
+		if verifier, ok := authenticator.(interface{ TrustBundleDigest() string }); ok {
 			configuration.Auth.TrustBundleDigest = verifier.TrustBundleDigest()
 		}
 		feedbackService, feedbackErr := feedback.NewService(feedbackStore, repository, realClock, idGenerator)

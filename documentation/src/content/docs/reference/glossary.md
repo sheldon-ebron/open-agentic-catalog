@@ -15,11 +15,11 @@ Agent2Agent (A2A) defines communication between agents. An Agent Card describes 
 
 ### Access token and ID token
 
-An access token is the credential sent to the Catalog API. An ID token tells the login client who signed in; it is not an API credential. The UI, CLI and VS Code extension use separate login clients. See [API and browser sign-in](../operations/sign-in.md#add-optional-browser-login).
+An access token is the credential sent to the Catalog API. It is a signed JWT in OIDC mode and may be opaque in introspection mode. The ID token tells the login client who signed in. The UI, CLI and VS Code extension use separate login clients. See [API authentication and sign-in](../operations/sign-in.md).
 
 ### Actor and subject
 
-An actor is the identity making a Catalog request, resolved to a tenant, membership and current permissions. Its subject identifies the human or service principal; in OIDC mode it comes from the verified token's `sub` claim, not a display name or an assumed email address. Audit actor filters use separate stable principal IDs, not that external subject. See [authentication](api-conventions.md#authentication-and-authorization) and [audit attribution](../operations/audit.md#access-and-evidence-model).
+An actor is the identity making a Catalog request, resolved to a tenant, membership and current permissions. The subject identifies the human or service principal. It comes from `sub` in the verified OIDC token or active introspection response. Audit actor filters use Catalog principal IDs. See [authentication](api-conventions.md#authentication-and-authorization) and [audit attribution](../operations/audit.md#access-and-evidence-model).
 
 ### Adoption
 

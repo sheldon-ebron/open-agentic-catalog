@@ -14440,6 +14440,7 @@ export interface operations {
         responses: {
             200: components["responses"]["ARDManifest"];
             304: components["responses"]["NotModified"];
+            400: components["responses"]["ARDError"];
             401: components["responses"]["ARDError"];
             403: components["responses"]["ARDError"];
             404: components["responses"]["ARDError"];
@@ -14462,6 +14463,7 @@ export interface operations {
         responses: {
             200: components["responses"]["AICatalog"];
             304: components["responses"]["NotModified"];
+            400: components["responses"]["ARDError"];
             401: components["responses"]["ARDError"];
             403: components["responses"]["ARDError"];
             404: components["responses"]["ARDError"];

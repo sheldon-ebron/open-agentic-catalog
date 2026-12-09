@@ -82,7 +82,7 @@ func unitOIDC(t *testing.T, now func() time.Time, transport http.RoundTripper, r
 	t.Helper()
 	client := newOIDCHTTPClient(unitIssuer)
 	client.Transport = oidcResponseTransport{base: transport, requireHTTPS: true}
-	authenticator := &OIDC{issuer: unitIssuer, audience: "catalog", tenancyMode: "dedicated", dedicatedTenantID: unitTenant, organizationClaim: "organization_id", client: client, now: now, keyCacheTTL: oidcKeyCacheTTL, resolver: resolver}
+	authenticator := &OIDC{issuer: unitIssuer, audience: "catalog", tenancyMode: "dedicated", dedicatedTenantID: unitTenant, organizationClaim: "organization_id", scopeClaim: "scope", client: client, now: now, keyCacheTTL: oidcKeyCacheTTL, resolver: resolver}
 	verifier, err := authenticator.discoverVerifier(t.Context())
 	if err != nil || verifier == nil {
 		t.Fatalf("create test OIDC verifier: verifier=%v error=%v", verifier, err)
@@ -208,8 +208,18 @@ func TestOIDCUnitFactoryConfiguresVerifierAndMembership(t *testing.T) {
 	documents := unitOIDCDocuments(t, key)
 	originalTransport := http.DefaultTransport
 	t.Cleanup(func() { http.DefaultTransport = originalTransport })
-	for _, mode := range []string{"dedicated", "shared"} {
-		t.Run(mode, func(t *testing.T) {
+	for _, tc := range []struct {
+		name, mode, wantScope string
+		scopeClaim            *string
+	}{
+		{name: "dedicated default", mode: "dedicated", wantScope: "catalog.read"},
+		{name: "dedicated scope", mode: "dedicated", scopeClaim: new("scope"), wantScope: "catalog.read"},
+		{name: "dedicated scp", mode: "dedicated", scopeClaim: new("scp"), wantScope: "sources.read"},
+		{name: "shared default", mode: "shared", wantScope: "catalog.read"},
+		{name: "shared scope", mode: "shared", scopeClaim: new("scope"), wantScope: "catalog.read"},
+		{name: "shared scp", mode: "shared", scopeClaim: new("scp"), wantScope: "sources.read"},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
 			// This checks factory configuration, not cache expiry. Keep its
 			// freshness assertion independent of the host's wall clock.
 			synctest.Test(t, func(t *testing.T) {
@@ -232,11 +242,13 @@ func TestOIDCUnitFactoryConfiguresVerifierAndMembership(t *testing.T) {
 					return documents.RoundTrip(request)
 				})
 				const configuredTenant = "00000000-0000-7000-8000-000000000042"
-				configuration := config.Auth{Mode: "oidc", Issuer: unitIssuer, Audience: "factory-client", TenancyMode: mode, DedicatedTenantID: configuredTenant, OrganizationClaim: "catalog_organization"}
-				wantPrincipal := identity.Principal{Issuer: unitIssuer, Subject: "unit-user", Claims: map[string]string{}}
-				if mode == "dedicated" {
+				configuration := config.Auth{Mode: "oidc", Issuer: unitIssuer, Audience: "factory-client", TenancyMode: tc.mode, ScopeClaim: tc.scopeClaim}
+				wantPrincipal := identity.Principal{Issuer: unitIssuer, Subject: "unit-user", Claims: map[string]string{"scope:" + tc.wantScope: "true"}}
+				if tc.mode == "dedicated" {
+					configuration.DedicatedTenantID = configuredTenant
 					wantPrincipal.TenantID = configuredTenant
 				} else {
+					configuration.OrganizationClaim = "catalog_organization"
 					wantPrincipal.ExternalOrganization = "factory-organization"
 				}
 				wantActor := identity.Actor{Subject: "current-member", TenantID: configuredTenant, Roles: []identity.Role{identity.RoleReader}}
@@ -255,6 +267,8 @@ func TestOIDCUnitFactoryConfiguresVerifierAndMembership(t *testing.T) {
 				claims["aud"] = "factory-client"
 				claims["catalog_organization"] = "factory-organization"
 				claims["organization_id"] = "unconfigured-organization"
+				claims["scope"] = "catalog.read"
+				claims["scp"] = "sources.read"
 				actor, err := authenticator.Authenticate(t.Context(), signOIDCTestToken(t, key, claims))
 				if err != nil || !reflect.DeepEqual(actor, wantActor) || !reflect.DeepEqual(principals, []identity.Principal{wantPrincipal}) {
 					t.Fatalf("configured membership handoff: actor=%#v principals=%#v error=%v", actor, principals, err)
@@ -269,6 +283,85 @@ func TestOIDCUnitFactoryConfiguresVerifierAndMembership(t *testing.T) {
 					t.Fatalf("configured audience denial: actor=%#v membership=%d error=%v", actor, len(principals), err)
 				}
 			})
+		})
+	}
+}
+
+func TestOIDCUnitRejectsInvalidScopeClaimBeforeDiscovery(t *testing.T) {
+	originalTransport := http.DefaultTransport
+	t.Cleanup(func() { http.DefaultTransport = originalTransport })
+	http.DefaultTransport = oidcRoundTripFunc(func(*http.Request) (*http.Response, error) {
+		t.Error("invalid scope configuration contacted the issuer")
+		return nil, errors.New("unexpected discovery")
+	})
+	resolver := resolverFunc(func(context.Context, identity.Principal) (identity.Actor, error) {
+		t.Error("invalid scope configuration reached membership resolution")
+		return identity.Actor{}, errors.New("unexpected membership resolution")
+	})
+	for _, tc := range []struct{ name, claim string }{
+		{"empty", ""}, {"wrong case", "Scp"}, {"leading space", " scp"}, {"trailing space", "scope "}, {"unknown", "roles"},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			cfg := config.Auth{Mode: "oidc", Issuer: unitIssuer, Audience: "catalog", TenancyMode: "dedicated", DedicatedTenantID: unitTenant, ScopeClaim: &tc.claim}
+			authenticator, err := New(t.Context(), cfg, resolver)
+			if authenticator != nil || err == nil || err.Error() != "config: auth.scopeClaim must be scope or scp" {
+				t.Fatalf("expected the safe scope-selector error, got %v", err)
+			}
+		})
+	}
+	t.Run("development", func(t *testing.T) {
+		cfg := config.Auth{Mode: "development", DevelopmentTokens: map[string]config.DevelopmentUser{"local-fixture": {Subject: "unit-user", TenantID: unitTenant}}}
+		if authenticator, err := New(t.Context(), cfg, resolver); authenticator == nil || err != nil {
+			t.Fatalf("valid development configuration: %v", err)
+		}
+		cfg.ScopeClaim = new("scope")
+		if authenticator, err := New(t.Context(), cfg, resolver); authenticator != nil || err == nil || err.Error() != "development authentication cannot configure an OIDC scope claim" {
+			t.Fatalf("expected the development scope-selector error, got %v", err)
+		}
+	})
+}
+
+func TestOIDCUnitReadsOnlySelectedStringScopeClaim(t *testing.T) {
+	key := unitSigningKey(t)
+	now := time.Date(2026, 9, 20, 12, 0, 0, 0, time.UTC)
+	for _, test := range []struct {
+		name     string
+		selected string
+		claims   map[string]any
+		want     map[string]string
+	}{
+		{"scope only", "scope", map[string]any{"scope": "catalog.read"}, map[string]string{"scope:catalog.read": "true"}},
+		{"scp only", "scp", map[string]any{"scp": "catalog.read"}, map[string]string{"scope:catalog.read": "true"}},
+		{"ignore richer scope", "scp", map[string]any{"scope": "tenant.admin", "scp": "catalog.read\t sources.read\ncatalog.read"}, map[string]string{"scope:catalog.read": "true", "scope:sources.read": "true"}},
+		{"ignore richer scp", "scope", map[string]any{"scope": "catalog.read", "scp": "tenant.admin"}, map[string]string{"scope:catalog.read": "true"}},
+		{"missing", "scp", map[string]any{"scope": "catalog.read"}, map[string]string{}},
+		{"blank", "scp", map[string]any{"scope": "catalog.read", "scp": " \t"}, map[string]string{}},
+		{"null", "scp", map[string]any{"scope": "catalog.read", "scp": nil}, map[string]string{}},
+		{"array", "scp", map[string]any{"scope": "catalog.read", "scp": []string{"catalog.read"}}, map[string]string{}},
+		{"object", "scp", map[string]any{"scope": "catalog.read", "scp": map[string]bool{"catalog.read": true}}, map[string]string{}},
+		{"literal matching", "scp", map[string]any{"scp": "api://issuer/catalog.read Catalog.read catalog.* prefixcatalog.read"}, map[string]string{
+			"scope:api://issuer/catalog.read": "true", "scope:Catalog.read": "true", "scope:catalog.*": "true", "scope:prefixcatalog.read": "true",
+		}},
+	} {
+		t.Run(test.name, func(t *testing.T) {
+			var calls int
+			authenticator := unitOIDC(t, func() time.Time { return now }, unitOIDCDocuments(t, key), resolverFunc(func(_ context.Context, principal identity.Principal) (identity.Actor, error) {
+				calls++
+				if principal.Subject != "unit-user" || principal.TenantID != unitTenant || !reflect.DeepEqual(principal.Claims, test.want) {
+					t.Fatalf("principal = %#v, want scope facts %#v", principal, test.want)
+				}
+				return identity.Actor{Subject: principal.Subject, TenantID: principal.TenantID}, nil
+			}))
+			authenticator.scopeClaim = test.selected
+			claims := unitOIDCClaims(now)
+			claims["roles"], claims["groups"], claims["permissions"] = []string{"tenant_admin"}, []string{"administrators"}, []string{"tenant.admin"}
+			for name, value := range test.claims {
+				claims[name] = value
+			}
+			actor, err := authenticator.Authenticate(t.Context(), signOIDCTestToken(t, key, claims))
+			if err != nil || actor.Subject != "unit-user" || calls != 1 {
+				t.Fatalf("valid credential failed before current membership: actor=%#v, calls=%d, error=%v", actor, calls, err)
+			}
 		})
 	}
 }
@@ -390,13 +483,20 @@ func TestOIDCUnitRejectsInvalidTokensBeforeMembership(t *testing.T) {
 	resolverCalls := 0
 	documents := unitOIDCDocuments(t, key)
 	wantActor := identity.Actor{Subject: "unit-user", TenantID: unitTenant}
-	authenticator := unitOIDC(t, func() time.Time { clockCalls.Add(1); return now }, oidcRoundTripFunc(func(r *http.Request) (*http.Response, error) { requests.Add(1); return documents.RoundTrip(r) }), resolverFunc(func(context.Context, identity.Principal) (identity.Actor, error) {
+	authenticator := unitOIDC(t, func() time.Time { clockCalls.Add(1); return now }, oidcRoundTripFunc(func(r *http.Request) (*http.Response, error) { requests.Add(1); return documents.RoundTrip(r) }), resolverFunc(func(_ context.Context, principal identity.Principal) (identity.Actor, error) {
 		resolverCalls++
+		if !reflect.DeepEqual(principal.Claims, map[string]string{"scope:catalog.read": "true"}) {
+			t.Errorf("unexpected verified scope claims: %v", principal.Claims)
+		}
 		return wantActor, nil
 	}))
+	authenticator.scopeClaim = "scp"
 	claims := unitOIDCClaims(now)
+	claims["scp"], claims["scope"] = "catalog.read", "tenant.admin"
 	raw := string(mustJSON(t, claims))
-	duplicate := strings.TrimSuffix(raw, "}") + `,"sub":"another-user"}`
+	withDuplicate := func(member string) string {
+		return signOIDCRawTestToken(t, key, "test-key", "RS256", strings.TrimSuffix(raw, "}")+","+member+"}")
+	}
 	valid := signOIDCTestToken(t, key, claims)
 	checkValid := func(wantCalls int) {
 		t.Helper()
@@ -412,10 +512,12 @@ func TestOIDCUnitRejectsInvalidTokensBeforeMembership(t *testing.T) {
 		local       bool
 	}
 	refusals := jwtEncodingRefusals()
-	cases := make([]tokenCase, 0, 5+len(refusals))
+	cases := make([]tokenCase, 0, 7+len(refusals))
 	cases = append(cases, []tokenCase{
 		{"missing bearer", "", true},
-		{"duplicate claims", signOIDCRawTestToken(t, key, "test-key", "RS256", duplicate), true},
+		{"duplicate subject", withDuplicate(`"sub":"another-user"`), true},
+		{"duplicate selected scope", withDuplicate(`"scp":"tenant.admin"`), true},
+		{"duplicate unselected scope", withDuplicate(`"scope":"catalog.write"`), true},
 		{"none algorithm", signOIDCRawTestToken(t, key, "test-key", "none", raw), false},
 		{"symmetric algorithm", signOIDCRawTestToken(t, key, "test-key", "HS256", raw), false},
 		{"untrusted signature", signOIDCTestToken(t, other, claims), false},

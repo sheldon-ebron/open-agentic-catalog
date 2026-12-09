@@ -105,8 +105,31 @@ type Auth struct {
 	TenancyMode       string                     `json:"tenancyMode,omitempty"`
 	DedicatedTenantID string                     `json:"dedicatedTenantId,omitempty"`
 	OrganizationClaim string                     `json:"organizationClaim,omitempty"`
+	ScopeClaim        *string                    `json:"scopeClaim,omitempty"`
 	EnforceScopes     bool                       `json:"enforceScopes,omitempty"`
+	Introspection     *Introspection             `json:"introspection,omitempty"`
 	DevelopmentTokens map[string]DevelopmentUser `json:"developmentTokens,omitempty"`
+}
+
+// Introspection identifies one RFC 7662 endpoint and the startup secret input.
+type Introspection struct {
+	Endpoint         string `json:"endpoint"`
+	ClientID         string `json:"clientId"`
+	ClientSecretFile string `json:"clientSecretFile"`
+}
+
+// OIDCScopeClaim selects the JWT claim after distinguishing omission from an
+// explicitly configured string, including an empty one.
+func (a Auth) OIDCScopeClaim() (string, error) {
+	if a.ScopeClaim == nil {
+		return "scope", nil
+	}
+	switch *a.ScopeClaim {
+	case "scope", "scp":
+		return *a.ScopeClaim, nil
+	default:
+		return "", safeerr.New("config: auth.scopeClaim must be scope or scp")
+	}
 }
 
 type DevelopmentUser struct {

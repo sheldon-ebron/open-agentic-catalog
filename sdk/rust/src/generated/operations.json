@@ -746,6 +746,7 @@
     "operation_id": "getAICatalog",
     "response_excluded_statuses": [
       "304",
+      "400",
       "401",
       "403",
       "404",
@@ -768,6 +769,7 @@
     "operation_id": "getARDManifest",
     "response_excluded_statuses": [
       "304",
+      "400",
       "401",
       "403",
       "404",

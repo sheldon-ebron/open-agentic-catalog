@@ -57,7 +57,7 @@ Allow the intended Catalog scope names in the application's scope configuration.
 
 Use the exact names from the [Catalog permission and scope matrix](../reference/api-conventions.md). Protected reads use `catalog.read`. Content writes can require `catalog.write`; ratings use `ratings.write`, and private library writes use `personal.write`. Other administrative operations have their own scope requirements.
 
-Check the actual JWT access token before setting `auth.enforceScopes` to `true`. Catalog reads only a whitespace-separated string named `scope`. A token-response field, introspection result, array or similarly named claim does not establish that JWT claim.
+Check the actual JWT access token before setting `auth.enforceScopes` to `true`. This setup uses the default whitespace-separated JWT string `scope`. Read that claim from the access token itself. A token-response field, introspection result or array does not supply the selected JWT scope string.
 
 IBM's [attribute-mapping guide](https://www.ibm.com/docs/en/security-verify?topic=cssiocoba-openid-connect-introspect-id-token-user-info-mapping) distinguishes introspection from ID-token/userinfo mappings. It reserves `scope`; do not invent a mapper that overwrites it. Qualify the selected application's emitted claim instead.
 

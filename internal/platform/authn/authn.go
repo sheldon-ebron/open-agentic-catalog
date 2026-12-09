@@ -1,4 +1,4 @@
-// Package authn validates development identities and production OIDC access tokens.
+// Package authn validates development identities and external OAuth access tokens.
 // Authentication resolves current Catalog membership after token verification;
 // issuer claims cannot grant Catalog roles. OIDC network access is bounded to
 // the operator-configured issuer workflow with its own private trust bundle.
@@ -51,8 +51,14 @@ func New(ctx context.Context, configuration config.Auth, resolver identity.Resol
 	}
 	switch configuration.Mode {
 	case "development":
+		if configuration.Introspection != nil {
+			return nil, errors.New("development authentication cannot configure introspection")
+		}
 		if configuration.TrustBundleFile != "" {
 			return nil, errors.New("development authentication cannot configure OIDC private trust")
+		}
+		if configuration.ScopeClaim != nil {
+			return nil, errors.New("development authentication cannot configure an OIDC scope claim")
 		}
 		users := make(map[string]identity.Principal, len(configuration.DevelopmentTokens))
 		for token, user := range configuration.DevelopmentTokens {
@@ -63,7 +69,16 @@ func New(ctx context.Context, configuration config.Auth, resolver identity.Resol
 		}
 		return &Development{users: users, resolver: resolver}, nil
 	case "oidc":
+		if configuration.Introspection != nil {
+			return nil, errors.New("OIDC authentication cannot configure introspection")
+		}
 		authenticator, err := newOIDC(ctx, configuration, resolver, time.Now)
+		if err != nil {
+			return nil, err
+		}
+		return authenticator, nil
+	case "introspection":
+		authenticator, err := newIntrospection(configuration, resolver, time.Now)
 		if err != nil {
 			return nil, err
 		}
@@ -107,6 +122,7 @@ type OIDC struct {
 	tenancyMode       string
 	dedicatedTenantID string
 	organizationClaim string
+	scopeClaim        string
 	client            *http.Client
 	now               func() time.Time
 	keyCacheTTL       time.Duration
@@ -139,7 +155,7 @@ func (o *OIDC) Authenticate(ctx context.Context, token string) (identity.Actor, 
 	if verified.IssuedAt.IsZero() || verified.IssuedAt.After(o.now().UTC().Add(accessTokenClockSkew)) {
 		return identity.Actor{}, errors.New("OIDC access token has an invalid issued-at time")
 	}
-	principal := identity.Principal{Issuer: o.issuer, Subject: subject, Claims: make(map[string]string)}
+	principal := identity.Principal{Issuer: o.issuer, Subject: subject}
 	if o.tenancyMode == "dedicated" {
 		principal.TenantID = o.dedicatedTenantID
 	} else {
@@ -149,11 +165,8 @@ func (o *OIDC) Authenticate(ctx context.Context, token string) (identity.Actor, 
 		}
 		principal.ExternalOrganization = organization
 	}
-	if scopes, ok := claims["scope"].(string); ok {
-		for _, scope := range strings.Fields(scopes) {
-			principal.Claims["scope:"+scope] = "true"
-		}
-	}
+	scopes, _ := claims[o.scopeClaim].(string)
+	principal.Claims = scopeFacts(scopes)
 	actor, err := o.resolver.ResolvePrincipal(ctx, principal)
 	if err != nil {
 		return identity.Actor{}, fmt.Errorf("resolve Catalog membership: %w", err)
@@ -161,11 +174,23 @@ func (o *OIDC) Authenticate(ctx context.Context, token string) (identity.Actor, 
 	return actor, nil
 }
 
+func scopeFacts(scopes string) map[string]string {
+	facts := make(map[string]string)
+	for _, scope := range strings.Fields(scopes) {
+		facts["scope:"+scope] = "true"
+	}
+	return facts
+}
+
 // newOIDC isolates issuer HTTP trust, performs initial provider discovery, and
 // binds verification to an injected clock. No partially initialized verifier is returned.
 func newOIDC(ctx context.Context, configuration config.Auth, resolver identity.Resolver, now func() time.Time) (*OIDC, error) {
 	if now == nil {
 		return nil, errors.New("OIDC clock is required")
+	}
+	scopeClaim, err := configuration.OIDCScopeClaim()
+	if err != nil {
+		return nil, err
 	}
 	client := newOIDCHTTPClient(configuration.Issuer)
 	var trustBundleDigest string
@@ -195,6 +220,7 @@ func newOIDC(ctx context.Context, configuration config.Auth, resolver identity.R
 		tenancyMode:       configuration.TenancyMode,
 		dedicatedTenantID: configuration.DedicatedTenantID,
 		organizationClaim: configuration.OrganizationClaim,
+		scopeClaim:        scopeClaim,
 		client:            client,
 		trustBundleDigest: trustBundleDigest,
 		now:               now,

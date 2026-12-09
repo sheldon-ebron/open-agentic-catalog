@@ -5,8 +5,89 @@ package helm_test
 import (
 	"os"
 	"path/filepath"
+	"slices"
+	"strings"
 	"testing"
+
+	"github.com/open-agentic-catalog/open-agentic-catalog/internal/platform/config"
 )
+
+func TestIntrospectionProfileProjectsOnlyItsAPISecret(t *testing.T) {
+	const mountedPath = "/etc/open-agentic-catalog/introspection/client-secret"
+	const endpoint = "https://identity.example.test/introspect"
+	const mode = "configEnv.CATALOG_AUTH_MODE=introspection"
+	const credentialRef = "auth.introspection.clientSecret.name=owned-introspection,auth.introspection.clientSecret.key=verifier" // #nosec G101 -- Synthetic Helm object and key names.
+	selection := []string{"--set-string", mode, "--set-string", "auth.introspection.endpoint=" + endpoint,
+		"--set-string", "auth.introspection.clientId=owned-client", "--set-string", credentialRef,
+		"--set-string", "auth.trustBundleConfigMap=owned-introspection-ca"}
+	objects := renderChart(t, selection...)
+	private := filepath.Join(t.TempDir(), "client-secret")
+	if err := os.WriteFile(private, []byte("owned-private-fixture\n"), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	fixtures := renderedConfigFixtures{files: map[string]string{mountedPath: private}}
+	validateRenderedConfigurationWithFixtures(t, objects, fixtures)
+	loaded, err := loadRenderedConfiguration(t, objects, config.RoleAPI, fixtures)
+	if err != nil || loaded.Auth.Introspection == nil || loaded.Auth.Introspection.Endpoint != endpoint || loaded.Auth.Introspection.ClientID != "owned-client" {
+		t.Fatalf("rendered API lost the configured introspection endpoint: %v", err)
+	}
+	for _, role := range []config.Role{config.RoleAPI, config.RoleWorker, config.RoleMigration} {
+		kind := "Deployment"
+		if role == config.RoleMigration {
+			kind = "Job"
+		}
+		pod := mapAt(t, oneObject(t, objects, kind, string(role)), "spec", "template", "spec")
+		container := asMap(t, sliceAt(t, pod, "containers")[0])
+		for _, key := range []string{"CATALOG_AUTH_INTROSPECTION_ENDPOINT", "CATALOG_AUTH_INTROSPECTION_CLIENT_ID", "CATALOG_AUTH_INTROSPECTION_CLIENT_SECRET_FILE", "CATALOG_AUTH_TRUST_BUNDLE_FILE"} {
+			if _, present := environmentEntry(t, container, key); present != (role == config.RoleAPI) {
+				t.Fatalf("%s received wrong introspection input %s", role, key)
+			}
+		}
+		for _, field := range []struct {
+			values []any
+			mount  bool
+		}{
+			{sliceAt(t, pod, "volumes"), false}, {sliceAt(t, container, "volumeMounts"), true},
+		} {
+			found := false
+			for _, item := range field.values {
+				entry := asMap(t, item)
+				if entry["name"] != "introspection-credential" {
+					continue
+				}
+				found = true
+				if field.mount {
+					if entry["readOnly"] != true || stringAt(t, entry, "mountPath")+"/client-secret" != mountedPath {
+						t.Fatal("introspection credential is not projected read-only at the configured path")
+					}
+				} else {
+					items := sliceAt(t, entry, "secret", "items")
+					if stringAt(t, entry, "secret", "secretName") != "owned-introspection" || len(items) != 1 ||
+						stringAt(t, items[0], "key") != "verifier" || stringAt(t, items[0], "path") != "client-secret" {
+						t.Fatal("introspection projection did not select the configured Secret key")
+					}
+				}
+			}
+			if found != (role == config.RoleAPI) {
+				t.Fatalf("%s had the wrong introspection credential projection", role)
+			}
+		}
+	}
+	for _, tc := range []struct {
+		flags   []string
+		message string
+	}{
+		{[]string{"--set-string", mode}, "auth.introspection is required"},
+		{append(slices.Clone(selection), "--set-string", "configEnv.CATALOG_AUTH_SCOPE_CLAIM=scp"), "introspection mode forbids"},
+		{append(slices.Clone(selection), "--set-string", "configEnv.CATALOG_MCP_ENABLED=true"), "introspection mode forbids"},
+		{append(slices.Clone(selection), "--set-literal", `configEnv.CATALOG_DISCOVERY_HOSTS=[{"host":"catalog.example.test","tenantId":"00000000-0000-7000-8000-000000000001","publisherDomain":"catalog.example.test","mode":"authenticated","mcpEnabled":true}]`), "introspection mode forbids authenticated ARD HTTP MCP"},
+	} {
+		output, err := helm(t, append([]string{"template", testRelease, chartPath(t)}, tc.flags...)...)
+		if err == nil || !strings.Contains(output, tc.message) {
+			t.Fatalf("helm did not reject invalid introspection values with %q: %v", tc.message, err)
+		}
+	}
+}
 
 func TestOIDCTrustMountIsAPIOnly(t *testing.T) {
 	baseline := renderChart(t)
@@ -113,6 +194,7 @@ configEnv:
   CATALOG_AUTH_AUDIENCE: operator-api
   CATALOG_AUTH_TENANCY_MODE: shared
   CATALOG_AUTH_ORGANIZATION_CLAIM: tenant
+  CATALOG_AUTH_SCOPE_CLAIM: scp
   CATALOG_AUTH_ENFORCE_SCOPES: "true"
 `
 	if err := os.WriteFile(operator, []byte(values), 0o600); err != nil {
@@ -126,6 +208,7 @@ configEnv:
 	for key, want := range map[string]string{
 		"CATALOG_AUTH_ISSUER": "https://operator.example", "CATALOG_AUTH_AUDIENCE": "operator-api",
 		"CATALOG_AUTH_TENANCY_MODE": "shared", "CATALOG_AUTH_ORGANIZATION_CLAIM": "tenant",
+		"CATALOG_AUTH_SCOPE_CLAIM":    "scp",
 		"CATALOG_AUTH_ENFORCE_SCOPES": "true", "CATALOG_CREDENTIAL_RESOLUTION_ENABLED": "true",
 	} {
 		if data[key] != want {

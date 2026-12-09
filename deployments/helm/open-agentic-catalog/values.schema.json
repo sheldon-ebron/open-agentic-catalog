@@ -570,6 +570,20 @@
       "properties": {
         "trustBundleConfigMap": {
           "oneOf": [{"const": ""}, {"$ref": "#/definitions/kubernetesName"}]
+        },
+        "introspection": {
+          "oneOf": [
+            {"type": "null"},
+            {
+              "type": "object", "additionalProperties": false,
+              "required": ["endpoint", "clientId", "clientSecret"],
+              "properties": {
+                "endpoint": {"type": "string", "pattern": "^https://", "maxLength": 2048},
+                "clientId": {"type": "string", "minLength": 1, "maxLength": 512},
+                "clientSecret": {"$ref": "#/definitions/secretReference"}
+              }
+            }
+          ]
         }
       }
     },
@@ -682,7 +696,7 @@
         "CATALOG_DATABASE_MAX_CONN_LIFETIME": {"type": "string", "minLength": 1, "description": "Positive Go duration; default 30m. Runtime validates positivity and representability. Overrides the corresponding DSN pool parameter. Changes roll API and worker Pods."},
         "CATALOG_DATABASE_MAX_CONN_IDLE_TIME": {"type": "string", "minLength": 1, "description": "Positive Go duration; default 5m. Runtime validates positivity and representability. Overrides the corresponding DSN pool parameter. Changes roll API and worker Pods."},
         "CATALOG_DATABASE_HEALTH_CHECK_PERIOD": {"type": "string", "minLength": 1, "description": "Positive Go duration; default 30s. Runtime validates positivity and representability. Overrides the corresponding DSN pool parameter. Changes roll API and worker Pods."},
-        "CATALOG_AUTH_MODE": {"const": "oidc"},
+        "CATALOG_AUTH_MODE": {"enum": ["oidc", "introspection"]},
         "CATALOG_AUTH_ISSUER": {"type": "string", "minLength": 1, "maxLength": 2048},
         "CATALOG_AUTH_AUDIENCE": {"type": "string", "minLength": 1, "maxLength": 512},
         "CATALOG_AUTH_TENANCY_MODE": {"enum": ["dedicated", "shared"]},
@@ -698,6 +712,7 @@
             {"type": "null"}
           ]
         },
+        "CATALOG_AUTH_SCOPE_CLAIM": {"type": "string", "enum": ["scope", "scp"]},
         "CATALOG_AUTH_ENFORCE_SCOPES": {"enum": ["true", "false"]},
         "CATALOG_JOBS_MAX_ATTEMPTS": {"type": "string", "pattern": "^(?:[1-9]|1[0-9]|20)$"},
         "CATALOG_JOBS_RETRY_CEILING": {"type": "string", "minLength": 1},

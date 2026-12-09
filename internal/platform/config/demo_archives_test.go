@@ -1,11 +1,51 @@
 package config
 
 import (
+	"encoding/json"
 	"os"
 	"path/filepath"
 	"strings"
 	"testing"
 )
+
+func TestLoadRejectsAnInvalidDemoArchiveInput(t *testing.T) {
+	clearRuntimeEnvironment(t)
+	directory := t.TempDir()
+	settings := DemoArchives{
+		Origin:          "https://127.0.0.1:18443",
+		TrustBundleFile: filepath.Join(directory, "trust.pem"),
+		AllowlistFile:   filepath.Join(directory, "allowlist.json"),
+	}
+	if err := os.WriteFile(settings.TrustBundleFile, federationTestCertificate(t), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	const validAllowlist = `{"format":1,"tenantId":"00000000-0000-7000-8000-000000000001","entries":[]}`
+	if err := os.WriteFile(settings.AllowlistFile, []byte(validAllowlist), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	cfg := validTestConfig()
+	cfg.Environment = "development"
+	cfg.DemoArchives = settings
+	configFile := filepath.Join(directory, "catalog.json")
+	raw, err := json.Marshal(cfg)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(configFile, raw, 0o600); err != nil {
+		t.Fatal(err)
+	}
+	loaded, err := LoadFor(configFile, RoleAPI)
+	if err != nil || loaded.DemoArchives.Allowlist.Format != 1 || loaded.DemoArchives.TrustDigest == "" {
+		t.Fatalf("valid demo archive inputs were not loaded: %v", err)
+	}
+	if err := os.WriteFile(settings.AllowlistFile, []byte(`{"format":1,"entries":null}`), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	loaded, err = LoadFor(configFile, RoleAPI)
+	if err == nil || err.Error() != "config: invalid demo archive allowlist" || loaded.DemoArchives.Origin != "" {
+		t.Fatalf("expected the input error without a partially loaded configuration, got %v", err)
+	}
+}
 
 func TestDemoArchiveAdmission(t *testing.T) {
 	c := Defaults()

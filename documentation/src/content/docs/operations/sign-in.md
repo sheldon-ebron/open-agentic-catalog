@@ -2,7 +2,7 @@
 title: Configure authentication and sign-in
 ---
 
-Configure the Catalog API to accept signed [JWT](../reference/glossary.md#jwt) [access tokens](../reference/glossary.md#access-token-and-id-token) from your selected [OpenID Connect (OIDC)](https://openid.net/specs/openid-connect-core-1_0.html) [issuer](../reference/glossary.md#issuer). Register separate clients for optional browser and human CLI login. The issuer manages accounts, credentials and token issuance. Catalog manages its own tenant mappings, memberships and permissions.
+Configure the Catalog API to verify signed [JWT access tokens](../reference/glossary.md#access-token-and-id-token) from an [OpenID Connect (OIDC)](https://openid.net/specs/openid-connect-core-1_0.html) issuer, or use [OAuth token introspection](#use-oauth-token-introspection) with externally acquired bearer credentials. Register separate clients for optional OIDC browser and human CLI login. The issuer manages accounts and token issuance. Catalog manages tenant mappings, memberships and permissions.
 
 This procedure connects the existing configuration and identity controls. The [authentication configuration](../reference/configuration.mdx#authentication-and-catalog-identity) owns accepted claims and exact backend settings. The [UI chart reference](../../../../../deployments/helm/open-agentic-catalog/README.md#optional-catalog-ui) owns chart settings and mounted browser inputs. Operators must qualify their selected issuer and client configuration.
 
@@ -20,9 +20,10 @@ Check My access for the current permission and OAuth view. Reader includes eligi
 | --- | --- | --- |
 | Passwordless development | Use the existing `make compose-up LOCAL_UI=on` workflow. Keep API `auth.mode: development` and UI `authMode: development`. | Choose a development identity. These shortcuts have no passwords. |
 | Local passwords | Use [one local Catalog with Keycloak](oidc-keycloak.md#start-one-local-catalog-with-passwords), through `make local-auth-up`. | Select **Sign in**, then enter a Keycloak username and password. |
-| Production | Configure the API and UI for OIDC with your production issuer. Follow the settings below. | Select **Sign in**, then authenticate with your provider. |
+| Production with OIDC | Configure the API to verify signed JWT access tokens. Configure OIDC on the UI separately if you deploy it. | Select **Sign in** for browser access, or supply an access token directly to an API client. |
+| Production with token introspection | Configure the API to verify externally acquired bearer access tokens, including opaque tokens. | Send the token through an API client. [Token introspection setup](#use-oauth-token-introspection) |
 
-Changing `environment` does not select an authentication mode. Both the API and UI must use the intended mode. The UI hides development choices in OIDC mode; the API still enforces authentication and permissions.
+Set `auth.mode` to select the API verifier. The optional UI has its own authentication configuration. Catalog always checks current memberships and grants on protected operations.
 
 ### Replace development settings for production
 
@@ -44,7 +45,7 @@ Start from `config/production.example.json`. Keep its other required database, w
 }
 ```
 
-Replace the tenant ID and issuer with your provisioned values. Omit `trustBundleFile` when the issuer uses publicly trusted certificates. Configure OAuth scopes separately if you enable `enforceScopes`; Catalog grants remain necessary in either case.
+Replace the tenant ID and issuer with your provisioned values. Omit `trustBundleFile` when the issuer uses publicly trusted certificates. Configure the [OAuth scope ceiling](#configure-the-oidc-scope-ceiling) if you need token scopes to limit existing Catalog permissions.
 
 Set the UI fields below in its existing configuration. Keep its required listen, asset and request-limit settings:
 
@@ -71,9 +72,59 @@ Production rejects development authentication. OIDC rejects mixed development in
 
 Use the [API authentication reference](../reference/configuration.mdx#authentication-and-catalog-identity), [browser setup](#add-optional-browser-login), and [Helm UI settings](../../../../../deployments/helm/open-agentic-catalog/README.md#optional-catalog-ui) for complete delivery details. The local Keycloak `start-dev` deployment remains a test environment. Manage the production provider and its accounts separately.
 
+## Use OAuth token introspection
+
+Select this mode for a resource-bound [RFC 7662](https://www.rfc-editor.org/rfc/rfc7662.html) endpoint that reports active only for access tokens accepted at the Catalog resource. Register a confidential verifier client with `client_secret_basic`. Use a separate client to obtain user or workload tokens. Provision the realm and membership for the exact issuer, tenant or external organization, and subject. See the [schema-owner bootstrap procedure](database-roles.mdx#initial-catalog-identity-provisioning).
+
+Replace the `auth` object in your API configuration. Keep the existing database and runtime settings.
+
+```json
+{
+  "mode": "introspection",
+  "issuer": "https://identity.example.com/realms/catalog",
+  "audience": "open-agentic-catalog",
+  "tenancyMode": "dedicated",
+  "dedicatedTenantId": "00000000-0000-7000-8000-000000000001",
+  "enforceScopes": true,
+  "introspection": {
+    "endpoint": "https://identity.example.com/realms/catalog/oauth/introspect",
+    "clientId": "catalog-api-verifier",
+    "clientSecretFile": "/etc/open-agentic-catalog/introspection/client-secret"
+  }
+}
+```
+
+For shared tenancy, set `tenancyMode` to `shared` and replace `dedicatedTenantId` with `organizationClaim`. Ask the issuer to include that exact extension as a string in its introspection response. Set `enforceScopes` to limit existing Catalog permissions to the response's standard string `scope`. Remove the OIDC selector from JSON and from any `CATALOG_AUTH_SCOPE_CLAIM` override. Remove development identity inputs. See the [introspection response requirements](../reference/configuration.mdx#oauth-introspection-profile).
+
+Mount the verifier secret read-only for the API, readable by its service identity. Set `auth.trustBundleFile` to an API-only PEM file for a private CA. Allow API egress to the configured endpoint. Workers and migrations need neither the verifier credential nor access to the endpoint.
+
+For local Compose, layer `compose.introspection.yaml` over `compose.yaml`. Set `CATALOG_COMPOSE_INTROSPECTION_PROFILE` to the complete API profile and `CATALOG_COMPOSE_INTROSPECTION_INPUTS_DIRECTORY` to a directory containing `client-secret`. For private trust, add `ca.pem` to that directory and set `auth.trustBundleFile` to `/etc/open-agentic-catalog/introspection/ca.pem`. The overlay mounts the profile and input directory on the API only. Provision the external realm and membership separately from the base Compose development seed. For Kubernetes, use the [Helm introspection values](../../../../../deployments/helm/open-agentic-catalog/README.md#oauth-introspection).
+
+Control API and authenticated ARD REST use this verifier. Keep private Control HTTP MCP and authenticated ARD HTTP MCP disabled. Anonymous discovery and anonymous ARD MCP ignore bearer credentials. Acquire the bearer through your approved client and deliver it explicitly. Browser sign-in, human CLI login, and SDK or editor token acquisition have their own client settings.
+
+### Qualify the issuer and protected reads
+
+Run `catalogctl config validate --config /etc/catalog/config.json --role api` with the intended inputs. Check `configuration.auth.mode` and `configuration.auth.introspectionConfigured`. Check the deployed verifier with a protected read after startup. `/readyz` checks the API and its repository independently of the issuer.
+
+Acquire a short-lived access token for a provisioned member with a Catalog read grant. When scope enforcement is enabled, include `catalog.read`. Store the bearer in a protected file and run the [protected Catalog Search](#run-a-protected-read).
+
+Repeat the protected read with these test cases. Keep the Catalog read grant fixed to isolate the verifier and scope decisions.
+
+| Test credential or condition | Expected result |
+| --- | --- |
+| Active Catalog access token with the required scope | `200`. The Search can return an empty result if no eligible records match. |
+| Active Catalog access token without `catalog.read`, with enforcement enabled | `403`. A direct HTTP response includes an `insufficient_scope` challenge. |
+| Unexpired refresh token from the same test grant | The issuer's introspection endpoint reports it inactive. Catalog returns `401`. |
+| Previously accepted access token that the issuer now reports inactive | The next protected read returns `401`. Catalog checks each request with the endpoint. |
+| Verifier dependency unavailable in the test environment | A protected read returns `503`. Restore the dependency and confirm that a still-valid access token succeeds. |
+
+Use the [failure checks](#check-representative-failures) to distinguish caller refusal from an invalid verifier response. If the deployment serves authenticated ARD, repeat the allowed read and revocation check against that host. Current tenant-wide `discovery.read` and any enforced `catalog.read` apply even on a conditional read. See the [authenticated discovery contract](../reference/api-conventions.md#discovery-publication).
+
+Restart the API to activate changes to the endpoint, verifier credential, or trust. Follow the [credential rotation procedure](maintenance.mdx#rotate-credentials-and-trust). Run the [local OAuth qualification](../contributing/testing.md#oauth-verifier-qualification) to exercise the verifier with an owned issuer and PostgreSQL. Qualify your own issuer and resource policy before deploying.
+
 ## Choose an identity provider
 
-Start with this page for the shared setup. Then follow the guide for your provider.
+These provider guides cover OIDC. Qualify an introspection deployment against the [Catalog introspection profile](../reference/configuration.mdx#oauth-introspection-profile) and the [protected-read checks](#qualify-the-issuer-and-protected-reads).
 
 | Provider | Guide and current boundary |
 | --- | --- |
@@ -94,17 +145,17 @@ For local passwords, start with [one Catalog and two prepared accounts](oidc-key
 | --- | --- |
 | Create a person, change/reset a password, require MFA or disable issuer login | The identity provider. Existing bearer tokens can remain valid until expiry. |
 | Add or revoke Catalog permissions | Catalog role assignments in the exact tenant or namespace. Issuer groups and roles do not create grants. |
-| Suspend/reactivate Catalog access | Catalog membership administration. A suspended membership cannot use an otherwise valid JWT. |
+| Suspend/reactivate Catalog access | Catalog membership administration. Suspension blocks the next protected request for that membership with either verifier. |
 | Create database logins or rotate database passwords | The database operator, separately for schema owner, API and worker. These are not human Catalog accounts. |
 
-[OAuth2 Proxy](https://oauth2-proxy.github.io/oauth2-proxy/) delegates login to an identity provider; it does not store users' passwords. The built-in UI already supports direct OIDC login. A proxy can form part of an operator's ingress, but identity headers do not replace the Catalog API's signed-token validation and current membership checks.
+[OAuth2 Proxy](https://oauth2-proxy.github.io/oauth2-proxy/) delegates login to an identity provider. The built-in UI already supports direct OIDC login. With a proxy at ingress, the API still verifies bearer tokens and checks current Catalog memberships.
 
 ### Check compatibility before deployment
 
-Catalog is an OAuth resource server with selected OIDC clients. An OIDC provider can support the protocol while differing from these client requirements:
+For an OIDC deployment, check the following requirements for the API verifier and any built-in login clients.
 
 - The API requires a signed JWT access token with its configured `aud`. A `client_id` claim does not replace `aud`.
-- Only a whitespace-separated string `scope` supplies the optional OAuth ceiling. Catalog does not read `scp`, scope arrays or provider `permissions` claims.
+- One whitespace-separated JWT string supplies the optional OAuth ceiling. `auth.scopeClaim` defaults to `scope` and also accepts `scp`. Catalog uses the selected claim exclusively and ignores arrays, provider permissions and roles.
 - Browser and human CLI login require the ID token's `sub` to equal the access-token subject returned by `/api/v1/me`. There is no configurable `oid`, email or username substitution.
 - The UI and CLI confine issuer HTTP requests to the configured origin, including discovery, token and signing-key requests. Authorization endpoints must also use that origin.
 - The UI and CLI send code/PKCE parameters and configured scopes. Select their API audience through issuer registration. The VS Code native client sends its configured `audience` in the authorization request.
@@ -116,10 +167,12 @@ Use dedicated tenancy unless you need an explicit organization mapping within on
 
 ## Configure the API and tenant mapping
 
-1. Select the exact issuer URL and a Catalog API audience. Use HTTPS in production. Configure the issuer to issue compact, asymmetrically signed JWT access tokens with that audience. Opaque access tokens do not meet the API contract.
+Use these steps for OIDC. For externally acquired bearer credentials verified by a resource-bound endpoint, use the [introspection setup](#use-oauth-token-introspection).
+
+1. Select the exact issuer URL and a Catalog API audience. Use HTTPS in production. Configure the issuer to issue compact, asymmetrically signed JWT access tokens with that audience.
 2. Set `auth.mode` to `oidc`, `auth.issuer` to the exact issuer, and `auth.audience` to the API audience. Tokens need matching `iss` and `aud`, a non-empty `sub`, and valid `iat` and `exp` claims. Optional `nbf` must also be valid.
 3. Select one tenant mapping. Dedicated mode uses `auth.tenancyMode: dedicated` and `auth.dedicatedTenantId`; omit `organizationClaim`. Shared mode uses `auth.tenancyMode: shared` and `auth.organizationClaim`; omit `dedicatedTenantId`. Shared tokens must contain the configured claim as one bounded string.
-4. Decide whether to enable `auth.enforceScopes`. When enabled, the token's OAuth scopes limit permitted actions. Scopes never grant Catalog permissions. Arrange the required scopes with the issuer and the client that obtains the token.
+4. Decide whether to enable the [OAuth scope ceiling](#configure-the-oidc-scope-ceiling). Arrange the required scopes with the issuer and the client that obtains the token.
 5. Configure issuer trust before starting the API. Use [OIDC private trust](../reference/configuration.mdx#oidc-private-trust) for private certificate authorities. This API trust input does not configure the UI, federation or webhooks.
 6. Apply migrations and provision the initial Catalog identity through the [schema-owner bootstrap procedure](database-roles.mdx#initial-catalog-identity-provisioning). Provision the exact issuer realm, tenant or external organization mapping, subject membership and initial administrator authority.
 7. Start the API with its own least-privilege database identity. Obtain a token through the issuer's supported client procedure. Verify an authenticated `GET /api/v1/me` and an intended authorized read.
@@ -127,6 +180,26 @@ Use dedicated tenancy unless you need an explicit organization mapping within on
 Unknown realms, organization mappings and subjects fail authentication. Suspended memberships and ambiguous selectors also fail closed. Signing in at the issuer does not create a Catalog membership. Token-carried tenant UUIDs, roles, groups and namespace grants do not grant Catalog authority.
 
 After bootstrap, use [access management](../guides/access-management.mdx) to bind existing issuer identities and assign current Catalog permissions. Use the exact token subject, not an email address or display name unless it is the actual `sub`. Retain tenant and namespace boundaries when granting access.
+
+### Configure the OIDC scope ceiling
+
+Set `auth.enforceScopes` to `true` to require both the route's OAuth scope and current Catalog permission. Select the issuer's string claim with `auth.scopeClaim`. Omit the selector for `scope`, or set it to `scp` for issuers that put delegated scopes there. On Helm, use `configEnv.CATALOG_AUTH_ENFORCE_SCOPES: "true"` and, for `scp`, `configEnv.CATALOG_AUTH_SCOPE_CLAIM: scp`. The environment selector overrides the JSON selector.
+
+For example, consider these claims from a verified access token.
+
+```json
+{
+  "scope": "catalog.write",
+  "scp": "catalog.read"
+}
+```
+
+With `scp` selected, the token can pass the Search scope check for a member with the relevant grant. A route requiring `catalog.write` receives `403` even if that member has permission to write. A missing, blank, or non-string `scp` leaves the ceiling empty. Catalog uses the selected claim exclusively.
+
+1. Validate the API configuration and read `configuration.auth.scopeClaim` and `enforceScopes` in the report. Roll out the same settings to every API replica.
+2. Obtain two valid access tokens for the same Catalog member with the same grants. Put `catalog.read` in the selected claim on one token and only in the unselected claim on the other.
+3. Use **My access** or `GET /api/v1/me` to check `scopeEnforcement` and the recognized `scopes`. A successful self-read establishes the caller's identity and current access projection. Use a protected Catalog read to exercise the required route scope.
+4. Repeat the [protected Catalog Search](#run-a-protected-read) with each token file. Expect `200` with the selected scope and `403` with the unselected scope. On a direct HTTP response, check the `WWW-Authenticate` header for `insufficient_scope`. See the [scope requirements by route family](../reference/api-conventions.md#authentication-and-authorization).
 
 ## Add optional browser login
 
@@ -241,16 +314,27 @@ The retained developer Compose stack uses local development identities. `LOCAL_U
 
 ## Verify your deployment
 
-Use RSA signing keys of 4096 bits or fewer when your issuer publishes RSA JWKs. The API and UI reject larger RSA JWKs. This limit bounds key parsing; it does not change the supported signature algorithms.
+For OIDC, use RSA signing keys of 4096 bits or fewer when your issuer publishes RSA JWKs. The API's OIDC verifier and the UI reject larger RSA JWKs to bound key parsing.
 
 1. Run offline configuration validation with the selected profile: `catalogctl config validate --config /etc/catalog/config.json --role api`. This checks settings, not issuer reachability.
 2. Provision the initial administrator with the exact access-token issuer and subject through the [schema-owner procedure](database-roles.mdx#initial-catalog-identity-provisioning).
 3. Use a protected API access-token file for `catalogctl remote capabilities --base-url https://catalog.example.com --token-file /run/secrets/catalog-api-token`.
 4. Read `GET /api/v1/me` through your approved HTTP client or the UI's **My access** page. Confirm the subject, tenant and actor type. Check one permitted read and one action outside that membership's authority.
 5. If enabled, sign in through the UI and test the [human CLI client](../reference/commands.md#human-cli-login) separately. Test expiry, sign-out and current membership suspension.
-6. If scope enforcement is enabled, confirm the actual `scope` claim and a denied operation outside its ceiling.
+6. If scope enforcement is enabled, verify an allowed read and a denial for the same member without the required scope. Use the [OIDC claim selection](#configure-the-oidc-scope-ceiling) or the [introspection checks](#use-oauth-token-introspection).
 
 Do not paste tokens into public JWT viewers, tickets, shell arguments or logs. Inspect claims only through an approved local process. Decoding a token without signature verification does not prove that it is valid. Keep provider credentials separate from the Catalog schema-owner identity.
+
+### Run a protected read
+
+Use the token for a provisioned Catalog member with the relevant read grant. Store it in a protected file. Select the intended API origin and use `--origin local` to restrict the search to this Catalog's records.
+
+```sh
+catalogctl remote search --base-url https://catalog.example.com \
+  --token-file /run/secrets/catalog-api-token --origin local --limit 1
+```
+
+Add `--ca-file` if the Catalog API uses a private CA. This CA is for the CLI's connection to Catalog. Configure the API's trust in the issuer separately. See the [CLI connection settings](../reference/commands.md#remote-catalog-reads).
 
 ## Replace settings and credentials
 
@@ -258,7 +342,9 @@ Issuer, audience, tenant mapping and UI configuration are startup inputs. Restar
 
 Use the [per-consumer rotation procedure](maintenance.mdx#rotate-credentials-and-trust) for client-secret and trust replacement. Use [UI session-key rotation](maintenance.mdx#rotate-ui-session-keys) for staged reader/writer overlap across replicas. Changing UI login mode, origin, upstream, base path or client ID invalidates its deployment binding and requires fresh sign-in.
 
-Normal issuer signing-key refresh is separate from startup trust replacement. A known API signing key can bridge an issuer outage within the fixed 15-minute verifier cache. After that bound, a failed refresh rejects the token. Do not assume every request contacts the issuer or immediately observes provider-side token revocation.
+OIDC signing-key refresh is separate from startup trust replacement. A known API signing key can bridge an issuer outage within the fixed 15-minute verifier cache. After that bound, a failed refresh rejects the token. An issuer-side scope change takes effect for OIDC when the caller uses a newly issued JWT. Introspection uses the issuer's active-token decision and scope response on each protected request.
+
+When switching verifiers, check that the new verifier resolves the intended issuer, subject and, in shared mode, organization. The same Catalog membership can retain its grants when those bindings still match. Check protected client reads and any configured MCP routes before routing traffic to the new configuration. Use the [issuer or subject migration procedure](#change-an-established-issuer-or-subject) if the identity binding changes.
 
 The UI retains no refresh token. Session activity does not extend expiry; sign in again when the session expires. Local sign-out clears the UI cookie but does not revoke the bearer or end the issuer session. Catalog suspension, offboarding and grant revocation affect current Catalog access independently of issuer account removal. See [credential and authorization limits](security.md#credential-and-authorization-limits).
 
@@ -297,8 +383,9 @@ Do not offboard an old membership as a reversible test; offboarding is terminal.
 
 | Symptom | Check and response |
 | --- | --- |
-| API returns `401` / `UNAUTHENTICATED` | Check token issuer, API audience, signature, times, subject and current Catalog membership. In shared mode, check the exact organization claim and realm mapping. Do not use the UI ID token as the API bearer. |
-| API returns `403` / `FORBIDDEN` | Check current permissions for the target tenant or namespace and the optional OAuth ceiling. Browser navigation hints and issuer role/group claims do not grant authority. |
+| API returns `401` / `UNAUTHENTICATED` | Check the token's issuer, audience, times, subject, and current Catalog membership. Check the JWT signature in OIDC mode or the endpoint's active-token decision in introspection mode. In shared mode, check the organization and realm mapping. Use an access token. |
+| API returns `403` / `FORBIDDEN` | For an `insufficient_scope` challenge, check the selected OIDC claim or introspection `scope` against the required scope. Also check current grants for the target tenant or namespace. |
+| API returns `503` / `DEPENDENCY_UNAVAILABLE` | Check the policy store and, in introspection mode, check endpoint availability, trust, verifier credentials, response compatibility and request capacity. Use a protected read to confirm recovery. Preserve an unexpired caller token during the outage. |
 | UI reports `invalid_login_state` | Restart login after stale or missing callback state. Verify the exact origin, base path, callback and shared key ring. Pending login state expires after five minutes. |
 | UI reports `invalid_login_identity` or `catalog_login_denied` | Check UI client audience, subject agreement, human membership and API acceptance. Issuer login success alone does not establish Catalog access. |
 | UI reports `identity_provider_unavailable` or `catalog_unavailable` | Check the named dependency's reachability, trust and fixed configuration. UI readiness checks local process state, not issuer or API connectivity. |

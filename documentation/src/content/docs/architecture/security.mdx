@@ -18,7 +18,7 @@ Production authorization resolves identity from verified token evidence, then de
 
 <Identity />
 
-Token roles, groups, and tenant UUID claims do not grant Catalog authority. A broad OAuth scope does not create a Catalog role. The verifier may bridge a known signing-key outage for at most 15 minutes; after that, fresh provider evidence is required.
+Token roles, groups, and tenant UUID claims do not grant Catalog authority. A broad OAuth scope does not create a Catalog role. OIDC may bridge a known signing-key outage for at most 15 minutes. OAuth introspection instead uses one bounded, uncached HTTPS exchange with a resource-bound authorization server before resolving current Catalog membership. Its private client credential is scoped to the API. See the [introspection profile](../reference/configuration.mdx#oauth-introspection-profile) for required evidence and supported surfaces.
 
 The optional [UI host](catalog-ui.mdx#login-and-browser-security) handles browser login and its encrypted session cookie separately. It forwards the user's access token; the API still performs every membership, scope and domain authorization check.
 

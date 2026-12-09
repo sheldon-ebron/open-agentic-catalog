@@ -467,6 +467,7 @@ class DiscoveryApi:
         _response_types_map: Dict[str, Optional[str]] = {
             "200": "AICatalog",
             "304": None,
+            "400": "ARDError",
             "401": "ARDError",
             "403": "ARDError",
             "404": "ARDError",
@@ -543,6 +544,7 @@ class DiscoveryApi:
         _response_types_map: Dict[str, Optional[str]] = {
             "200": "AICatalog",
             "304": None,
+            "400": "ARDError",
             "401": "ARDError",
             "403": "ARDError",
             "404": "ARDError",
@@ -619,6 +621,7 @@ class DiscoveryApi:
         _response_types_map: Dict[str, Optional[str]] = {
             "200": "AICatalog",
             "304": None,
+            "400": "ARDError",
             "401": "ARDError",
             "403": "ARDError",
             "404": "ARDError",
@@ -882,6 +885,7 @@ class DiscoveryApi:
         _response_types_map: Dict[str, Optional[str]] = {
             "200": "ARDManifest",
             "304": None,
+            "400": "ARDError",
             "401": "ARDError",
             "403": "ARDError",
             "404": "ARDError",
@@ -958,6 +962,7 @@ class DiscoveryApi:
         _response_types_map: Dict[str, Optional[str]] = {
             "200": "ARDManifest",
             "304": None,
+            "400": "ARDError",
             "401": "ARDError",
             "403": "ARDError",
             "404": "ARDError",
@@ -1034,6 +1039,7 @@ class DiscoveryApi:
         _response_types_map: Dict[str, Optional[str]] = {
             "200": "ARDManifest",
             "304": None,
+            "400": "ARDError",
             "401": "ARDError",
             "403": "ARDError",
             "404": "ARDError",

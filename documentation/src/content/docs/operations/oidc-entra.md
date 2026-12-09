@@ -23,7 +23,8 @@ This fragment replaces the `auth` object in your complete backend profile:
   "audience": "API_APPLICATION_CLIENT_ID",
   "tenancyMode": "dedicated",
   "dedicatedTenantId": "00000000-0000-7000-8000-000000000001",
-  "enforceScopes": false
+  "scopeClaim": "scp",
+  "enforceScopes": true
 }
 ```
 
@@ -37,7 +38,7 @@ For automation, use your existing Entra credential mechanism. Microsoft's [clien
 
 ## Understand scope and human login limits
 
-Entra's delegated tokens normally use a string `scp` claim. Application tokens use `roles` for application permissions. Catalog reads neither claim as its OAuth ceiling. With `enforceScopes: false`, current Catalog permissions still apply. Do not enable scope enforcement expecting Entra's `scp` or app roles to satisfy it.
+Select `auth.scopeClaim: scp` with `auth.enforceScopes: true` to enforce the scope ceiling for delegated access tokens. Expose and consent to the scopes required by each Catalog action. Check that the issued string contains the exact literals, such as `catalog.read`. The requested scope URI and the issued scope literal serve different purposes. Application tokens normally carry `roles`. These roles do not supply delegated scopes or Catalog permissions. For an application-token deployment without usable scope claims, use `enforceScopes: false` and grant the service membership only its required Catalog permissions.
 
 The built-in UI and human CLI require identical ID-token and access-token subjects. Entra uses application-specific subjects, so separate API and login registrations can produce different values. Catalog has no `oid` mapping setting. See Microsoft's [ID-token claim reference](https://learn.microsoft.com/en-us/entra/identity-platform/id-token-claims-reference) for that subject behavior.
 
@@ -52,7 +53,7 @@ Run the [shared deployment checks](sign-in.md#verify-your-deployment) in your ow
 | Symptom | Check |
 | --- | --- |
 | API returns `401` | Verify the tenant-specific issuer, v2 token version, API UUID audience and exact provisioned subject. |
-| API returns `403` with scope enforcement | Check the `scp` limitation and current Catalog grants. Disabling the ceiling is a policy choice, not an issuer permission grant. |
+| API returns `403` with scope enforcement | Check that `scopeClaim` selects `scp`, the issued string contains the exact route scope, and the subject has the current Catalog grant. |
 | Built-in login reports identity refusal | Compare ID/access subjects through approved local inspection. Do not replace the access token with the ID token. |
 
-No Entra tenant, hosted login or Microsoft API is contacted by this guide's repository verification.
+Repository verification uses a local issuer to sign JWTs with both claim conventions. Hosted Entra sign-in and tenant-specific consent policies require separate qualification.

@@ -135,6 +135,8 @@ Select **Catalog: Select Connection**, then **Catalog: Sign In**. Enter `local-r
 
 Run **Catalog: Sign In**. Manual mode prompts for an access token with hidden input. VS Code SecretStorage owns credentials on this host. There is no plaintext fallback.
 
+Use manual mode to supply an externally acquired bearer for a Catalog configured for OAuth introspection. Replace the saved token when the issuer renews it.
+
 **Catalog: Test Connection** verifies the selected mode with cancellable native progress. The Catalog header and status bar show the connection, mode and current state, including pending login and verification. **Catalog: Account and Connection** shows the execution host, origin and verified identity, with Select/Edit/Test/Sign In/Sign Out actions. A successful Catalog read does not establish resource runtime health.
 
 OIDC sign-in shows native progress while waiting for the browser callback, within the existing five-minute login deadline. Cancel stops that pending login. A late callback cannot consume a different pending login. Ordinary browsing also verifies saved credentials. Account-only updates preserve the current search fields.

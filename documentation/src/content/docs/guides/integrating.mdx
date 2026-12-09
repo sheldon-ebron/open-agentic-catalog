@@ -606,7 +606,7 @@ Use [the shared evidence table](understand-results.mdx#understand-what-the-evide
 
 ## Authenticate and establish membership
 
-In production, obtain an access token through the deployment's identity system. The Catalog validates issuer, audience, signature and time claims. It does not issue tokens. An accepted token still needs an active tenant-bound Catalog identity and membership. OAuth scopes or identity-provider groups alone do not grant Catalog permissions. The [security runbook](../operations/security.md) and [database-role/bootstrap procedure](../operations/database-roles.mdx) describe the operator setup; [configuration](../reference/configuration.mdx) defines exact claim mappings and the optional issuer-specific private CA input.
+In production, obtain an access token through the deployment's identity system. Catalog verifies a signed JWT in OIDC mode or checks the active-token response from the configured introspection endpoint. Both modes check the issuer, audience, subject and validity period. After verification, Catalog resolves an active tenant membership and checks its current grants. When enabled, the OAuth ceiling also limits those grants. See the [authentication setup](../operations/sign-in.md) and [API conventions](../reference/api-conventions.md#authentication-and-authorization).
 
 Development tokens such as `local-admin` work only when the deployment explicitly selects development authentication and configures those token mappings. Never distribute them as production credentials. Keep real tokens out of URLs, source files, shell history, browser storage, logs and support bundles.
 
@@ -617,9 +617,9 @@ For browser access, ask the operator for the Catalog UI URL. For a CLI, editor o
 | Client | How to connect |
 | --- | --- |
 | Browser | Open the Catalog UI and choose **Sign in**. Its operator configures the issuer, web client and scopes. The issuer registration must select the API audience. |
-| CLI | Follow [human CLI login](../reference/commands.md#human-cli-login) with the registered native client. Request `--scope catalog.read` when scopes are enforced. Select the saved `--login-file` explicitly on `catalogctl remote search --origin local`. Request `offline_access` separately if your issuer requires it for refresh. |
-| VS Code | Configure the Catalog connection and use its [sign-in procedure](../../../../../extensions/vscode/README.md#sign-in-and-sign-out). Its native authorization request sends the configured `audience`. |
-| Workload or SDK | Obtain a signed JWT access token for the API audience from the issuer. Give its actual subject a service membership and a reader grant on the target. The workload owns acquisition, renewal and replacement of the bare token. |
+| CLI | For OIDC human login, request `--scope catalog.read` when scopes are enforced. Select the saved `--login-file` on `catalogctl remote search --origin local`. Request `offline_access` separately if the issuer requires it for refresh. Use `--token-file` for an externally acquired bearer. [CLI authentication](../reference/commands.md#remote-catalog-reads) |
+| VS Code | Use manual mode for an externally acquired bearer, including an opaque token accepted by the deployment's introspection endpoint. For OIDC sign-in, its native authorization request sends the configured `audience`. [Editor sign-in](../../../../../extensions/vscode/README.md#sign-in-and-sign-out) |
+| Workload or SDK | Obtain an access token for the API audience from the issuer. Use a signed JWT for OIDC or a bearer the configured endpoint accepts for introspection. Give its subject a service membership and a reader grant on the target. The workload owns token acquisition, renewal and replacement. [API authentication setup](../operations/sign-in.md) |
 
 To check an application connection, set `CATALOG_API_URL` to the API origin and `CATALOG_HEADERS_FILE` to a protected file containing the full Authorization header. A curl header file, a CLI login JSON file and an SDK's bare token file have different formats. The [Keycloak example](../operations/oidc-keycloak.md#prepare-private-http-credentials) shows how to prepare them. If the API uses private trust, export `CURL_CA_BUNDLE` with the path to the API's CA bundle. Configure the issuer CA separately for the client that obtains the token.
 

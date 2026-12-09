@@ -45,7 +45,7 @@ Derived search data, embeddings, caches, and delivery schedules that can be rebu
 
 | Boundary | Catalog responsibility | Outside the service |
 | --- | --- | --- |
-| API identity | Validate signed JWTs, resolve a tenant, and apply Catalog memberships and roles. | Token issuance, consent and password policy belong to the identity provider. The optional UI host manages its own browser login and session. |
+| API identity | Verify bearer access tokens through OIDC JWT validation or OAuth introspection, then resolve current Catalog membership and permissions. | Token issuance, consent and password policy belong to the identity provider. The optional UI host manages its own browser login and session. |
 | Resources | Govern identity, versions, representations, listings, review, releases, and provenance. | Agent, MCP, Skill or Plugin execution and runtime provisioning. |
 | Artifacts | Retain bounded standards documents and immutable external handoff evidence. | OCI registry operation, Git hosting, automatic install or deployment. |
 | Discovery | Provide authenticated Catalog browse and search, plus immutable host- and audience-scoped snapshots and Registry responses. | Consumer trust decisions and permission to invoke a result. |

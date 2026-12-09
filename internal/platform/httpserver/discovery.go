@@ -127,6 +127,9 @@ func (s *Server) discoveryPrincipal(ctx context.Context, request *http.Request, 
 	if binding.Mode == DiscoveryAnonymous {
 		return ctx, "", nil
 	}
+	if len(request.Header.Values("Authorization")) > 1 {
+		return nil, "", catalog.E(catalog.CodeInvalidArgument, "discovery requires one unambiguous Authorization value")
+	}
 	header := request.Header.Get("Authorization")
 	scheme, token, valid := strings.Cut(header, " ")
 	if !valid || !strings.EqualFold(scheme, "Bearer") || strings.TrimSpace(token) == "" {

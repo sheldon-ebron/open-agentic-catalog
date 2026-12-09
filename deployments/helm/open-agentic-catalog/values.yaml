@@ -213,6 +213,8 @@ auth:
   # Existing ConfigMap with one ca.pem key, mounted only by the API.
   # See examples/spire-values.yaml to select a SPIRE issuer for workload reads.
   trustBundleConfigMap: ""
+  # Required only in introspection mode. Reference an existing API-only Secret.
+  introspection: null
 
 webhooks:
   # Optional existing ConfigMap containing policy.json and its private CA files.

@@ -229,7 +229,7 @@ The checked-in profiles are examples with different purposes:
 | `tracing` | Default-off OTLP/HTTP protobuf tracing, installation identity, sampling/export bounds and file references for isolated TLS/authentication inputs. See [optional tracing configuration](#optional-tracing-configuration). |
 | `http` | Listener, one public origin, positive socket read/write/idle and process-shutdown timeouts, one cooperative API-role `requestTimeout` defaulting to 10 seconds within a 1-20 second range, body limit from 1 KiB through 64 MiB, and optional exact CORS origins. Production origins must use HTTPS. The request deadline covers authenticated Control API and host-bound public-discovery work. Probes, metrics, version, OpenAPI, CORS preflight, unmatched routes and worker operations retain their narrow local or transport bounds. A fixed five-second command-cleanup allowance and one-second response margin remain internal. Validation requires both `writeTimeout` and `shutdownTimeout` to be at least their sum with `requestTimeout`. |
 | `database` | `memory` or `postgres`, one role-selected DSN, a pool size up to 500, and [positive pool timings](#postgresql-pool-settings). API and worker runtimes plus mutating migration, identity, and repair commands require the applicable writer endpoint; migration or repair planning, realm listing, isolated audit comparison, and `catalogctl restore verify` may deliberately inspect a read-only endpoint. Schema migrations always run through `catalogctl`; `migrateOnStart: true` is rejected for every driver. PostgreSQL API and worker pool construction applies PostgreSQL's standard read/write-session acceptance rule to every physical runtime connection and checks that same capability for readiness without changing intentionally read-only operator commands. |
-| `auth` | `development` token mappings or an OIDC issuer, Catalog audience, `dedicated` or `shared` tenancy mode, mode-specific tenant or organization setting, and optional scope-ceiling enforcement. Production requires OIDC. Token role and tenant claims do not create Catalog authority. An optional OIDC-only `trustBundleFile` adds bounded private trust to the dedicated verifier transport; public roots remain the default. |
+| `auth` | `development` token mappings, `oidc` JWT verification, or `introspection` for a resource-bound OAuth endpoint. Production requires an external verifier and explicit dedicated or shared tenancy. An optional `trustBundleFile` adds bounded private trust to the verifier transport. The OAuth ceiling is independently enabled. |
 | `jobs` | Shared creation default `maxAttempts` (5, range 1-20 including the initial attempt) and `retryCeiling` (1h, range 5s-1h) for the automatic jitter window. Applies to API and worker producers; retained limits and schedules remain unchanged. |
 | `worker` | Positive poll interval and lease duration with concurrency from 1 through 128; dependency restart windows satisfying `1s <= dependencyRetryInitialDelay <= dependencyRetryCeiling <= 5m` (defaults `1s`/`30s`); `sourceMaintenanceInterval` from 1 minute through 24 hours; `housekeepingInterval` from 1 minute through 1 hour; `terminalJobRetention` from 24 through 2,160 hours; `acknowledgedOutboxRetention` from 1 through 720 hours; and one role-specific `operationsAddress`. The operations listener serves health, status, effective housekeeping policy, version, and metrics but no product API. |
 | `federation` | Positive per-fetch and end-to-end live-query timeout, bounded response bytes, redirects, fanout, hops, and an optional path to one strict versioned outbound egress-policy document shared by federation and external representation retrieval. The built-in policy denies every origin. |
@@ -852,7 +852,8 @@ Only the following variables override runtime configuration. The loader maps eac
 | MCP HTTP | `CATALOG_MCP_ENABLED`, `CATALOG_MCP_ALLOWED_ORIGINS`, `CATALOG_MCP_MAX_TOOL_BYTES` and `CATALOG_MCP_MAX_CONCURRENCY` map to `mcp.*`. Origins use a JSON string array. |
 | HTTP | `CATALOG_HTTP_ADDRESS`, `CATALOG_PUBLIC_BASE_URL`, `CATALOG_HTTP_READ_TIMEOUT`, `CATALOG_HTTP_REQUEST_TIMEOUT`, `CATALOG_HTTP_WRITE_TIMEOUT`, `CATALOG_HTTP_IDLE_TIMEOUT`, `CATALOG_HTTP_SHUTDOWN_TIMEOUT`, `CATALOG_HTTP_MAX_BODY_BYTES`, `CATALOG_HTTP_SERVICE_ACTIVITY_ENABLED`, and `CATALOG_HTTP_CORS_ORIGINS` map to the corresponding `http` fields. |
 | Database | `CATALOG_DATABASE_DRIVER`, `CATALOG_DATABASE_MAX_CONNECTIONS`, `CATALOG_DATABASE_MAX_CONN_LIFETIME`, `CATALOG_DATABASE_MAX_CONN_IDLE_TIME` and `CATALOG_DATABASE_HEALTH_CHECK_PERIOD` map to the corresponding `database` fields. See [pool settings](#postgresql-pool-settings) for defaults and duration bounds. The DSN inputs are described below. |
-| Authentication | `CATALOG_AUTH_MODE`, `CATALOG_AUTH_ISSUER`, `CATALOG_AUTH_TRUST_BUNDLE_FILE`, `CATALOG_AUTH_AUDIENCE`, `CATALOG_AUTH_TENANCY_MODE`, `CATALOG_AUTH_DEDICATED_TENANT_ID`, `CATALOG_AUTH_ORGANIZATION_CLAIM`, and `CATALOG_AUTH_ENFORCE_SCOPES` map to the corresponding `auth` fields. Structured development-token mappings remain JSON-only. Dedicated mode requires the tenant ID and forbids the organization claim; shared mode requires the organization claim and forbids the dedicated tenant ID. |
+| Authentication | `CATALOG_AUTH_MODE`, `CATALOG_AUTH_ISSUER`, `CATALOG_AUTH_TRUST_BUNDLE_FILE`, `CATALOG_AUTH_AUDIENCE`, `CATALOG_AUTH_TENANCY_MODE`, `CATALOG_AUTH_DEDICATED_TENANT_ID`, `CATALOG_AUTH_ORGANIZATION_CLAIM`, `CATALOG_AUTH_SCOPE_CLAIM`, and `CATALOG_AUTH_ENFORCE_SCOPES` map to the corresponding `auth` fields. Structured development-token mappings remain JSON-only. Dedicated mode requires the tenant ID and forbids the organization claim; shared mode requires the organization claim and forbids the dedicated tenant ID. |
+| Token introspection | `CATALOG_AUTH_INTROSPECTION_ENDPOINT`, `CATALOG_AUTH_INTROSPECTION_CLIENT_ID`, and `CATALOG_AUTH_INTROSPECTION_CLIENT_SECRET_FILE` override the `auth.introspection` settings. The last variable contains an API-only absolute file path. |
 | Jobs | `CATALOG_JOBS_MAX_ATTEMPTS` and `CATALOG_JOBS_RETRY_CEILING` override the corresponding `jobs` fields. Supply the same intended defaults to API and worker processes; restart to apply changes. |
 | Worker | `CATALOG_WORKER_DEPENDENCY_RETRY_INITIAL_DELAY`, `CATALOG_WORKER_DEPENDENCY_RETRY_CEILING`, `CATALOG_WORKER_POLL_INTERVAL`, `CATALOG_WORKER_LEASE_DURATION`, `CATALOG_WORKER_CONCURRENCY`, `CATALOG_WORKER_SOURCE_MAINTENANCE_INTERVAL`, `CATALOG_WORKER_HOUSEKEEPING_INTERVAL`, `CATALOG_WORKER_TERMINAL_JOB_RETENTION`, `CATALOG_WORKER_ACKNOWLEDGED_OUTBOX_RETENTION`, and `CATALOG_WORKER_OPERATIONS_ADDRESS` map to the corresponding `worker` fields. Source maintenance defaults to `15m` within `1m`-`24h`; housekeeping defaults to `5m` within `1m`-`1h`; terminal-Job retention defaults to `168h` within `24h`-`2160h`; and acknowledged-outbox retention defaults to `24h` within `1h`-`720h`. The operations address defaults to `127.0.0.1:9090`; Compose and Helm explicitly bind `0.0.0.0:9090` inside the workload while keeping the port off the product Service and host publication. |
 | Federation | `CATALOG_FEDERATION_REQUEST_TIMEOUT`, `CATALOG_FEDERATION_MAX_RESPONSE_BYTES`, `CATALOG_FEDERATION_MAX_REDIRECTS`, `CATALOG_FEDERATION_MAX_FANOUT`, `CATALOG_FEDERATION_MAX_HOPS`, and `CATALOG_FEDERATION_MAX_LIVE_PAGES_PER_SOURCE` map to the corresponding `federation` fields. `CATALOG_FEDERATION_POLICY_FILE` selects the strict mounted policy document. See [live peer pages](#live-peer-pages) for the default-one page limit. |
@@ -1009,6 +1010,8 @@ Existing sessions keep their identity; use **Refresh My access** for current hin
 
 Production rejects development authentication; OIDC and operator-supplied identities retain their existing configuration and behavior. See [the default development chooser and role handoffs](../guides/catalog-ui.mdx#development-identities-and-role-handoffs).
 
+### OIDC access tokens
+
 OIDC mode validates a compact signed JWT access token through provider discovery. Tokens are bounded to 32 KiB, header and payload JSON reject duplicate keys, asymmetric algorithms are explicitly allowlisted, and successful discovery and key responses are duplicate-key safe and bounded to 1 MiB. RSA JWK moduli must not exceed 4096 bits. For an HTTPS issuer, discovery, redirects and signing-key retrieval cannot downgrade to HTTP. A known signing key can bridge an identity-provider outage within the fixed 15-minute verifier cache. After that bound, refresh failure rejects the token.
 
 The token must contain:
@@ -1018,9 +1021,40 @@ The token must contain:
 - `sub`: a bounded non-empty subject matching an active Catalog membership.
 - `iat` and `exp`: valid issued-at and expiry times; optional `nbf` must also be valid.
 - The configured organization claim as one bounded string in shared mode. Dedicated mode does not read a tenant selector from the token.
-- `scope`: an optional whitespace-separated OAuth scope ceiling, enforced only when `auth.enforceScopes` is true.
 
-The ceiling does not read `scp`, array-valued scopes, provider `permissions` or role claims. Enabling it without the required string `scope` denies operations that require OAuth scopes. Disabling it leaves current Catalog permission checks in place.
+`auth.scopeClaim` selects one whitespace-separated JWT scope claim. Omit it for `scope`, or select `scp` for issuers that put delegated scopes in that string claim. `CATALOG_AUTH_SCOPE_CLAIM` overrides the JSON setting. The two values are case-sensitive. An explicitly empty value is invalid. Only OIDC accepts an explicit selector. The redacted configuration and diagnostics reports show the effective claim. Worker and migration roles do not verify tokens.
+
+`auth.enforceScopes` controls whether the ceiling is enforced and defaults to `false`. When enabled, a missing, blank or non-string selected claim supplies no scopes. Catalog ignores the other claim, permission arrays, roles and groups. Issued scopes must match the exact Catalog literals, such as `catalog.read`. Current Catalog permissions apply in either mode. Apply the same selector to every API replica before serving traffic under the new selection. Restart the API to activate changes.
+
+### OAuth introspection profile
+
+`auth.mode: introspection` verifies access tokens through a single operator-configured RFC 7662 endpoint. Set `auth.introspection.endpoint`, `clientId`, and `clientSecretFile`. The endpoint must be an absolute HTTPS URL of at most 2,048 bytes without user information, query, or fragment. Separately set `auth.issuer` to the exact expected HTTPS issuer. The endpoint can use a different host.
+
+Mount the credential file on the API only and use a clean absolute path. Supply one non-empty printable ASCII credential of at most 4,096 bytes. A terminal LF or CRLF is accepted. For private trust, give `auth.trustBundleFile` a clean absolute path to the API's PEM bundle. The API loads the secret and trust at startup. Static configuration validation checks the verifier credential file for the API role without contacting the endpoint or loading the verifier's CA bundle. Configuration reports show whether introspection is configured and omit the endpoint, client ID, secret and credential path.
+
+Register a resource-bound verifier client that receives `active: true` only for usable access tokens. The endpoint must refuse refresh tokens even when the request uses the access-token hint. A response of `{"active": false}` is sufficient to refuse a token. An active response must satisfy this profile.
+
+| Response field | Requirement |
+| --- | --- |
+| `active` | Boolean `true`. |
+| `token_type` | String `Bearer`, matched case-insensitively. |
+| `iss` | Exact configured issuer, up to 2,048 bytes. |
+| `sub` | Stable, non-empty subject, up to 512 bytes. Catalog resolves that subject through its current realm and membership. |
+| `aud` | The configured audience as a string up to 512 bytes, or a list of up to 16 strings containing that audience. Each list item has the same byte limit. |
+| `exp` | Expiry in positive integer Unix seconds. |
+| `iat` and `nbf` | Optional issued-at and not-before times in positive integer Unix seconds. |
+| Configured organization extension | Shared mode requires a non-empty string up to 512 bytes, under a name distinct from standard response fields. Dedicated mode uses the configured tenant. |
+| `scope` | Optional whitespace-separated string up to 4,096 bytes. Omit it for an empty ceiling. A present value must be a string even when scope enforcement is off. |
+
+Tokens expire at `exp`. Catalog rejects future `iat` or `nbf` without clock skew. It rejects tokens with more than one hour remaining or more than one hour between `iat` and `exp` when `iat` is supplied. Configure the issuer for access-token lifetimes of at most one hour.
+
+A matching active response still requires current Catalog membership and grants. An inactive token or an active token with a well-formed mismatched issuer or audience receives `401`. Duplicate JSON members and missing or wrongly typed required fields in an active response produce a dependency error. For example, an active response with no `exp` or with `scope: null` produces `503`. Use the [failure checks](../operations/sign-in.md#check-representative-failures).
+
+The API sends one form-encoded HTTPS POST with `client_secret_basic` and `token_type_hint=access_token`. It allows up to 16 KiB of bearer data, so form encoding remains under 64 KiB. It accepts a `200 OK` response with up to 16 KiB of headers and 32 KiB of `application/json` body. Verification has a three-second ceiling within the caller deadline and admits up to 32 simultaneous exchanges per process. It declines redirects and ambient proxies and uses zero retries and zero cache. An unreachable endpoint, rejected verifier credential, or exhausted verifier budget returns a request-level `503`. Readiness remains independent. Worker and migration roles do not read the introspection credential or contact the endpoint.
+
+Private Control HTTP MCP and authenticated ARD HTTP MCP are incompatible with this mode. Use the [introspection setup](../operations/sign-in.md#use-oauth-token-introspection) for the Control API and authenticated ARD REST. Apply the same configuration to every API replica, and restart to replace endpoint, trust, or credentials.
+
+### Current Catalog permissions
 
 Dedicated mode resolves the configured tenant and exact issuer realm. Shared mode resolves the exact issuer plus external organization mapping. Unknown realms, organizations and subjects fail closed. Suspended memberships and ambiguous selectors also fail closed. None of these cases self-provision. Token-carried tenant UUIDs, roles, groups, and namespace assignments are ignored for authorization.
 
@@ -1034,7 +1068,7 @@ DPoP request proofs, certificate-bound `cnf` claims and delegated `act` chains a
 
 ## Production gate
 
-The executable validator requires a non-local production profile, HTTPS public and CORS origins, PostgreSQL, OIDC for the API role, and explicit dedicated or shared tenancy settings.
+The executable validator requires a non-local production profile, HTTPS public and CORS origins, PostgreSQL, OIDC or introspection for the API role, and explicit dedicated or shared tenancy settings.
 
 Federation defaults to an empty exact-origin allowlist. A selected policy must be valid. Production federation policy rejects HTTP origins and requires absolute clean policy and private-trust paths. Enabled webhook policies use the same path rules. OIDC private trust also requires an absolute clean path in production. Enabled credential resolution always requires an absolute clean directory. Discovery is disabled unless at least one mapping is supplied; every mapping is validated even when its mode is disabled. The obsolete document object bridge is unsupported.
 
@@ -1050,7 +1084,7 @@ Offline validation checks configuration shape, not dependency reachability or pr
 
 ## Validation and diagnostics
 
-Validate the fully resolved configuration and required key inputs without opening a database, contacting OIDC or serving traffic:
+Use these commands to validate the resolved configuration and required key inputs offline.
 
 ```sh
 go run ./cmd/catalogctl config validate --config config/local.json --role all
@@ -1060,7 +1094,7 @@ go run ./cmd/catalogctl profiles verify
 
 The second form is environment-only and needs sufficient explicit authentication inputs; defaults alone do not supply API identities. Valid roles are `api`, `worker`, `all`, and `migration`. `make config-check` and `make env-check` statically validate the selected profile and its required keys. API, worker and combined checks read selected federation policies and their trust bundles, plus a selected webhook policy when that capability is enabled and selected demo-archive allowlist/trust files when configured. Migration checks still strictly decode JSON and every supplied allowlisted override, including DSN file selection, and validate common logging, diagnostic budgets, demo declaration shape, environment/profile/service identity and database settings. They skip service-only semantic checks, outbound policy/demo file loading and runtime keys.
 
-Static checks do not load OIDC, semantic-provider or tracing trust/credential files, inspect the credential directory or individual source credentials, or test dependency connectivity.
+API and combined validation read the verifier credential file in introspection mode. Static checks skip the API verifier's CA bundle, semantic-provider and tracing trust and credentials, and source credential resolution. They open no database or issuer connection and start no listener.
 
 Validation has three boundaries: strict shape and role/cross-field rules; selected local files that the loader and required-key check actually read; then runtime construction and dependency admission. A valid file path can still be missing or unusable at startup when its consumer is outside the static check.
 

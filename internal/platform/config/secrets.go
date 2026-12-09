@@ -10,6 +10,7 @@ import (
 	"io"
 	"os"
 	"strings"
+	"syscall"
 
 	"github.com/open-agentic-catalog/open-agentic-catalog/internal/safeerr"
 )
@@ -34,7 +35,46 @@ func ValidateRuntimeSecrets(configuration Config, role Role) error {
 			return err
 		}
 	}
+	if (role == RoleAPI || role == RoleAll) && configuration.Auth.Mode == "introspection" {
+		if _, err := configuration.Auth.Introspection.ClientSecret(); err != nil {
+			return err
+		}
+	}
 	return nil
+}
+
+// ClientSecret reads the opaque credential from an operator-mounted file. It
+// accepts one terminal newline and supports symlinks used by projected Secrets.
+func (i *Introspection) ClientSecret() (string, error) {
+	if i == nil {
+		return "", safeerr.New("auth.introspection.clientSecretFile is required")
+	}
+	const limit = 4096
+	file, err := os.OpenFile(i.ClientSecretFile, os.O_RDONLY|syscall.O_NONBLOCK, 0) // #nosec G304 G703 -- operator-selected mount, checked as a regular file below.
+	if err != nil {
+		return "", safeerr.New("auth.introspection.clientSecretFile could not be opened")
+	}
+	defer func() { _ = file.Close() }()
+	if info, err := file.Stat(); err != nil || !info.Mode().IsRegular() || info.Size() > limit+2 {
+		return "", safeerr.New("auth.introspection.clientSecretFile must be a bounded regular file")
+	}
+	raw, err := io.ReadAll(io.LimitReader(file, limit+3))
+	if err != nil {
+		return "", safeerr.New("auth.introspection.clientSecretFile could not be read")
+	}
+	value := string(raw)
+	if line, ok := strings.CutSuffix(value, "\n"); ok {
+		value = strings.TrimSuffix(line, "\r")
+	}
+	if len(value) > limit || strings.TrimSpace(value) != value || value == "" || strings.ContainsAny(value, "\x00\r\n") {
+		return "", safeerr.New("auth.introspection.clientSecretFile must supply one non-empty credential of at most 4096 bytes")
+	}
+	for _, r := range value {
+		if r < 0x20 || r > 0x7e {
+			return "", safeerr.New("auth.introspection.clientSecretFile must contain printable ASCII")
+		}
+	}
+	return value, nil
 }
 
 // CursorSigningKey decodes the mutually exclusive direct or file input.

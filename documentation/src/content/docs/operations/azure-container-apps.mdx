@@ -454,7 +454,7 @@ Wait for both roles' readiness and check startup logs for database-role or privi
 
 Configure [authentication and sign-in](sign-in.md) with an external issuer before opening product traffic. Catalog requires matching `iss` and `aud`, a non-empty `sub`, valid `iat` and `exp`, and current Catalog membership. With scope enforcement, only a whitespace-separated string `scope` supplies the OAuth ceiling. The ceiling never grants Catalog permissions.
 
-For Microsoft Entra ID, follow the [Entra API guide](oidc-entra.md). Use tenant-specific v2 issuer semantics and the API application's client-ID audience. Entra normally supplies `scp` or `roles`; Catalog does not read either as its OAuth ceiling. Its application-specific subjects can also prevent built-in UI and CLI login. Do not present Entra registration, Container Apps built-in authentication or managed identity as a working Catalog human-login recipe. Qualify the selected token/client arrangement or use a compatible issuer.
+For Microsoft Entra ID, follow the [Entra API guide](oidc-entra.md). Use tenant-specific v2 issuer semantics and the API application's client-ID audience. Use `auth.scopeClaim: scp` to enforce the OAuth ceiling on Entra delegated tokens with a string `scp` claim. Application `roles` supply no Catalog scopes. Its application-specific subjects can also prevent built-in UI and CLI login. Do not present Entra registration, Container Apps built-in authentication or managed identity as a working Catalog human-login recipe. Qualify the selected token/client arrangement or use a compatible issuer.
 
 From an approved client with a protected API access-token file:
 

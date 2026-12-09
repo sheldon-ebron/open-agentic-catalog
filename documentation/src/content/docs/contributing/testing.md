@@ -24,6 +24,18 @@ Isolated units check the complete operation/domain inventory, finite templates, 
 
 Run `make coverage-full` alone to produce fresh unit, local, PostgreSQL and process profiles and their weighted union. Do not add overlapping percentages. `make client-go-check` checks generated Go-client compatibility. `make ui-check` checks UI declarations and operation dispositions. Select the applicable lint, race, conformance, security and dead-code gates described below.
 
+### OAuth verifier qualification
+
+Run `make test-process-postgres CATALOG_ENV_FILE=/dev/null` from the repository root. The target starts and removes its own PostgreSQL container and volume. The compiled API uses loopback HTTPS identity fixtures. Look for these `TestPostgresProcesses` cases in the output, where Go prints spaces as underscores.
+
+| Case | What it exercises |
+| --- | --- |
+| `OIDC scope selection preserves current PostgreSQL authority` | Signed tokens with conflicting `scope` and `scp`, Search continuation and command replay across replicas, current grants, and authenticated discovery. [OIDC scope fixture](../../../../../test/functional/oauth_scope_integration_test.go) |
+| `opaque OAuth verification preserves current PostgreSQL authority` | A separate issuer and verifier client, opaque access and refresh tokens, CLI token-file reads, dependency failures, revocation, and scope changes for the same active bearer. [Introspection fixture](../../../../../test/functional/README.md#oauth-introspection-qualification) |
+| `dedicated OAuth introspection binds tenant and startup trust` | The configured tenant and private CA, trust replacement across API restarts, and intact issuer validation with the scope ceiling disabled. [Dedicated introspection fixture](../../../../../test/functional/introspection_dedicated_integration_test.go) |
+
+Use the [sign-in procedure](../operations/sign-in.md#verify-your-deployment) to qualify the selected deployment with its own issuer, clients, trust, and network path.
+
 ## Start here
 
 Run commands from the repository root. `make help` lists the maintained targets in workflow groups. Start with the [build prerequisites](build-and-release.md#prerequisites-and-identities). Install the tools for the selected checks explicitly. Backend, API-tooling, UI and documentation dependencies have separate installation paths.
@@ -1747,6 +1759,7 @@ This is a deductive proof of explicit arithmetic obligations under the documente
 | `internal/jobs/property_test.go` | Bounded lease histories, tenant and owner fences, expiry, cancellation evidence and terminal state. |
 | `internal/platform/demodata/manifest_property_test.go` | Selected execution identities, authoring-order/comment invariance and selected versus unselected changes. |
 | `internal/platform/config/federation_policy_property_test.go` | Policy canonicalization and duplicate rejection. |
+| `internal/platform/authn/introspection_property_test.go` | Verified principal projection and independent token, issuer, audience, and time refusals. |
 | `internal/audit/export_property_test.go` | Export model agreement, deterministic bytes and invalid selections. |
 | `internal/platform/idempotency/property_test.go` | Short memory-store sequences: scope isolation, ownership, conflicts and defensive response copies. |
 
@@ -2227,6 +2240,8 @@ Controlled signed tokens test human-membership classification. `make test-ui-oid
 The scenario checks dedicated and shared Catalog configurations against one fresh provider. It tests service-membership resolution, exact audience and issuer binding, organization mapping and optional scope ceilings. Unknown subjects or organizations, suspended memberships and terminal offboarding must be rejected. Authenticated Control and ARD requests provide successful controls.
 
 Separate clients supply wrong-audience and wrong-organization tokens. With scope enforcement enabled, the administrator and a namespace reader both request `catalog.read` and `tenant.admin`. Only the administrator can create a namespace. The reader can list and open its assigned namespace. A sibling stays out of its directory and a direct read returns HTTP 403.
+
+An optional Keycloak mapper issues a test token with `tenant.admin` in `scope` and `catalog.read` in `scp`. The harness uses the same token before and after recreating the API with `CATALOG_AUTH_SCOPE_CLAIM=scp`, then restores the default. It checks the effective scopes, namespace read, service-activity access, and refusal of a token carrying only the unselected claim. The PostgreSQL process suite uses separately signed local tokens to verify that blank, null, and array-valued selected claims fail scope checks while the caller retains its current assignments.
 
 Stopping the provider checks known-key outage behavior. Verifier tests retain deterministic malformed-document, key-rotation and injected-clock expiry matrices. They need no Admin API simulator or 15-minute wait.
 

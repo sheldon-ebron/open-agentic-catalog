@@ -96,7 +96,7 @@ Separate omissions of score, source and identifier must each produce the intende
 
 ## Property testing
 
-`property.py` owns `make test-property`, selecting `./internal/jsondoc`, `./internal/identity`, `./internal/catalog`, `./internal/platform/config`, `./internal/audit`, `./internal/platform/idempotency`, `./internal/jobs` and `./internal/platform/demodata`. It shares Rapid configuration, corpus fingerprinting and completion validation with `mutation.py`, using the bounded process runner in `test/interoperability/common.py`. Existing `test-tooling-unit` and packaging functional discovery select `test_unit_property.py` and `test_functional_property.py`; these controls use synthetic events and child fixtures without acquiring Rapid.
+`property.py` owns `make test-property`, selecting `./internal/jsondoc`, `./internal/identity`, `./internal/catalog`, `./internal/platform/config`, `./internal/platform/authn`, `./internal/audit`, `./internal/platform/idempotency`, `./internal/jobs` and `./internal/platform/demodata`. It shares Rapid configuration, corpus fingerprinting and completion validation with `mutation.py`, using the bounded process runner in `test/interoperability/common.py`. Existing `test-tooling-unit` and packaging functional discovery select `test_unit_property.py` and `test_functional_property.py` for controls that use synthetic events and child fixtures without acquiring Rapid.
 
 See the [testing guide](../../documentation/src/content/docs/contributing/testing.md#structured-go-properties) for target settings, evidence and direct replay.
 

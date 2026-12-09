@@ -3,18 +3,27 @@ package authn
 
 import (
 	"bytes"
+	"context"
 	"crypto/ed25519"
 	"crypto/rand"
 	"crypto/sha256"
+	"crypto/tls"
 	"crypto/x509"
 	"encoding/hex"
 	"encoding/pem"
+	"errors"
 	"math/big"
+	"net"
+	"net/http"
+	"net/url"
 	"os"
 	"path/filepath"
 	"strings"
 	"testing"
 	"time"
+
+	"github.com/open-agentic-catalog/open-agentic-catalog/internal/identity"
+	"github.com/open-agentic-catalog/open-agentic-catalog/internal/platform/config"
 )
 
 func writeOIDCTrustFile(t *testing.T, raw []byte) string {
@@ -26,7 +35,8 @@ func writeOIDCTrustFile(t *testing.T, raw []byte) string {
 	return path
 }
 
-func TestOIDCTrustBundleRejectsInvalidFiles(t *testing.T) {
+func oidcTrustCertificate(t *testing.T) *x509.Certificate {
+	t.Helper()
 	publicKey, privateKey, err := ed25519.GenerateKey(rand.Reader)
 	if err != nil {
 		t.Fatal(err)
@@ -40,6 +50,11 @@ func TestOIDCTrustBundleRejectsInvalidFiles(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
+	return certificate
+}
+
+func TestOIDCTrustBundleRejectsInvalidFiles(t *testing.T) {
+	certificate := oidcTrustCertificate(t)
 	valid := pem.EncodeToMemory(&pem.Block{Type: "CERTIFICATE", Bytes: certificate.Raw})
 	for name, raw := range map[string][]byte{
 		"empty":                  nil,
@@ -98,4 +113,82 @@ func TestOIDCTrustBundleRejectsInvalidFiles(t *testing.T) {
 	if _, _, err := loadOIDCTrustBundle(link); err != nil {
 		t.Fatalf("projected trust file: %v", err)
 	}
+	t.Run("unreadable regular file", func(t *testing.T) {
+		path := writeOIDCTrustFile(t, valid)
+		if err := os.Chmod(path, 0); err != nil {
+			t.Fatal(err)
+		}
+		file, err := os.Open(path) // #nosec G304 -- writeOIDCTrustFile owns this path within t.TempDir.
+		if err == nil {
+			_ = file.Close()
+			t.Skip("test process can open files without read permissions")
+		}
+		if !errors.Is(err, os.ErrPermission) {
+			t.Fatalf("unreadable file fixture: %v", err)
+		}
+		if roots, digest, err := loadOIDCTrustBundle(path); roots != nil || digest != "" || err == nil || err.Error() != "OIDC trust bundle could not be opened" {
+			t.Fatalf("unreadable trust bundle: %v", err)
+		}
+	})
+}
+
+func TestOIDCPrivateTrustInitializesIsolatedTransport(t *testing.T) {
+	certificate := oidcTrustCertificate(t)
+	path := writeOIDCTrustFile(t, pem.EncodeToMemory(&pem.Block{Type: "CERTIFICATE", Bytes: certificate.Raw}))
+	cfg := config.Auth{Mode: "oidc", Issuer: unitIssuer, Audience: "catalog", TenancyMode: "dedicated", DedicatedTenantID: unitTenant, ScopeClaim: new("scp"), TrustBundleFile: path}
+	resolver := resolverFunc(func(context.Context, identity.Principal) (identity.Actor, error) {
+		t.Fatal("OIDC startup attempted membership resolution")
+		return identity.Actor{}, nil
+	})
+	for _, tc := range []struct {
+		name string
+		tls  *tls.Config
+	}{
+		{name: "create TLS configuration"},
+		{name: "copy existing TLS configuration", tls: &tls.Config{MinVersion: tls.VersionTLS13, RootCAs: x509.NewCertPool()}},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			originalTransport := http.DefaultTransport
+			t.Cleanup(func() { http.DefaultTransport = originalTransport })
+			refused := errors.New("test stopped issuer discovery before dialing")
+			var requested string
+			denyDial := func(context.Context, string, string) (net.Conn, error) {
+				t.Error("OIDC trust setup attempted a network dial")
+				return nil, refused
+			}
+			transport := &http.Transport{
+				TLSClientConfig: tc.tls,
+				DialContext:     denyDial,
+				DialTLSContext:  denyDial,
+				Proxy: func(r *http.Request) (*url.URL, error) {
+					requested = r.Method + " " + r.URL.String()
+					return nil, refused
+				},
+			}
+			http.DefaultTransport = transport
+			var originalRoots *x509.CertPool
+			if tc.tls != nil {
+				originalRoots = tc.tls.RootCAs.Clone()
+			}
+			authenticator, err := New(t.Context(), cfg, resolver)
+			if authenticator != nil || !errors.Is(err, refused) || requested != "GET "+unitIssuer+"/.well-known/openid-configuration" {
+				t.Fatalf("expected controlled discovery after trust initialization, got %q and %v", requested, err)
+			}
+			if transport.TLSClientConfig != tc.tls || tc.tls != nil &&
+				(tc.tls.MinVersion != tls.VersionTLS13 || tc.tls.RootCAs == nil || !tc.tls.RootCAs.Equal(originalRoots)) {
+				t.Fatal("OIDC private trust changed the default transport's TLS configuration")
+			}
+		})
+	}
+	t.Run("unsupported transport", func(t *testing.T) {
+		originalTransport := http.DefaultTransport
+		t.Cleanup(func() { http.DefaultTransport = originalTransport })
+		http.DefaultTransport = oidcRoundTripFunc(func(*http.Request) (*http.Response, error) {
+			t.Error("unsupported default transport was used for private trust")
+			return nil, errors.New("unexpected issuer request")
+		})
+		if authenticator, err := New(t.Context(), cfg, resolver); authenticator != nil || err == nil || err.Error() != "OIDC private trust requires an isolated HTTP transport" {
+			t.Fatalf("expected private trust to refuse an unsupported transport, got %v", err)
+		}
+	})
 }

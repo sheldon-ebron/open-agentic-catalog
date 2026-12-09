@@ -5104,6 +5104,7 @@ paths:
       responses:
         '200': {$ref: '#/components/responses/ARDManifest'}
         '304': {$ref: '#/components/responses/NotModified'}
+        '400': {$ref: '#/components/responses/ARDError'}
         '401': {$ref: '#/components/responses/ARDError'}
         '403': {$ref: '#/components/responses/ARDError'}
         '404': {$ref: '#/components/responses/ARDError'}
@@ -5123,6 +5124,7 @@ paths:
       responses:
         '200': {$ref: '#/components/responses/AICatalog'}
         '304': {$ref: '#/components/responses/NotModified'}
+        '400': {$ref: '#/components/responses/ARDError'}
         '401': {$ref: '#/components/responses/ARDError'}
         '403': {$ref: '#/components/responses/ARDError'}
         '404': {$ref: '#/components/responses/ARDError'}
@@ -5223,7 +5225,13 @@ components:
     bearerAuth:
       type: http
       scheme: bearer
-      bearerFormat: JWT
+      description: >-
+        Present an access token in the Authorization header. An operator selects signed JWT verification
+        or OAuth token introspection for the Control API and authenticated ARD REST. Private HTTP MCP
+        requires OIDC. Anonymous discovery ignores presented tokens. The development profile also permits
+        configured local identities. Control and authenticated ARD REST reject repeated Authorization
+        values before verification. An unavailable verifier or Catalog policy store returns 503 without
+        an invalid-token challenge.
   parameters:
     IncludeSyncInterval:
       name: includeSyncInterval

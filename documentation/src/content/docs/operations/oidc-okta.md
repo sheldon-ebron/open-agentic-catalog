@@ -40,7 +40,7 @@ Do not apply a user-only expression blindly to client credentials grants. Servic
 
 ## Supply the optional scope ceiling
 
-Okta normally emits `scp` as an array. Catalog requires a whitespace-separated string named `scope` for `auth.enforceScopes`.
+Okta normally emits `scp` as an array. The Catalog scope selector requires a whitespace-separated string. For the default `scope` selection, configure the issuer to emit the string `scope` claim.
 
 Add an access-token custom claim named `scope`. Include it for the required requests and use this documented [Okta scope expression](https://developer.okta.com/docs/reference/okta-expression-language/#access-scope-samples):
 

@@ -223,8 +223,8 @@ func (c Config) validateApplication(role Role) error {
 		if c.Database.Driver != "postgres" {
 			return safeerr.New("config: production requires PostgreSQL")
 		}
-		if (role == RoleAPI || role == RoleAll) && c.Auth.Mode != "oidc" {
-			return safeerr.New("config: the production API requires OIDC authentication")
+		if (role == RoleAPI || role == RoleAll) && c.Auth.Mode == "development" {
+			return safeerr.New("config: the production API requires OIDC or introspection authentication")
 		}
 	}
 	return nil
@@ -330,38 +330,38 @@ func (c Config) validatePublicBaseURL() error {
 	return nil
 }
 
-// validateAuth keeps development identities and production OIDC tenancy as
-// disjoint configuration shapes; neither mode inherits fields from the other.
 func (c Config) validateAuth() error {
-	if c.Auth.Mode != "development" && c.Auth.Mode != "oidc" {
-		return safeerr.New("config: auth.mode must be development or oidc")
-	}
-	if c.Auth.Mode == "oidc" {
-		if path := c.Auth.TrustBundleFile; path != "" && (strings.TrimSpace(path) != path || strings.ContainsAny(path, "\x00\r\n") || filepath.Clean(path) != path || c.Environment == "production" && !filepath.IsAbs(path)) {
-			return safeerr.New("config: auth.trustBundleFile must be a clean file path, absolute in production")
+	switch c.Auth.Mode {
+	case "oidc":
+		if c.Auth.Introspection != nil {
+			return safeerr.New("config: auth.introspection requires introspection mode")
 		}
-		if strings.TrimSpace(c.Auth.Issuer) == "" || strings.TrimSpace(c.Auth.Issuer) != c.Auth.Issuer || len(c.Auth.Issuer) > 2048 || strings.TrimSpace(c.Auth.Audience) == "" || strings.TrimSpace(c.Auth.Audience) != c.Auth.Audience || len(c.Auth.Audience) > 512 || strings.ContainsAny(c.Auth.Audience, "\x00\r\n") || len(c.Auth.DevelopmentTokens) != 0 {
-			return safeerr.New("config: OIDC issuer and audience are required and development identities are forbidden")
+		if _, err := c.Auth.OIDCScopeClaim(); err != nil {
+			return err
 		}
-		issuer, err := url.Parse(c.Auth.Issuer)
-		if err != nil || !validURLHost(issuer) || issuer.Scheme != "http" && issuer.Scheme != "https" || issuer.User != nil || issuer.RawQuery != "" || issuer.Fragment != "" || c.Environment == "production" && issuer.Scheme != "https" {
-			return safeerr.New("config: OIDC issuer must be an absolute HTTP or HTTPS URL, and HTTPS in production")
+		return c.Auth.validateExternalIssuer(c.Environment == "production")
+	case "introspection":
+		if c.MCP.Enabled {
+			return safeerr.New("config: introspection cannot enable Control HTTP MCP")
 		}
-		switch c.Auth.TenancyMode {
-		case "dedicated":
-			if !identity.ValidTenantID(c.Auth.DedicatedTenantID) || c.Auth.OrganizationClaim != "" {
-				return safeerr.New("config: dedicated OIDC tenancy requires dedicatedTenantId and no organizationClaim")
+		for _, host := range c.Discovery.Hosts {
+			if host.Mode == "authenticated" && host.MCPEnabled {
+				return safeerr.New("config: introspection cannot enable authenticated ARD HTTP MCP")
 			}
-		case "shared":
-			if c.Auth.DedicatedTenantID != "" || !validClaimName(c.Auth.OrganizationClaim) {
-				return safeerr.New("config: shared OIDC tenancy requires organizationClaim and no dedicatedTenantId")
-			}
-		default:
-			return safeerr.New("config: OIDC tenancyMode must be dedicated or shared")
 		}
-		return nil
+		return c.Auth.ValidateIntrospection()
+	case "development":
+		return c.validateDevelopmentAuth()
+	default:
+		return safeerr.New("config: auth.mode must be development, oidc, or introspection")
 	}
-	if c.Auth.Issuer != "" || c.Auth.TrustBundleFile != "" || c.Auth.Audience != "" || c.Auth.TenancyMode != "" || c.Auth.DedicatedTenantID != "" || c.Auth.OrganizationClaim != "" || c.Auth.EnforceScopes {
+}
+
+func (c Config) validateDevelopmentAuth() error {
+	if c.Auth.Introspection != nil {
+		return safeerr.New("config: auth.introspection requires introspection mode")
+	}
+	if c.Auth.Issuer != "" || c.Auth.TrustBundleFile != "" || c.Auth.Audience != "" || c.Auth.TenancyMode != "" || c.Auth.DedicatedTenantID != "" || c.Auth.OrganizationClaim != "" || c.Auth.ScopeClaim != nil || c.Auth.EnforceScopes {
 		return safeerr.New("config: development auth cannot retain OIDC-only settings")
 	}
 	if len(c.Auth.DevelopmentTokens) == 0 {

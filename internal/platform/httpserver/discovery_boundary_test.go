@@ -3,13 +3,13 @@ package httpserver
 
 import (
 	"context"
-	"github.com/open-agentic-catalog/open-agentic-catalog/test/identityfixture"
 	"net/http"
 	"net/http/httptest"
 	"testing"
 
 	"github.com/open-agentic-catalog/open-agentic-catalog/internal/catalog"
 	"github.com/open-agentic-catalog/open-agentic-catalog/internal/identity"
+	"github.com/open-agentic-catalog/open-agentic-catalog/test/identityfixture"
 )
 
 type discoveryAdmissionAuthenticator func(context.Context, string) (identity.Actor, error)
@@ -20,15 +20,17 @@ func (a discoveryAdmissionAuthenticator) Authenticate(ctx context.Context, token
 
 func TestDiscoveryAdmissionBeforeSnapshotAccess(t *testing.T) {
 	t.Parallel()
+	const scopedNamespace = "fixture-namespace"
 	for _, tc := range []struct {
 		name, host, target, authorization, header string
 		mode                                      DiscoveryMode
-		scope                                     bool
+		scope, repeated                           bool
 		status, calls                             int
 		code                                      catalog.ErrorCode
 		challenge                                 string
 	}{
 		{name: "anonymous ignores bearer", authorization: "Bearer invalid", mode: DiscoveryAnonymous},
+		{name: "anonymous ignores repeated bearer", authorization: "Bearer reader", repeated: true, mode: DiscoveryAnonymous},
 		{name: "canonical absolute target", host: "CATALOG.EXAMPLE.COM:443", target: publicFixtureOrigin + "/.well-known/ard.json", mode: DiscoveryAnonymous},
 		{name: "unknown host", host: "unknown.example", mode: DiscoveryAnonymous, status: 404, code: catalog.CodeNotFound},
 		{name: "disabled", mode: DiscoveryDisabled, status: 404, code: catalog.CodeNotFound},
@@ -41,14 +43,23 @@ func TestDiscoveryAdmissionBeforeSnapshotAccess(t *testing.T) {
 		{name: "missing token", mode: DiscoveryAuthenticated, status: 401, code: catalog.CodeUnauthenticated, challenge: `Bearer realm="open-agentic-catalog-discovery"`},
 		{name: "empty token", authorization: "Bearer   ", mode: DiscoveryAuthenticated, status: 401, code: catalog.CodeUnauthenticated, challenge: `Bearer realm="open-agentic-catalog-discovery"`},
 		{name: "wrong scheme", authorization: "Basic reader", mode: DiscoveryAuthenticated, status: 401, code: catalog.CodeUnauthenticated, challenge: `Bearer realm="open-agentic-catalog-discovery"`},
+		{name: "repeated bearer", authorization: "Bearer reader", repeated: true, mode: DiscoveryAuthenticated, status: 400, code: catalog.CodeInvalidArgument},
 		{name: "invalid token", authorization: "Bearer invalid", mode: DiscoveryAuthenticated, status: 401, calls: 1, code: catalog.CodeUnauthenticated, challenge: `Bearer realm="open-agentic-catalog-discovery", error="invalid_token"`},
 		{name: "other tenant", authorization: "Bearer other", mode: DiscoveryAuthenticated, status: 403, calls: 1, code: catalog.CodeForbidden},
 		{name: "missing scope", authorization: "Bearer no-scope", mode: DiscoveryAuthenticated, scope: true, status: 403, calls: 1, code: catalog.CodeForbidden, challenge: `Bearer error="insufficient_scope", scope="catalog.read"`},
+		{name: "scope and namespace grant cannot read tenant ARD", authorization: "Bearer namespace-reader", mode: DiscoveryAuthenticated, scope: true, status: 403, calls: 1, code: catalog.CodeForbidden},
 		{name: "scope not enforced", authorization: "Bearer no-scope", mode: DiscoveryAuthenticated, calls: 1},
 		{name: "scoped token", authorization: "bEaReR  reader  ", mode: DiscoveryAuthenticated, scope: true, calls: 1},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
-			tokens := discoveryAuthenticator{"reader": {TenantID: projectionTenant, Claims: map[string]string{"scope:catalog.read": "true"}}, "no-scope": {TenantID: projectionTenant}, "other": {TenantID: projectionNext, Claims: map[string]string{"scope:catalog.read": "true"}}}
+			reader := []identity.Role{identity.RoleReader}
+			readScope := map[string]string{"scope:catalog.read": "true"}
+			tokens := discoveryAuthenticator{
+				"reader":           {TenantID: projectionTenant, Claims: readScope, Roles: reader},
+				"no-scope":         {TenantID: projectionTenant, Roles: reader},
+				"other":            {TenantID: projectionNext, Claims: readScope, Roles: reader},
+				"namespace-reader": {TenantID: projectionTenant, Claims: readScope, Namespaces: map[string][]identity.Role{scopedNamespace: reader}},
+			}
 			calls := 0
 			a := discoveryAdmissionAuthenticator(func(ctx context.Context, token string) (identity.Actor, error) {
 				calls++
@@ -60,8 +71,13 @@ func TestDiscoveryAdmissionBeforeSnapshotAccess(t *testing.T) {
 					return actor, err
 				}
 				actor.Subject = token
-				actor.Roles = []identity.Role{identity.RoleReader}
-				bound, _ := identity.FromContext(identityfixture.WithActor(ctx, actor))
+				boundCtx := identityfixture.WithActor(ctx, actor)
+				if token == "namespace-reader" {
+					if _, err := identity.RequirePermission(boundCtx, "resource.read", scopedNamespace); err != nil {
+						t.Fatalf("namespace reader fixture lacked its scoped grant: %v", err)
+					}
+				}
+				bound, _ := identity.FromContext(boundCtx)
 				return bound, nil
 			})
 			binding := DiscoveryHost{Host: publicFixtureHost, TenantID: projectionTenant, PublisherDomain: publicFixtureHost, Mode: tc.mode}
@@ -79,6 +95,9 @@ func TestDiscoveryAdmissionBeforeSnapshotAccess(t *testing.T) {
 				r.Host = publicFixtureHost
 			}
 			r.Header.Set("Authorization", tc.authorization)
+			if tc.repeated {
+				r.Header.Add("Authorization", "Bearer other")
+			}
 			if tc.header != "" {
 				r.Header.Set(tc.header, "other.example")
 			}

@@ -1,0 +1,17 @@
+# Optional API-only profile and private inputs. The operator owns the issuer.
+services:
+  api:
+    environment:
+      CATALOG_AUTH_MODE: introspection
+      CATALOG_AUTH_INTROSPECTION_CLIENT_SECRET_FILE: /etc/open-agentic-catalog/introspection/client-secret
+    volumes:
+      - type: bind
+        source: ${CATALOG_COMPOSE_INTROSPECTION_PROFILE:?provide the API JSON profile}
+        target: /config/config.json
+        read_only: true
+        bind: {create_host_path: false}
+      - type: bind
+        source: ${CATALOG_COMPOSE_INTROSPECTION_INPUTS_DIRECTORY:?provide the private runtime input directory}
+        target: /etc/open-agentic-catalog/introspection
+        read_only: true
+        bind: {create_host_path: false}
