@@ -53,7 +53,7 @@ Anonymous discovery authorization uses a fixed anonymous principal. Local result
 
 ### Authenticated discovery
 
-In production, an authenticated host requires the ADR-0006 signed JWT access token from the deployment's single configured issuer. A platform client can forward a token issued for the Catalog audience. An ingress gateway may add routing, rate limiting or another independent check. The Catalog verifies the token's issuer, audience and signature on each authenticated request.
+In production, authenticated ARD REST requires a bearer access token from the deployment's configured issuer and for the Catalog audience. Catalog checks every protected request with the verifier selected under [ADR-0006](0006-identity-and-tenancy.md). That verifier uses OIDC JWT validation or OAuth token introspection. Authenticated ARD HTTP MCP requires OIDC. An ingress gateway may add routing, rate limiting or another independent check.
 
 The resolved token tenant must match the host's configured tenant. The caller also needs current tenant `discovery.read` permission and the `catalog.read` OAuth scope when scope enforcement is enabled. Authenticated discovery serves an immutable private-discovery snapshot containing every currently eligible approved release with `tenant` or `public` visibility. Namespace-private resources remain on the authenticated Catalog query API, subject to current permissions in each namespace. Their future ARD exposure requires an audience-specific publication model. Do not mutate one shared manifest for each user.
 
@@ -61,12 +61,12 @@ Private discovery uses the same ARD documents and operations as anonymous discov
 
 ### Standalone and integrated operation
 
-Standalone operation is the baseline architecture. It requires PostgreSQL 18, deployment configuration, TLS when network-exposed, and a customer-selected signed JWT issuer for production administration or authenticated discovery. Compose development may use fixed test identities.
+Standalone operation is the baseline architecture. It requires PostgreSQL 18, deployment configuration, TLS when network-exposed, and a configured issuer and verifier for production administration or authenticated discovery. Compose development may use fixed test identities.
 
 Integrations are optional adapters:
 
 - Product UIs, IDE extensions, CLIs, automation, and platform integrations call the same APIs.
-- An integrated platform may issue or exchange a Catalog-audience JWT under ADR-0006.
+- An integrated platform may provide a Catalog-audience access token through its issuer under ADR-0006.
 - A product-specific connection object is only one optional implementation of ADR-0007's outbound source CredentialBinding. It is unrelated to inbound discovery and is never a service dependency.
 - Standalone source credentials resolve through deployment-mounted files that SRE may populate from Kubernetes or an external secret system; public sources require no credential binding.
 
@@ -87,7 +87,7 @@ The Catalog owns its resource lifecycle, federation sources, snapshot history, a
 - Exact host mapping is the only unambiguous tenant selector available before anonymous authentication and prevents host confusion.
 - Separate public and private hosts keep caching, publication scope, observability, and incident withdrawal understandable.
 - Immutable snapshots prevent a public handler from leaking drafts or mutable state and make rollback and withdrawal explicit.
-- Provider-neutral JWT validation and optional adapters preserve standalone operation.
+- Operator-configured verification and optional client adapters preserve standalone operation.
 
 ## Consequences
 

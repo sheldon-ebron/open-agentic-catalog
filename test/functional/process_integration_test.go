@@ -502,6 +502,12 @@ func TestPostgresProcesses(t *testing.T) {
 		t.Run("OIDC scope selection preserves current PostgreSQL authority", func(t *testing.T) {
 			qualifyProcessOAuthScopeClaim(ctx, t, fixture, owner, cfg, roleDSN("api"))
 		})
+		t.Run("opaque OAuth verification preserves current PostgreSQL authority", func(t *testing.T) {
+			qualifyProcessIntrospection(ctx, t, fixture, owner, cfg, roleDSN("api"), roleDSN("worker"))
+		})
+		t.Run("dedicated OAuth introspection binds tenant and startup trust", func(t *testing.T) {
+			qualifyDedicatedOpaqueProcess(ctx, t, fixture, owner, cfg, roleDSN("api"))
+		})
 		t.Run("publication host changes from authenticated to anonymous", func(t *testing.T) {
 			qualifyPublicationAudienceChange(ctx, t, fixture, owner, cfg, roleDSN("api"))
 		})

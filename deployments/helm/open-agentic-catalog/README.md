@@ -48,7 +48,7 @@ Allow TCP port 53 to the selected DNS service when you use this option. Resolver
 - CNCF-certified Kubernetes 1.34+ with the [documented cluster capabilities](../../../documentation/src/content/docs/operations/deployment.mdx#kubernetes-prerequisites). The chart constraint `>=1.34.0-0` accepts vendor suffixes without a distribution allowlist. Offline rendering uses `make helm-render` or an explicit `--kube-version 1.34.0`.
 - A compatible PostgreSQL 18 database with `pgcrypto`, a dedicated Catalog schema-owning migration identity, and the separate restricted API and worker identities described in the database-role guide.
 - An existing release namespace containing the Secrets for the three database DSNs and the cursor-signing key. The coordinator does not create the namespace.
-- A production OIDC issuer and audience, one selected tenancy mode, the matching tenant or organization mapping, a public base URL, and a reviewed federation policy. Configure exact discovery-host mappings when discovery is needed; set `configEnv.CATALOG_DISCOVERY_HOSTS: '[]'` to disable discovery while retaining the authenticated Catalog API.
+- A production issuer and API audience, the selected OIDC or introspection verifier, one tenancy mode, and the matching tenant or organization mapping. Supply a public base URL and a reviewed federation policy. Configure exact discovery-host mappings when needed. Use `configEnv.CATALOG_DISCOVERY_HOSTS: '[]'` to disable discovery and keep the authenticated Catalog API.
 - Every externally referenced ServiceAccount, image pull Secret, ConfigMap, credential Secret, and optional capability Secret must exist before the workload or migration hook that consumes it. By default the chart creates the three role-specific ServiceAccounts itself.
 
 See the [deployment guide](../../../documentation/src/content/docs/operations/deployment.mdx), [database-role guide](../../../documentation/src/content/docs/operations/database-roles.mdx), and [configuration reference](../../../documentation/src/content/docs/reference/configuration.mdx) for the complete service contract.
@@ -519,7 +519,34 @@ For Control MCP, both `/mcp` and `/.well-known/oauth-protected-resource/mcp` use
 
 If your policies isolate the API, permit controller traffic to its TCP port 8080. Preserve required API access to DNS, PostgreSQL and the configured issuer. This option does not create backend network policies.
 
-The UI keeps its separate ingress and `/docs/` routes. Do not route MCP through the UI session host. The optional `configEnv.CATALOG_AUTH_SCOPE_CLAIM` selects the `scope` or `scp` JWT string. Omit it for `scope`. Select the same value for every API replica, and enable the ceiling independently through `CATALOG_AUTH_ENFORCE_SCOPES`. Restart API Pods after changing runtime settings or issuer inputs. See the [MCP OAuth instructions](../../../documentation/src/content/docs/guides/mcp-server.mdx#oauth-discovery-and-permissions) for client registration and audience mapping.
+The UI keeps its separate ingress and `/docs/` routes. Do not route MCP through the UI session host. See the [MCP OAuth instructions](../../../documentation/src/content/docs/guides/mcp-server.mdx#oauth-discovery-and-permissions) for client registration and audience mapping.
+
+## OIDC scope ceiling
+
+Set `configEnv.CATALOG_AUTH_ENFORCE_SCOPES: "true"` to require OAuth scopes in addition to Catalog permissions. The OIDC verifier reads the JWT string `scope` by default. Set `configEnv.CATALOG_AUTH_SCOPE_CLAIM: scp` to read `scp` instead. Use the same values for all API replicas. Verify an allowed read and a scope denial after rollout. See the [OIDC scope setup](../../../documentation/src/content/docs/operations/sign-in.md#configure-the-oidc-scope-ceiling).
+
+## OAuth introspection
+
+For externally acquired bearer access tokens, select introspection and reference an existing verifier Secret. Merge these example settings into your deployment values. Replace the dedicated tenant ID with your provisioned tenant, or supply your shared tenancy settings.
+
+```yaml
+configEnv:
+  CATALOG_AUTH_MODE: introspection
+  CATALOG_AUTH_ISSUER: https://identity.example.com/realms/catalog
+  CATALOG_AUTH_AUDIENCE: open-agentic-catalog
+  CATALOG_AUTH_TENANCY_MODE: dedicated
+  CATALOG_AUTH_DEDICATED_TENANT_ID: 00000000-0000-7000-8000-000000000001
+  CATALOG_AUTH_ENFORCE_SCOPES: "true"
+auth:
+  introspection:
+    endpoint: https://identity.example.com/realms/catalog/oauth/introspect
+    clientId: catalog-api-verifier
+    clientSecret:
+      name: catalog-api-introspection
+      key: client-secret
+```
+
+The API mounts only the named key, read-only. Worker and migration workloads receive neither this mount nor its path. `auth.trustBundleConfigMap` optionally supplies the issuer CA to the API. Omit the OIDC scope selector and disable private Control and authenticated ARD HTTP MCP. Follow the [introspection guide](../../../documentation/src/content/docs/operations/sign-in.md#use-oauth-token-introspection) to qualify the issuer and protected reads. Updating the contents of an existing Secret or ConfigMap requires an explicit API rollout.
 
 ## Live tenant policy and deployment defaults
 

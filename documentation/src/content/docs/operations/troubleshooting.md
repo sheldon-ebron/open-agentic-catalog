@@ -62,6 +62,7 @@ Provider login, API authentication and Catalog authorization are separate checks
 | Symptom | Check | Next action |
 | --- | --- | --- |
 | Provider login succeeds but Catalog access is refused | Check the API issuer/audience, tenant mapping and exact Catalog realm/subject membership. Unknown, suspended or offboarded memberships cannot authenticate. | Use the [sign-in failure procedure](sign-in.md#check-representative-failures). Ask the responsible administrator to correct the intended membership; do not self-provision from token claims. |
+| A protected HTTP read returns `403` with `insufficient_scope` | Compare the required scope in `WWW-Authenticate` with the recognized `scopes` in `GET /api/v1/me`. | Check the effective OIDC selector or introspection response. Ask the issuer for an access token with the required scope and repeat the same read. [OAuth scope setup](sign-in.md#configure-the-oidc-scope-ceiling) |
 | My access loads but Catalog or authoring actions are unavailable | Check tenant permissions, the exact namespace projection and the OAuth ceiling. `availablePermissions` means an action is available somewhere. | Refresh My access and inspect direct/group paths through [access management](../guides/access-management.mdx). Grant only the required role and scope through the authorized administrator. |
 | A visible action is denied after policy changed | Check the current membership and assignment state, then refresh browser hints. An earlier hint or stored command response does not restore lost authority. | Reconcile current access before preparing a new command. Preserve exact retry inputs when the earlier outcome remains uncertain. |
 | Permissions appear sufficient but a workflow is refused | Check human-only admission, independent review, sealed content, lifecycle state, revision and required evidence. | Follow the refusal's owning [review and publication step](../guides/publishing.mdx). A Tenant administrator cannot bypass separation of duties or a token's scope ceiling. |
@@ -69,6 +70,16 @@ Provider login, API authentication and Catalog authorization are separate checks
 For an active member, `GET /api/v1/me?namespaceId={namespaceId}` checks the selected namespace without exposing its existence when no grant applies. `GET /api/v1/access/self` pages effective assignment paths. Read every relevant page and restart pagination after a policy change. Removing one direct or group path can leave another grant effective.
 
 When OAuth ceilings are enabled, local Catalog, namespace and history reads need `catalog.read` in addition to Catalog permissions. Writes, reviews, publication and administration use their separate scopes. Issuer roles/groups and a broad token scope create no Catalog permission. Use the [permission and scope matrix](../reference/api-conventions.md#authentication-and-authorization).
+
+### Diagnose an introspection dependency failure
+
+A protected read can return `503` while `/readyz` succeeds. Readiness checks the repository and API. The protected request also requires an accepted response from the introspection endpoint.
+
+1. Record the request ID, responding API instance if available, HTTP status, and safe error code. Reuse an unexpired caller token for the recovery check.
+2. Run `catalogctl diagnostics --role api` with the affected instance's environment and mounts. If it uses a JSON profile, pass the same `--config` path. Check the repository and `configuration.auth.introspectionConfigured`. For private trust, compare `configuration.auth.trustBundleDigest` with the SHA-256 of the intended CA file. Diagnostics constructs the verifier and checks the repository. Use a protected read to test the issuer exchange.
+3. Check connectivity and HTTPS trust from the API environment. Verify that every API instance has restarted after verifier secret or CA replacement. Check issuer-side status through approved logs or metrics. A verifier credential refused by the endpoint produces `503` at Catalog. See the [credential rotation procedure](maintenance.mdx#rotate-credentials-and-trust).
+4. If the endpoint responds, compare its status, media type and active fields with the [introspection response profile](../reference/configuration.mdx#oauth-introspection-profile). A provider timeout, saturated verifier, or malformed active response also produces `503`. Keep bearer values, Basic credentials and response bodies out of diagnostics and support output.
+5. Confirm recovery with the [protected Catalog read](sign-in.md#run-a-protected-read). If Catalog returns `401`, check whether the issuer reports the token inactive or the verified identity no longer resolves to an active member.
 
 ## Diagnose rejected content and unavailable packages
 

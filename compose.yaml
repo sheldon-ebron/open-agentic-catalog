@@ -163,6 +163,9 @@ services:
     environment:
       <<: *catalog-runtime-environment
       CATALOG_DATABASE_DSN: postgres://catalog_api:catalog-api@postgres:5432/catalog?sslmode=disable
+      CATALOG_AUTH_INTROSPECTION_ENDPOINT:
+      CATALOG_AUTH_INTROSPECTION_CLIENT_ID:
+      CATALOG_AUTH_INTROSPECTION_CLIENT_SECRET_FILE:
       CATALOG_DATABASE_DRIVER: postgres
       CATALOG_HTTP_ADDRESS: 0.0.0.0:8080
       CATALOG_PUBLIC_BASE_URL: ${CATALOG_PUBLIC_BASE_URL:-http://localhost:${CATALOG_COMPOSE_HTTP_PORT:-8080}}

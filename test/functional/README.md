@@ -192,6 +192,18 @@ The following scenarios also use direct PostgreSQL.
 
 The internal `test-process-postgres-dsn` and `coverage-process-postgres-dsn-profile` targets require an explicitly disposable, fresh loopback `catalog_test` database through `CATALOG_TEST_DATABASE_DSN`; normally use the owning Compose targets. They deliberately reject an already migrated database. `CATALOG_PROCESS_COVERAGE_DIR` is launcher-owned test state, not application configuration. Do not run simultaneous coverage writers or use retained development services as fixtures.
 
+### OAuth introspection qualification
+
+`make test-process-postgres` runs the [opaque-token journey](introspection_integration_test.go) with a separate [loopback HTTPS issuer](introspection_issuer_integration_test.go). It exchanges one-use authorization codes for opaque access and refresh tokens. The issuing client cannot introspect tokens and a refresh token that can still be exchanged cannot authenticate to Catalog. The real CLI reads its access token from a private file. The journey checks current grants, membership lifecycle, conditional ARD, anonymous bypass, outages, rotation after restart and same-member replay after switching to OIDC. A separate issuer with an equal subject cannot recover the original receipt. An opaque caller with a live token and a remaining namespace grant cannot resume a private ARD List after losing its tenant discovery grant.
+
+The [verification recovery cases](introspection_recovery_integration_test.go) observe caller cancellation at the HTTPS issuer on a bodyless request. They check that a verifier timeout or malformed response on a JSON command leaves no reservation, resource, audit event or outbox event. The same key succeeds after recovery. When the issuer removes scopes from the same active bearer, Catalog blocks receipt disclosure and conditional ARD access. Restored scopes recover the original receipt and allow the unchanged manifest to return `304`.
+
+The [dedicated mode case](introspection_dedicated_integration_test.go) provisions memberships in two owned tenants and checks that the configured tenant controls identity resolution. Compiled diagnostics report the loaded private CA digest. Removing private trust prevents the issuer from receiving credentials, and restoring trust lets protected reads recover after restart. With scope enforcement off, a valid in-tenant bearer can read without scopes. Foreign membership and malformed provider response checks still apply.
+
+The [OIDC scope selection case](oauth_scope_integration_test.go) runs two API replicas against the same PostgreSQL state with distinct JWT claim selectors. Equivalent verified scopes preserve Search continuation across the replicas. When the same JWT produces a narrower ceiling, that replica rejects the old cursor and refuses disclosure of the retained command receipt.
+
+The local protocol fixture qualifies this issuer profile without a hosted identity account. It is not a general OAuth authorization server. The separate authentication TLS tests cover malformed provider responses, invalid trust, redirect refusal, saturation and cancellation.
+
 ### Live tenant settings qualification
 
 The same `test-process-postgres` fixture checks the three tenant overrides through two compiled APIs and two workers. Settings writes use the actual HTTP API, private ETags, idempotency and current custom delegation. A separate tenant remains on deployment defaults. An owned loopback ARD manifest supports real source inspection, enrollment and automatic/manual synchronization.

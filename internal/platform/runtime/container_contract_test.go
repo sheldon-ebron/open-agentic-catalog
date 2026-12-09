@@ -15,6 +15,12 @@ import (
 	"github.com/open-agentic-catalog/open-agentic-catalog/internal/platform/config"
 )
 
+var apiIntrospectionEnvironment = []string{
+	"CATALOG_AUTH_INTROSPECTION_ENDPOINT",
+	"CATALOG_AUTH_INTROSPECTION_CLIENT_ID",
+	"CATALOG_AUTH_INTROSPECTION_CLIENT_SECRET_FILE",
+}
+
 // TestOptionalEmbeddingComposeSecurity keeps the offline model unprivileged.
 // The owned Compose qualification separately proves real inference works.
 func TestOptionalEmbeddingComposeSecurity(t *testing.T) {
@@ -478,7 +484,7 @@ func TestComposeUsesHardenedCanonicalContainerBuild(t *testing.T) {
 		"CATALOG_DATABASE_DSN_FILE": {},
 	}
 	for _, name := range config.EnvironmentVariables() {
-		if _, owned := composeOwned[name]; owned {
+		if _, owned := composeOwned[name]; owned || slices.Contains(apiIntrospectionEnvironment, name) {
 			continue
 		}
 		if !strings.Contains(runtimeEnvironment, "\n  "+name+":") {
@@ -488,6 +494,16 @@ func TestComposeUsesHardenedCanonicalContainerBuild(t *testing.T) {
 	apiSection, workerSection, found := strings.Cut(content, "\n  worker:")
 	if !found {
 		t.Fatal("Compose worker section is missing")
+	}
+	_, apiOnly, found := strings.Cut(apiSection, "\n  api:\n")
+	if !found {
+		t.Fatal("Compose API section is missing")
+	}
+	for _, name := range apiIntrospectionEnvironment {
+		binding := "\n      " + name + ":"
+		if !strings.Contains(apiOnly, binding) || strings.Count(content, binding) != 1 || strings.Contains(runtimeEnvironment, "\n  "+name+":") {
+			t.Errorf("Compose must pass introspection setting %s only to the API", name)
+		}
 	}
 	for _, name := range []string{"AWS_ACCESS_KEY_ID", "AWS_SECRET_ACCESS_KEY", "AWS_SESSION_TOKEN", "AWS_REGION", "AWS_WEB_IDENTITY_TOKEN_FILE", "AWS_ROLE_ARN", "AWS_ROLE_SESSION_NAME"} {
 		if strings.Contains(apiSection, "\n      "+name+":") {
@@ -914,7 +930,7 @@ func TestHelmConfigurationUsesValidatedEnvironmentAndConditionalSecrets(t *testi
 		"CATALOG_FEDERATION_POLICY_FILE: /etc/open-agentic-catalog/federation/policy/policy.json",
 		"CATALOG_WORKER_OPERATIONS_ADDRESS: 0.0.0.0:9090",
 	})
-	requireTextFragments(t, string(schema), []string{`"digest": {"type": "string", "pattern": "^(?:|sha256:[a-f0-9]{64})$"}`, `"imagePullSecrets"`, `"terminationGracePeriodSeconds"`, `"migration"`, `"activeDeadlineSeconds"`, `"podDisruptionBudget"`, `"podAnnotationMap"`, `"checksum/config"`, `"checksum/federation-policy"`, `"serviceAccounts"`, `"resourceAnnotationMap"`, `"helm.sh/hook-delete-policy"`, `"federationCredentials"`, `"CATALOG_FEDERATION_POLICY_FILE": {"const": "/etc/open-agentic-catalog/federation/policy/policy.json"}`, `"CATALOG_CREDENTIAL_RESOLUTION_DIRECTORY": {"const": "/etc/open-agentic-catalog/federation/credentials"}`, `"CATALOG_HTTP_ADDRESS": {"const": "0.0.0.0:8080"}`, `"CATALOG_WORKER_OPERATIONS_ADDRESS": {"const": "0.0.0.0:9090"}`, `"CATALOG_DATABASE_DRIVER": {"const": "postgres"}`, `"CATALOG_AUTH_MODE": {"const": "oidc"}`, `"const": "ard-0.91-aa3e598"`, `"const": "ai-catalog-1.0-b062278"`})
+	requireTextFragments(t, string(schema), []string{`"digest": {"type": "string", "pattern": "^(?:|sha256:[a-f0-9]{64})$"}`, `"imagePullSecrets"`, `"terminationGracePeriodSeconds"`, `"migration"`, `"activeDeadlineSeconds"`, `"podDisruptionBudget"`, `"podAnnotationMap"`, `"checksum/config"`, `"checksum/federation-policy"`, `"serviceAccounts"`, `"resourceAnnotationMap"`, `"helm.sh/hook-delete-policy"`, `"federationCredentials"`, `"CATALOG_FEDERATION_POLICY_FILE": {"const": "/etc/open-agentic-catalog/federation/policy/policy.json"}`, `"CATALOG_CREDENTIAL_RESOLUTION_DIRECTORY": {"const": "/etc/open-agentic-catalog/federation/credentials"}`, `"CATALOG_HTTP_ADDRESS": {"const": "0.0.0.0:8080"}`, `"CATALOG_WORKER_OPERATIONS_ADDRESS": {"const": "0.0.0.0:9090"}`, `"CATALOG_DATABASE_DRIVER": {"const": "postgres"}`, `"CATALOG_AUTH_MODE": {"enum": ["oidc", "introspection"]}`, `"const": "ard-0.91-aa3e598"`, `"const": "ai-catalog-1.0-b062278"`})
 	helpers := string(readTestFile(t, repository, "deployments/helm/open-agentic-catalog/templates/_helpers.tpl"))
 	requireTextFragments(t, helpers, []string{
 		"if .Values.fullnameOverride",
@@ -991,6 +1007,11 @@ func TestHelmConfigurationUsesValidatedEnvironmentAndConditionalSecrets(t *testi
 		t.Fatal("Helm Service must not publish the worker operations listener")
 	}
 	migration := string(readTestFile(t, repository, "deployments/helm/open-agentic-catalog/templates/job-migrate.yaml"))
+	for _, name := range apiIntrospectionEnvironment {
+		if !strings.Contains(apiDeployment, "name: "+name) || strings.Contains(workerDeployment, name) || strings.Contains(migration, name) {
+			t.Errorf("Helm must project introspection setting %s only onto the API", name)
+		}
+	}
 	requireTextFragments(t, migration, []string{
 		`name: {{ include "open-agentic-catalog.resourceName" (dict "root" . "suffix" "migrate") | quote }}`,
 		"helm.sh/hook: pre-install,pre-upgrade",
@@ -1122,9 +1143,11 @@ func TestHelmConfigurationUsesValidatedEnvironmentAndConditionalSecrets(t *testi
 	for _, name := range []string{"CATALOG_DATABASE_DSN", "CATALOG_DATABASE_DSN_FILE", "CATALOG_CURSOR_SIGNING_KEY", "CATALOG_CURSOR_SIGNING_KEY_FILE", "CATALOG_WEBHOOK_ENCRYPTION_KEY", "CATALOG_WEBHOOK_ENCRYPTION_KEY_FILE"} {
 		delete(nonSecretRuntime, name)
 	}
-	// This allowlisted runtime input is projected directly onto the API from
-	// auth.trustBundleConfigMap; it must not enter the shared configEnv map.
+	// The verifier inputs are projected directly onto the API, outside configEnv.
 	delete(nonSecretRuntime, "CATALOG_AUTH_TRUST_BUNDLE_FILE")
+	for _, name := range apiIntrospectionEnvironment {
+		delete(nonSecretRuntime, name)
+	}
 	for name := range nonSecretRuntime {
 		if _, exists := decodedSchema.Properties.ConfigEnv.Properties[name]; !exists {
 			t.Errorf("Helm values schema omits allowlisted non-secret runtime variable %s", name)

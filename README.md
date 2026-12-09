@@ -44,7 +44,7 @@ The first build downloads its image and package dependencies. Open:
 - [Bundled manual](http://127.0.0.1:4180/docs/)
 - API at `http://127.0.0.1:8080`
 
-Choose **Reader and discovery (development bundle)** to browse, or **Tenant administrator (development bundle)** for administration. These local shortcuts have no passwords. For username/password login, follow the [local Keycloak tutorial](documentation/src/content/docs/operations/oidc-keycloak.md#run-the-interactive-local-tutorial). Configure [OIDC sign-in](documentation/src/content/docs/operations/sign-in.md) for deployments.
+Choose **Reader and discovery (development bundle)** to browse, or **Tenant administrator (development bundle)** for administration. These local shortcuts have no passwords. For username/password login, follow the [local Keycloak tutorial](documentation/src/content/docs/operations/oidc-keycloak.md#run-the-interactive-local-tutorial). Production supports signed OIDC access tokens or OAuth token introspection. See the [authentication setup](documentation/src/content/docs/operations/sign-in.md).
 
 Compose runs migrations and provisions development identities before starting the API and worker. It does not load resources; a new database starts with an empty Catalog. Follow [Create an Agent from fields](documentation/src/content/docs/guides/resource-authoring.mdx#create-an-agent-from-fields) to author an item, or load the optional samples below.
 

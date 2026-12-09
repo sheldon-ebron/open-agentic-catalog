@@ -178,6 +178,7 @@ func TestLoadAppliesOnlyDocumentedEnvironmentOverrides(t *testing.T) {
 }
 
 func TestEveryEnvironmentOverrideIsUniqueAndApplied(t *testing.T) {
+	const introspectionMountPath = "/etc/open-agentic-catalog/introspection/client-secret"
 	// #nosec G101 -- this map contains configuration names and synthetic non-secret paths only.
 	overrides := map[string]string{
 		"CATALOG_MCP_ENABLED":         "true",
@@ -215,6 +216,9 @@ func TestEveryEnvironmentOverrideIsUniqueAndApplied(t *testing.T) {
 		"CATALOG_AUTH_ORGANIZATION_CLAIM":               "organization_id",
 		"CATALOG_AUTH_SCOPE_CLAIM":                      "scp",
 		"CATALOG_AUTH_ENFORCE_SCOPES":                   "true",
+		"CATALOG_AUTH_INTROSPECTION_ENDPOINT":           "https://identity.example.net/introspect",
+		"CATALOG_AUTH_INTROSPECTION_CLIENT_ID":          "oauth-test-client",
+		"CATALOG_AUTH_INTROSPECTION_CLIENT_SECRET_FILE": introspectionMountPath,
 		"CATALOG_VALIDATION_MAX_FINDINGS":               "32",
 		"CATALOG_VALIDATION_MAX_DIAGNOSTIC_BYTES":       "4096",
 		"CATALOG_JOBS_MAX_ATTEMPTS":                     "7",
@@ -301,8 +305,9 @@ func TestEveryEnvironmentOverrideIsUniqueAndApplied(t *testing.T) {
 			CORSOrigins:            []string{"https://one.example.net", "https://two.example.net"},
 		},
 		Database: Database{Driver: "postgres", DSN: "postgres://catalog.example.net/catalog", MaxConnections: 23, MaxConnLifetime: Duration{45 * time.Minute}, MaxConnIdleTime: Duration{3 * time.Minute}, HealthCheckPeriod: Duration{15 * time.Second}},
-		Auth:     Auth{Mode: "oidc", Issuer: "https://identity.example.net", TrustBundleFile: "/etc/open-agentic-catalog/oidc/trust/ca.pem", Audience: "catalog-audience", TenancyMode: "shared", DedicatedTenantID: "00000000-0000-7000-8000-000000000002", OrganizationClaim: "organization_id", ScopeClaim: new("scp"), EnforceScopes: true},
-		Jobs:     Jobs{MaxAttempts: 7, RetryCeiling: Duration{5500 * time.Millisecond}},
+		Auth: Auth{Mode: "oidc", Issuer: "https://identity.example.net", TrustBundleFile: "/etc/open-agentic-catalog/oidc/trust/ca.pem", Audience: "catalog-audience", TenancyMode: "shared", DedicatedTenantID: "00000000-0000-7000-8000-000000000002", OrganizationClaim: "organization_id", ScopeClaim: new("scp"), EnforceScopes: true,
+			Introspection: &Introspection{Endpoint: "https://identity.example.net/introspect", ClientID: "oauth-test-client", ClientSecretFile: introspectionMountPath}},
+		Jobs: Jobs{MaxAttempts: 7, RetryCeiling: Duration{5500 * time.Millisecond}},
 		Worker: Worker{
 			DependencyRetryInitialDelay: Duration{Duration: time.Second},
 			DependencyRetryCeiling:      Duration{Duration: 30 * time.Second},

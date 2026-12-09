@@ -1,5 +1,7 @@
 # Access-token authentication
 
+[introspection.go](introspection.go) implements the optional RFC 7662 verifier. It uses a fixed HTTPS endpoint and a separate confidential client secret, with no redirects, retries or token cache. [introspection_claims.go](introspection_claims.go) checks the resource-bound active response before handing the verified principal to the same current Catalog resolver. The [runtime profile](../../../documentation/src/content/docs/reference/configuration.mdx#oauth-introspection-profile) defines its exact contract.
+
 [authn.go](authn.go) implements exact development-token lookup and OIDC access-token verification. Both paths resolve current Catalog membership after identifying the principal. OIDC reads the one string claim selected by `auth.scopeClaim`, defaulting to `scope` and also accepting `scp`. The resulting scopes constrain current Catalog permissions when scope enforcement is enabled.
 
 OIDC requests use the configured issuer's dedicated bounded client. The verifier rejects ambiguous JWT JSON, checks an explicit asymmetric algorithm allowlist and refreshes expired verifier state without falling back to stale keys on failure. [trust.go](trust.go) loads certificate-only private PEM roots into that client's isolated pool and retains a byte digest for diagnostics.

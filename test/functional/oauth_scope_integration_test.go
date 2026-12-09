@@ -35,7 +35,6 @@ const (
 	scopeAudience      = "scope-qualification"
 	scopePrivateHost   = "scope-private.example.test"
 	scopePublicHost    = "scope-public.example.test"
-	scopePublisher     = "scope-publisher.example.test"
 	scopeAdminSubject  = "scope-fixture-admin"
 	scopeReaderSubject = "scope-fixture-member"
 	scopeWorkload      = "spiffe://scope.example.test/catalog/workload"
@@ -113,9 +112,10 @@ func (i scopeIssuer) token(t *testing.T, subject, audience string, extra map[str
 	return token
 }
 
-func prepareScopePublications(ctx context.Context, t *testing.T, f processFixture, cfg config.Config, apiDSN string) (string, [2]string) {
+func prepareProcessAuthPublications(ctx context.Context, t *testing.T, f processFixture, cfg config.Config, apiDSN, prefix string, hosts ...string) (string, [2]string) {
 	t.Helper()
-	stop := f.start(ctx, "api", apiDSN, f.configuration("scope-setup", cfg), cfg.HTTP.Address)
+	domain := prefix + "-publisher.example.test"
+	stop := f.start(ctx, "api", apiDSN, f.configuration(prefix+"-setup", cfg), cfg.HTTP.Address)
 	defer stop()
 	post := func(route, token, body, key string, status int, headers ...map[string]string) settingsExchange {
 		t.Helper()
@@ -123,19 +123,19 @@ func prepareScopePublications(ctx context.Context, t *testing.T, f processFixtur
 	}
 	var namespace catalog.Namespace
 	decodeProcessJSON(t, post("/api/v1/namespaces", "local-admin",
-		`{"slug":"scope-qualification","displayName":"OAuth scope qualification"}`, "scope-namespace", http.StatusCreated).body, &namespace)
+		fmt.Sprintf(`{"slug":%q,"displayName":"OAuth qualification"}`, prefix+"-qualification"), prefix+"-namespace", http.StatusCreated).body, &namespace)
 	created := post("/api/v1/publishers", "local-admin",
-		fmt.Sprintf(`{"displayName":"Scope fixture publisher","domains":[%q]}`, scopePublisher), "scope-publisher", http.StatusCreated)
+		fmt.Sprintf(`{"displayName":%q,"domains":[%q]}`, prefix+" fixture publisher", domain), prefix+"-publisher", http.StatusCreated)
 	var publisher catalog.Publisher
 	decodeProcessJSON(t, created.body, &publisher)
-	post("/api/v1/publishers/"+publisher.ID+"/publication-domains/"+scopePublisher+":approve", "local-admin",
-		`{"reason":"Approve the local scope fixture domain"}`, "scope-domain", http.StatusOK, map[string]string{"If-Match": created.headers.Get("ETag")})
+	post("/api/v1/publishers/"+publisher.ID+"/publication-domains/"+domain+":approve", "local-admin",
+		`{"reason":"Approve the local fixture domain"}`, prefix+"-domain", http.StatusOK, map[string]string{"If-Match": created.headers.Get("ETag")})
 	var identifiers [2]string
-	for i, name := range []string{"scope-fixture-alpha", "scope-fixture-beta"} {
-		publishProcessAgent(ctx, t, cfg.HTTP.Address, namespace.ID, publisher.ID, scopePublisher, name)
-		identifiers[i] = "urn:air:" + scopePublisher + ":agents:" + name
+	for i, name := range []string{prefix + "-fixture-alpha", prefix + "-fixture-beta"} {
+		publishProcessAgent(ctx, t, cfg.HTTP.Address, namespace.ID, publisher.ID, domain, name)
+		identifiers[i] = "urn:air:" + domain + ":agents:" + name
 	}
-	for _, host := range []string{scopePrivateHost, scopePublicHost} {
+	for _, host := range hosts {
 		const route = "/api/v1/publication/snapshots"
 		var snapshot publication.Snapshot
 		decodeProcessJSON(t, post(route, "local-publisher", fmt.Sprintf(`{"host":%q}`, host), "build-"+host, http.StatusCreated).body, &snapshot)
@@ -156,7 +156,7 @@ func qualifyProcessOAuthScopeClaim(ctx context.Context, t *testing.T, f processF
 		config.DiscoveryHost{Host: scopePrivateHost, TenantID: f.tenantID, PublisherDomain: scopePrivateHost, Mode: "authenticated", MCPEnabled: true},
 		config.DiscoveryHost{Host: scopePublicHost, TenantID: f.tenantID, PublisherDomain: scopePublicHost, Mode: "anonymous"},
 	)
-	namespace, identifiers := prepareScopePublications(ctx, t, f, cfg, apiDSN)
+	namespace, identifiers := prepareProcessAuthPublications(ctx, t, f, cfg, apiDSN, "scope", scopePrivateHost, scopePublicHost)
 
 	issuer := newScopeIssuer(t)
 	cfg.MCP.Enabled = true
@@ -302,7 +302,20 @@ func qualifyProcessOAuthScopeClaim(ctx context.Context, t *testing.T, f processF
 	if challenge := read(namespacePath, foreignAudience, http.StatusUnauthorized).headers.Get("WWW-Authenticate"); !strings.Contains(challenge, `error="invalid_token"`) {
 		t.Fatal("wrong-audience token did not receive the invalid-token challenge")
 	}
-	qualifyScopeSearchCursor(t, exchange, issuer, namespace, good, identifiers)
+	// Both replicas use the same public origin and retained database. Only the
+	// scoped verifier setting differs, as during an incomplete selector rollout.
+	replica := cfg
+	replica.HTTP.Address = processAddress(ctx, t)
+	stopReplica := f.start(ctx, "api", apiDSN, f.configuration("scope-oidc-default-replica", replica), replica.HTTP.Address)
+	defer stopReplica()
+	defaultScope := func(method, path, token, body, key, host string, status int, headers ...map[string]string) settingsExchange {
+		t.Helper()
+		return processExchange(ctx, t, replica.HTTP.Address, method, path, token, body, key, host, status, headers...)
+	}
+	conflicting := issuer.token(t, scopeReaderSubject, scopeAudience, map[string]any{
+		"scope": "catalog.read issuer.extra", "scp": "catalog.read catalog.write issuer.extra",
+	})
+	qualifyScopeSearchCursor(t, exchange, defaultScope, issuer, namespace, conflicting, identifiers)
 	qualifyScopeDiscovery(t, exchange, cfg.HTTP.Address, good, unselected, foreignAudience, identifiers[0])
 
 	const resourcePath = "/api/v1/resources"
@@ -318,6 +331,14 @@ func qualifyProcessOAuthScopeClaim(ctx context.Context, t *testing.T, f processF
 	denied := exchange(http.MethodPost, resourcePath, unselected, input, mutationKey, "", http.StatusForbidden)
 	requireScopeChallenge(t, denied, "catalog.write", "")
 	requireScopeReplayRefusal(t, denied, resource.ID)
+
+	denied = defaultScope(http.MethodPost, resourcePath, conflicting, input, mutationKey, "", http.StatusForbidden)
+	requireScopeChallenge(t, denied, "catalog.write", "")
+	requireScopeReplayRefusal(t, denied, resource.ID)
+	replay = exchange(http.MethodPost, resourcePath, conflicting, input, mutationKey, "", http.StatusCreated)
+	if replay.headers.Get("Idempotency-Replayed") != "true" || !bytes.Contains(replay.body, []byte(resource.ID)) {
+		t.Fatal("the same signed token lost its retained receipt on the replica that still authorizes it")
+	}
 
 	revoke := func(collection, id string, revision int64) {
 		t.Helper()
@@ -393,39 +414,48 @@ func grantProcessScopeRole(t *testing.T, exchange scopeProcessExchange, admin, m
 	return grant
 }
 
-func qualifyScopeSearchCursor(t *testing.T, exchange scopeProcessExchange, issuer scopeIssuer, namespace, token string, identifiers [2]string) {
+func qualifyScopeSearchCursor(t *testing.T, selected, defaultScope scopeProcessExchange, issuer scopeIssuer, namespace, token string, identifiers [2]string) {
 	t.Helper()
-	query := func(cursor, bearer string, status int) settingsExchange {
+	query := func(exchange scopeProcessExchange, cursor, bearer string, status int) settingsExchange {
 		t.Helper()
 		return exchange(http.MethodPost, "/api/v1/catalog/search", bearer,
 			fmt.Sprintf(`{"namespaceId":%q,"origins":["local"],"limit":1,"cursor":%q}`, namespace, cursor), "", "", status)
 	}
-	page := func(cursor, bearer string, more bool) catalog.CatalogSearchResponse {
+	page := func(exchange scopeProcessExchange, cursor, bearer string, more bool) catalog.CatalogSearchResponse {
 		t.Helper()
 		var result catalog.CatalogSearchResponse
-		decodeProcessJSON(t, query(cursor, bearer, http.StatusOK).body, &result)
+		decodeProcessJSON(t, query(exchange, cursor, bearer, http.StatusOK).body, &result)
 		if result.DurableTotal != 2 || result.Partial || len(result.Items) != 1 || (result.NextCursor != "") != more ||
 			!slices.Contains(identifiers[:], result.Items[0].Identifier) {
 			t.Fatalf("unexpected local scope search page: %+v", result)
 		}
 		return result
 	}
-	first := page("", token, true)
-	second := page(first.NextCursor, token, false)
+	first := page(selected, "", token, true)
+	second := page(selected, first.NextCursor, token, false)
 	if first.Items[0].Identifier == second.Items[0].Identifier {
 		t.Fatal("search continuation repeated the first page")
 	}
 	renewed := issuer.token(t, scopeReaderSubject, scopeAudience, map[string]any{
-		"scope": "tenant.admin", "scp": "issuer.extra catalog.write catalog.read catalog.read",
+		"scope": "catalog.read catalog.write issuer.extra", "scp": "issuer.extra catalog.write catalog.read catalog.read",
 	})
-	if got := page(first.NextCursor, renewed, false); got.Items[0].Identifier != second.Items[0].Identifier {
-		t.Fatal("equivalent verified scope facts changed the second page")
+	for _, exchange := range []scopeProcessExchange{selected, defaultScope} {
+		if got := page(exchange, first.NextCursor, renewed, false); got.Items[0].Identifier != second.Items[0].Identifier {
+			t.Fatal("equivalent verified scope facts changed the second page across replicas")
+		}
 	}
 	narrow := issuer.token(t, scopeReaderSubject, scopeAudience, map[string]any{"scp": "catalog.read"})
-	if got := page("", narrow, true); got.Items[0].Identifier != first.Items[0].Identifier {
+	if got := page(selected, "", narrow, true); got.Items[0].Identifier != first.Items[0].Identifier {
 		t.Fatal("narrower read grant changed the fresh search")
 	}
-	requireProcessStaleSearchCursor(t, query(first.NextCursor, narrow, http.StatusBadRequest), "live search cursor is invalid or expired; restart the search")
+	const stale = "live search cursor is invalid or expired; restart the search"
+	requireProcessStaleSearchCursor(t, query(selected, first.NextCursor, narrow, http.StatusBadRequest), stale)
+	requireProcessStaleSearchCursor(t, query(defaultScope, first.NextCursor, token, http.StatusBadRequest), stale)
+	fresh := page(defaultScope, "", token, true)
+	if fresh.Items[0].Identifier != first.Items[0].Identifier ||
+		page(defaultScope, fresh.NextCursor, token, false).Items[0].Identifier != second.Items[0].Identifier {
+		t.Fatal("the same token could not restart and complete its search under the other scope selector")
+	}
 }
 
 func qualifyScopeDiscovery(t *testing.T, exchange scopeProcessExchange, address, good, unselected, foreign, identifier string) {

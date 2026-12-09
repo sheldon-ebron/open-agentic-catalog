@@ -271,6 +271,7 @@ CATALOG_RUNTIME_ENV_VARS := CATALOG_DEMO_ARCHIVES CATALOG_LOG_LEVEL CATALOG_LOG_
 	CATALOG_AUTH_MODE CATALOG_AUTH_ISSUER CATALOG_AUTH_TRUST_BUNDLE_FILE \
 	CATALOG_AUTH_AUDIENCE CATALOG_AUTH_TENANCY_MODE CATALOG_AUTH_DEDICATED_TENANT_ID \
 	CATALOG_AUTH_ORGANIZATION_CLAIM CATALOG_AUTH_SCOPE_CLAIM CATALOG_AUTH_ENFORCE_SCOPES CATALOG_JOBS_MAX_ATTEMPTS \
+	CATALOG_AUTH_INTROSPECTION_ENDPOINT CATALOG_AUTH_INTROSPECTION_CLIENT_ID CATALOG_AUTH_INTROSPECTION_CLIENT_SECRET_FILE \
 	CATALOG_JOBS_RETRY_CEILING CATALOG_WORKER_POLL_INTERVAL \
 	CATALOG_WORKER_DEPENDENCY_RETRY_INITIAL_DELAY CATALOG_WORKER_DEPENDENCY_RETRY_CEILING \
 	CATALOG_WORKER_LEASE_DURATION CATALOG_WORKER_CONCURRENCY CATALOG_WORKER_SOURCE_MAINTENANCE_INTERVAL \
@@ -1061,6 +1062,7 @@ test-fuzz: ## Fuzz security-sensitive identifiers, parsers, and URLs for FUZZ_TI
 	$(GO) test ./internal/artwork -run '^$$' -fuzz FuzzExtractArtworkJSONLiteral -fuzztime=$(FUZZ_TIME)
 	$(GO) test ./internal/jsondoc -run '^$$' -fuzz FuzzControlJSON -fuzztime=$(FUZZ_TIME)
 	$(GO) test ./internal/platform/authn -run '^$$' -fuzz FuzzValidateJWTEncoding -fuzztime=$(FUZZ_TIME)
+	$(GO) test ./internal/platform/authn -run '^$$' -fuzz FuzzIntrospectionResponse -fuzztime=$(FUZZ_TIME)
 	$(GO) test ./cmd/catalogctl -run '^$$' -fuzz FuzzRemoteOrigin -fuzztime=$(FUZZ_TIME)
 	$(GO) test ./internal/platform/cliauth -run '^$$' -fuzz FuzzLoginCallback -fuzztime=$(FUZZ_TIME)
 	$(GO) test ./cmd/catalogctl -run '^$$' -fuzz FuzzRemoteJSON -fuzztime=$(FUZZ_TIME)
@@ -2030,6 +2032,7 @@ compose-check compose-up: export SOURCE_STATE = $(word 3,$(BUILD_IDENTITY))
 compose-check compose-up: export IMAGE := $(IMAGE)
 
 compose-check: ## Validate every maintained Compose model without starting containers
+	@CATALOG_COMPOSE_INTROSPECTION_PROFILE=config/postgres.json CATALOG_COMPOSE_INTROSPECTION_INPUTS_DIRECTORY=config $(COMPOSE) --env-file /dev/null -f compose.yaml -f compose.introspection.yaml config --quiet
 	@DEMO_A2A_IMAGE=open-agentic-catalog:a2a-check DEMO_MCP_IMAGE=open-agentic-catalog:mcp-check DEMO_RUNTIME_UID=1001 DEMO_RUNTIME_GID=1001 $(COMPOSE) --env-file /dev/null -f compose.yaml -f compose.demo-runtimes.yaml -p open-agentic-catalog-runtime-check config --quiet
 	@DEMO_ARCHIVE_UID=1001 DEMO_ARCHIVE_GID=1001 CATALOG_UI_INPUT_DIRECTORY="$(CURDIR)/config" $(COMPOSE) --env-file /dev/null -f compose.yaml -f compose.demo.yaml -f compose.ui.yaml -p open-agentic-catalog-demo-check config --quiet
 	@CATALOG_FUNCTIONAL_SUFFIX=compose-check CATALOG_FUNCTIONAL_COMMIT=compose-check CATALOG_FUNCTIONAL_FIXTURE_DIRECTORY="$(CURDIR)/test/functional" $(COMPOSE) --env-file /dev/null -f compose.yaml -f test/security/compose.yaml -p open-agentic-catalog-security-check config --quiet

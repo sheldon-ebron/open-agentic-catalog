@@ -107,7 +107,15 @@ type Auth struct {
 	OrganizationClaim string                     `json:"organizationClaim,omitempty"`
 	ScopeClaim        *string                    `json:"scopeClaim,omitempty"`
 	EnforceScopes     bool                       `json:"enforceScopes,omitempty"`
+	Introspection     *Introspection             `json:"introspection,omitempty"`
 	DevelopmentTokens map[string]DevelopmentUser `json:"developmentTokens,omitempty"`
+}
+
+// Introspection identifies one RFC 7662 endpoint and the startup secret input.
+type Introspection struct {
+	Endpoint         string `json:"endpoint"`
+	ClientID         string `json:"clientId"`
+	ClientSecretFile string `json:"clientSecretFile"`
 }
 
 // OIDCScopeClaim selects the JWT claim after distinguishing omission from an

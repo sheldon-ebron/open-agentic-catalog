@@ -431,7 +431,7 @@ func planIdentityProvisioning(arguments []string) (identityProvisioningPlan, err
 	configPath := flags.String("config", "", "optional path to a JSON configuration baseline")
 	tenantID := flags.String("tenant", "", "internal tenant UUID")
 	tenantName := flags.String("tenant-name", "", "tenant display name")
-	issuer := flags.String("issuer", "", "exact trusted JWT issuer")
+	issuer := flags.String("issuer", "", "exact trusted access-token issuer")
 	tenancyMode := flags.String("tenancy-mode", "dedicated", "dedicated or shared")
 	externalOrganization := flags.String("external-organization", "", "shared-mode external organization key")
 	subject := flags.String("subject", "", "initial administrator subject")

@@ -115,7 +115,7 @@ HTTPSignatureAuthSetting = TypedDict(
 AuthSettings = TypedDict(
     "AuthSettings",
     {
-        "bearerAuth": BearerFormatAuthSetting,
+        "bearerAuth": BearerAuthSetting,
     },
     total=False,
 )
@@ -530,7 +530,6 @@ class Configuration:
             auth["bearerAuth"] = {
                 "type": "bearer",
                 "in": "header",
-                "format": "JWT",
                 "key": "Authorization",
                 "value": "Bearer " + self.access_token,
             }

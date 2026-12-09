@@ -280,6 +280,8 @@ catalog_owner identity provision --config /config/config.json \
 
 Register and verify production access tokens through your external issuer. Replace the development bearer check with an authorized production read. Use [authentication and sign-in](sign-in.md) for issuer, realm and browser requirements. Production refuses `provision-development`.
 
+For OAuth introspection, add read-only bind mounts for the verifier credential file and optional private CA to the API container. Set `auth.introspection.clientSecretFile` and `auth.trustBundleFile` to their paths inside that container. Give only the API identity access to the verifier credential. Use the [introspection setup and verification procedure](sign-in.md#use-oauth-token-introspection).
+
 Place the API behind your reviewed HTTPS ingress or reverse proxy. `http.publicBaseUrl` describes its external URL; it does not enable TLS on the listener. Configure supervision, resource limits, egress, monitoring and backup through your infrastructure. Docker restart policies respond to process exits; a readiness failure alone does not restart a container. Keep required database outages out of liveness restart loops.
 
 The optional UI uses its own image, JSON configuration, session keys and OIDC client. It has no database credential. Follow [UI host configuration](../reference/ui-host-configuration.md#host-configuration) and [UI deployment](deployment.mdx#optional-catalog-ui); backend env files do not configure the UI. A UI readiness probe alone does not prove sign-in or API access.

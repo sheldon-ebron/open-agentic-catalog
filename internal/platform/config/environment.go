@@ -62,6 +62,9 @@ var environmentOverrides = []environmentOverride{
 		return nil
 	}},
 	boolOverride("CATALOG_AUTH_ENFORCE_SCOPES", func(c *Config) *bool { return &c.Auth.EnforceScopes }),
+	introspectionOverride("CATALOG_AUTH_INTROSPECTION_ENDPOINT", func(c *Introspection) *string { return &c.Endpoint }),
+	introspectionOverride("CATALOG_AUTH_INTROSPECTION_CLIENT_ID", func(c *Introspection) *string { return &c.ClientID }),
+	introspectionOverride("CATALOG_AUTH_INTROSPECTION_CLIENT_SECRET_FILE", func(c *Introspection) *string { return &c.ClientSecretFile }),
 	intOverride("CATALOG_VALIDATION_MAX_FINDINGS", func(c *Config) *int { return &c.Validation.MaxFindings }),
 	intOverride("CATALOG_VALIDATION_MAX_DIAGNOSTIC_BYTES", func(c *Config) *int { return &c.Validation.MaxDiagnosticBytes }),
 	intOverride("CATALOG_JOBS_MAX_ATTEMPTS", func(c *Config) *int { return &c.Jobs.MaxAttempts }),
@@ -148,6 +151,16 @@ func applyEnvironment(cfg *Config, lookup func(string) (string, bool)) error {
 		cfg.Database.DSN = dsn
 	}
 	return nil
+}
+
+// introspectionOverride preserves omission of the section until an input is supplied.
+func introspectionOverride(name string, field func(*Introspection) *string) environmentOverride {
+	return stringOverride(name, func(c *Config) *string {
+		if c.Auth.Introspection == nil {
+			c.Auth.Introspection = &Introspection{}
+		}
+		return field(c.Auth.Introspection)
+	})
 }
 
 // stringOverride assigns one allowlisted string; cross-field validation follows loading.

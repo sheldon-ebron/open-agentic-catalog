@@ -898,6 +898,7 @@ pub enum ExportVersionRevisionDraftApiError {
 ///Typed error responses for `getAICatalog`. One variant per declared non-2xx response.
 #[derive(Debug, Clone)]
 pub enum GetAiCatalogApiError {
+    Status400(ARDError),
     Status401(ARDError),
     Status403(ARDError),
     Status404(ARDError),
@@ -913,6 +914,7 @@ pub enum GetArdmcpoAuthMetadataApiError {
 ///Typed error responses for `getARDManifest`. One variant per declared non-2xx response.
 #[derive(Debug, Clone)]
 pub enum GetArdManifestApiError {
+    Status400(ARDError),
     Status401(ARDError),
     Status403(ARDError),
     Status404(ARDError),
@@ -5438,6 +5440,16 @@ impl Client {
             let typed: Option<GetAiCatalogApiError>;
             let parse_error: Option<String>;
             match status_code {
+                400u16 => match serde_json::from_slice::<ARDError>(&raw_body) {
+                    Ok(v) => {
+                        typed = Some(GetAiCatalogApiError::Status400(v));
+                        parse_error = None;
+                    }
+                    Err(e) => {
+                        typed = None;
+                        parse_error = Some(e.to_string());
+                    }
+                },
                 401u16 => match serde_json::from_slice::<ARDError>(&raw_body) {
                     Ok(v) => {
                         typed = Some(GetAiCatalogApiError::Status401(v));
@@ -5644,6 +5656,16 @@ impl Client {
             let typed: Option<GetArdManifestApiError>;
             let parse_error: Option<String>;
             match status_code {
+                400u16 => match serde_json::from_slice::<ARDError>(&raw_body) {
+                    Ok(v) => {
+                        typed = Some(GetArdManifestApiError::Status400(v));
+                        parse_error = None;
+                    }
+                    Err(e) => {
+                        typed = None;
+                        parse_error = Some(e.to_string());
+                    }
+                },
                 401u16 => match serde_json::from_slice::<ARDError>(&raw_body) {
                     Ok(v) => {
                         typed = Some(GetArdManifestApiError::Status401(v));
