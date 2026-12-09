@@ -40,6 +40,8 @@ Select cluster, model, interoperability or performance fixtures only for a relev
 
 ## Before PR submission
 
+Use the [pull request review skill](../pr-review/SKILL.md) when the task covers a specific PR's review, rebase, or merge.
+
 Compare the complete proposed change with the repository verification rules and applicable CI checks. Include committed changes, staged and unstaged edits, and new non-ignored files. The existing `test/ci/admission.py select` command examines committed differences only; it does not account for uncommitted work.
 
 For final verification of root application Go source or test changes, use `make coverage-unit` as the complete isolated-unit gate. Passing `test-unit` or broad local coverage does not establish the separate unit coverage floor. Avoid repeating this selection when a fresh, applicable successful measurement already exists or `coverage-full` will execute it. Nested SDKs retain their owning gates.

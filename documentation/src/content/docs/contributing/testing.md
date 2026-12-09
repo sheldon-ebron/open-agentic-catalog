@@ -8,6 +8,8 @@ This guide explains the test types, Make targets, prerequisites and reports. [De
 
 Start with the [testing pyramid and quality map](testing-map.mdx) for a visual overview of the execution layers, source checks and focused assurance techniques, plus guidance on when to run each during a change.
 
+For a pull request, use the reviewer checklist, coverage comparison procedure, and local test recipes. [Review and merge pull requests](review-pull-requests.md).
+
 ## Authorization qualification
 
 [ADR-0022](../architecture/decisions/0022-local-postgresql-authorization.md) defines finite actions, tenant/exact-namespace scopes, direct-member groups and current retained PostgreSQL policy. The [fixture guide](../../../../../test/authorization/README.md) separates early design trials from the implemented enforcement tests. Prototype success alone does not qualify production authorization.
