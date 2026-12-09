@@ -319,6 +319,7 @@ Use the matching repository skill when a task needs its workflow. Keep routine l
 | Task | Skill |
 | --- | --- |
 | Plan a feature, design decision or change spanning ownership boundaries | [Change planning](.agents/skills/change-planning/SKILL.md) |
+| Review, qualify, rebase, or merge a specific pull request | [Pull request review](.agents/skills/pr-review/SKILL.md) |
 | Change an HTTP contract and its affected consumers | [API contract changes](.agents/skills/api-contract-changes/SKILL.md) |
 | Change authoring, sealed review/release evidence or immutable discovery publication | [Governed publication](.agents/skills/governed-publication/SKILL.md) |
 | Change PostgreSQL repositories, migrations, grants or transactions | [Database changes](.agents/skills/database-changes/SKILL.md) |

@@ -271,6 +271,10 @@
     "route": "contributing/testing"
   },
   {
+    "source": "documentation/src/content/docs/contributing/review-pull-requests.md",
+    "route": "contributing/review-pull-requests"
+  },
+  {
     "source": "test/interoperability/publication-replay/README.md",
     "route": "contributing/publication-replay",
     "projection": true
