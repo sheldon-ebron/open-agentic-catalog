@@ -154,6 +154,7 @@ export default defineConfig({
       ] },
       { label: 'Develop and contribute', collapsed: true, items: [
         { label: 'Contribution workflow', slug: 'contributing/workflow', attrs: { 'data-nav-icon': 'code-branch' } },
+        { label: 'Plan changes and write epics', slug: 'contributing/planning-work', attrs: { 'data-nav-icon': 'pen' } },
         { label: 'Review and merge pull requests', slug: 'contributing/review-pull-requests', attrs: { 'data-nav-icon': 'approve-check-circle' } },
         { label: 'Make targets and development tools', slug: 'contributing/make-targets', attrs: { 'data-nav-icon': 'setting' } },
         { label: 'Build and release', slug: 'contributing/build-and-release', attrs: { 'data-nav-icon': 'approve-check-circle' } },

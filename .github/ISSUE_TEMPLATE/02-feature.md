@@ -4,6 +4,8 @@ about: Describe a user or operator need and the smallest useful improvement.
 title: ""
 ---
 
+<!-- Use the Epic template when several outcomes or dependent phases need separate acceptance criteria. -->
+
 ## Need
 
 <!-- Who needs this, what are they trying to do, and what blocks them today? Describe the current workaround. -->
@@ -17,7 +19,7 @@ title: ""
 - [ ]
 - [ ]
 
-<!-- Include the important failure or permission boundary, where relevant. -->
+<!-- Include the relevant refusal, permission, or compatibility conditions. State any change that existing users or deployment owners must account for. -->
 
 ## Alternatives and scope
 

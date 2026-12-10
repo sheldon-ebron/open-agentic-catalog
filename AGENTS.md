@@ -272,7 +272,7 @@ Run integration tests against local fixtures or locally deployed peers. Do not u
 
 Do not upload files, logs, reports, telemetry, Catalog data or credentials to external services without explicit approval. This includes private services, dependency inventories, SBOMs and submissions to transparency logs. Inspect commands for automatic submissions and disable them for local checks. If a check requires an external submission, report that limit.
 
-Use `gh` for GitHub operations. Read-only inspection is allowed. Pushing branches or tags, editing issues, posting comments, dispatching workflows and publishing artifacts require the user's authorization for that action.
+Use `gh` for GitHub operations. Read-only inspection is allowed. Pushing branches or tags, creating or updating issues, posting comments, dispatching workflows and publishing artifacts require the user's authorization for that action.
 
 ## Documentation and tracking
 
@@ -318,7 +318,7 @@ Use the matching repository skill when a task needs its workflow. Keep routine l
 
 | Task | Skill |
 | --- | --- |
-| Plan a feature, design decision or change spanning ownership boundaries | [Change planning](.agents/skills/change-planning/SKILL.md) |
+| Plan a feature or design change, or draft, create, review, or edit a GitHub epic or issue | [Change planning](.agents/skills/change-planning/SKILL.md) |
 | Review, qualify, rebase, or merge a specific pull request | [Pull request review](.agents/skills/pr-review/SKILL.md) |
 | Change an HTTP contract and its affected consumers | [API contract changes](.agents/skills/api-contract-changes/SKILL.md) |
 | Change authoring, sealed review/release evidence or immutable discovery publication | [Governed publication](.agents/skills/governed-publication/SKILL.md) |

@@ -42,6 +42,8 @@ Root [CONTEXT.md](../CONTEXT.md) consolidates application context for repository
 
 **Develop and contribute** includes [GitHub Actions selections, prerequisites and reports](src/content/docs/contributing/testing.md#github-actions), plus [image builds and release-candidate checks](src/content/docs/contributing/build-and-release.md#github-actions). The [workflow directory guide](../.github/WORKFLOWS.md) links the source files and their tool ownership.
 
+**Develop and contribute > Plan changes and write epics** covers issue templates, user stories, acceptance criteria, and PostgreSQL and deployment verification. [Planning guide](src/content/docs/contributing/planning-work.md).
+
 **Develop and contribute > Review and merge pull requests** includes reviewer checklists, coverage comparisons, local test recipes, rebase and merge steps, and prompts for AI agents. [Pull request review guide](src/content/docs/contributing/review-pull-requests.md).
 
 **Use the Catalog > Move drafts between Catalogs** contains the [transfer tutorial](src/content/docs/guides/draft-transfer.mdx). It covers both UI/CLI directions, five downloadable examples, destination permissions, package inputs, new Versions and interrupted imports.
