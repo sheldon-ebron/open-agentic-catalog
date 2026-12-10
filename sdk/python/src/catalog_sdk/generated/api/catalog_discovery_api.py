@@ -1061,7 +1061,7 @@ class CatalogDiscoveryApi:
     ) -> AuditExport:
         """Export one bounded deterministic audit range
 
-        Returns one synchronous ascending audit slice and a self-consistency manifest from a repeatable PostgreSQL snapshot. The range is half open, aggregate overflow requires a narrower range, and no export object or background job is created. File verification proves structural consistency only; restored-database comparison additionally requires a separately trusted manifest bound to the same quiesced recovery point.
+        Requires current tenant-wide audit.export permission and the audit.export OAuth scope when scopes are enforced. Returns one synchronous oldest-first audit range and a self-consistency manifest from a repeatable PostgreSQL snapshot. The range is half open. Aggregate overflow requires a narrower range. The operation creates no export object or background Job. File verification checks structural consistency. Restored-database comparison requires a separately trusted manifest bound to the same quiesced recovery point.
 
         :param idempotency_key: Scopes one mutating command to its authenticated tenant, actor, route, request, and current authorization. An identical completed retry returns the retained response with Idempotency-Replayed, while an active or interrupted pending command fails closed with Retry-After. A response completed by the current command protocol has a fixed 24-hour replay window measured from the original reservation. After that window the key may be reclaimed or reused as a new command. Pending reservations do not become safe to discard merely because that window elapsed. (required)
         :type idempotency_key: str
@@ -1136,7 +1136,7 @@ class CatalogDiscoveryApi:
     ) -> ApiResponse[AuditExport]:
         """Export one bounded deterministic audit range
 
-        Returns one synchronous ascending audit slice and a self-consistency manifest from a repeatable PostgreSQL snapshot. The range is half open, aggregate overflow requires a narrower range, and no export object or background job is created. File verification proves structural consistency only; restored-database comparison additionally requires a separately trusted manifest bound to the same quiesced recovery point.
+        Requires current tenant-wide audit.export permission and the audit.export OAuth scope when scopes are enforced. Returns one synchronous oldest-first audit range and a self-consistency manifest from a repeatable PostgreSQL snapshot. The range is half open. Aggregate overflow requires a narrower range. The operation creates no export object or background Job. File verification checks structural consistency. Restored-database comparison requires a separately trusted manifest bound to the same quiesced recovery point.
 
         :param idempotency_key: Scopes one mutating command to its authenticated tenant, actor, route, request, and current authorization. An identical completed retry returns the retained response with Idempotency-Replayed, while an active or interrupted pending command fails closed with Retry-After. A response completed by the current command protocol has a fixed 24-hour replay window measured from the original reservation. After that window the key may be reclaimed or reused as a new command. Pending reservations do not become safe to discard merely because that window elapsed. (required)
         :type idempotency_key: str
@@ -1211,7 +1211,7 @@ class CatalogDiscoveryApi:
     ) -> RESTResponseType:
         """Export one bounded deterministic audit range
 
-        Returns one synchronous ascending audit slice and a self-consistency manifest from a repeatable PostgreSQL snapshot. The range is half open, aggregate overflow requires a narrower range, and no export object or background job is created. File verification proves structural consistency only; restored-database comparison additionally requires a separately trusted manifest bound to the same quiesced recovery point.
+        Requires current tenant-wide audit.export permission and the audit.export OAuth scope when scopes are enforced. Returns one synchronous oldest-first audit range and a self-consistency manifest from a repeatable PostgreSQL snapshot. The range is half open. Aggregate overflow requires a narrower range. The operation creates no export object or background Job. File verification checks structural consistency. Restored-database comparison requires a separately trusted manifest bound to the same quiesced recovery point.
 
         :param idempotency_key: Scopes one mutating command to its authenticated tenant, actor, route, request, and current authorization. An identical completed retry returns the retained response with Idempotency-Replayed, while an active or interrupted pending command fails closed with Retry-After. A response completed by the current command protocol has a fixed 24-hour replay window measured from the original reservation. After that window the key may be reclaimed or reused as a new command. Pending reservations do not become safe to discard merely because that window elapsed. (required)
         :type idempotency_key: str
@@ -2342,7 +2342,7 @@ class CatalogDiscoveryApi:
     ) -> AuditEventPage:
         """Investigate authorized audit events
 
-        Returns one newest-first page after applying exact tenant-scoped filters at the PostgreSQL boundary. The paired target filters must be supplied together; occurredFrom is inclusive and occurredBefore is exclusive. Preparing a successful page appends an audit-only access record before response bytes are returned.
+        Requires current tenant-wide audit.read permission and the audit.read OAuth scope when scopes are enforced. Returns one newest-first page from a fresh database view after applying exact tenant-scoped filters. Supply both target filters together. occurredFrom is inclusive and occurredBefore is exclusive. Preparing a successful page commits an audit-only access record before returning the result. Implicit HEAD uses the same authorization and audit behavior and returns response headers without a body.
 
         :param actor: Exact attributed Catalog membership, service-executor, or database-login principal.
         :type actor: str
@@ -2469,7 +2469,7 @@ class CatalogDiscoveryApi:
     ) -> ApiResponse[AuditEventPage]:
         """Investigate authorized audit events
 
-        Returns one newest-first page after applying exact tenant-scoped filters at the PostgreSQL boundary. The paired target filters must be supplied together; occurredFrom is inclusive and occurredBefore is exclusive. Preparing a successful page appends an audit-only access record before response bytes are returned.
+        Requires current tenant-wide audit.read permission and the audit.read OAuth scope when scopes are enforced. Returns one newest-first page from a fresh database view after applying exact tenant-scoped filters. Supply both target filters together. occurredFrom is inclusive and occurredBefore is exclusive. Preparing a successful page commits an audit-only access record before returning the result. Implicit HEAD uses the same authorization and audit behavior and returns response headers without a body.
 
         :param actor: Exact attributed Catalog membership, service-executor, or database-login principal.
         :type actor: str
@@ -2596,7 +2596,7 @@ class CatalogDiscoveryApi:
     ) -> RESTResponseType:
         """Investigate authorized audit events
 
-        Returns one newest-first page after applying exact tenant-scoped filters at the PostgreSQL boundary. The paired target filters must be supplied together; occurredFrom is inclusive and occurredBefore is exclusive. Preparing a successful page appends an audit-only access record before response bytes are returned.
+        Requires current tenant-wide audit.read permission and the audit.read OAuth scope when scopes are enforced. Returns one newest-first page from a fresh database view after applying exact tenant-scoped filters. Supply both target filters together. occurredFrom is inclusive and occurredBefore is exclusive. Preparing a successful page commits an audit-only access record before returning the result. Implicit HEAD uses the same authorization and audit behavior and returns response headers without a body.
 
         :param actor: Exact attributed Catalog membership, service-executor, or database-login principal.
         :type actor: str

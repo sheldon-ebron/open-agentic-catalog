@@ -202,6 +202,8 @@ The illustration uses a disposable Catalog's active snapshot and a controlled en
 4. For a succeeded Job, inspect its recorded generation and **Accounted inputs**. Accounting includes reused vectors and failed inputs; it does not count only new successful embeddings.
 5. Read current Service information and test an authorized query against the intended population. Catalog counts do not describe a public snapshot's readiness, and a recorded generation need not remain active.
 
+The audit action `semantic.reindex.requested` records admission of the command. Use the retained Job and index state to confirm the rebuild outcome. A derived generation becoming ready creates no separate audit event.
+
 Reindex permission requires tenant-wide `operations.reindex`; enforced command scopes require `tenant.admin`. Following the generic Job also needs `job.read` and enforced `catalog.read`. A publication reader can choose a snapshot without gaining reindex permission. An indexing delegate can enter an exact active Snapshot ID without publication inventory access. Scope values never supply missing Catalog permissions.
 
 If command delivery is uncertain, keep **Retry same command** and its captured body/key. If an unsubmitted snapshot becomes inactive, select the current active snapshot and review a fresh command. A lost acknowledgement does not justify silently changing its target. After a failed rebuild, correct the reported cause before a deliberate retry. Retained Job records can expire; use the [Job investigation procedure](observability.mdx#investigate-one-retained-job) rather than assuming an absent result means no work occurred.

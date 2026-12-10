@@ -9,7 +9,7 @@ title: "Incident response runbook"
 
    For enabled hybrid search, inspect last-observed provider state, semantic Jobs and fixed fallback metrics. Provider outages can safely degrade retrieval while PostgreSQL-backed readiness remains healthy. Follow [hybrid-search recovery](hybrid-search.mdx#indexing-and-recovery). Managed-media and scanner adapters remain unavailable.
 3. Determine whether the incident affects authoring, discovery, public publication, federation, artifacts, worker processing, or tenant isolation.
-4. Preserve audit, outbox, job, delivery, source-run, and snapshot evidence before intervention.
+4. Preserve audit, outbox, Job, delivery, source-run and snapshot evidence before intervention. Use the [bounded audit export](audit.md#export-one-bounded-range) to save relevant events. [Verify the original file](audit.md#verify-an-export-file) and retain it with restricted access. For restore comparison, [bind the manifest to the backup recovery point](audit.md#bind-and-check-a-recovery-point) while ordinary writers are quiesced.
 
 ## Containment
 

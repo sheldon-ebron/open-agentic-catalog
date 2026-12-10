@@ -40,11 +40,13 @@ Protocol-v2 idempotency repair is audit-only because it has no post-commit consu
 
 ### Coverage and minimization
 
-Retain audit for the reviewed transition and access matrix: successful in-scope state or focused operator transitions, exact private VersionRevision and Catalog-document access, retained source-inspection and raw-observation access, audit reads and exports, and authorized source operations that reach the hardened outbound boundary. The source and publication actions that are useful to external tenant integrations receive separately reviewed public event types. Leases, heartbeats, automatic-maintenance admission, ordinary API-safe reads, public discovery, and ordinary Catalog or ARD search do not become a universal audit stream.
+Retain audit for the reviewed transition and access matrix. It covers successful in-scope state changes and focused operator transitions, exact private VersionRevision and Catalog-document access, retained source-inspection and raw-observation access, and audit reads and exports. It also covers authorized source inspection, source testing and administrator diagnostic search after they reach the hardened fetch boundary. Separately reviewed source and publication actions can produce public notifications.
+
+The [source endpoint health check](../../operations/federation.mdx#check-whether-a-saved-source-endpoint-responds) can contact a peer and creates no audit or outbox row. Leases, heartbeats, automatic-maintenance admission, ordinary API-safe reads, public discovery and ordinary Catalog or ARD search also fall outside the durable audit matrix.
 
 A sensitive-read event means that the service authorized and successfully prepared the named bytes or bounded result slice and committed its audit row before writing the response. It cannot prove that the client or network received those bytes.
 
-For outbound source inspection, test, or diagnostic search, the service attempts to append the audit outcome after the external response. A PostgreSQL transaction cannot atomically include a remote read. Diagnostic evidence names only configured sources that reached the outbound fetch boundary. Pre-boundary rejections do not count as contacts. A complete mix of accepted and valid empty results is successful, not partial.
+For outbound source inspection, test or diagnostic search, the service attempts to append the outcome after the fetch completes or returns a safe failure. A PostgreSQL transaction cannot include the remote read atomically. Diagnostic evidence names only configured sources that reached the fetch boundary. Earlier refusals do not count as contacts. A complete mix of accepted and valid empty results counts as successful.
 
 If the final append fails, the service withholds result bytes and emits only a redacted operational failure signal. This does not provide distributed atomicity.
 

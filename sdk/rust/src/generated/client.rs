@@ -5232,7 +5232,7 @@ impl Client {
     }
     /// Export one bounded deterministic audit range
     ///
-    /// Returns one synchronous ascending audit slice and a self-consistency manifest from a repeatable PostgreSQL snapshot. The range is half open, aggregate overflow requires a narrower range, and no export object or background job is created. File verification proves structural consistency only; restored-database comparison additionally requires a separately trusted manifest bound to the same quiesced recovery point.
+    /// Requires current tenant-wide audit.export permission and the audit.export OAuth scope when scopes are enforced. Returns one synchronous oldest-first audit range and a self-consistency manifest from a repeatable PostgreSQL snapshot. The range is half open. Aggregate overflow requires a narrower range. The operation creates no export object or background Job. File verification checks structural consistency. Restored-database comparison requires a separately trusted manifest bound to the same quiesced recovery point.
     ///
     /// `POST /api/v1/audit-exports`
     pub async fn export_audit_events(
@@ -11863,7 +11863,7 @@ impl Client {
     }
     /// Investigate authorized audit events
     ///
-    /// Returns one newest-first page after applying exact tenant-scoped filters at the PostgreSQL boundary. The paired target filters must be supplied together; occurredFrom is inclusive and occurredBefore is exclusive. Preparing a successful page appends an audit-only access record before response bytes are returned.
+    /// Requires current tenant-wide audit.read permission and the audit.read OAuth scope when scopes are enforced. Returns one newest-first page from a fresh database view after applying exact tenant-scoped filters. Supply both target filters together. occurredFrom is inclusive and occurredBefore is exclusive. Preparing a successful page commits an audit-only access record before returning the result. Implicit HEAD uses the same authorization and audit behavior and returns response headers without a body.
     ///
     /// `GET /api/v1/audit-events`
     pub async fn list_audit_events(

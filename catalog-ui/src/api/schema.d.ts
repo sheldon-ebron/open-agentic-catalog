@@ -2883,7 +2883,7 @@ export interface paths {
         };
         /**
          * Investigate authorized audit events
-         * @description Returns one newest-first page after applying exact tenant-scoped filters at the PostgreSQL boundary. The paired target filters must be supplied together; occurredFrom is inclusive and occurredBefore is exclusive. Preparing a successful page appends an audit-only access record before response bytes are returned.
+         * @description Requires current tenant-wide audit.read permission and the audit.read OAuth scope when scopes are enforced. Returns one newest-first page from a fresh database view after applying exact tenant-scoped filters. Supply both target filters together. occurredFrom is inclusive and occurredBefore is exclusive. Preparing a successful page commits an audit-only access record before returning the result. Implicit HEAD uses the same authorization and audit behavior and returns response headers without a body.
          */
         get: operations["listAuditEvents"];
         put?: never;
@@ -2905,7 +2905,7 @@ export interface paths {
         put?: never;
         /**
          * Export one bounded deterministic audit range
-         * @description Returns one synchronous ascending audit slice and a self-consistency manifest from a repeatable PostgreSQL snapshot. The range is half open, aggregate overflow requires a narrower range, and no export object or background job is created. File verification proves structural consistency only; restored-database comparison additionally requires a separately trusted manifest bound to the same quiesced recovery point.
+         * @description Requires current tenant-wide audit.export permission and the audit.export OAuth scope when scopes are enforced. Returns one synchronous oldest-first audit range and a self-consistency manifest from a repeatable PostgreSQL snapshot. The range is half open. Aggregate overflow requires a narrower range. The operation creates no export object or background Job. File verification checks structural consistency. Restored-database comparison requires a separately trusted manifest bound to the same quiesced recovery point.
          */
         post: operations["exportAuditEvents"];
         delete?: never;
@@ -8440,6 +8440,7 @@ export interface components {
         /** @description Bounded audit-event page ordered newest first. */
         AuditEventPage: {
             headers: {
+                "Cache-Control"?: "no-store";
                 "X-Request-ID": components["headers"]["RequestId"];
                 [name: string]: unknown;
             };
@@ -8450,6 +8451,7 @@ export interface components {
         /** @description Bounded deterministic audit export ordered oldest first. */
         AuditExport: {
             headers: {
+                "Cache-Control"?: "no-store";
                 "Content-Disposition": components["headers"]["ContentDisposition"];
                 "Idempotency-Replayed": components["headers"]["IdempotencyReplayed"];
                 "X-Request-ID": components["headers"]["RequestId"];
