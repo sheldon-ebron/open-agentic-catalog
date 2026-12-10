@@ -138,6 +138,49 @@ Use the raw body from the successful response. Re-encoding a parsed export can c
 | TypeScript | Pass `parseAs: "blob"` to `client.POST("/api/v1/audit-exports", ...)`. Save the successful result's Blob data. |
 | Rust | Call `export_audit_events` and save the successful response's `raw_body`. |
 
+### Archive a bounded audit export
+
+After a successful export above, use `sha512sum` and `catalogctl` to archive and check the exact response. The whole-file SHA-512 fingerprint lets you check that a retrieved file matches the original capture. The CLI separately validates the export structure and its embedded SHA-256 digest of the events array.
+
+The paths below are for a local trial. For retained evidence, set both roots to private directories using absolute paths. Protect the expected checksum separately from the archive so that someone who can replace the export cannot also replace its checksum.
+
+```sh
+AUDIT_ARCHIVE_ROOT="$PWD/output/audit/archive"
+AUDIT_CHECKSUM_ROOT="$PWD/output/audit/checksums"
+(
+  set -eu
+  umask 077
+  mkdir -p "$AUDIT_ARCHIVE_ROOT" "$AUDIT_CHECKSUM_ROOT"
+  checksum="$(cd "$AUDIT_EVIDENCE_DIR" && sha512sum audit-export.json)"
+  archive_dir="$(mktemp -d "$AUDIT_ARCHIVE_ROOT/export.XXXXXXXX")"
+  capture="${archive_dir##*/}"
+  cp "$AUDIT_EVIDENCE_DIR/audit-export.json" "$archive_dir/"
+  (
+    cd "$archive_dir"
+    printf '%s\n' "$checksum" | sha512sum --check --strict -
+    catalogctl audit verify-export --file audit-export.json
+  )
+  printf '%s\n' "$checksum" > "$AUDIT_CHECKSUM_ROOT/$capture.sha512"
+  printf 'Archived export: %s\n' "$capture"
+)
+```
+
+Keep the printed capture name. If the copy or verification fails, treat that capture as incomplete. Retry the archive step from the original response bytes.
+
+For later review, set the two roots again and replace the example capture name with the one recorded above. Both checks run offline.
+
+```sh
+AUDIT_CAPTURE='export.REPLACE_ME'
+(
+  set -eu
+  cd "$AUDIT_ARCHIVE_ROOT/$AUDIT_CAPTURE"
+  sha512sum --check --strict "$AUDIT_CHECKSUM_ROOT/$AUDIT_CAPTURE.sha512"
+  catalogctl audit verify-export --file audit-export.json
+)
+```
+
+To schedule the export, put the export and archive commands in one shell script and enable `set -eu` before the export. Use absolute paths or set the working directory in the scheduler. Supply a current credential for the intended tenant, a past range, and a fresh idempotency key for each new capture. Have the scheduler surface a failed exit status. Each file covers the records visible to its export request. A later commit can have an occurrence time within a range already exported.
+
 ## Verify an export file
 
 The offline verifier needs no database or network. It rejects duplicate or unknown JSON members, noncanonical event bytes, invalid order or filters, and missing positions. It also rejects changed counts or digests, malformed version-1 rows and exceeded size limits.
