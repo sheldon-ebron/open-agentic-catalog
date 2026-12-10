@@ -11,7 +11,8 @@ import {
   representationInput,
   replaceRepresentation,
 } from "./representations";
-import { auditFilters, auditRange, auditActions } from "./Audit";
+import { auditFilters, auditRange } from "./Audit";
+import { commonAuditActivities } from "./audit-activities";
 import { toggleWebhookEvent, webhookChoices } from "./webhook-events";
 import { catalogRoles } from "./Members";
 import contract from "../../../api/openapi/control-v1.yaml?raw";
@@ -104,7 +105,7 @@ describe("authoring inputs", () => {
     const audit = required(contract.split("    AuditEvent:\n")[1]).split(
       "    AuditDetailsV1:\n",
     )[0];
-    for (const [value] of auditActions)
+    for (const [value] of commonAuditActivities)
       expect(audit).toContain("- " + value + "\n");
     const events = required(contract.split("    WebhookEventType:\n")[1]).split(
       "    WebhookEventSelector:\n",

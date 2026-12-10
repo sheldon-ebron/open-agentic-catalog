@@ -9,6 +9,7 @@ import {
   waitFor,
 } from "@testing-library/react";
 import { APIError } from "../api/client";
+import { auditActionIds } from "../api/audit-actions.generated";
 import { deferred } from "../../tests/unit/fixtures";
 import Audit from "./Audit";
 import { OperationProvider } from "./operation-context";
@@ -45,6 +46,46 @@ it("requires audit permission and never fetches private events for a reader", as
     "audit.read or audit.export permission",
   );
   expect(get).not.toHaveBeenCalled();
+});
+
+it("offers every registered action once and searches labels, IDs and workflow groups locally", () => {
+  const { props, get, post } = screenWorkspace();
+  render(<Audit {...props} access={administrator} />);
+  const picker = screen.getByRole<HTMLSelectElement>("combobox", {
+    name: /^Activity$/,
+  });
+  const finder = screen.getByRole("searchbox", { name: "Find an activity" });
+  expect(fireEvent.keyDown(finder, { key: "Enter" })).toBe(false);
+  expect(fireEvent.keyDown(finder, { key: "Enter", isComposing: true })).toBe(
+    true,
+  );
+  expect(fireEvent.keyDown(finder, { key: "ArrowDown" })).toBe(true);
+  const values = () => Array.from(picker.options, ({ value }) => value);
+  expect(values().sort()).toEqual(["", "custom", ...auditActionIds].sort());
+  expect(
+    screen.getByRole("option", { name: "Discovery snapshot activated" }),
+  ).toHaveProperty("value", "publication.activated");
+  change("Find an activity", "DISCOVERY  activated");
+  expect(values()).toEqual(["", "publication.activated", "custom"]);
+  change("Find an activity", "  SOURCE.Sync  FAILED ");
+  expect(values()).toEqual(["", "source.sync.failed", "custom"]);
+  change("Activity", "source.sync.failed");
+  change("Find an activity", " federation  tested ");
+  expect(values()).toEqual([
+    "",
+    "source.sync.failed",
+    "source.tested",
+    "custom",
+  ]);
+  change("Find an activity", "nothing matches this");
+  expect(values()).toEqual(["", "source.sync.failed", "custom"]);
+  expect(picker.value).toBe("source.sync.failed");
+  expect(screen.getByText(/No activities match/)).toBeTruthy();
+  change("Find an activity", "");
+  expect(values().sort()).toEqual(["", "custom", ...auditActionIds].sort());
+  expect(screen.queryByText(/No activities match/)).toBeNull();
+  expect(get).not.toHaveBeenCalled();
+  expect(post).not.toHaveBeenCalled();
 });
 
 it("captures filters on explicit search, retains them through paging and resets the cursor on re-search", async () => {
@@ -128,6 +169,46 @@ it("captures filters on explicit search, retains them through paging and resets 
   expect(get.mock.calls.at(-1)?.[1]).not.toHaveProperty("params.query.cursor");
 });
 
+const reasonAtLimit = `${"x".repeat(179)}🧭`;
+it.each([
+  { boundary: "at the limit", reason: reasonAtLimit, preview: reasonAtLimit },
+  {
+    boundary: "above the limit",
+    reason: reasonAtLimit + "!",
+    preview: reasonAtLimit + "…",
+  },
+])(
+  "previews reason text by Unicode code point and keeps full evidence $boundary",
+  async ({ reason, preview }) => {
+    const { props, get } = screenWorkspace();
+    get.mockResolvedValue(
+      etagReply({
+        items: [
+          {
+            id: "event-preview",
+            action: "namespace.created",
+            at: stamp,
+            targetType: "namespace",
+            targetId: "namespace-1",
+            actor: "principal",
+            reason,
+          },
+        ],
+      }),
+    );
+    render(<Audit {...props} access={administrator} />);
+    click("Search audit events");
+    await screen.findByText(preview, { selector: "p" });
+    fireEvent.click(
+      screen.getByText("Details, identifiers and filter actions"),
+    );
+    fireEvent.click(screen.getByText("Event details and identifiers"));
+    expect(screen.getByLabelText("JSON document").textContent).toContain(
+      JSON.stringify(reason),
+    );
+  },
+);
+
 it("exports exact server bytes with export-only access and releases its object URL on unmount", async () => {
   const { props, get, post } = screenWorkspace();
   const bytes = new Blob(['{"events":[]}']);
@@ -173,6 +254,9 @@ it("exports exact server bytes with export-only access and releases its object U
     ).toBe(true);
     change("Occurred from (inclusive, local time)", "2026-08-01T00:00");
     change("Occurred before (exclusive, local time)", "2026-08-02T00:00");
+    change("Find an activity", "webhook attempted");
+    change("Activity", "webhook.delivery_attempted");
+    change("Find an activity", "source tested");
     click("Select export range");
     change("Reason", " Investigation ");
     const discard = vi.spyOn(window, "confirm").mockReturnValue(false);
@@ -191,6 +275,7 @@ it("exports exact server bytes with export-only access and releases its object U
       new Date("2026-08-02T00:00").toISOString(),
     );
     expect(summary.textContent).toContain("Investigation");
+    expect(summary.textContent).toContain("webhook.delivery_attempted");
     expect(post).not.toHaveBeenCalled();
     click("Cancel");
     await confirmCommand("Prepare audit export");
@@ -222,7 +307,15 @@ it("exports exact server bytes with export-only access and releases its object U
     expect(get).not.toHaveBeenCalled();
     expect(post.mock.calls[0]).toMatchObject([
       "/api/v1/audit-exports",
-      { body: { reason: "Investigation" }, parseAs: "blob" },
+      {
+        body: {
+          action: "webhook.delivery_attempted",
+          occurredFrom: new Date("2026-08-01T00:00").toISOString(),
+          occurredBefore: new Date("2026-08-02T00:00").toISOString(),
+          reason: "Investigation",
+        },
+        parseAs: "blob",
+      },
     ]);
     view.rerender(
       <Audit {...props} access={{ ...administrator, permissions: [] }} />,
@@ -268,13 +361,23 @@ it("retains a protected export draft and prepared range through access loss with
     etagReply({ items: [event], nextCursor: "old-policy-cursor" }),
   );
   const ui = render(<Audit {...props} access={administrator} />);
+  change("Activity", "resource.created");
   click("Search audit events");
   await screen.findByText(event.reason);
   click("Next page");
   await waitFor(() => expect(get).toHaveBeenCalledTimes(2));
   change("Reason", "Retain this separate export");
+  change("Find an activity", "federation");
+  expect(screen.queryByText(/Unsubmitted filter changes/)).toBeNull();
+  expect(screen.getByLabelText("Activity")).toHaveProperty(
+    "value",
+    "resource.created",
+  );
+  expect(screen.getByRole("button", { name: "First page" })).toBeTruthy();
+  expect(get).toHaveBeenCalledTimes(2);
   click("Prepare audit export");
   const summary = screen.getByLabelText("Command summary").textContent;
+  expect(summary).toContain("resource.created");
   ui.rerender(
     <Audit
       {...props}
@@ -303,6 +406,9 @@ it("retains a protected export draft and prepared range through access loss with
     />,
   );
   expect(screen.queryByText(event.reason)).toBeNull();
+  expect(
+    screen.getByRole("searchbox", { name: "Find an activity" }),
+  ).toHaveProperty("value", "");
   expect(screen.getByLabelText("Reason")).toHaveProperty(
     "value",
     "Retain this separate export",
@@ -351,6 +457,8 @@ it("keeps uncertain export recovery exact while current backend authorization ca
   change("Reason", "Recover only this captured command");
   await confirmCommand("Prepare audit export");
   await screen.findByRole("button", { name: "Retry same command" });
+  change("Find an activity", "webhook");
+  expect(post).toHaveBeenCalledTimes(1);
   ui.rerender(
     <Audit {...props} access={{ ...administrator, permissions: [] }} />,
   );

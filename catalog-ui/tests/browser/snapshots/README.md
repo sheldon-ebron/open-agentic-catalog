@@ -1,6 +1,6 @@
 # Reviewed visual baselines
 
-The API reference shows 222 operations and 485 definitions, including the shared `PersonalLabel` schema. The two light API screenshots show the totals after the per-source sync interval and federation source health additions. The reviewed pixel differences are confined to those totals. The local Catalog record screenshots show the relationship sections, Follow Listing control, assessment, consumer handoff and MCP client controls.
+The API reference shows 223 operations and 485 definitions, including the shared `PersonalLabel` schema. The two light API screenshots reflect the current operation total in the heading and filtered endpoint count. The dark authentication screenshot includes the published HTTP Bearer scheme description. The local Catalog record screenshots show the relationship sections, Follow Listing control, assessment, consumer handoff and MCP client controls.
 
 These expected PNGs belong to the opt-in `visual.spec.ts` tests. They are not documentation screenshots. Actual, previous and diff images remain under ignored `output/playwright/ui-tests/run-*`.
 

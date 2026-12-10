@@ -8,6 +8,11 @@ import type { components } from "../api/schema";
 import { result } from "../api/client";
 import { CopyReference } from "./CopyReference";
 import { acknowledged, useInvestigation } from "./audit-handoff";
+import {
+  auditActionLabel,
+  findAuditActivities,
+  isKnownAuditAction,
+} from "./audit-activities";
 import type { AuditCriteria } from "./audit-handoff";
 import { permits } from "../api/permissions";
 import { ActionForm, EvidenceDetails } from "./authoring";
@@ -49,48 +54,6 @@ const labels = {
   occurredFrom: "Occurred from (inclusive, local time)",
   occurredBefore: "Occurred before (exclusive, local time)",
 };
-
-// Common starting points, not a second exhaustive audit vocabulary. Exact
-// action entry remains available for less common and historical events.
-export const auditActions = [
-  ["resource.created", "Resource created"],
-  ["resource.deleted", "Resource deleted"],
-  ["catalog_listing.created", "Listing created"],
-  ["catalog_listing.revised", "Listing revised"],
-  ["listing_release.published", "Release published"],
-  ["publication.activated", "Discovery snapshot activated"],
-  ["identity.role_assignment.granted", "Named-template access granted"],
-  ["identity.role_assignment.revoked", "Named-template access revoked"],
-  ["authorization.assignment.granted", "Role or group access assigned"],
-  ["authorization.assignment.revoked", "Role or group access revoked"],
-  ["authorization.role.created", "Role definition created"],
-  ["authorization.role.updated", "Role definition updated"],
-  ["authorization.role.archived", "Role definition archived"],
-  ["authorization.group.created", "Group created"],
-  ["authorization.group.updated", "Group updated"],
-  ["authorization.group.suspended", "Group suspended"],
-  ["authorization.group.reactivated", "Group reactivated"],
-  ["authorization.group.archived", "Group archived"],
-  ["authorization.group_member.added", "Group member added"],
-  ["authorization.group_member.revoked", "Group member revoked"],
-  ["identity.membership.suspended", "Member suspended"],
-  ["identity.membership.reactivated", "Member reactivated"],
-  ["identity.membership.offboarded", "Member offboarded"],
-  ["tenant.settings.changed", "Tenant settings changed"],
-  ["feedback.created", "Feedback submitted"],
-  ["feedback.edit", "Feedback edited"],
-  ["feedback.address", "Feedback addressed"],
-  ["feedback.reopen", "Feedback reopened"],
-  ["feedback.withdraw", "Feedback withdrawn"],
-  ["feedback.remove", "Feedback removed"],
-  ["rating.submit", "Rating submitted"],
-  ["rating.withdraw", "Rating withdrawn"],
-  ["rating.remove", "Rating removed"],
-  ["rating.permit", "New rating permitted"],
-  ["rating.sharing", "Rating sharing changed"],
-  ["audit.events_read", "Audit events read"],
-  ["audit.exported", "Audit exported"],
-] as const;
 
 /** Keep the instant when staging an applied UTC bound in a local-time control. */
 export function auditLocalTime(utc: string) {
@@ -157,6 +120,7 @@ function AuditInvestigation(props: WorkspaceProps) {
   const [error, setError] = useState("");
   const [range, setRange] = useState("day");
   const [customAction, setCustomAction] = useState(false);
+  const [activityQuery, setActivityQuery] = useState("");
   const [appliedInput, setAppliedInput] = useState("");
   const [appliedPolicy, setAppliedPolicy] = useState("");
   const [handoffNote, setHandoffNote] = useState("");
@@ -170,6 +134,7 @@ function AuditInvestigation(props: WorkspaceProps) {
     setDraft(empty);
     setRange("day");
     setCustomAction(false);
+    setActivityQuery("");
     setAppliedInput("");
     setAppliedPolicy("");
     setBoundInstants({});
@@ -198,9 +163,8 @@ function AuditInvestigation(props: WorkspaceProps) {
     );
     setDraft(staged);
     setRange("custom");
-    setCustomAction(
-      !!staged.action && !auditActions.some(([key]) => key === staged.action),
-    );
+    setCustomAction(!!staged.action && !isKnownAuditAction(staged.action));
+    setActivityQuery("");
     setHandoffNote(
       `${note} Initially staged UTC interval: ${bounds.occurredFrom || "unbounded"} to ${bounds.occurredBefore || "unbounded"} (exclusive). Adjust the local-time controls to change it.`,
     );
@@ -212,6 +176,8 @@ function AuditInvestigation(props: WorkspaceProps) {
     stage(pending.criteria, pending.note);
     handoff.clear();
   });
+  const activity = customAction ? "custom" : draft.action;
+  const { groups, hasMatches } = findAuditActivities(activityQuery, activity);
   return (
     <>
       <Heading
@@ -301,12 +267,33 @@ function AuditInvestigation(props: WorkspaceProps) {
                   />
                 </Field>
               ))}
+            <div>
+              <Field
+                label="Find an activity"
+                hint="Type a name, exact ID, or group to narrow the choices below."
+              >
+                <input
+                  type="search"
+                  value={activityQuery}
+                  maxLength={160}
+                  onChange={(e) => setActivityQuery(e.target.value)}
+                  onKeyDown={(e) => {
+                    if (e.key === "Enter" && !e.nativeEvent.isComposing)
+                      e.preventDefault();
+                  }}
+                />
+              </Field>
+              <div role="status" className="muted">
+                {!hasMatches &&
+                  "No activities match. Clear or change the finder."}
+              </div>
+            </div>
             <Field
               label="Activity"
-              hint="Start with all activities, or narrow the results to a common action."
+              hint="Choose one exact action or leave All activities selected."
             >
               <select
-                value={customAction ? "custom" : draft.action}
+                value={activity}
                 onChange={(e) => {
                   setCustomAction(e.target.value === "custom");
                   setDraft((v) => ({
@@ -316,10 +303,14 @@ function AuditInvestigation(props: WorkspaceProps) {
                 }}
               >
                 <option value="">All activities</option>
-                {auditActions.map(([value, label]) => (
-                  <option key={value} value={value}>
-                    {label}
-                  </option>
+                {groups.map(({ label, options }) => (
+                  <optgroup key={label} label={label}>
+                    {options.map(({ id, label }) => (
+                      <option key={id} value={id}>
+                        {label}
+                      </option>
+                    ))}
+                  </optgroup>
                 ))}
                 <option value="custom">Other exact action...</option>
               </select>
@@ -600,10 +591,7 @@ function AuditResults(
           </p>
           {page.data.items.map((i) => (
             <article className="audit-entry" key={i.id}>
-              <strong>
-                {auditActions.find(([action]) => action === i.action)?.[1] ||
-                  i.action.replace(/[._]/g, " ")}
-              </strong>
+              <strong>{auditActionLabel(i.action)}</strong>
               <p>
                 <time dateTime={i.at}>{new Date(i.at).toLocaleString()}</time> /{" "}
                 {i.targetType}

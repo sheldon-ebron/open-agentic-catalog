@@ -212,7 +212,7 @@ Only point the local launcher at an owned development Catalog using the matching
 | `make ui-check`             | Run UI lint and both dead-code scopes, type-check client/browser tests and verify generated OpenAPI types.                                   |
 | `make ui-dead-code-report`  | Display full application/test/tooling and production-browser unused files, exports and dependencies; tool/configuration failures still fail. |
 | `make ui-dead-code-check`   | Enforce both Knip scopes; included once in `ui-check` and `test-ui`, separate from isolated units and backend checks.                        |
-| `make ui-client-check`      | Generate into a temporary directory and compare against checked-in types.                                                                    |
+| `make ui-client-check`      | Compare generated TypeScript declarations and the Audit action list with the checked-in files.                                               |
 | `make ui-test-unit`         | Run client coverage, isolated Node helpers and shuffled Go host unit tests; no listener or subprocess fixtures.                              |
 | `make ui-test`              | Run client coverage, all Node unit/functional fixtures and shuffled Go host tests with `functional`.                                         |
 | `make ui-coverage`          | Run frontend unit/component tests and write HTML, LCOV and JSON coverage under `output/coverage/catalog-ui/`.                                |
@@ -248,7 +248,7 @@ Run `make ui-install` after lockfile changes; the [test strategy](tests/README.m
 
 Frontend coverage uses Vitest's version-matched V8 provider. `ui-test` and `test-ui` enforce current whole-client regression floors and 100% per-file coverage for completed modules; `ui-coverage-100` separately checks 100% lines, statements, functions and branches across all application TS/TSX. Only test files and declaration-only types are excluded. The [unit coverage guide](tests/README.md#unit-and-component-coverage) records the measured baseline, remaining work and report interpretation. Go host and Node fixture tests are separate from the frontend percentage. `ui-check` type-checks tests; production builds use `tsconfig.build.json` to type-check application code without depending on unit fixtures.
 
-After an OpenAPI change, run `npm run generate` in this directory and review the generated diff. Do not edit `src/api/schema.d.ts` by hand. Node checks are explicit, separate from backend-only builds. Ordinary `make check` and `make verify` include host Go code; they do not install npm packages or build the frontend. Browser output and dependencies are ignored. No publishing is configured.
+After an OpenAPI change, run `npm run generate` in this directory and review the generated diff for `src/api/schema.d.ts` and `src/api/audit-actions.generated.ts`. Node checks are explicit, separate from backend-only builds. Ordinary `make check` and `make verify` include host Go code; they do not install npm packages or build the frontend. Browser output and dependencies are ignored. No publishing is configured.
 
 ### Repeatable browser tests
 

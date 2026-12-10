@@ -10,7 +10,7 @@ SIGINT and SIGTERM produce a nonzero exit status. Cleanup continues if browser s
 
 | Files                                                                          | Responsibility                                                                                                                                     |
 | ------------------------------------------------------------------------------ | -------------------------------------------------------------------------------------------------------------------------------------------------- |
-| `client-check.mjs`                                                             | Compare disposable OpenAPI type generation without rewriting the checked-in declaration.                                                           |
+| `client-check.mjs`, `client-sources.mjs`                                       | Generate or check the TypeScript API declarations and version-1 audit action list from the Control OpenAPI contract.                               |
 | `dev.mjs`                                                                      | Launch local development with temporary host inputs and key cleanup.                                                                               |
 | `licenses.mjs`                                                                 | Generate public project/browser notices, retain locked production dependency texts and hash built assets for image packaging.                      |
 | `dependencies.mjs`                                                             | Run opt-in full-lockfile Trivy/npm advisory checks and retain private reports without installing dependencies.                                     |

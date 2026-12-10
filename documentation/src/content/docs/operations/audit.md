@@ -69,7 +69,9 @@ The heading's **Audit investigation guide** link opens this procedure in the bun
 
 Audit events first show action, time, actor and target summaries. Expand an event for exact references and filter-staging controls. **Export matching events** is beside the applied criteria; it exports the selected range, not only the visible page.
 
-In Audit, start with Last 24 hours and All activities, then select Search audit events. Choose Last hour, Last 7 days or a custom range to narrow the investigation. Common actions have readable choices; Other exact action accepts an action copied from event details. Advanced filters match exact principal, request and object identifiers, not names.
+In Audit, start with **Last 24 hours** and **All activities**, then select **Search audit events**. Choose **Last hour**, **Last 7 days** or a custom range to narrow the investigation. **Activity** offers the current service actions grouped by workflow, with common choices first. Use **Find an activity** to narrow the choices by name, exact ID or group. For example, `source sync` finds source synchronization actions. The finder filters the choices in your browser. Select an action and choose **Search audit events** to read matching records.
+
+Use **Other exact action** to enter an ID copied from event details if it is absent from the bundled list. Advanced filters match exact principal, request and object identifiers.
 
 Results show the time, activity, a short reason when present and principal. Expand **Details, identifiers and filter actions** for exact references and filter controls. **Event details and identifiers** shows the complete authorized evidence. The UI reuses the absolute range for continuation and export. Each request still reads its own database view. Searching again reloads results, even if custom filters are unchanged. A new search asks before discarding an unfinished export reason.
 

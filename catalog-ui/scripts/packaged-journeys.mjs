@@ -470,6 +470,15 @@ export async function packagedJourneys({
   await intervalControl.fill("1m30.123456789s");
   await attemptsControl.fill("2");
   await field("Reason").fill("Owned packaged settings recovery");
+  const auditPath = new URL(origin + "/_catalog/api/v1/audit-events").pathname;
+  const exportPath = new URL(origin + "/_catalog/api/v1/audit-exports")
+    .pathname;
+  const auditRequests = [];
+  const observeAudit = (request) => {
+    const path = new URL(request.url()).pathname;
+    if (path === auditPath || path === exportPath)
+      auditRequests.push(request.method());
+  };
   const submittedSettings = [];
   const observeSettings = (request) => {
     if (request.url() !== settingsPath || request.method() !== "POST") return;
@@ -520,20 +529,34 @@ export async function packagedJourneys({
     await expect(acknowledgement).toContainText(
       replayed.headers()["x-request-id"],
     );
-    const investigated = page.waitForResponse(
-      (reply) =>
-        new URL(reply.url()).pathname ===
-        new URL(origin + "/_catalog/api/v1/audit-events").pathname,
-    );
+    page.on("request", observeAudit);
     await acknowledgement
       .getByRole("link", { name: "Investigate change", exact: true })
       .click();
     await expect(
       page.getByRole("heading", { name: "Audit investigation", exact: true }),
     ).toBeVisible();
-    await button("Search audit events").click();
-    const auditReply = await investigated;
+    const finder = page.getByRole("searchbox", { name: "Find an activity" });
+    const activity = page.getByRole("combobox", {
+      name: "Activity",
+      exact: true,
+    });
+    await expect(activity).toHaveValue("tenant.settings.changed");
+    await finder.fill("webhook delivery attempted");
+    await expect(
+      activity.locator('option[value="webhook.delivery_attempted"]'),
+    ).toHaveCount(1);
+    await finder.press("Enter");
+    await expect(activity).toHaveValue("tenant.settings.changed");
+    expect(auditRequests).toEqual([]);
+    const [auditReply] = await Promise.all([
+      page.waitForResponse(
+        (reply) => new URL(reply.url()).pathname === auditPath,
+      ),
+      button("Search audit events").click(),
+    ]);
     expect(auditReply.status()).toBe(200);
+    expect(auditRequests).toEqual(["GET"]);
     const auditQuery = new URL(auditReply.url()).searchParams;
     expect(auditQuery.get("action")).toBe("tenant.settings.changed");
     expect(auditQuery.get("targetType")).toBe("tenant_settings");
@@ -548,6 +571,7 @@ export async function packagedJourneys({
     await visit("/settings");
   } finally {
     page.off("request", observeSettings);
+    page.off("request", observeAudit);
   }
   // The private handoff returns through a new document. Finish its Settings and
   // capability reads before deliberately stopping this invocation's API.
