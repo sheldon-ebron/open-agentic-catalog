@@ -6,6 +6,8 @@ Start with the [development walkthrough](documentation/src/content/docs/guides/l
 
 ## Keep changes focused
 
+Use the [planning guide](documentation/src/content/docs/contributing/planning-work.md) to draft an issue, write acceptance criteria, and plan verification for the affected boundaries.
+
 Describe the user or operator outcome. State the compatibility impact, completed verification and remaining limitations.
 
 Keep domain behavior in its owning package and infrastructure details at the edge. Preserve tenant isolation, immutable evidence, current authorization on replay and bounded work. Discovery must never imply installation, execution or trust. See [design principles](documentation/src/content/docs/architecture/design.mdx) and, for coding agents, [AGENTS.md](AGENTS.md).

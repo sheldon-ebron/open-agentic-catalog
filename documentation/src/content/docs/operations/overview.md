@@ -3,7 +3,7 @@ title: "Operations overview"
 description: "Find the right runbook for installation, routine operation, diagnosis and recovery."
 ---
 
-Start with [Plan your deployment](plan-deployment.mdx) for deployment options, Search sizing and connection budgets. For an existing installation, use [Performance tuning](performance-tuning.md) to investigate slow requests or delayed Jobs.
+Start with [Plan your deployment](plan-deployment.mdx) to choose the application host and PostgreSQL writer, estimate capacity, and budget connections. For an existing installation, use [Performance tuning](performance-tuning.md) to investigate slow requests or delayed Jobs.
 
 Choose a [setup](../index.mdx#choose-a-setup), then follow the [deployment guide](deployment.mdx) for PostgreSQL, authentication and network access. The [configuration reference](../reference/configuration.mdx) lists supported settings and prerequisites for optional features.
 
@@ -17,6 +17,7 @@ Choose a [setup](../index.mdx#choose-a-setup), then follow the [deployment guide
 | Add the browsing and administration UI | [Optional UI deployment](deployment.mdx#optional-catalog-ui), [UI architecture](../architecture/catalog-ui.mdx) | Enable the separate browser host, configure OIDC and shared session keys, and provision Catalog memberships. The API remains the authorization authority. |
 | Configure API authentication and browser login | [Authentication and sign-in](sign-in.md) | Configure the API audience and Catalog identity mapping first. The optional UI uses its own confidential client and ID-token audience. |
 | Grant, inspect or revoke user access | [Scoped access management](../guides/access-management.mdx) | Catalog grants are separate from issuer accounts. Revoking one assignment can leave another path effective. |
+| Choose a PostgreSQL writer | [PostgreSQL options](plan-deployment.mdx#choose-postgresql), [database preflight](database-roles.mdx#check-a-postgresql-service-before-installing) | Verify the exact roles and migration authority before production use. Size the writer for your workload. |
 | Prepare PostgreSQL and the first administrator | [Database roles and identity setup](database-roles.mdx) | Keep schema-owner, API and worker credentials separate. Runtime processes never migrate automatically. |
 | Upgrade or recover a failed migration | [Upgrade procedure](maintenance.mdx#upgrade-and-failed-migration) | Inspect the migration plan and drain requirements first. A previous container is not automatically a safe database rollback. |
 | Rotate credentials, signing keys or trust | [Credential rotation](maintenance.mdx#rotate-credentials-and-trust), [webhook keys](webhooks.mdx#deployment-encryption-key-replacement), [security](security.md) | Different credential types have different overlap and drain rules; never remove keys still needed to decrypt retained state. |

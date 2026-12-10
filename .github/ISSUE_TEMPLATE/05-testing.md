@@ -12,7 +12,7 @@ title: ""
 
 ## Selection and environment
 
-<!-- Give the exact command/test, source commit, tools, fixture, and seed if relevant. Identify the layer: unit, local functional, PostgreSQL, browser, deployment, interoperability, or performance. -->
+<!-- Give the exact test or command, source commit, tools, fixture, and seed if relevant. Identify the layer, such as unit, local functional, PostgreSQL, browser, deployment, interoperability, or performance. State what the selected environment can prove and name any manual or external prerequisites. -->
 
 ## Evidence or proposed scenarios
 
@@ -22,6 +22,8 @@ title: ""
 
 - [ ]
 - [ ]
+
+<!-- State the outcomes the check must demonstrate and the evidence to retain. For compatibility investigations, specify what would establish support or a confirmed incompatibility. -->
 
 ## Fixture ownership and limits
 

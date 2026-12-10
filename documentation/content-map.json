@@ -271,6 +271,10 @@
     "route": "contributing/testing"
   },
   {
+    "source": "documentation/src/content/docs/contributing/planning-work.md",
+    "route": "contributing/planning-work"
+  },
+  {
     "source": "documentation/src/content/docs/contributing/review-pull-requests.md",
     "route": "contributing/review-pull-requests"
   },

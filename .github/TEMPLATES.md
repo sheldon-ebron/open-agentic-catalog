@@ -9,13 +9,15 @@ These Markdown templates provide prompts, not required form fields. Replace plac
 | Template | Use for |
 | --- | --- |
 | [Bug](ISSUE_TEMPLATE/01-bug.md) | Unexpected behavior with reproduction steps, expected results, and environment details. |
-| [Feature](ISSUE_TEMPLATE/02-feature.md) | A user/operator need, proposed outcome, and acceptance criteria. |
-| [Epic](ISSUE_TEMPLATE/03-epic.md) | A larger outcome with stories, linked work, dependencies, and verification. |
+| [Feature](ISSUE_TEMPLATE/02-feature.md) | One user or operator outcome with focused acceptance criteria. |
+| [Epic](ISSUE_TEMPLATE/03-epic.md) | Related outcomes or dependent phases with user stories, acceptance criteria, and a verification plan. |
 | [Documentation](ISSUE_TEMPLATE/04-documentation.md) | Incorrect guidance, missing instructions, broken links, or presentation problems. |
 | [Testing](ISSUE_TEMPLATE/05-testing.md) | Test failures, missing assertions, or qualification work with explicit evidence and scope. |
 | [Maintenance](ISSUE_TEMPLATE/06-maintenance.md) | Dependencies, CI, analysis tooling, packaging, or operations. |
 
-The chooser also permits blank issues. Templates set no labels, assignees, or repository issue types. The security contact links to the policy, which explains the private reporting prerequisites. [GitHub's issue template guide](https://docs.github.com/en/communities/using-templates-to-encourage-useful-issues-and-pull-requests/configuring-issue-templates-for-your-repository) describes the supported metadata and chooser configuration.
+Title epics in the form `[EPIC][CATEGORY]: Outcome`. The Epic template supplies the `epic` label. Select any other labels during triage. Apply a priority label when the priority is agreed.
+
+The chooser also permits blank issues. The security contact links to the policy, which explains the private reporting prerequisites. [GitHub issue template configuration](https://docs.github.com/en/communities/using-templates-to-encourage-useful-issues-and-pull-requests/configuring-issue-templates-for-your-repository).
 
 ## Pull requests
 

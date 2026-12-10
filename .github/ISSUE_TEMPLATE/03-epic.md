@@ -1,44 +1,69 @@
 ---
 name: Epic
 about: Describe contributor work with a clear problem, outcome, and starting points.
-title: ""
+title: "[EPIC]"
+labels: epic
 ---
+
+<!-- Complete the title in the form [EPIC][CATEGORY]: Outcome. Keep the sections that apply to this epic. Use synthetic examples and redacted evidence. -->
 
 ## What problem am I solving?
 
-<!-- Explain who encounters the problem and why it matters. Define unfamiliar project terms and give a concrete example. Assume the contributor is new to this project. -->
+<!-- Explain who encounters the problem, what they are trying to do, and why it matters. Define project terms for a new contributor. -->
 
 ## What should change?
 
-<!-- Describe what someone would gain. Explain what works today and what this epic adds, using a simple before/after example. Keep proposed behavior distinct from implemented behavior. -->
+<!-- Describe the intended outcome. Give a short before-and-after example if it helps explain the change. -->
 
 ## Where should I start?
 
-<!-- Link the relevant guide, entry-point source and existing tests. Explain what to look for in each, suggest an initial contribution, and identify prerequisites or decisions to discuss before implementation. Keep suggested steps proportionate to the work. -->
+<!-- Link the owning guide or contract, code entry point, and existing tests. Suggest a first trace, test, or contribution. -->
 
-## Scope
+## Why now and current baseline
+
+<!-- State what works today and what gap remains. Link evidence such as a supported release, source revision, or test result when relevant. -->
+
+## Scope and non-goals
 
 **In scope:**
 
 **Non-goals:**
 
-## User stories
+## User stories and acceptance scenarios
+
+### US-1. Outcome
 
 - As a ..., I want ... so that ...
+
+<!-- Describe the starting condition, the action, and the expected result. Include refusal or recovery scenarios where relevant. Add stories for distinct user or operator outcomes. -->
 
 ## Acceptance criteria
 
 - [ ]
 - [ ]
 
-<!-- Use observable success and relevant failure/permission scenarios. Given/When/Then is optional. -->
+<!-- List each observable requirement once. Refer to the relevant story where useful. Include applicable permission, failure, compatibility, and retained-state outcomes. -->
 
-## Work items and verification
+## Design constraints
 
-<!-- Link child issues or list small reviewable steps. Name the relevant test layers and completion evidence, without requiring every repository gate. -->
+<!-- Identify the affected contracts and cite the owning guides. For PostgreSQL work, describe any migration, role or grant changes and retained-data impact. For deployment work, name the affected roles, configuration inputs, and any rollout or recovery requirements. -->
 
-- [ ]
+## Implementation phases
 
-## Dependencies and open decisions
+<!-- Order prerequisites before dependent work. Name the outcome of each reviewable phase. Link child issues for work that needs separate tracking. -->
 
-<!-- Note prerequisites, unresolved assumptions, and conditions that keep the work deferred. -->
+## Verification plan
+
+<!-- Match each acceptance criterion to a check. Reuse existing tests, Make targets, and owned fixtures. Identify missing assertions and the environment needed to prove each boundary. State the expected evidence, cleanup, and any scope that needs separate qualification. -->
+
+## Definition of done
+
+<!-- Optional. List handoff items such as updated documentation, retained verification evidence, and confirmed fixture cleanup. -->
+
+## Dependencies and open questions
+
+<!-- List unresolved prerequisites and decisions. State which ones must be resolved before implementation or qualification can proceed. -->
+
+## References
+
+<!-- Link supporting issues, decisions, or evidence that readers need. -->

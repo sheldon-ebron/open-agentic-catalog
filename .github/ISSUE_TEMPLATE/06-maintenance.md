@@ -23,4 +23,4 @@ title: ""
 
 ## Verification and operational impact
 
-<!-- Name affected checks, prerequisites, and any compatibility, migration/drain, credential, or rollout implications. Note maintainer-owned hosted setup or publication separately, if applicable. -->
+<!-- Name affected checks, prerequisites, and any compatibility or credential implications. For database or deployment work, name who applies migrations or coordinates rollouts. Describe any drain requirements, retained-data impact, and the recovery path. Identify any hosted setup or publication that a maintainer must perform. -->
