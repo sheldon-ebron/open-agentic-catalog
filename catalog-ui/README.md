@@ -302,6 +302,8 @@ Local `make compose-up` enables webhook management by default, independently of 
 
 The separate [Containerfile](Containerfile) builds browser assets with digest-pinned Node 22 and the host with the repository's digest-pinned Go toolchain. Its non-root scratch runtime contains the static host, assets and dependency notices under `/licenses`; no Node, shell, development users, credentials or database client are shipped. The host embeds public TLS roots. Build from the repository root with `make ui-container-build`; use `CONTAINER_PLATFORM=linux/arm64 UI_IMAGE=open-agentic-catalog-ui:arm64` for ARM64. No registry publication is performed.
 
+The production build includes smaller gzip copies of hashed UI JavaScript and CSS. The Go host serves gzip or the original bytes at the same asset URLs with immutable caching and `Vary: Accept-Encoding`. It works with a root or subpath mount and uses the existing image and deployment settings.
+
 Start the optional local UI with PostgreSQL-backed Compose:
 
 ```sh
@@ -324,6 +326,8 @@ An explicit loopback-only development override is available for local port-forwa
 API/issuer outages do not fail liveness.
 
 Replicas share the same session keys, origin, base path, upstream and cookie name; no sticky sessions are required. Key files and trust are read at startup: follow the [key rotation instructions](#host-configuration) and roll out all UI Pods after changing an existing Secret or CA ConfigMap. Config changes rendered by Helm trigger a checksum rollout. UI network policy is optional; when enabled, configure ingress peers and issuer egress for your environment. Kubernetes NetworkPolicy does not select DNS names. See the chart guide for details.
+
+For a private deployment without internet access, see [disconnected UI deployment](../documentation/src/content/docs/operations/deployment.mdx#run-the-ui-on-a-disconnected-network).
 
 ## Host configuration
 

@@ -1,5 +1,7 @@
+import type { ConsoleMessage } from "@playwright/test";
 import { test, expect, login } from "./fixtures";
 import { tabTo } from "./keyboard";
+import { required } from "../required";
 
 test("unavailable login options and failed sign-out recover without pretending the cookie was revoked", async ({
   page,
@@ -79,93 +81,140 @@ test("unavailable login options and failed sign-out recover without pretending t
   await expect(page.locator("article.resource-card")).toHaveCount(3);
 });
 
-test("a missing lazy screen offers reload and recovers the actual built module", async ({
-  page,
-  catalog,
-  network,
-  browserErrors,
-}) => {
-  await login(page, catalog, "local-reader");
-  // Block the asset for both module preload and the actual dynamic import.
-  // A single-use route permits a later request to recover before Reload.
-  let blockedRequests = 0;
-  await page.route("**/assets/Service-*.js", (route) => {
-    blockedRequests++;
-    network.expectFailure("GET", new URL(route.request().url()).pathname, 404);
-    return route.fulfill({
-      status: 404,
-      contentType: "text/plain",
-      body: "missing test-owned asset",
+for (const { mount, asset, chunk, heading } of [
+  {
+    mount: "root",
+    asset: "service",
+    chunk: "Service",
+    heading: "Service information",
+  },
+  {
+    mount: "root",
+    asset: "discovery",
+    chunk: "DiscoveryWorkspace",
+    heading: "Catalog",
+  },
+  {
+    mount: "subpath",
+    asset: "discovery",
+    chunk: "DiscoveryWorkspace",
+    heading: "Catalog",
+  },
+] as const) {
+  test(`${mount}: a missing ${chunk} chunk offers reload and recovers the actual built module`, async ({
+    page,
+    catalog,
+    network,
+    browserErrors,
+    browserName,
+  }) => {
+    await login(page, catalog, "local-reader", "/access");
+    let searches = 0;
+    page.on("request", (request) => {
+      if (
+        request.method() === "POST" &&
+        new URL(request.url()).pathname ===
+          catalog.basePath + "/_catalog/api/v1/catalog/search"
+      )
+        searches++;
     });
+    let blockedRequests = 0;
+    let blockedURL = "";
+    const assetPath = `**/assets/${chunk}-*.js`;
+    // Engines report the injected 404 as an HTTP response, a transport
+    // failure, or both. Match the ledger's treatment of canceled requests.
+    const chunkFailures = {
+      chromium: [404],
+      firefox: [0],
+      webkit: [404, 0],
+    }[browserName];
+    const firefoxErrors: ConsoleMessage[] = [];
+    if (browserName === "firefox")
+      page.on("console", (message) => {
+        if (message.type() === "error") firefoxErrors.push(message);
+      });
+    await page.route(assetPath, (route) => {
+      blockedRequests++;
+      blockedURL = route.request().url();
+      const path = new URL(blockedURL).pathname.slice(catalog.basePath.length);
+      for (const status of chunkFailures)
+        network.expectFailure("GET", path, status);
+      return route.fulfill({
+        status: 404,
+        contentType: "text/plain",
+        body: "missing test-owned asset",
+      });
+    });
+    await page
+      .getByRole("navigation", { name: "Workspace", exact: true })
+      .getByRole("link", { name: heading, exact: true })
+      .click();
+    const reload = page.getByRole("button", {
+      name: "Reload Catalog",
+      exact: true,
+    });
+    await expect(reload).toBeVisible();
+    await expect(page.getByRole("heading")).toHaveText(
+      "The client could not load this view",
+    );
+    await expect(page.getByRole("main")).not.toContainText(`${chunk}-`);
+    await expect(reload.locator("svg")).toHaveAttribute("aria-hidden", "true");
+    await expect(reload.locator("svg")).toHaveAttribute("focusable", "false");
+    const events = () =>
+      network.diagnostics().assets.filter((event) => event.asset === asset);
+    expect(blockedRequests).toBeGreaterThan(0);
+    for (const status of [0, 404])
+      expect(
+        events().filter((event) =>
+          status === 0
+            ? event.event === "failed" && event.reason !== "aborted"
+            : event.event === "response" && event.status === status,
+        ),
+      ).toHaveLength(chunkFailures.includes(status) ? blockedRequests : 0);
+    expect(searches).toBe(0);
+    // Account for only the deliberately failed module in the error ledger.
+    await expect.poll(() => browserErrors.length).toBe(1);
+    if (browserName === "firefox") {
+      expect(browserErrors[0]).toBe("JSHandle@object");
+      expect(firefoxErrors).toHaveLength(1);
+      const error = required(required(firefoxErrors[0]).args()[0]);
+      const message = await error.evaluate((value: unknown) =>
+        value instanceof TypeError ? value.message : undefined,
+      );
+      expect(message).toBe(
+        `error loading dynamically imported module: ${blockedURL}`,
+      );
+    } else {
+      expect(browserErrors[0]).toBe(
+        browserName === "webkit"
+          ? "TypeError: Importing a module script failed."
+          : `TypeError: Failed to fetch dynamically imported module: ${blockedURL}`,
+      );
+    }
+    browserErrors.splice(0, 1);
+    await page.unroute(assetPath);
+    await reload.click();
+    await expect(
+      page.getByRole("heading", { name: heading, exact: true }),
+    ).toBeVisible();
+    await expect(reload).toHaveCount(0);
+    if (asset === "discovery") {
+      await expect(page.locator("article.resource-card")).toHaveCount(3);
+      expect(searches).toBe(1);
+    }
+    await expect
+      .poll(() => events().filter((event) => event.event === "finished").length)
+      .toBe(1);
+    expect(events().filter((event) => event.event === "request")).toHaveLength(
+      blockedRequests + 1,
+    );
+    expect(
+      events().filter(
+        (event) => event.event === "response" && event.status === 200,
+      ),
+    ).toHaveLength(1);
   });
-  await page
-    .getByRole("link", { name: "Service information", exact: true })
-    .click();
-  await expect(
-    page.getByRole("button", { name: "Reload Catalog", exact: true }),
-  ).toBeVisible();
-  const reload = page.getByRole("button", {
-    name: "Reload Catalog",
-    exact: true,
-  });
-  await expect(reload.locator("svg")).toHaveAttribute("aria-hidden", "true");
-  await expect(reload.locator("svg")).toHaveAttribute("focusable", "false");
-  expect(
-    network
-      .diagnostics()
-      .assets.filter(
-        (event) =>
-          event.asset === "service" &&
-          event.event === "response" &&
-          event.status === 404,
-      ),
-  ).toHaveLength(blockedRequests);
-  expect(blockedRequests).toBeGreaterThan(0);
-  // The expected module exception is accounted for explicitly, not globally
-  // ignored. New errors during reload still fail the automatic fixture.
-  await expect.poll(() => browserErrors.length).toBe(1);
-  expect(browserErrors[0]).toContain(
-    "Failed to fetch dynamically imported module",
-  );
-  browserErrors.splice(0, 1);
-  await page.unroute("**/assets/Service-*.js");
-  await page
-    .getByRole("button", { name: "Reload Catalog", exact: true })
-    .click();
-  await expect(
-    page.getByRole("heading", { name: "Service information", exact: true }),
-  ).toBeVisible();
-  await expect(
-    page.getByRole("button", { name: "Reload Catalog", exact: true }),
-  ).toHaveCount(0);
-  await expect
-    .poll(
-      () =>
-        network
-          .diagnostics()
-          .assets.filter(
-            (event) => event.asset === "service" && event.event === "finished",
-          ).length,
-    )
-    .toBe(1);
-  expect(
-    network
-      .diagnostics()
-      .assets.filter(
-        (event) => event.asset === "service" && event.event === "request",
-      ),
-  ).toHaveLength(blockedRequests + 1);
-  expect(
-    network
-      .diagnostics()
-      .assets.filter(
-        (event) =>
-          event.asset === "service" &&
-          event.event === "response" &&
-          event.status === 200,
-      ),
-  ).toHaveLength(1);
-});
+}
 
 test("a namespace form and confirmation can be completed by keyboard on a narrow screen", async ({
   page,

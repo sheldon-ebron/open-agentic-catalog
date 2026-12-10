@@ -1,5 +1,6 @@
 import { PermissionDenied } from "../views/workspace";
 import { SignInChoices } from "./SignInChoices";
+import { DiscoveryRoute } from "./DiscoveryRoute";
 import { availablePermission, permits } from "../api/permissions";
 import { kindChoices } from "../resource-kinds";
 // The shell owns identity lifetime, lazy routes and appearance across all workflow screens.
@@ -34,7 +35,6 @@ import { InvestigationProvider } from "../views/audit-handoff";
 const MyWork = lazy(() =>
   import("../views/Personal").then((m) => ({ default: m.MyWork })),
 );
-const DiscoveryWorkspace = lazy(() => import("../views/DiscoveryWorkspace"));
 const Access = lazy(() => import("../views/Access"));
 const Collections = lazy(() => import("../views/Collections"));
 const Namespaces = lazy(() => import("../views/Namespaces"));
@@ -956,17 +956,13 @@ export function App({ runtime }: { readonly runtime: Runtime }) {
                       ) : undefined
                     }
                   >
-                    <Suspense
-                      fallback={<p role="status">Loading Catalog...</p>}
-                    >
-                      <DiscoveryWorkspace
-                        client={client}
-                        runtime={runtime}
-                        access={session.access}
-                        id={id}
-                        onFailure={failure}
-                      />
-                    </Suspense>
+                    <DiscoveryRoute
+                      client={client}
+                      runtime={runtime}
+                      access={session.access}
+                      id={id}
+                      onFailure={failure}
+                    />
                   </EditorAdmission>
                 ) : AuthoringScreen ? (
                   <EditorAdmission

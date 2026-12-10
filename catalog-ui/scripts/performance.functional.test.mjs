@@ -13,7 +13,9 @@ import {
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { createServer } from "node:http";
+import { gunzipSync } from "node:zlib";
 import { setTimeout as delay } from "node:timers/promises";
+import { precompressAssets } from "./precompress-assets.mjs";
 import {
   sourceIdentity,
   buildInventory,
@@ -62,6 +64,63 @@ test("real build inventory rejects wrong builds and enforces exact byte budgets"
     await assert.rejects(buildInventory(directory), /Unsupported build/);
   }));
 
+test("precompressed production assets preserve the canonical inventory and byte budgets", async () =>
+  fixture(async (directory) => {
+    await mkdir(join(directory, ".vite"));
+    await mkdir(join(directory, "assets"));
+    const script = "assets/app-AbCdEf01.js";
+    const style = "assets/style-AbCdEf02.css";
+    const tiny = "assets/tiny-AbCdEf03.js";
+    const stable = "assets/stable.js";
+    const files = {
+      [script]: 'console.log("production");\n'.repeat(32),
+      [style]: ".catalog-card{display:grid}\n".repeat(32),
+      [tiny]: "0;",
+      [stable]: "// stable path\n".repeat(32),
+    };
+    for (const [file, contents] of Object.entries(files))
+      await writeFile(join(directory, file), contents);
+    await writeFile(
+      join(directory, "index.html"),
+      '<script type="module"></script>',
+    );
+    await writeFile(
+      join(directory, ".vite/manifest.json"),
+      JSON.stringify({
+        "index.html": { isEntry: true, file: script, css: [style] },
+      }),
+    );
+    const canonical = await buildInventory(directory);
+    const build = precompressAssets();
+    await build.writeBundle({ dir: directory }, files);
+    const first = await buildInventory(directory);
+    assert.deepEqual(first.total, canonical.total);
+    assert.deepEqual(first.files, canonical.files);
+    assert.notEqual(first.sha256, canonical.sha256);
+    assert.deepEqual(
+      first.gzip.files.map(({ asset }) => asset),
+      [script, style],
+    );
+    let bytes = 0;
+    for (const { asset } of first.gzip.files) {
+      const variant = await readFile(
+        join(directory, "encoded/gzip", asset + ".gz"),
+      );
+      assert.equal(gunzipSync(variant).toString(), files[asset]);
+      bytes += variant.length;
+    }
+    assert.equal(first.gzip.bytes, bytes);
+    await build.writeBundle({ dir: directory }, files);
+    assert.deepEqual(await buildInventory(directory), first);
+    await build.writeBundle({ dir: directory }, { [style]: files[style] });
+    assert.deepEqual(
+      (await buildInventory(directory)).gzip.files.map(({ asset }) => asset),
+      [style],
+    );
+    await rm(join(directory, style));
+    await assert.rejects(buildInventory(directory), /larger canonical asset/);
+  }));
+
 test("report publication requires complete real execution evidence and never masks missing samples", async () =>
   fixture(async (directory) => {
     const budgets = {
@@ -74,6 +133,7 @@ test("report publication requires complete real execution evidence and never mas
     const build = {
       entry: { javaScript: 100, css: 20 },
       total: { javaScript: 150, css: 25 },
+      gzip: { bytes: 80 },
     };
     await writeFile(
       join(directory, "execution.json"),
@@ -97,7 +157,9 @@ test("report publication requires complete real execution evidence and never mas
           encodedBytes: 150,
           decodedBytes: 200,
           zeroTransferEntries: 1,
-          assetTransferBytes: 100,
+          assetTransferBytes: journey === "catalog-warm" ? 0 : 100,
+          assetEncodedBytes: 80,
+          assetDecodedBytes: 120,
           cachedJavaScriptEntries: 1,
         },
       })),
@@ -111,6 +173,32 @@ test("report publication requires complete real execution evidence and never mas
     await finishPerformance(directory, { fixture: true }, build, budgets);
     const result = await readFile(join(directory, "report.json"), "utf8");
     assert.equal(JSON.parse(result).cleanup, "passed");
+    await assert.rejects(
+      finishPerformance(
+        directory,
+        {},
+        { ...build, gzip: { bytes: 0 } },
+        budgets,
+      ),
+      /Missing build-produced gzip assets/,
+    );
+    await write(
+      samples.map((sample) => ({
+        ...sample,
+        resources: {
+          ...sample.resources,
+          assetEncodedBytes: sample.resources.assetDecodedBytes,
+        },
+      })),
+    );
+    await assert.rejects(
+      finishPerformance(directory, {}, build, budgets),
+      /Cold Catalog did not receive compressed assets/,
+    );
+    assert.equal(
+      await readFile(join(directory, "report.json"), "utf8"),
+      result,
+    );
     for (const execution of [
       { status: "failed", passed: 1, failed: 0, skipped: 0 },
       { status: "passed", passed: 0, failed: 0, skipped: 0 },

@@ -55,7 +55,7 @@ RUN npm ci --ignore-scripts --no-audit --no-fund
 COPY LICENSE /src/LICENSE
 COPY catalog-ui/src ./src
 COPY catalog-ui/index.html catalog-ui/tsconfig.json catalog-ui/tsconfig.build.json catalog-ui/vite.config.ts ./
-COPY catalog-ui/scripts/licenses.mjs catalog-ui/scripts/e2e-instrument.mjs ./scripts/
+COPY catalog-ui/scripts/licenses.mjs catalog-ui/scripts/e2e-instrument.mjs catalog-ui/scripts/precompress-assets.mjs ./scripts/
 RUN --network=none npm run build && node scripts/licenses.mjs
 
 FROM --platform=$BUILDPLATFORM docker.io/library/golang:1.27.4-alpine3.24@sha256:70bd7ddea8b6cbe5d6943cde279d6b67feb10cc924fb9100d1d8757c1575b280 AS host

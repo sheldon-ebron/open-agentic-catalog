@@ -212,6 +212,7 @@ func TestContainerIgnoreContract(t *testing.T) {
 		"!catalog-ui/scripts/",
 		"!catalog-ui/scripts/licenses.mjs",
 		"!catalog-ui/scripts/e2e-instrument.mjs",
+		"!catalog-ui/scripts/precompress-assets.mjs",
 		"!documentation/",
 		"!documentation/package.json",
 		"!documentation/package-lock.json",

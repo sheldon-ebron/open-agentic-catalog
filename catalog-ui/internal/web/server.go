@@ -394,28 +394,6 @@ func (s *Server) sameOrigin(r *http.Request) bool {
 	return true
 }
 
-// serveAsset serves regular build assets with immutable caching and no directory listing.
-func (s *Server) serveAsset(w http.ResponseWriter, r *http.Request, relative string) {
-	if r.Method != http.MethodGet && r.Method != http.MethodHead {
-		problem(w, 405, "method_not_allowed")
-		return
-	}
-	name := strings.TrimPrefix(relative, "/")
-	if !fs.ValidPath(name) || strings.Contains(name, "/.") {
-		problem(w, 404, "not_found")
-		return
-	}
-	info, err := fs.Stat(s.assets, name)
-	if err != nil || !info.Mode().IsRegular() {
-		problem(w, 404, "not_found")
-		return
-	}
-	w.Header().Set("Cache-Control", "public, max-age=31536000, immutable")
-	assetRequest := r.Clone(r.Context())
-	assetRequest.URL.Path = "/" + name
-	http.FileServerFS(s.assets).ServeHTTP(w, assetRequest)
-}
-
 // currentSession resolves fresh Catalog access without disclosing the retained bearer.
 func (s *Server) currentSession(w http.ResponseWriter, r *http.Request) {
 	if len(r.CookiesNamed(s.config.CookieName)) == 0 {

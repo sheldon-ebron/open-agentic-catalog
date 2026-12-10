@@ -668,15 +668,15 @@ The checked-in `catalog-ui/scripts/performance-budgets.json` sets generous raw-b
 | All emitted JavaScript | 1280 KiB |
 | All emitted CSS | 200 KiB |
 
-Shared files count once. Route totals include their static dependency closure and the shared entry. Do not add overlapping route totals. The report also records each asset and a gzip estimate.
+Shared files count once. Route totals include their static dependency closure and the shared entry. Do not add overlapping route totals. Both entry and total limits apply to canonical asset bytes. `build.gzip.bytes` reports the packaged size of all build-produced gzip copies.
 
-The local Go host does not compress these assets, so the estimate is not transferred bytes. Resource Timing records observed encoded/decoded/transfer bytes and cache observations separately. A zero transfer with a nonzero encoded body identifies a cache observation. Missing timing data is a failed measurement.
+The UI host serves the smaller build-produced gzip representations to Chromium. In each sample's `resources`, `assetEncodedBytes` measures the encoded body size and `assetDecodedBytes` measures the decoded body size. `assetTransferBytes` includes browser-observed HTTP overhead. The cold Catalog run verifies that it received smaller encoded assets, and the warm run verifies cache hits with zero asset transfer. Missing timing data is a failed measurement.
 
 Search responses in this specific fixture must stay below 64 KiB, without the large retained document. Each search action must make one search request, and detail must be fetched once on explicit preview, with no eager detail requests in the other journeys. Incidental asset/bootstrap request counts are reported without an exact global request-count budget. These test checks do not restrict valid production object sizes or replace runtime limits.
 
 If an asset budget fails, the runner stops before starting the browser and names the limit it exceeded. Open `inputs.json` in the reported run directory. For an entry limit, look up `javaScript` or `css` under `build.entry`. For a total limit, use the same field under `build.total`, which also counts lazy screens such as guided authoring. Compare the raw byte count with the named limit under `budgets`. To see which bundles grew, compare `build.files` with an earlier run using the same build settings.
 
-The total JavaScript budget covers every screen, including collections, version comparison and upstream adoption. With the same build tools, the browser source from the original budget used 1,188,018 bytes. The expanded UI used 1,294,610 bytes. Grouping only widely shared helpers in the common lazy chunk brought the Catalog route and its static imports from 713,754 to 640,608 bytes. This splits the code across more files and brings the complete build to 1,299,817 bytes. The 1,280 KiB ceiling gives that build about 11 KiB of headroom. Opening Catalog leaves the upstream adoption and source comparison screens unloaded.
+The total JavaScript budget covers every screen. Catalog defers revision comparison and lifecycle panels until their owning screens load. Use `build.routes` to compare each route's canonical dependency sizes with those from a matching earlier run.
 
 All durations are report-only. Reports retain all six observations and calculate the median/minimum/maximum from the five recorded samples. Document navigation measures elapsed time within the destination document. In-page actions use a same-document monotonic difference.
 
