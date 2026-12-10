@@ -22,25 +22,7 @@ A supported Cloud SQL procedure for these runtime roles and owner permissions ha
 
 Follow [PostgreSQL roles](database-roles.mdx), including [non-superuser owner preparation](database-roles.mdx#prepare-an-isolated-non-superuser-owner). Installing trusted `pgcrypto` does not necessarily transfer function ownership to the Catalog owner. The owner must be able to remove `PUBLIC` and excess runtime extension privileges, then grant only the reviewed overloads. Do not copy an ownership-changing procedure into Cloud SQL without confirming provider support.
 
-Require all of the following before continuing:
-
-1. Confirm PostgreSQL major 18, UTF8 encoding and `pgcrypto` in the selected dedicated database.
-2. Confirm exact role attributes, direct authentication and absence of runtime memberships in both directions.
-3. Confirm schema ownership, forced-RLS access and extension-function grant authority for the operator.
-4. Run the selected image's owner-only migration plan and apply in an authorized isolated test database.
-5. Require compliant `runtimePrivileges` reports for both roles and successful startup using each runtime's own DSN.
-
-For an existing server, check the engine and extension through a protected SQL session:
-
-```sql
-SHOW server_version;
-SHOW server_encoding;
-SELECT extname, extversion
-  FROM pg_catalog.pg_extension
- WHERE extname = 'pgcrypto';
-```
-
-Expect `18.x`, `UTF8` and one installed `pgcrypto` row. Follow the [role inspection and migration checks](database-roles.mdx#apply-migrations-and-verify-runtime-authority) for the separate permission requirements.
+Use the [shared PostgreSQL preflight](database-roles.mdx#check-a-postgresql-service-before-installing) to inspect the server and qualify migration, exact grants, and runtime startup in an isolated database. Use the [deployment sizing guide](plan-deployment.mdx#choose-an-initial-postgresql-size) to select initial capacity once the service meets those requirements.
 
 If any required operation is unavailable, stop. This Cloud SQL configuration does not meet Catalog's database requirements. Select a PostgreSQL deployment that meets the contract; do not weaken RLS, privilege inspection or role separation. No Cloud Run setting or Cloud SQL connection proxy resolves missing SQL authority.
 

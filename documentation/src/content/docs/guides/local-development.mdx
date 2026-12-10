@@ -19,8 +19,10 @@ Choose one startup method. Use different host ports if another Catalog already r
 | --- | --- | --- |
 | Local (memory) | Go from `go.mod`. The API runs without a container or Node.js. | Combined API/worker; development identities; state clears at exit. |
 | Docker (memory) | Docker with BuildKit; no host Go or Compose. | Combined API/worker in one image; state clears at exit. |
-| Docker Compose | Docker Engine and Docker Compose. | Separate API/worker; development identities; PostgreSQL data survives stop/down. |
-| Kubernetes (Helm) | Go, Helm, kubectl and a prepared Kubernetes 1.34+ cluster. | External PostgreSQL 18, distinct database roles, OIDC and operator-supplied deployment inputs. |
+| Docker Compose | Docker Engine and Docker Compose. | Separate API and worker, development identities, and local PostgreSQL. Data survives stop or down. |
+| Kubernetes (Helm) | Go, Helm, kubectl and a prepared Kubernetes 1.34+ cluster. | Uses the operator's PostgreSQL 18 writer, distinct database roles, and [OIDC or OAuth introspection](../operations/sign-in.md). |
+
+Use Docker Compose for everyday development with persistent data. For a disposable Helm check, `make test-minikube` provisions and removes its own cluster and PostgreSQL fixture. Follow the [local Minikube prerequisites](../operations/deployment.mdx#maintained-local-minikube-verification). For a manual Helm installation, [choose and prepare a separate PostgreSQL writer](../operations/plan-deployment.mdx#choose-postgresql).
 
 The [Compose topology](../architecture/deployment.mdx#docker-compose) shows local containers, loopback ports, startup conditions and persistent storage.
 
@@ -98,7 +100,7 @@ make compose-logs
 </TabItem>
 <TabItem label="Kubernetes (Helm)">
 
-Install the repository [Go toolchain](https://go.dev/doc/install), [Helm](https://helm.sh/docs/intro/install/) and [kubectl](https://kubernetes.io/docs/tasks/tools/). Prepare the namespace, PostgreSQL 18, schema owner, distinct API/worker roles, images, OIDC, Secrets and ConfigMaps first. Follow [installation and maintenance](../operations/maintenance.mdx#coordinated-release-deployment) and the [Helm reference](../../../../../deployments/helm/open-agentic-catalog/README.md#install-or-upgrade) for the complete inputs.
+Install the repository [Go toolchain](https://go.dev/doc/install), [Helm](https://helm.sh/docs/intro/install/) and [kubectl](https://kubernetes.io/docs/tasks/tools/). Prepare the namespace, PostgreSQL 18 and its three separate roles, images, [API authentication](../operations/sign-in.md), Secrets and ConfigMaps. Follow [installation and maintenance](../operations/maintenance.mdx#coordinated-release-deployment) and the [Helm reference](../../../../../deployments/helm/open-agentic-catalog/README.md#install-or-upgrade) for the complete inputs.
 
 Review the target image's owner-only migration plan. Run only one deployment operation at a time. Suspend external reconciliation and autoscaling before deployment. Replace the context, namespace, release, local chart path and values path with your reviewed inputs:
 

@@ -34,7 +34,7 @@ Use an approved subscription, resource group and region. Install the current [Az
 Provide these existing infrastructure inputs:
 
 - A Container Apps environment integrated with your virtual network. Use a workload profiles environment and a dedicated infrastructure subnet. Follow [virtual network integration](https://learn.microsoft.com/en-us/azure/container-apps/vnet-custom) and [environment networking](https://learn.microsoft.com/en-us/azure/container-apps/networking).
-- A PostgreSQL 18 Flexible Server with private access, database backups, capacity, availability and a maintenance window selected by the database operator.
+- A PostgreSQL 18 Flexible Server with private access, database backups, availability, and a maintenance window selected by the database operator. Use the [deployment sizing guide](plan-deployment.mdx#choose-an-initial-postgresql-size) to select initial capacity.
 - A separate PostgreSQL delegated subnet and its linked private DNS zone. [PostgreSQL private access](https://learn.microsoft.com/en-us/azure/postgresql/flexible-server/concepts-networking-private) must resolve from the apps, owner job and administrative connection path. Use the server FQDN rather than a private IP.
 - An Azure Container Registry (ACR) containing the reviewed backend digest and, if selected, the independent UI digest. The managed-identity registry configuration below is ACR-specific.
 - A secret-delivery mechanism. This procedure uses existing Azure Key Vault secrets, referenced through separate user-assigned managed identities. An equivalent scoped delivery mechanism is acceptable.
@@ -66,7 +66,7 @@ The commands below name their resource group. Confirm the selected subscription 
 
 ## Qualify the database identities
 
-Azure's administrator is a member of restricted `azure_pg_admin`, not a PostgreSQL superuser. Microsoft documents [non-administrator BYPASSRLS support for PostgreSQL 16 and later](https://learn.microsoft.com/en-us/azure/postgresql/security/security-access-control#bypass-row-level-security). This permits the required worker attribute; it does not prove schema ownership or extension-function grant authority.
+Azure's administrator belongs to the restricted `azure_pg_admin` role. Microsoft documents [non-administrator BYPASSRLS support](https://learn.microsoft.com/en-us/azure/postgresql/security/security-access-control#bypass-row-level-security) for newly provisioned servers on PostgreSQL 16 and later. Verify the worker attribute on the selected server. Check schema ownership and extension-function grant authority separately.
 
 Have the database administrator create three dedicated logins and a UTF8 database. The following SQL describes a new isolated installation. Provision passwords separately through a protected administrative session:
 
@@ -80,7 +80,7 @@ GRANT CONNECT ON DATABASE catalog TO catalog_api, catalog_worker;
 
 Do not grant either runtime membership in `azure_pg_admin` or any other database role. Remove any automatic creator memberships that involve a runtime role, in either direction. Keep `catalog_owner` separate from runtime identities and from other applications.
 
-In the selected `catalog` database, arrange direct ownership of the application schema by `catalog_owner`. Azure documents that its `public` schema remains owned by `azure_pg_admin`, even on newer PostgreSQL versions. Database ownership alone therefore does not establish Catalog's required schema ownership. Have the administrator review and perform the ownership preparation for this dedicated database. Do not change a shared schema or grant schema creation to runtime roles.
+In the selected `catalog` database, arrange direct ownership of the application schema by `catalog_owner`. Azure's [`public` schema](https://learn.microsoft.com/en-us/azure/postgresql/security/security-access-control#public-schema-ownership-changes-in-azure-database-for-postgresql) is owned by `azure_pg_admin` by default. If that schema cannot satisfy Catalog's ownership requirement, assess a dedicated Catalog schema and test a consistent search path for all three logins. Verify extension-function grant authority for the selected schema arrangement. Keep any ownership changes confined to the dedicated test database.
 
 Allow `pgcrypto` through [Azure's extension allowlist](https://learn.microsoft.com/en-us/azure/postgresql/extensions/how-to-allow-extensions). On a new dedicated server with no other required extensions:
 
@@ -95,43 +95,9 @@ This replaces the server allowlist. On a shared or existing server, preserve its
 
 Complete [non-superuser owner preparation](database-roles.mdx#prepare-an-isolated-non-superuser-owner). Trusted extension installation can leave functions owned by a bootstrap superuser. The owner must reconcile grants for every application-visible extension function, including revocation of `PUBLIC EXECUTE`. Azure's public documentation does not establish that every managed extension ownership arrangement permits this preparation. If Azure refuses a required ownership or grant operation, stop: that server does not meet Catalog's database requirements. Do not use the managed administrator as a runtime identity or bypass the privilege checks.
 
-Inspect the actual server through a protected SQL session before migration:
+Use the [shared PostgreSQL preflight](database-roles.mdx#check-a-postgresql-service-before-installing) to inspect the selected schema, runtime memberships, and extension-function owners. Complete the migration and runtime checks in an isolated database before production use.
 
-```sql
-SHOW server_version;
-SHOW server_encoding;
-SELECT extname, extversion
-  FROM pg_catalog.pg_extension
- WHERE extname = 'pgcrypto';
-SELECT rolname, rolcanlogin, rolsuper, rolinherit, rolcreaterole,
-       rolcreatedb, rolreplication, rolbypassrls
-  FROM pg_catalog.pg_roles
- WHERE rolname IN ('catalog_owner', 'catalog_api', 'catalog_worker');
-SELECT granted.rolname AS granted_role, member.rolname AS member_role
-  FROM pg_catalog.pg_auth_members membership
-  JOIN pg_catalog.pg_roles granted ON granted.oid = membership.roleid
-  JOIN pg_catalog.pg_roles member ON member.oid = membership.member
- WHERE granted.rolname IN ('catalog_api', 'catalog_worker')
-    OR member.rolname IN ('catalog_api', 'catalog_worker');
-SELECT nspname, pg_catalog.pg_get_userbyid(nspowner) AS owner
-  FROM pg_catalog.pg_namespace WHERE nspname = 'public';
-SELECT extname, extversion, pg_catalog.pg_get_userbyid(extowner) AS owner
-  FROM pg_catalog.pg_extension;
-SELECT procedure.oid::pg_catalog.regprocedure AS function,
-       pg_catalog.pg_get_userbyid(procedure.proowner) AS owner
-  FROM pg_catalog.pg_proc procedure
-  JOIN pg_catalog.pg_depend dependency
-    ON dependency.classid = 'pg_catalog.pg_proc'::pg_catalog.regclass
-   AND dependency.objid = procedure.oid AND dependency.deptype = 'e'
-  JOIN pg_catalog.pg_extension extension
-    ON extension.oid = dependency.refobjid
- WHERE dependency.refclassid = 'pg_catalog.pg_extension'::pg_catalog.regclass
-   AND extension.extname = 'pgcrypto';
-```
-
-Expect `18.x`, `UTF8` and one installed `pgcrypto` row from the first three queries. The runtime attributes must match [PostgreSQL roles](database-roles.mdx#required-database-identities), and the membership query must return no rows. Require the intended schema owner and the extension-function authority described above. These queries do not replace the owner-only migration and privilege checks. Apply all pending migrations, require compliant privilege reports for both roles, then start the API and worker with their separate database logins.
-
-Use direct PostgreSQL connections on port 5432 in this procedure. Do not enable the provider's pooler by assumption. Catalog requires verified session pooling when a pooler is selected; follow the [connection-pooling boundary](database-roles.mdx#connection-pooling-boundary).
+Use direct PostgreSQL connections on port 5432 in this procedure. [Azure's built-in PgBouncer](https://learn.microsoft.com/en-us/azure/postgresql/connectivity/concepts-pgbouncer) listens on port 6432 and defaults to transaction pooling. Catalog requires verified session pooling when a pooler is selected. [Connection pooling requirements](database-roles.mdx#connection-pooling-boundary).
 
 ## Prepare configuration, trust and secrets
 

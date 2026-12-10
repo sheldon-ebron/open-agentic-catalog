@@ -30,26 +30,7 @@ IBM's public documentation does not establish a supported procedure for the requ
 
 Do not use provider group roles, a shared administrator login, `SET ROLE`, disabled RLS or handwritten broad grants as substitutes. If IBM cannot supply the required authority, the managed database is incompatible with this Catalog version. The later Code Engine steps apply only after this prerequisite is established.
 
-For an existing database selected for testing, inspect these non-secret facts through an approved PostgreSQL client:
-
-```sql
-SHOW server_version;
-SHOW server_encoding;
-SELECT rolname, rolcanlogin, rolsuper, rolcreatedb, rolcreaterole,
-       rolreplication, rolinherit, rolbypassrls
-  FROM pg_catalog.pg_roles
- WHERE rolname IN ('catalog_owner', 'catalog_api', 'catalog_worker');
-SELECT granted.rolname AS granted_role, member.rolname AS member_role
-  FROM pg_catalog.pg_auth_members membership
-  JOIN pg_catalog.pg_roles granted ON granted.oid = membership.roleid
-  JOIN pg_catalog.pg_roles member ON member.oid = membership.member
- WHERE granted.rolname IN ('catalog_api', 'catalog_worker')
-    OR member.rolname IN ('catalog_api', 'catalog_worker');
-SELECT extname, extversion FROM pg_catalog.pg_extension
- WHERE extname = 'pgcrypto';
-```
-
-Expect `18.x`, `UTF8` and one installed `pgcrypto` row. The role attributes must match the table, and the membership query must return no rows. These queries do not replace owner preparation, exact-grant checks or startup with each runtime's own login. Test compatibility in an isolated database. Do not execute migrations as a compatibility experiment against a retained installation.
+Use the [shared PostgreSQL preflight](database-roles.mdx#check-a-postgresql-service-before-installing) to inspect the server and qualify migration, exact grants, and runtime startup in an isolated database. Use the [deployment sizing guide](plan-deployment.mdx#choose-an-initial-postgresql-size) to select initial capacity once the service meets those requirements.
 
 ### Check Code Engine ingress and lifecycle
 

@@ -12,10 +12,24 @@ import DeploymentSizing from "../../../components/DeploymentSizing.astro";
 | In-memory development | Try the API and worker in one process with `catalogd all`, locally or in a container. State clears when the process exits. | [Start the service](../guides/local-development.mdx#start-the-service) |
 | Local Compose | Develop or evaluate the Catalog with a disposable or persistent local database. See the [Compose benchmark](../guides/performance-and-monitoring.md#compose-development-benchmark) for measured resource limits, page sizes and throughput. | [Local quickstart](../guides/local-development.mdx) |
 | Standalone containers | Operate the API and worker yourself and supply a PostgreSQL writer. | [Docker and PostgreSQL](docker.mdx) |
-| Kubernetes with Helm | Manage replicas, placement, resource limits and upgrades on your cluster. | [Kubernetes prerequisites](deployment.mdx#kubernetes-prerequisites) |
-| Managed container hosting | Check that the platform can keep a worker running, grant the worker `BYPASSRLS`, and provide the schema owner's required database privileges. The IBM Cloud, Azure and Google Cloud procedures are untested. | [Managed container platforms](deployment.mdx#managed-container-platforms) |
+| Kubernetes with Helm | Manage replicas, placement, resource limits and upgrades on your cluster. Supply a separate PostgreSQL writer. | [Kubernetes prerequisites](deployment.mdx#kubernetes-prerequisites) |
+| Managed container hosting | Choose a platform that can keep the worker running and give each role access to your PostgreSQL writer. Qualify the selected cloud deployment before production use. | [Managed container platforms](deployment.mdx#managed-container-platforms) |
 
-For persistent deployments, run the API and worker as separate roles and provide a PostgreSQL 18 writer with `pgcrypto`. Run migrations with the schema owner. Start from the [sample profile](../reference/configuration.mdx#sample-profiles) for your environment. The [Helm deployment diagram](deployment.mdx#helm-runtime-topology) shows which components the chart delivers.
+Run the API and worker separately for persistent deployments. Start from the [sample profile](../reference/configuration.mdx#sample-profiles) for your environment. The [Helm deployment diagram](deployment.mdx#helm-runtime-topology) shows which components the chart delivers.
+
+## Choose PostgreSQL
+
+Choose your database separately from the container host. Production requires a **PostgreSQL 18** writer on a maintained minor release, a UTF8 database, and `pgcrypto`. Use a private writer endpoint with verified TLS and separate logins for the API, worker, and schema owner. The [database preflight](database-roles.mdx#check-a-postgresql-service-before-installing) checks exact runtime roles, schema ownership, and extension-grant authority. For optional hybrid search, confirm the exact pgvector version required by the [hybrid search setup](hybrid-search.mdx#setup-sequence) for your Catalog release.
+
+| Database option | Where to start |
+| --- | --- |
+| Self-operated PostgreSQL | Use your team's PostgreSQL 18 service on a VM, managed infrastructure, or a separately operated database in Kubernetes. Assign ownership for patching, backups, restore, and writer failover. |
+| Azure Database for PostgreSQL Flexible Server | Evaluate a PostgreSQL 18 Flexible Server. Check the documented [BYPASSRLS support on newly provisioned servers](https://learn.microsoft.com/en-us/azure/postgresql/security/security-access-control#bypass-row-level-security). Use the [Azure preflight](azure-container-apps.mdx#qualify-the-database-identities) to verify the roles, schema ownership, and function grants. |
+| Amazon RDS for PostgreSQL or Aurora PostgreSQL | Start an AWS evaluation with [RDS for PostgreSQL 18](https://docs.aws.amazon.com/AmazonRDS/latest/PostgreSQLReleaseNotes/postgresql-release-calendar.html). Evaluate [Aurora PostgreSQL 18](https://docs.aws.amazon.com/AmazonRDS/latest/AuroraPostgreSQLReleaseNotes/aurorapostgresql-release-calendar.html) separately. Confirm how the selected service can supply the exact worker and owner authority. The [standard RDS IAM database setup](https://docs.aws.amazon.com/AmazonRDS/latest/UserGuide/UsingWithRDS.IAMDBAuth.DBAccounts.html) grants `rds_iam` membership, which fails Catalog's runtime role checks. |
+| Google Cloud SQL for PostgreSQL | Select [PostgreSQL 18](https://docs.cloud.google.com/sql/docs/postgres/db-versions) when evaluating Cloud SQL. Check the [Cloud SQL role and grant requirements](google-cloud-run.mdx#check-database-compatibility-first) before selecting it. |
+| IBM Cloud Databases for PostgreSQL | Confirm PostgreSQL 18 availability in your region and check the [IBM Cloud role and grant requirements](ibm-code-engine.mdx#check-compatibility-before-provisioning) before selecting it. |
+
+Catalog qualification is pending for the managed services listed here. Apply the same preflight to any other service. If a provider forbids a required operation, select another service or operate PostgreSQL yourself. Start with a direct writer connection. Use a pooler only after verifying [session pooling](database-roles.mdx#connection-pooling-boundary) for both runtime roles.
 
 ## Choose access and integrations
 
@@ -33,6 +47,12 @@ Use your existing metrics collector or install the [monitoring companion chart](
 ## Size your deployment
 
 Estimate sustained demand from active clients and their average search interval. For example, 600 clients making one search every 30 seconds average 20 searches/s. Record a separate peak rate and duration for synchronized clients. Record your latency objective, catalog size, page size, write traffic and background Job workload.
+
+### Choose an initial PostgreSQL size
+
+For a small core Catalog pilot, start with a general-purpose writer with **2 vCPUs and about 8 GiB of memory**. Examples include an [Azure General Purpose D2ds v5](https://learn.microsoft.com/en-us/azure/postgresql/compute-storage/concepts-compute), [RDS db.m8g.large](https://docs.aws.amazon.com/AmazonRDS/latest/UserGuide/Concepts.DBInstanceClass.Summary.html), or [Cloud SQL Enterprise N4 custom instance](https://docs.cloud.google.com/sql/docs/postgres/machine-series-overview#n4-machine-types) of that size. Confirm availability for the selected region, engine, and availability option. Use this as a trial size and measure the actual workload before setting production capacity.
+
+Use the storage and connection worksheets below for disk headroom and the real available database connections. Measure representative Search, writes, and background Jobs together. Check completed work, tail latency, database CPU and I/O, and how quickly workers recover after a peak. Size for your measured workload and recovery objectives.
 
 ### Size PostgreSQL storage and plan for growth
 
@@ -63,7 +83,7 @@ The reference query returned the first 20 of 994 matches in a 1,000-item catalog
 
 The 10 and 20 searches/s rows show five-minute runs at those arrival rates. The 50 searches/s configuration passed the stricter 30-minute qualification with two APIs and a 2-vCPU writer. Each fixed minute delivered at least 3,000 correct workload pages, excluding the independent probe. Each API Pod had a 1-vCPU, 512-MiB limit. Use the table to choose a starting configuration, then [test it](deployment.mdx#apply-the-search-sizing-example) with your data, ingress and background traffic.
 
-**For 100 searches/s, start with 3 API replicas and a PostgreSQL writer with 6 vCPUs and 4 GiB of memory.** On the reference lexical search workload, every minute of both 30-minute runs averaged more than 100 correct searches/s. Confirm capacity with your own catalog and query mix. See the [100 searches/s benchmark notes](../guides/performance-and-monitoring.md#benchmark-results-at-100-searches-per-second) for the measurement details.
+**The measured 100 searches/s profile used 3 API replicas and a PostgreSQL writer with 6 vCPUs and 4 GiB of memory.** On the reference lexical search workload, every minute of both 30-minute runs averaged more than 100 correct searches/s. Confirm capacity with your own catalog and query mix. See the [100 searches/s benchmark notes](../guides/performance-and-monitoring.md#benchmark-results-at-100-searches-per-second) for the measurement details.
 
 Peak searches in flight counts workload requests from the time the client starts each request until it finishes checking the response. To size for clients that search at the same time, reproduce their peak rate and duration through your own entry point.
 

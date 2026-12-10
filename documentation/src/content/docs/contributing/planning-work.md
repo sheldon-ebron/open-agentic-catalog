@@ -29,7 +29,9 @@ For a shared schema or runtime-grant change, use the maintained Compose and Helm
 
 When a change touches PostgreSQL, identify the affected queries, schema, exact grants, or tenant isolation rules. PostgreSQL 18 with `pgcrypto` is the production baseline. Optional hybrid search also needs pgvector and its separate schema setup. Preserve the separate API and worker logins and the dedicated schema owner who applies migrations and reconciles grants. Identify affected retained data and how to verify it after migration. [Database roles and migration requirements](../operations/database-roles.mdx), [required deployment dependencies](../operations/deployment.mdx#required-dependencies).
 
-When a change affects delivery, name the affected images, charts, and process roles. Record configuration defaults, required Secrets or trust material, and which operator supplies external dependencies. Describe who coordinates any drain, rollout, and recovery. Select the environment that can prove the result. A named managed PostgreSQL provider requires evidence from that provider, including its ability to supply the required database authority. [Deployment ownership](../operations/deployment.mdx#artifact-and-deployment-ownership), [coordinated release deployment](../operations/maintenance.mdx#coordinated-release-deployment).
+When a change affects delivery, name the affected images, charts, and process roles. Record configuration defaults, required Secrets or trust material, and which operator supplies external dependencies. Describe who coordinates any drain, rollout, and recovery. Select the environment that can prove the result. [Coordinated release deployment](../operations/maintenance.mdx#coordinated-release-deployment).
+
+When the epic proposes a database service, use the [deployment planner](../operations/plan-deployment.mdx#choose-postgresql) to choose a candidate. Qualify a managed service by running the [database preflight and runtime checks](../operations/database-roles.mdx#check-a-postgresql-service-before-installing) on the selected provider.
 
 | Boundary | Evidence to plan |
 | --- | --- |

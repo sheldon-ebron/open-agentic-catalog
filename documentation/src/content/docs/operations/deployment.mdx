@@ -14,15 +14,15 @@ Deployments managed by Argo CD use the [manual Application sync procedure](argoc
 
 ## Managed container platforms
 
-These guides describe deployment without a Kubernetes cluster that you must operate. Each uses the provider's CLI and a managed PostgreSQL service:
+These guides describe deployment without a Kubernetes cluster that you must operate. Each uses the provider's CLI. Choose the [PostgreSQL writer](plan-deployment.mdx#choose-postgresql) separately from the container host.
 
-| Container host | Database service | Procedure |
+| Container host | Database example | Procedure |
 | --- | --- | --- |
 | IBM Cloud Code Engine | IBM Cloud Databases for PostgreSQL | [Deploy on IBM Cloud](ibm-code-engine.mdx) |
 | Azure Container Apps | Azure Database for PostgreSQL Flexible Server | [Deploy on Azure](azure-container-apps.mdx) |
 | Google Cloud Run | Cloud SQL for PostgreSQL | [Deploy on Google Cloud](google-cloud-run.mdx) |
 
-The procedures are based on public provider documentation and the Catalog's implemented contracts. These cloud deployments have not been tested. Confirm the [database requirements](database-roles.mdx#required-database-identities) before creating resources. Managed administrator accounts do not necessarily have the authority that Catalog migrations and workers require. Each guide identifies its compatibility checks and limits.
+The procedures are based on public provider documentation and the Catalog's implemented contracts. Cloud qualification is pending for these procedures. Review the [database preflight](database-roles.mdx#check-a-postgresql-service-before-installing) before provisioning production resources. Each guide identifies its provider-specific compatibility checks and limits.
 
 ## Artifact and deployment ownership
 
@@ -640,7 +640,7 @@ The OIDC and introspection verifiers accept an optional `auth.trustBundleFile` o
 
 ## Required dependencies
 
-- PostgreSQL 18 at the current minor release, UTF8 database encoding and `pgcrypto`, separate exact-manifest NOBYPASSRLS API and BYPASSRLS worker roles, and a dedicated Catalog schema-owning migration role as described in [database roles](database-roles.mdx), encrypted transport, backups, and point-in-time recovery. The migration role must own or be able to alter extension functions installed in application-visible schemas so it can remove installation-default execution grants. pgvector is not required for core search. [Optional hybrid search](hybrid-search.mdx) additionally requires the pinned vector extension, explicit optional-schema setup and one configured embedding endpoint; installing the extension alone does not enable retrieval.
+- PostgreSQL 18 on a maintained minor release, UTF8 database encoding, `pgcrypto`, verified TLS, backups and point-in-time recovery. Provide the exact NOBYPASSRLS API and BYPASSRLS worker roles and a dedicated schema owner. The owner must have authority to reconcile every application-visible extension's function grants. Use the [database preflight](database-roles.mdx#check-a-postgresql-service-before-installing) to verify these requirements. [Optional hybrid search](hybrid-search.mdx) also requires the pinned vector extension, optional schema and grants, and one configured embedding endpoint.
 - An API issuer and Catalog audience. OIDC deployments need HTTPS discovery and signing-key endpoints. Introspection deployments need a resource-bound HTTPS endpoint and a separate verifier credential mounted on the API. Select dedicated or shared tenancy and provision the exact realm, tenant or organization mapping, active subject membership, and initial Catalog role. See the [authentication setup](sign-in.md).
 - The platform identity, deployment-injected secrets, optional credential resolution, and controlled egress required by enabled workflows. A source resolver is not required for public federation or credential-free external representations, and provider declarations alone do not install or validate integrations.
 
@@ -853,7 +853,7 @@ The server rejects `Forwarded`, `X-Forwarded-Host`, and `X-Original-Host` on dis
 
 The outbound egress policy controls permitted destinations. Production and the chart default to an empty exact public-origin allowlist, while a deliberate `any_public_https` mode may permit any HTTPS destination resolving exclusively to public addresses. Every private source uses an SRE-defined named profile with exact origins, bounded private address ranges, assigned tenants, direct transport, and optional mounted trust. External representations always use the anonymous public route and cannot select a private profile or credential binding.
 
-`CATALOG_FEDERATION_POLICY_FILE` selects the strict mounted document; it contains no credentials. API and worker replicas must mount identical bytes and report the same normalized digest. A policy change is a coordinated rollout, not a hot reload; pause affected sources, roll both roles, verify the digest, retest each source and affected URL representation, and then resume. A restrictive change does not rewrite an already active immutable snapshot, so explicitly unpublish a host when the policy change is also intended to withdraw its existing external URL entries.
+`CATALOG_FEDERATION_POLICY_FILE` selects the mounted policy document. Keep credentials out of the policy. By default, pause affected sources and roll both roles after updating the policy. When [live egress policy reload](../reference/configuration.mdx#reload-mounted-egress-policy) is enabled on both roles, follow the [live federation revision procedure](federation.mdx#apply-a-live-federation-policy-revision). In either case, verify the active digest across replicas. Retest permitted sources and affected URL representations before resuming paused sources. Explicitly unpublish a host if the policy change must also withdraw its existing external URL entries from the active snapshot.
 
 Deployment egress limits and product source configuration have separate owners. SRE permits reachable origins and sets hard fan-out, referral-depth, timeout, redirect, and response limits. Callers with current tenant-scoped `source.manage` select permitted inspected endpoints and their retrieval mode. They select exact resource scopes, live/referral participation, approved source edges, query disclosure and discovery audiences. The Source Administrator and Tenant Administrator templates include this permission. Host-bound ARD Search callers cannot modify that source set.
 

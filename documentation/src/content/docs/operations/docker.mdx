@@ -24,7 +24,7 @@ Select `linux/arm64` on an ARM64 host. The Go compiler runs inside the build ima
 
 For a supplied image, set `CATALOG_IMAGE` to its selected local tag or digest instead. Acquire that exact artifact through your release process before continuing; the commands below use `--pull=never`.
 
-Provide PostgreSQL 18 with UTF8 encoding and permission for the owner to install `pgcrypto`. Core Catalog features do not require `pgvector`. Optional [hybrid search](hybrid-search.mdx) has separate requirements.
+Provide PostgreSQL 18 with UTF8 encoding and `pgcrypto`. Confirm that the Catalog schema owner can reconcile the required function grants. Use the [database preflight](database-roles.mdx#check-a-postgresql-service-before-installing) to qualify the selected writer. Optional [hybrid search](hybrid-search.mdx) also requires pgvector and its separate schema setup.
 
 Ask the database administrator to provision a dedicated Catalog database and three distinct login identities. The following SQL illustrates a new isolated database. Do not run it against an existing installation or place passwords in the script:
 
@@ -114,7 +114,7 @@ You can use `--env-file .env` when that file deliberately follows Docker's synta
 
 Environment overrides take precedence over the JSON baseline. Strict role-specific validation still applies. `-e NAME` does not set a shell variable from a file; it forwards an already exported value. File paths in settings refer to container paths, not host paths. See the [configuration reference](../reference/configuration.mdx#configuration-delivery-and-precedence) for supported names.
 
-Existing container settings do not change when you edit an env file. Recreate the affected container with the reviewed inputs. `docker restart` retains the original environment. Mounted configuration and secret files are read at startup; follow [credential rotation](maintenance.mdx#rotate-credentials-and-trust) for their specific replacement rules.
+Existing container settings do not change when you edit an env file. Recreate the affected container with the reviewed inputs. `docker restart` retains the original environment. The main JSON profile loads at startup. Follow [credential rotation](maintenance.mdx#rotate-credentials-and-trust) for each mounted secret and [live egress reload](../reference/configuration.mdx#reload-mounted-egress-policy) for the optional policy and trust updates.
 
 The host's `config.json` defines backend settings, `runtime.env` holds non-secret overrides and `db-ca.pem` supplies database trust. Each role has a separate credential file: `owner.dsn`, `api.dsn` or `worker.dsn`.
 
