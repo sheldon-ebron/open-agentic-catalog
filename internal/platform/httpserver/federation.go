@@ -195,7 +195,29 @@ func (s *Server) handleSourceSnapshotGet(writer http.ResponseWriter, request *ht
 		s.fail(writer, request, err)
 		return
 	}
-	s.respondJSON(writer, request, http.StatusOK, snapshot)
+	s.respondJSON(writer, request, http.StatusOK, projectSnapshot(snapshot))
+}
+
+func projectSnapshot(snapshot federation.Snapshot) federation.Snapshot {
+	if len(snapshot.Retrievals) > federation.MaxSnapshotInlineRetrievals {
+		snapshot.Retrievals = snapshot.Retrievals[:federation.MaxSnapshotInlineRetrievals]
+	}
+	return snapshot
+}
+
+func (s *Server) handleSourceSnapshotRetrievals(writer http.ResponseWriter, request *http.Request) {
+	snapshot, err := s.federation.GetSnapshot(request.Context(), request.PathValue("snapshotId"))
+	if err != nil {
+		s.fail(writer, request, err)
+		return
+	}
+	items := snapshot.Retrievals
+	if items == nil {
+		items = []federation.RetrievalEvidence{}
+	}
+	s.respondJSON(writer, request, http.StatusOK, struct {
+		Items []federation.RetrievalEvidence `json:"items"`
+	}{Items: items})
 }
 
 // handleSourceConnect connects from explicit inspected input and returns the source Location and revision ETag.
@@ -351,6 +373,9 @@ func (s *Server) handleSourceSnapshots(writer http.ResponseWriter, request *http
 	if err != nil {
 		s.fail(writer, request, err)
 		return
+	}
+	for index := range items {
+		items[index] = projectSnapshot(items[index])
 	}
 	page, err := finishCursorPage(s, pageRequest, items, func(item federation.Snapshot) []string {
 		return []string{item.StartedAt.UTC().Format(time.RFC3339Nano), item.ID}

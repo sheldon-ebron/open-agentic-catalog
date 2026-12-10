@@ -54,24 +54,9 @@ func (v *trustVerifier) Policy(name string) (string, string, bool) {
 
 // ValidateSource checks the mounted credential generation without making a request.
 func (v *trustVerifier) ValidateSource(ctx context.Context, source federation.Source) error {
-	if source.CredentialBinding == "" {
-		return nil
-	}
-	if v.credentials == nil {
-		return fetcher.ErrCredentialChanged
-	}
-	origin, err := fetcher.NormalizeOrigin(source.Endpoint, false)
-	if err != nil {
-		return fetcher.ErrPolicyDenied
-	}
-	credential, err := v.credentials.Resolve(ctx, fetcher.CredentialRequest{TenantID: source.TenantID, Binding: source.CredentialBinding, Origin: origin})
-	if err != nil {
-		return fetcher.ErrCredentialChanged
-	}
-	if credential.Revision != source.CredentialRevision || credential.Origin != origin {
-		return fetcher.ErrCredentialChanged
-	}
-	return nil
+	return fetcher.ValidateCredentialRevision(ctx, v.credentials, fetcher.CredentialRequest{
+		TenantID: source.TenantID, Binding: source.CredentialBinding, Origin: source.Endpoint,
+	}, source.CredentialRevision)
 }
 func (v *trustVerifier) Assess(ctx context.Context, p jobs.TrustPayload, guard func(context.Context) error, now func() time.Time) (anstrust.Bundle, anstrust.Result, error) {
 	ctx, cancel := context.WithTimeout(ctx, v.settings.Timeout.Duration)

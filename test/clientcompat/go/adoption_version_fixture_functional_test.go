@@ -32,6 +32,7 @@ type versionAdoptionCase struct {
 	PriorVersionRevisionID string                       `json:"priorVersionRevisionId"`
 	NormalizedEntryDigest  string                       `json:"normalizedEntryDigest"`
 	SourceID               string                       `json:"sourceId"`
+	RetrievalIDs           []string                     `json:"retrievalIds"`
 	Body                   federation.AdoptVersionInput `json:"body"`
 }
 
@@ -77,6 +78,15 @@ func newVersionAdoptionCase(t *testing.T) versionAdoptionCase {
 	first, err := f.federation.AdoptObservation(ctx, old.ID, federation.AdoptInput{NamespaceID: ns.ID, PublisherID: pub.ID, SnapshotID: occurrence.SnapshotID, RetrievalDigest: occurrence.RetrievalDigest, EntryLocation: occurrence.EntryLocation, DisplayName: "My local title", Description: "Keep my custom description", Visibility: catalog.VisibilityPrivate})
 	must(t, err)
 	next, occurrence := selectVersion("opaque-next")
+	snapshot, err := f.sourceStore.GetSnapshot(ctx, tenant, occurrence.SnapshotID)
+	must(t, err)
+	retrievalIDs := make([]string, 0, len(snapshot.Retrievals))
+	for _, retrieval := range snapshot.Retrievals {
+		retrievalIDs = append(retrievalIDs, retrieval.ID)
+	}
+	if len(retrievalIDs) == 0 {
+		t.Fatal("ingested SDK fixture has no retained retrieval evidence")
+	}
 	resource, err := f.service.GetResource(ctx, first.Resource.ID)
 	must(t, err)
 	listing, err := f.service.GetListing(ctx, first.Listing.ID)
@@ -101,7 +111,7 @@ func newVersionAdoptionCase(t *testing.T) versionAdoptionCase {
 	})
 	return versionAdoptionCase{
 		Origin: f.server.URL, ResourceID: first.Resource.ID, SourceID: source.ID,
-		PriorVersionRevisionID: first.VersionRevision.ID, NormalizedEntryDigest: occurrence.NormalizedEntryDigest,
+		PriorVersionRevisionID: first.VersionRevision.ID, NormalizedEntryDigest: occurrence.NormalizedEntryDigest, RetrievalIDs: retrievalIDs,
 		Body: federation.AdoptVersionInput{ObservationID: next.ID, SnapshotID: occurrence.SnapshotID, RetrievalDigest: occurrence.RetrievalDigest, EntryLocation: occurrence.EntryLocation, PriorVersionRevisionID: first.VersionRevision.ID},
 	}
 }

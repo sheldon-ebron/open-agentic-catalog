@@ -625,6 +625,9 @@ func (h *harness) writeHelmValues(marker, apiRole string) (string, error) {
 		}
 		config["CATALOG_JOBS_MAX_ATTEMPTS"] = "7"
 		config["CATALOG_JOBS_RETRY_CEILING"] = "5.5s"
+		if h.options.scenario == "topology" {
+			config["CATALOG_FEDERATION_RESUMABLE_REGISTRY_LIST_URL"] = "https://federation-fixture:8443/large-registry/agents"
+		}
 		if h.options.scenario == "replicas" {
 			config["CATALOG_WORKER_CONCURRENCY"] = "1"
 		}

@@ -88,3 +88,5 @@ Migration `000056_indexed_tag_length.sql` replaces the indexed observation proje
 Migration `000057_source_sync_interval.sql` adds a nullable, range-checked source revision interval in nanoseconds. Retained revisions inherit without a backfill. Drain both runtimes and apply the migration and manifest v32 as the schema owner before restarting them.
 
 Migration `000058_federation_egress_approval.sql` indexes the scoped approval stored in source revision configuration. The migration preserves all historical configuration and the existing runtime privilege manifest.
+
+Migration `000059_resumable_registry_list.sql` adds tenant-isolated, worker-only Registry checkpoints and allows productive source-sync chunks to wait without failure details. Drain both runtimes and reconcile manifest v33 as part of the coordinated migration.

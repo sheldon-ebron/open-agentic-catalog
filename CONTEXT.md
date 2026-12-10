@@ -394,6 +394,8 @@ The [Agentic Resource Registry qualification](test/interoperability/agentic-regi
 
 The optional [Desvela and Nevermined replay](test/interoperability/publication-replay/README.md) checks two privately held ARD publications. Indexed Search projects four of five Desvela entries and one of 158 Nevermined entries. All entries remain available through authorized raw evidence reads, including two Nevermined entries with JSON-LD expansion findings.
 
+Operators can select one exact inspected Registry List endpoint for resumable indexed synchronization in split PostgreSQL deployments. One source synchronization Job retains worker-private checkpoints across claims, with a ceiling of 128 pages and 12,800 observed entries. A complete fenced run switches current membership together with provenance, audit and Job success. The [federation runbook](documentation/src/content/docs/operations/federation.mdx#synchronize-a-selected-larger-registry) owns the operating budgets.
+
 ## Standards and retained representations
 
 Profiles are immutable vendored inputs bound by `schemas/checksums.txt`, retained commits and licenses. Builds/tests do not track upstream `main`; ignored `specs/` checkouts are research only.

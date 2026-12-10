@@ -6293,6 +6293,11 @@ impl AsRef<str> for ActorType {
     }
 }
 #[derive(Debug, Clone, Deserialize, Serialize)]
+pub struct GetFederationSourceSnapshotRetrievalsResponse {
+    ///Constraint: maxItems=128
+    pub items: Vec<FederationRetrievalEvidence>,
+}
+#[derive(Debug, Clone, Deserialize, Serialize)]
 #[serde(deny_unknown_fields)]
 pub struct FeedbackReceipt {
     pub id: UUID,

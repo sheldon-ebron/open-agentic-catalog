@@ -211,3 +211,84 @@ func TestFederationGroupProjection(t *testing.T) {
 		})
 	}
 }
+
+func TestFederationSnapshotRetrievalsKeepsLegacyProjectionAndEvidenceOrder(t *testing.T) {
+	t.Parallel()
+	snapshot := federationFixtureSnapshot(t)
+	snapshot.Retrievals = make([]federation.RetrievalEvidence, federation.MaxResumableRegistryPages)
+	for i := range snapshot.Retrievals {
+		snapshot.Retrievals[i] = federation.RetrievalEvidence{ID: "page-" + strconv.Itoa(i+1), Status: http.StatusOK, ReceivedBody: true}
+	}
+	actor := projectionActor(identity.RoleSourceAdmin)
+	ctx := identityfixture.WithActor(t.Context(), actor)
+	reads := 0
+	server := federationProjectionServer(t, federationProjectionStore{
+		getSnapshot: func(_ context.Context, tenant, key string) (federation.Snapshot, error) {
+			reads++
+			if tenant != actor.TenantID || key != snapshot.ID {
+				t.Fatalf("snapshot lookup = %s/%s", tenant, key)
+			}
+			return snapshot, nil
+		},
+	}, nil)
+	request := httptest.NewRequestWithContext(ctx, http.MethodGet, "/api/v1/federation/snapshots/"+snapshot.ID, nil)
+	request.SetPathValue("snapshotId", snapshot.ID)
+	inline := httptest.NewRecorder()
+	server.handleSourceSnapshotGet(inline, request)
+	wantInline := snapshot
+	wantInline.Retrievals = snapshot.Retrievals[:federation.MaxSnapshotInlineRetrievals]
+	requireFederationJSON(t, inline, http.StatusOK, wantInline)
+
+	full := httptest.NewRecorder()
+	server.handleSourceSnapshotRetrievals(full, request)
+	requireFederationJSON(t, full, http.StatusOK, map[string][]federation.RetrievalEvidence{"items": snapshot.Retrievals})
+	if reads != 2 || len(snapshot.Retrievals) != federation.MaxResumableRegistryPages {
+		t.Fatalf("reads %d, retained evidence length %d", reads, len(snapshot.Retrievals))
+	}
+}
+
+func TestFederationSnapshotRetrievalsAuthorizationAndEmptyResponse(t *testing.T) {
+	t.Parallel()
+	for _, tc := range []struct {
+		name      string
+		role      identity.Role
+		storeErr  error
+		status    int
+		code      catalog.ErrorCode
+		wantReads int
+	}{
+		{name: "empty", role: identity.RoleSourceAdmin, status: http.StatusOK, wantReads: 1},
+		{name: "missing snapshot", role: identity.RoleSourceAdmin, storeErr: catalog.E(catalog.CodeNotFound, "missing snapshot"),
+			status: http.StatusNotFound, code: catalog.CodeNotFound, wantReads: 1},
+		{name: "unavailable", role: identity.RoleSourceAdmin, storeErr: catalog.E(catalog.CodeDependencyUnavailable, "private fixture"),
+			status: http.StatusServiceUnavailable, code: catalog.CodeDependencyUnavailable, wantReads: 1},
+		{name: "read permission required", role: identity.RoleReader, status: http.StatusForbidden, code: catalog.CodeForbidden},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			actor := projectionActor(tc.role)
+			ctx := identityfixture.WithActor(t.Context(), actor)
+			reads := 0
+			server := federationProjectionServer(t, federationProjectionStore{
+				getSnapshot: func(_ context.Context, tenant, key string) (federation.Snapshot, error) {
+					reads++
+					if tenant != actor.TenantID || key != projectionItem {
+						t.Fatalf("snapshot lookup = %s/%s", tenant, key)
+					}
+					return federation.Snapshot{ID: key}, tc.storeErr
+				},
+			}, nil)
+			request := httptest.NewRequestWithContext(ctx, http.MethodGet, "/api/v1/federation/snapshots/"+projectionItem+"/retrievals", nil)
+			request.SetPathValue("snapshotId", projectionItem)
+			response := httptest.NewRecorder()
+			server.handleSourceSnapshotRetrievals(response, request)
+			if tc.code == "" {
+				requireFederationJSON(t, response, tc.status, map[string][]federation.RetrievalEvidence{"items": {}})
+			} else {
+				requireProjectionProblem(t, response, tc.status, tc.code)
+			}
+			if reads != tc.wantReads {
+				t.Fatalf("snapshot reads = %d, want %d", reads, tc.wantReads)
+			}
+		})
+	}
+}

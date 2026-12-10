@@ -23,7 +23,9 @@ Source health (`getFederationSourceHealth`) can make at most one bounded, status
 
 All resource/source/context retrieval goes through the hardened fetch boundary (`internal/platform/fetcher/README.md`). Preserve URL/DNS/IP, redirect, origin-bound credentials, private trust, byte/request/depth/time bounds and cancellation. A failed or unauthorized attempt must not leak tokens, topology or raw response bodies. Use security review (`.agents/skills/security-review/SKILL.md`) for substantive trust-boundary changes.
 
-Trace conditional state through retrieval handling (`internal/federation/sync_retrieval.go`), not just an ETag comparison. Reuse depends on retained bytes and matching source/profile, policy, credential revision and request identity. An accepted `304` creates new attempt evidence; an unchanged parent must not suppress visiting changing children or contexts. Preserve rejected-validator recovery, aggregate work limits and safe provenance. Multi-page Registry List cursors remain request-local rather than becoming a persisted incremental cursor chain.
+Trace conditional state through retrieval handling (`internal/federation/sync_retrieval.go`), not just an ETag comparison. Reuse depends on retained bytes and matching source/profile, policy, credential revision and request identity. An accepted `304` creates new attempt evidence; an unchanged parent must not suppress visiting changing children or contexts. Preserve rejected-validator recovery, aggregate work limits and safe provenance.
+
+Ordinary Registry List cursors remain request-local. The exact operator-selected resumable List endpoint uses private PostgreSQL checkpoints bound to the same Job, source revision, policy and credential revision. It persists retry timing with retry accounting. Verify that only complete work becomes visible and that expired cursors, changed authority, cancellation and exhausted bounds preserve the prior complete snapshot. Use `make test-functional-large-registry` or `make test-minikube-large-registry` for the maintained local HTTPS fixture and worker replacement.
 
 ## Preserve complete and partial outcomes
 

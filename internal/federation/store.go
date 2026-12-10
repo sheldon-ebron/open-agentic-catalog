@@ -279,7 +279,7 @@ func (m *MemoryStore) UpdateSource(ctx context.Context, source Source, expectedR
 		}
 	}
 	if expected := expectedObservationSet(evidence); expected != nil {
-		currentSet, overflow := m.currentObservationSetLocked(source.TenantID, source.ID, MaxSynchronizationEntries)
+		currentSet, overflow := m.currentObservationSetLocked(source.TenantID, source.ID, MaxResumableRegistryMembers)
 		if overflow {
 			return Source{}, catalog.E(catalog.CodeWorkLimitExceeded, "current source observations exceed the supported update limit")
 		}

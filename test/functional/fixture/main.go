@@ -343,6 +343,7 @@ func serve(arguments []string) error {
 		mux.HandleFunc("GET /upgrade/entries.json", state.upgradeManifest)
 	}
 	registerPressureFixture(mux)
+	registerLargeRegistry(mux)
 	mux.HandleFunc("GET /healthz", func(writer http.ResponseWriter, _ *http.Request) { writer.WriteHeader(http.StatusOK) })
 	mux.HandleFunc("GET /.well-known/ard.json", state.manifest)
 	mux.HandleFunc("GET /health/manifest.json", state.sourceHealthManifest)

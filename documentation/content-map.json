@@ -507,6 +507,10 @@
     "route": "architecture/decisions/0026-pending-review-withdrawal"
   },
   {
+    "source": "documentation/src/content/docs/architecture/decisions/0027-resumable-registry-list.md",
+    "route": "architecture/decisions/0027-resumable-registry-list"
+  },
+  {
     "source": "documentation/src/content/docs/guides/two-catalog-federation.mdx",
     "route": "guides/two-catalog-federation"
   },

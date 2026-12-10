@@ -227,6 +227,7 @@ __all__ = [
     "FeedbackResponse",
     "FeedbackState",
     "Finding",
+    "GetFederationSourceSnapshotRetrievals200Response",
     "GitHandoffReference",
     "GrantRole",
     "IndexedCatalogSearchEvidence",
@@ -978,6 +979,9 @@ from catalog_sdk.generated.models.feedback_response import (
 )
 from catalog_sdk.generated.models.feedback_state import FeedbackState as FeedbackState
 from catalog_sdk.generated.models.finding import Finding as Finding
+from catalog_sdk.generated.models.get_federation_source_snapshot_retrievals200_response import (
+    GetFederationSourceSnapshotRetrievals200Response as GetFederationSourceSnapshotRetrievals200Response,
+)
 from catalog_sdk.generated.models.git_handoff_reference import (
     GitHandoffReference as GitHandoffReference,
 )

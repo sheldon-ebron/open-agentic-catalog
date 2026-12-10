@@ -209,3 +209,20 @@ func TestInternalJobAdmissionRechecksClaimBeforeRepositoryWork(t *testing.T) {
 		}
 	}
 }
+
+func TestRegistryFinalizationAdmissionLeavesHeartbeatUnblocked(t *testing.T) {
+	_, tx, _, job := jobRepositoryFixture(t)
+	ctx, err := identity.WithInternalJobAuthority(t.Context(), "source.sync", job.TenantID, jobSourceID, job.ID, "worker-one", 2, func(context.Context) error { return nil })
+	if err != nil {
+		t.Fatal(err)
+	}
+	ctx = context.WithValue(ctx, registryFinalizationFenceKey{}, struct{}{})
+	tx.queryRows = []pgx.Row{scriptedValueRow([]any{1})}
+	if err := admitRecordedPermissions(ctx, tx, false, nil); err != nil {
+		t.Fatalf("admit Registry workload: %v", err)
+	}
+	if len(tx.queryRowStatements) != 1 || strings.Contains(tx.queryRowStatements[0], "FOR SHARE") ||
+		!reflect.DeepEqual(tx.queryRowArguments, [][]any{{job.TenantID, job.ID, "worker-one", 2, "source.sync"}}) {
+		t.Fatal("initial Registry admission must check its exact claim without blocking heartbeats")
+	}
+}

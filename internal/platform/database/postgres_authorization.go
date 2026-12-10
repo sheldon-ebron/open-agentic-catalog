@@ -183,7 +183,8 @@ func admitRecordedPermissions(ctx context.Context, tx pgx.Tx, readOnly bool, com
 	if lease, ok := identity.InternalLeaseFrom(ctx); ok {
 		var current int
 		query := `SELECT 1 FROM jobs WHERE tenant_id=$1 AND id=$2 AND lease_owner=$3 AND attempt=$4 AND kind=$5 AND state='running' AND lease_expires_at>clock_timestamp()`
-		if !readOnly {
+		lateRegistryFence := lease.Kind == "source.sync" && command == nil && ctx.Value(registryFinalizationFenceKey{}) != nil
+		if !readOnly && !lateRegistryFence {
 			query += " FOR SHARE"
 		}
 		if err := tx.QueryRow(ctx, query, lease.TenantID, lease.JobID, lease.Owner, lease.Attempt, lease.Kind).Scan(&current); err != nil {

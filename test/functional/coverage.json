@@ -1201,6 +1201,27 @@
       "gaps": []
     },
     {
+      "id": "large-registry-synchronization",
+      "disposition": "compose",
+      "status": "covered",
+      "surfaces": [
+        "http:getFederationSourceSnapshotRetrievals"
+      ],
+      "evidence": [
+        {
+          "path": "test/functional/large_registry.py"
+        },
+        {
+          "path": "test/minikube/topology.go"
+        }
+      ],
+      "reason": "The selected profile follows the independently served Registry's HTTPS List continuation after replacing the worker.",
+      "success": "Read every member and all accepted page digests in traversal order. Retain the 32-item inline projection in snapshot detail and history.",
+      "rejection": "Refuse anonymous callers, callers without source read permission, and foreign tenants. Reject malformed selectors, redirects, secondary context fetching, inventory overflow, oversized pages and over-limit comparison.",
+      "recovery": "Resume the original Job from its stored token. Failed or cancelled traversals leave the previous complete view and immutable evidence readable.",
+      "gaps": []
+    },
+    {
       "id": "source-sync-smoke",
       "disposition": "compose",
       "status": "covered",

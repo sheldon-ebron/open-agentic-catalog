@@ -129,6 +129,21 @@ func (h *harness) execute() error {
 	if err := h.verifyServedContract(baseURL); err != nil {
 		return err
 	}
+	if h.options.registryOnly {
+		if err := h.applyNetworkPolicies(); err != nil {
+			return err
+		}
+		fixtureAddress, err := h.startPortForward("service/federation-fixture", 8443)
+		if err != nil {
+			return err
+		}
+		validator, err := h.buildFederationContractValidator()
+		if err != nil {
+			return err
+		}
+		caPath := filepath.Join(h.temporary, "fixture", "trust", "functional-ca.pem")
+		return h.verifyLargeRegistry(baseURL, "https://"+fixtureAddress, caPath, validator)
+	}
 	if h.vault != nil {
 		return h.verifyVault(baseURL, initialSmoke)
 	}

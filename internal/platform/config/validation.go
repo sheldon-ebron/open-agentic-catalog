@@ -14,6 +14,7 @@ import (
 	"time"
 	"unicode"
 
+	"github.com/open-agentic-catalog/open-agentic-catalog/internal/federation"
 	"github.com/open-agentic-catalog/open-agentic-catalog/internal/identity"
 	"github.com/open-agentic-catalog/open-agentic-catalog/internal/platform/diagnostics"
 	"github.com/open-agentic-catalog/open-agentic-catalog/internal/safeerr"
@@ -64,6 +65,9 @@ func (c Config) ValidateFor(role Role) error {
 	}
 	if role == RoleMigration {
 		return nil
+	}
+	if endpoint := c.Federation.ResumableRegistryListURL; endpoint != "" && (!federation.ValidResumableRegistryURL(endpoint) || role == RoleAll) {
+		return safeerr.New("config: resumable Registry List requires an exact HTTPS /agents URL and PostgreSQL runtime")
 	}
 	if c.Ratings.MinimumSharedCount < 5 || c.Ratings.MinimumSharedCount > 1000 {
 		return safeerr.New("config: ratings.minimumSharedCount must be between 5 and 1000")

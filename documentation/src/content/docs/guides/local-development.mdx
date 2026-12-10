@@ -388,6 +388,8 @@ make verify
 
 Run `make test-functional` after changing the built HTTP workflow, Compose wiring, process roles, automatic source maintenance, container packaging, or restart behavior. Run `make test-fuzz` after changing AIR identifiers, cursor handling, outbound URL policy, Agent Skill archive parsing, federation discovery, or Registry List parsing. Use the PostgreSQL, deployment and security gates when touching their boundaries. The [testing guide](../contributing/testing.md) lists maintained gates and prerequisites.
 
+Run `make test-functional-large-registry` to check the selected Registry List profile on Compose. The fixture replaces the worker mid-sync and verifies the complete retained inventory. [Registry synchronization procedure](../operations/federation.mdx#synchronize-a-selected-larger-registry)
+
 ## Stop and clean up local runs
 
 Stop `make run` with Ctrl-C. Its in-memory state disappears with the process. For the persistent development stack, `make compose-stop` stops services while retaining containers and volumes, and `make compose-down` removes the project's containers and network but retains its database volume. Use the same `COMPOSE_PROJECT` that created the stack.

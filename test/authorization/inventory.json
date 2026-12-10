@@ -1750,6 +1750,17 @@
       "currentAuthority": "source_admin; live diagnostic requires reason and selected administrator-owned topology"
     },
     {
+      "operationId": "getFederationSourceSnapshotRetrievals",
+      "method": "GET",
+      "path": "/api/v1/federation/snapshots/{snapshotId}/retrievals",
+      "permissions": [
+        "source.read"
+      ],
+      "policy": "source",
+      "oauthCeiling": "sources.read",
+      "currentAuthority": "current tenant summary authority for the retained snapshot; exact raw evidence retains its separate audited read"
+    },
+    {
       "operationId": "compareFederationSourceSnapshots",
       "method": "GET",
       "path": "/api/v1/federation/snapshots/{snapshotId}/comparison",

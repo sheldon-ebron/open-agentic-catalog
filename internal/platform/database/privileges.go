@@ -20,7 +20,7 @@ import (
 // read-only, feedback remains API-only and vectors cannot be rewritten. Outbox
 // causal context stays worker-readable; notification-counter writes remain
 // confined to fixed owner-authorized triggers, never runtime DML or EXECUTE.
-const runtimePrivilegeManifestVersion = 32
+const runtimePrivilegeManifestVersion = 33
 
 // RuntimePrivilegeManifestVersion identifies the exact role grant contract
 // embedded in this binary for bounded operator diagnostics.
@@ -118,6 +118,8 @@ var catalogTableNames = []string{
 	"source_change_previews",
 	"source_inspections",
 	"source_maintenance_state",
+	"source_registry_pages",
+	"source_registry_runs",
 	"source_retrieval_attempts",
 	"source_retrieval_documents",
 	"source_retrieval_states",
@@ -188,6 +190,8 @@ var catalogTableColumns = map[string][]string{
 	"source_change_previews":         {"id", "tenant_id", "source_id", "digest", "document", "expires_at", "created_at"},
 	"source_inspections":             {"id", "tenant_id", "document", "expires_at", "created_at"},
 	"source_maintenance_state":       {"tenant_id", "source_id", "source_revision", "last_admitted_at"},
+	"source_registry_pages":          {"tenant_id", "job_id", "page_number", "next_token_digest", "exact_digests", "canonical_digests", "normalized_digests", "evidence", "members"},
+	"source_registry_runs":           {"tenant_id", "job_id", "source_id", "source_revision", "snapshot_id", "binding_digest", "started_at", "next_token", "pages", "requests", "observed", "expected_total", "stored_bytes", "terminal", "committed", "failures"},
 	"source_retrieval_attempts":      {"tenant_id", "id", "source_id", "source_revision", "snapshot_id", "request_key", "requested_url_digest", "final_url_digest", "profile_id", "status", "received_body", "reused", "representation_digest", "etag_digest", "last_modified_digest", "fetched_at"},
 	"source_retrieval_documents":     {"tenant_id", "source_id", "source_revision", "representation_digest", "body", "created_at"},
 	"source_retrieval_states":        {"tenant_id", "source_id", "source_revision", "request_key", "requested_url", "final_url", "request_identity_digest", "profile_id", "media_type", "policy_digest", "credential_revision", "representation_digest", "etag", "last_modified", "vary_names", "vary_selection_digest", "list_terminal", "updated_at"},
@@ -437,7 +441,7 @@ func workerPrivilegeManifest() runtimePrivilegeManifest {
 		"federation_source_referrals", "federation_source_revisions", "federation_sources", "jobs", "listing_releases",
 		"listing_revisions", "observation_occurrences", "observations", "outbox_events", "publication_snapshots", "publishers",
 		"representations", "resource_version_revisions", "resource_versions", "resources", "skill_file_inventory",
-		"source_maintenance_state", "source_retrieval_attempts", "source_retrieval_documents", "source_retrieval_states",
+		"source_maintenance_state", "source_registry_pages", "source_registry_runs", "source_retrieval_attempts", "source_retrieval_documents", "source_retrieval_states",
 		"source_snapshots", "version_validation_runs", "webhook_deliveries", "webhook_endpoints",
 		"webhook_notification_state",
 	} {
@@ -482,12 +486,15 @@ func workerPrivilegeManifest() runtimePrivilegeManifest {
 	setInsert("source_snapshots", "id", "tenant_id", "source_id", "source_revision", "state", "enumeration_complete", "withdrawal_authority", "member_count", "body_digest", "details", "started_at", "completed_at")
 	setInsert("observations", "artwork_metadata", "ratings_metadata", "id", "tenant_id", "source_id", "snapshot_id", "source_key", "identifier", "version", "version_present", "kind", "media_type", "completeness", "compatibility", "semantic_digest", "identity_digest", "exact_entry_digest", "normalized_entry_digest", "normalization_profile", "raw_entry_bytes", "normalized_entry_bytes", "freshness", "first_seen_at", "last_seen_at", "search_display_name", "search_description", "search_tags", "search_representative_queries", "search_publisher", "search_vector")
 	setInsert("observation_occurrences", "tenant_id", "observation_id", "source_id", "snapshot_id", "source_revision", "retrieval_digest", "entry_location", "exact_entry_digest", "normalized_entry_digest", "evidence_complete", "observed_at", "normalization_input_digest")
+	setInsert("source_registry_pages", catalogTableColumns["source_registry_pages"]...)
+	setInsert("source_registry_runs", catalogTableColumns["source_registry_runs"]...)
 	setInsert("source_retrieval_documents", "tenant_id", "source_id", "source_revision", "representation_digest", "body", "created_at")
 	setInsert("source_retrieval_states", "tenant_id", "source_id", "source_revision", "request_key", "requested_url", "final_url", "request_identity_digest", "profile_id", "media_type", "policy_digest", "credential_revision", "representation_digest", "etag", "last_modified", "vary_names", "vary_selection_digest", "list_terminal", "updated_at")
 	setInsert("source_retrieval_attempts", "tenant_id", "id", "source_id", "source_revision", "snapshot_id", "request_key", "requested_url_digest", "final_url_digest", "profile_id", "status", "received_body", "reused", "representation_digest", "etag_digest", "last_modified_digest", "fetched_at")
 	setInsert("publication_snapshots", "id", "tenant_id", "host", "document_family", "profile_id", "generation", "state", "etag", "document", "created_at", "activated_at")
 	setInsert("webhook_deliveries", "id", "tenant_id", "endpoint_id", "event_id", "event_type", "state", "attempt", "response_status", "safe_error", "next_attempt_at", "created_at", "updated_at")
 	setUpdate("jobs", "state", "progress", "not_before", "attempt", "lease_owner", "lease_expires_at", "result", "safe_error", "failure_class", "updated_at", "cleanup_after")
+	setUpdate("source_registry_runs", "next_token", "pages", "requests", "observed", "expected_total", "stored_bytes", "terminal", "committed", "failures")
 	setUpdate("source_maintenance_state", "last_admitted_at")
 	setUpdate("federation_sources", "status", "last_complete_snapshot_id", "last_sync_at", "last_error", "updated_at")
 	setUpdate("observations", "freshness", "last_seen_at", "artwork_metadata", "ratings_metadata")
@@ -503,7 +510,7 @@ func workerPrivilegeManifest() runtimePrivilegeManifest {
 	retrievalState := manifest.tables["source_retrieval_states"]
 	retrievalState.deleteRows = true
 	manifest.tables["source_retrieval_states"] = retrievalState
-	for _, table := range []string{"idempotency_keys", "source_change_previews", "source_inspections", "source_maintenance_state", "jobs", "outbox_events", "webhook_deliveries"} {
+	for _, table := range []string{"idempotency_keys", "source_change_previews", "source_inspections", "source_maintenance_state", "source_registry_pages", "jobs", "outbox_events", "webhook_deliveries"} {
 		privilege := manifest.tables[table]
 		privilege.deleteRows = true
 		manifest.tables[table] = privilege

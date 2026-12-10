@@ -483,6 +483,31 @@ type FileCredentialResolver struct {
 	directory string
 }
 
+// ValidateCredentialRevision resolves a mounted binding without contacting its
+// upstream. Use it at the admission boundary of a credential-bound commit.
+func ValidateCredentialRevision(ctx context.Context, resolver CredentialResolver, request CredentialRequest, revision string) error {
+	if request.Binding == "" {
+		return nil
+	}
+	if resolver == nil || revision == "" {
+		return ErrCredentialChanged
+	}
+	origin, err := NormalizeOrigin(request.Origin, false)
+	if err != nil {
+		return ErrPolicyDenied
+	}
+	request.Origin = origin
+	credential, err := resolver.Resolve(ctx, request)
+	if err != nil || credential.Revision != revision || credential.Origin != origin {
+		return ErrCredentialChanged
+	}
+	return nil
+}
+
+func (r *Router) ValidateCredentialRevision(ctx context.Context, request CredentialRequest, revision string) error {
+	return ValidateCredentialRevision(ctx, r.resolver, request, revision)
+}
+
 // NewFileCredentialResolver requires an existing directory addressed by an
 // absolute clean path; it reads individual bindings only when resolving requests.
 func NewFileCredentialResolver(directory string) (*FileCredentialResolver, error) {

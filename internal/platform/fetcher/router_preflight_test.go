@@ -289,3 +289,48 @@ func TestFileCredentialResolverLoadsBoundCredentials(t *testing.T) {
 		t.Fatalf("revoked binding returned a credential or unsafe error: %v", err)
 	}
 }
+
+func TestValidateCredentialRevisionChecksCurrentBindingWithoutFetch(t *testing.T) {
+	t.Parallel()
+	const expected = "revision-1"
+	const origin = "https://public.example:443"
+	for _, tc := range []struct {
+		name, binding, inputOrigin, revision string
+		withoutResolver                      bool
+		resolved                             ResolvedCredential
+		resolveErr, want                     error
+		calls                                int
+	}{
+		{name: "unbound", inputOrigin: "invalid"},
+		{name: "no resolver", binding: "partner", inputOrigin: origin, revision: expected, withoutResolver: true, want: ErrCredentialChanged},
+		{name: "no approved revision", binding: "partner", inputOrigin: origin, want: ErrCredentialChanged},
+		{name: "invalid origin", binding: "partner", inputOrigin: "http://public.example", revision: expected, want: ErrPolicyDenied},
+		{name: "matches normalized origin", binding: "partner", inputOrigin: "https://PUBLIC.EXAMPLE:443", revision: expected,
+			resolved: ResolvedCredential{Origin: origin, Revision: expected}, calls: 1},
+		{name: "rotated", binding: "partner", inputOrigin: origin, revision: expected,
+			resolved: ResolvedCredential{Origin: origin, Revision: "revision-2"}, want: ErrCredentialChanged, calls: 1},
+		{name: "wrong owner origin", binding: "partner", inputOrigin: origin, revision: expected,
+			resolved: ResolvedCredential{Origin: "https://other.example", Revision: expected}, want: ErrCredentialChanged, calls: 1},
+		{name: "unreadable", binding: "partner", inputOrigin: origin, revision: expected,
+			resolveErr: errors.New("private fixture cause"), want: ErrCredentialChanged, calls: 1},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			calls := 0
+			var resolver CredentialResolver
+			if !tc.withoutResolver {
+				resolver = credentialResolverFunc(func(ctx context.Context, request CredentialRequest) (ResolvedCredential, error) {
+					calls++
+					if ctx != t.Context() || request.TenantID != routerTestTenant || request.Binding != tc.binding || request.Origin != origin {
+						t.Fatalf("resolver request = %+v", request)
+					}
+					return tc.resolved, tc.resolveErr
+				})
+			}
+			router := &Router{resolver: resolver}
+			err := router.ValidateCredentialRevision(t.Context(), CredentialRequest{TenantID: routerTestTenant, Binding: tc.binding, Origin: tc.inputOrigin}, tc.revision)
+			if !errors.Is(err, tc.want) || calls != tc.calls {
+				t.Fatalf("validation = %v, resolver calls %d; want %v and %d", err, calls, tc.want, tc.calls)
+			}
+		})
+	}
+}

@@ -177,29 +177,30 @@ const (
 )
 
 type Snapshot struct {
-	ID                     string              `json:"id"`
-	TenantID               string              `json:"tenantId"`
-	SourceID               string              `json:"sourceId"`
-	SourceRevision         int64               `json:"sourceRevision"`
-	State                  SnapshotState       `json:"state"`
-	EnumerationComplete    bool                `json:"enumerationComplete"`
-	WithdrawalAuthority    bool                `json:"withdrawalAuthority"`
-	ReconcileCurrentView   bool                `json:"reconcileCurrentView,omitempty"`
-	BodyDigest             string              `json:"bodyDigest"`
-	PolicyID               string              `json:"policyId"`
-	PolicyRevision         int64               `json:"policyRevision"`
-	PolicyDigest           string              `json:"policyDigest"`
-	CredentialRevision     string              `json:"credentialRevision,omitempty"`
-	MemberCount            int                 `json:"memberCount"`
-	Added                  int                 `json:"added"`
-	Updated                int                 `json:"updated"`
-	Withdrawn              int                 `json:"withdrawn"`
-	StartedAt              time.Time           `json:"startedAt"`
-	CompletedAt            *time.Time          `json:"completedAt,omitempty"`
-	Findings               []catalog.Finding   `json:"findings,omitempty"`
-	Retrievals             []RetrievalEvidence `json:"retrievals,omitempty"`
-	RetrievalStates        []RetrievalState    `json:"-"`
-	RetrievalInvalidations []string            `json:"-"`
+	ID                       string              `json:"id"`
+	TenantID                 string              `json:"tenantId"`
+	SourceID                 string              `json:"sourceId"`
+	SourceRevision           int64               `json:"sourceRevision"`
+	State                    SnapshotState       `json:"state"`
+	EnumerationComplete      bool                `json:"enumerationComplete"`
+	WithdrawalAuthority      bool                `json:"withdrawalAuthority"`
+	ReconcileCurrentView     bool                `json:"reconcileCurrentView,omitempty"`
+	BodyDigest               string              `json:"bodyDigest"`
+	PolicyID                 string              `json:"policyId"`
+	PolicyRevision           int64               `json:"policyRevision"`
+	PolicyDigest             string              `json:"policyDigest"`
+	CredentialRevision       string              `json:"credentialRevision,omitempty"`
+	MemberCount              int                 `json:"memberCount"`
+	Added                    int                 `json:"added"`
+	Updated                  int                 `json:"updated"`
+	Withdrawn                int                 `json:"withdrawn"`
+	StartedAt                time.Time           `json:"startedAt"`
+	CompletedAt              *time.Time          `json:"completedAt,omitempty"`
+	Findings                 []catalog.Finding   `json:"findings,omitempty"`
+	Retrievals               []RetrievalEvidence `json:"retrievals,omitempty"`
+	RetrievalStates          []RetrievalState    `json:"-"`
+	RetrievalInvalidations   []string            `json:"-"`
+	RegistryCheckpointCommit bool                `json:"-"`
 }
 
 // RetrievalEvidence is the safe, immutable record exposed with a source

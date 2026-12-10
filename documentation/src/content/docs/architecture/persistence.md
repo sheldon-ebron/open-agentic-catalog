@@ -43,7 +43,7 @@ Unified Catalog Search uses one tenant-scoped, read-only PostgreSQL [repeatable-
 
 The stored `representations.agent_protocol_bindings` and `document_blobs.agent_protocol_bindings` arrays derive literal interface bindings from retained A2A bytes. Discovery joins these only through the released primary validated representation and current content authority. These are rebuildable derived data, not a replacement for immutable evidence.
 
-Migrations 000001-000058 are immutable historical steps. Later migrations replace earlier pre-release formats. Consult the current migration and startup checks for format support. The current runtime uses exact runtime privilege manifest v32. Optional semantic tables have a separate checksum ledger and explicit schema-owner setup. Core migrations remain independent of pgvector. Enabled runtimes validate semantic tables and exact grants but never install extensions or execute data definition language (DDL). See [hybrid-search storage and recovery](../operations/hybrid-search.mdx).
+Migrations 000001-000059 are immutable historical steps. Later migrations replace earlier pre-release formats. Consult the current migration and startup checks for format support. The current runtime uses exact runtime privilege manifest v33. Optional semantic tables have a separate checksum ledger and explicit schema-owner setup. Core migrations remain independent of pgvector. Enabled runtimes validate semantic tables and exact grants but never install extensions or execute data definition language (DDL). See [hybrid-search storage and recovery](../operations/hybrid-search.mdx).
 
 ### 000001 - Catalog foundation
 
@@ -416,3 +416,7 @@ Each immutable federation source revision can store an explicit automatic synchr
 ### 000058 - Federation egress approval selection
 
 An index on the scoped approval stored in immutable source revision configuration supports bounded automatic synchronization selection. Earlier source revisions continue using their full policy digest until a successful retest records scoped approval.
+
+### 000059 - Resumable Registry List
+
+Private worker-only tables retain each selected synchronization Job's exact checkpoint and bounded pages. Forced RLS and tenant-qualified foreign keys bind staging to the Job and immutable source revision. The migration permits a successful chunk to move its source synchronization Job to the existing waiting state without failure details. Apply it with both runtimes stopped and reconcile runtime privilege manifest v33 before restarting them.

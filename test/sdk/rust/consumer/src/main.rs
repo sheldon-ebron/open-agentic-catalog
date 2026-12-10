@@ -47,7 +47,8 @@ async fn call(
 async fn qualify_version_adoption() {
     let fixture: Value =
         serde_json::from_str(&env::var("CATALOG_SDK_VERSION_ADOPTION").unwrap()).unwrap();
-    let client = Client::new(config(fixture["origin"].as_str().unwrap(), Some("admin"))).unwrap();
+    let origin = fixture["origin"].as_str().unwrap();
+    let client = Client::new(config(origin, Some("admin"))).unwrap();
     let resource = fixture["resourceId"].as_str().unwrap();
     let changes = data(
         client
@@ -75,6 +76,36 @@ async fn qualify_version_adoption() {
         rows[0]["occurrence"]["snapshotId"],
         fixture["body"]["snapshotId"]
     );
+    let selected_snapshot = fixture["body"]["snapshotId"].as_str().unwrap();
+    let retained = client
+        .get_federation_source_snapshot_retrievals(selected_snapshot)
+        .await
+        .unwrap();
+    assert_eq!(retained.status, 200);
+    let items = retained.data.unwrap().items;
+    let ids: Vec<_> = items.iter().map(|item| item.id.to_string()).collect();
+    assert_eq!(json!(ids), fixture["retrievalIds"]);
+    assert!(items.iter().any(|item| {
+        item.received_body
+            && !item.reused
+            && item.status == 200
+            && item.representation_digest.as_deref() == fixture["body"]["retrievalDigest"].as_str()
+    }));
+    let anonymous = Client::new(config(origin, None)).unwrap();
+    match anonymous
+        .get_federation_source_snapshot_retrievals(selected_snapshot)
+        .await
+    {
+        Err(ApiOpError::Api(err)) => {
+            assert_eq!(err.status, 401);
+            let Some(GetFederationSourceSnapshotRetrievalsApiError::Default(problem)) = err.typed
+            else {
+                panic!("expected a typed retrieval refusal");
+            };
+            assert_eq!(problem.code, ErrorCode::Unauthenticated);
+        }
+        other => panic!("expected anonymous retrieval refusal: {other:?}"),
+    }
     let target = data(
         client
             .get_version_adoption_target(fixture["body"]["observationId"].as_str().unwrap())

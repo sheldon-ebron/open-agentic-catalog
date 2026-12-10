@@ -47,6 +47,18 @@ async def qualify_version_adoption():
     assert row.outcome == "unadopted_version" and str(row.target.resource_id) == fixture["resourceId"]
     assert str(row.occurrence.snapshot_id) == fixture["body"]["snapshotId"]
     assert row.occurrence.normalized_entry_digest == fixture["normalizedEntryDigest"]
+    snapshot_id = UUID(fixture["body"]["snapshotId"])
+    retained = await federation.get_federation_source_snapshot_retrievals_with_http_info(snapshot_id)
+    assert retained.status_code == 200
+    assert [str(item.id) for item in retained.data.items] == fixture["retrievalIds"]
+    assert any(
+        item.received_body and not item.reused and item.status == 200
+        and item.representation_digest == fixture["body"]["retrievalDigest"]
+        for item in retained.data.items
+    )
+    async with Client(Config(origin=fixture["origin"], allow_loopback_http=True)) as anonymous:
+        denied = await FederationApi(anonymous).get_federation_source_snapshot_retrievals_with_http_info(snapshot_id)
+        assert denied.status_code == 401 and denied.data.code == "UNAUTHENTICATED"
     target = await federation.get_version_adoption_target_with_http_info(UUID(fixture["body"]["observationId"]))
     assert target.status_code == 200
     assert str(target.data.resource_id) == fixture["resourceId"]

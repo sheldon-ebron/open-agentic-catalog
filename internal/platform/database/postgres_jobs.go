@@ -235,6 +235,29 @@ func (p *PostgresJobStore) Claim(ctx context.Context, owner string, now time.Tim
 	return job, nil
 }
 
+// ContinueSourceSync releases a claimed source.sync checkpoint until it is due.
+// A cancellation concurrent with the handoff wins the durable transition.
+func (p *PostgresJobStore) ContinueSourceSync(ctx context.Context, job jobs.Job, owner string, now, due time.Time) (jobs.State, error) {
+	return continueSourceSync(ctx, p.repository.pool, job.TenantID, job.ID, owner, job.Attempt, now, due)
+}
+
+func continueSourceSync(ctx context.Context, query interface {
+	QueryRow(context.Context, string, ...any) pgx.Row
+}, tenantID, jobID, owner string, attempt int, now, due time.Time) (jobs.State, error) {
+	var state jobs.State
+	err := query.QueryRow(ctx, `UPDATE jobs
+	 SET state=CASE WHEN cancellation_requested THEN 'cancelled' ELSE 'waiting' END,
+	     lease_owner=NULL,lease_expires_at=NULL,updated_at=greatest(updated_at,$5),
+	     not_before=CASE WHEN cancellation_requested THEN not_before ELSE greatest($6,updated_at) END
+	 WHERE tenant_id=$1 AND id=$2 AND kind='source.sync' AND state='running'
+	   AND lease_owner=$3 AND attempt=$4 AND lease_expires_at>$5
+	 RETURNING state`, tenantID, jobID, owner, attempt, now, due).Scan(&state)
+	if errors.Is(err, pgx.ErrNoRows) {
+		return "", catalog.E(catalog.CodeConflict, "source synchronization continuation lease is no longer owned")
+	}
+	return state, translateError("continue source synchronization Job", err)
+}
+
 // Heartbeat extends an owned unexpired running lease and records progress; lost or
 // expired claims return conflict.
 func (p *PostgresJobStore) Heartbeat(ctx context.Context, tenantID, jobID, owner string, now time.Time, lease time.Duration, progress int) (jobs.Job, error) {

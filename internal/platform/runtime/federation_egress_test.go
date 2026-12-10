@@ -147,3 +147,39 @@ func TestExchangeAdmissionChecksBoundGenerationBeforeTransport(t *testing.T) {
 		t.Fatalf("retired generation reached the controlled resolver: calls=%d, err=%v", resolver.calls, err)
 	}
 }
+
+func TestRegistryFinalizationUsesSelectedListOriginAndActiveCredentialResolver(t *testing.T) {
+	t.Parallel()
+	cfg := localRuntimeConfig()
+	cfg.Federation.Policy = unitPolicy("unit-federation", 1)
+	cfg.Federation.PolicyDigest = "sha256:" + strings.Repeat("a", 64)
+	source := federation.Source{TenantID: unitEgressTenant, Endpoint: "https://manifest.example/discovery",
+		RegistryListURL: "https://registry.example/ard/agents", CredentialBinding: "fixture-binding", CredentialRevision: "approved-revision"}
+	wantRequest := fetcher.CredentialRequest{TenantID: source.TenantID, Origin: "https://registry.example:443", Binding: source.CredentialBinding}
+	var revisions []string
+	generation := func(revision string) federationGeneration {
+		t.Helper()
+		value, err := compileFederationGeneration(cfg, "test", trustCredentialResolver(func(ctx context.Context, request fetcher.CredentialRequest) (fetcher.ResolvedCredential, error) {
+			if request != wantRequest || ctx != t.Context() {
+				t.Fatalf("credential resolution = %+v", request)
+			}
+			revisions = append(revisions, revision)
+			return fetcher.ResolvedCredential{Origin: request.Origin, Revision: revision}, nil
+		}))
+		if err != nil {
+			t.Fatal(err)
+		}
+		return value
+	}
+	initial := generation(source.CredentialRevision)
+	state := newEgressPolicy(cfg, false, initial, nil, slog.New(slog.DiscardHandler), observability.New(time.Now), "owned-unit")
+	outbound := reloadingFederation{policy: state}
+	if err := outbound.ValidateRegistryCredential(t.Context(), source); err != nil {
+		t.Fatalf("current List credential: %v", err)
+	}
+	state.active.Store(&egressGeneration[federationGeneration]{value: generation("rotated")})
+	if err := outbound.ValidateRegistryCredential(t.Context(), source); !errors.Is(err, fetcher.ErrCredentialChanged) ||
+		len(revisions) != 2 || revisions[0] != source.CredentialRevision || revisions[1] != "rotated" {
+		t.Fatalf("resolver after activation = %v, revisions %v", err, revisions)
+	}
+}

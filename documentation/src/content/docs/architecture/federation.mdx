@@ -74,7 +74,9 @@ The inspection retains exact requested and resolved URLs, media type, body diges
 
 ## Indexed ingestion pipeline
 
-Manual and automatic synchronization use the same durable path. Per-document retrieval state, Registry List pages, observations, and the source pointer commit in the same atomic snapshot transaction.
+Manual and automatic synchronization share the durable source Job path. Retained retrieval evidence, observations, and the source pointer commit in the snapshot transaction.
+
+[ADR-0027](decisions/0027-resumable-registry-list.md) defines the optional worker-private checkpoint path for one selected Registry List endpoint. The worker saves accepted pages in private staging and releases its claim between bounded chunks. A terminal transaction makes indexed observations and their provenance visible and completes the Job.
 
 1. Claim the Job lease bound to the source revision and durable Job identity.
 
@@ -191,13 +193,13 @@ Ordering uses the retained source key, side, retrieval digest and entry location
 
 A complete withdrawal-authoritative snapshot marks absent observations `withdrawn` in the same transaction. An exact reappearance returns the original observation to `current` and adds a complete occurrence. It does not enrich or rewrite original evidence. Current retained formats require complete provenance and reject incomplete pre-release evidence. Incomplete, cancelled, failed, or stale-revision work cannot change prior complete membership. A complete non-authoritative Registry List replaces its current projection and marks unseen prior List evidence `stale`.
 
-Source 429/503 responses retain bounded `Retry-After` minima. The durable Job worker adds bounded exponential backoff with random jitter after each retryable failed attempt. A hint does not make input, authentication, or policy failures retryable. Manual and automatic creation share `jobs.maxAttempts`.
+For ordinary source synchronization, the Job worker schedules retryable failures under the retained `jobs.maxAttempts` limit. It adds bounded exponential backoff with random jitter to accepted `Retry-After` minima. Resumable Registry List synchronization uses its [checkpoint request, age, and consecutive-failure budgets](../operations/federation.mdx#synchronize-a-selected-larger-registry). Productive chunks advance the Job's claim count as they release and reacquire leases.
 
-After a retryable failure, work resumes in the same Job. Its limits and the last complete snapshot remain unchanged. See [configuration and retained schedules](../reference/configuration.mdx#durable-job-retry-policy).
+Retries keep the same Job and preserve the last complete snapshot. For the selected resumable Registry, the next claim starts at the saved continuation. An ordinary Registry List retry starts again at the first page. [Configuration and retained schedules](../reference/configuration.mdx#durable-job-retry-policy)
 
 ### Automatic maintenance boundary
 
-Workers maintain enumerable automatic sources with one indexed root per source. Maintenance requires inspected Registry List capability where applicable and uses per-document conditional evidence, bounded pagination/admission, and typed retry classification. A non-authoritative latest view can mark old evidence stale but cannot claim withdrawal. The mechanism does not provide a general scheduler, shared HTTP cache, page checkpoints, web crawler, or caller-selected topology.
+Workers maintain enumerable automatic sources with one indexed root per Source. Maintenance uses inspected interfaces, bounded admission, and typed retry classification. The selected resumable Registry uses private PostgreSQL page checkpoints. Other Registry List synchronizations carry continuations within one attempt. A complete Registry List can mark absent entries stale while preserving their retained evidence.
 
 [Federation execution ADR](decisions/0010-federation-execution-modes.md) - Administrative authority versus ARD request modes.
 

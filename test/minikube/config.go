@@ -64,6 +64,7 @@ type options struct {
 	searchMaxRPS     [2]int
 	searchSettings   searchSettings
 	upgradeOnly      bool
+	registryOnly     bool
 	ansCapture       bool
 	ansTrust         bool
 	interopTrust     bool
