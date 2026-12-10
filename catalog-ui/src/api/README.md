@@ -36,7 +36,7 @@ Publication snapshot artifact IDs are lower-case, 64-character SHA-256 hex value
 
 The shared TypeScript configuration enables `noUncheckedIndexedAccess` and `exactOptionalPropertyTypes` in source, build and browser checks. Omit absent serialized request fields; allow explicit `undefined` only in local state or props that deliberately accept it. Guard indexed values, use fixed tuples where applicable, or document the local invariant behind a narrow assertion. The five typed unsafe-value lint rules reject unchecked assignments, arguments, calls, member access and returns. Narrow incoming `unknown` values where the client consumes them. A generated type or assertion cannot validate an external reply.
 
-Regenerate `schema.d.ts` with the UI package's `npm run generate` after an authoritative OpenAPI change. `make ui-client-check` compares disposable generation with the checked-in declarations. Run `make ui-check` and the adjacent unit tests for transport, command, permission and contract changes. See the [test strategy](../../tests/README.md) for the complete gates.
+After an authoritative OpenAPI change, run the UI package's `npm run generate` to update `schema.d.ts` and `audit-actions.generated.ts`. The latter contains the version-1 `AuditEvent` action enum for the lazy Audit view. `make ui-client-check` checks both files without writing to them. Run `make ui-check` and the adjacent unit tests for transport, command, permission and contract changes. See the [test strategy](../../tests/README.md) for the complete gates.
 
 ## Consumed response inventory
 

@@ -18610,14 +18610,14 @@ type ClientInterface interface {
 
 	// ListAuditEvents Investigate authorized audit events
 	//
-	// Returns one newest-first page after applying exact tenant-scoped filters at the PostgreSQL boundary. The paired target filters must be supplied together; occurredFrom is inclusive and occurredBefore is exclusive. Preparing a successful page appends an audit-only access record before response bytes are returned.
+	// Requires current tenant-wide audit.read permission and the audit.read OAuth scope when scopes are enforced. Returns one newest-first page from a fresh database view after applying exact tenant-scoped filters. Supply both target filters together. occurredFrom is inclusive and occurredBefore is exclusive. Preparing a successful page commits an audit-only access record before returning the result. Implicit HEAD uses the same authorization and audit behavior and returns response headers without a body.
 	//
 	// Corresponds with GET /api/v1/audit-events (the `ListAuditEvents` operationId).
 	ListAuditEvents(ctx context.Context, params *ListAuditEventsParams, reqEditors ...RequestEditorFn) (*http.Response, error)
 
 	// ExportAuditEventsWithBody Export one bounded deterministic audit range
 	//
-	// Returns one synchronous ascending audit slice and a self-consistency manifest from a repeatable PostgreSQL snapshot. The range is half open, aggregate overflow requires a narrower range, and no export object or background job is created. File verification proves structural consistency only; restored-database comparison additionally requires a separately trusted manifest bound to the same quiesced recovery point.
+	// Requires current tenant-wide audit.export permission and the audit.export OAuth scope when scopes are enforced. Returns one synchronous oldest-first audit range and a self-consistency manifest from a repeatable PostgreSQL snapshot. The range is half open. Aggregate overflow requires a narrower range. The operation creates no export object or background Job. File verification checks structural consistency. Restored-database comparison requires a separately trusted manifest bound to the same quiesced recovery point.
 	//
 	// Takes any type of body and a specified content type.
 	//
@@ -18626,7 +18626,7 @@ type ClientInterface interface {
 
 	// ExportAuditEvents Export one bounded deterministic audit range
 	//
-	// Returns one synchronous ascending audit slice and a self-consistency manifest from a repeatable PostgreSQL snapshot. The range is half open, aggregate overflow requires a narrower range, and no export object or background job is created. File verification proves structural consistency only; restored-database comparison additionally requires a separately trusted manifest bound to the same quiesced recovery point.
+	// Requires current tenant-wide audit.export permission and the audit.export OAuth scope when scopes are enforced. Returns one synchronous oldest-first audit range and a self-consistency manifest from a repeatable PostgreSQL snapshot. The range is half open. Aggregate overflow requires a narrower range. The operation creates no export object or background Job. File verification checks structural consistency. Restored-database comparison requires a separately trusted manifest bound to the same quiesced recovery point.
 	//
 	// Takes a body of the `application/json` content type.
 	//
@@ -21672,7 +21672,7 @@ func (c *Client) ReadArtwork(ctx context.Context, body ReadArtworkJSONRequestBod
 
 // ListAuditEvents Investigate authorized audit events
 //
-// Returns one newest-first page after applying exact tenant-scoped filters at the PostgreSQL boundary. The paired target filters must be supplied together; occurredFrom is inclusive and occurredBefore is exclusive. Preparing a successful page appends an audit-only access record before response bytes are returned.
+// Requires current tenant-wide audit.read permission and the audit.read OAuth scope when scopes are enforced. Returns one newest-first page from a fresh database view after applying exact tenant-scoped filters. Supply both target filters together. occurredFrom is inclusive and occurredBefore is exclusive. Preparing a successful page commits an audit-only access record before returning the result. Implicit HEAD uses the same authorization and audit behavior and returns response headers without a body.
 //
 // Corresponds with GET /api/v1/audit-events (the `ListAuditEvents` operationId).
 func (c *Client) ListAuditEvents(ctx context.Context, params *ListAuditEventsParams, reqEditors ...RequestEditorFn) (*http.Response, error) {
@@ -21689,7 +21689,7 @@ func (c *Client) ListAuditEvents(ctx context.Context, params *ListAuditEventsPar
 
 // ExportAuditEventsWithBody Export one bounded deterministic audit range
 //
-// Returns one synchronous ascending audit slice and a self-consistency manifest from a repeatable PostgreSQL snapshot. The range is half open, aggregate overflow requires a narrower range, and no export object or background job is created. File verification proves structural consistency only; restored-database comparison additionally requires a separately trusted manifest bound to the same quiesced recovery point.
+// Requires current tenant-wide audit.export permission and the audit.export OAuth scope when scopes are enforced. Returns one synchronous oldest-first audit range and a self-consistency manifest from a repeatable PostgreSQL snapshot. The range is half open. Aggregate overflow requires a narrower range. The operation creates no export object or background Job. File verification checks structural consistency. Restored-database comparison requires a separately trusted manifest bound to the same quiesced recovery point.
 //
 // Takes any type of body and a specified content type.
 //
@@ -21708,7 +21708,7 @@ func (c *Client) ExportAuditEventsWithBody(ctx context.Context, params *ExportAu
 
 // ExportAuditEvents Export one bounded deterministic audit range
 //
-// Returns one synchronous ascending audit slice and a self-consistency manifest from a repeatable PostgreSQL snapshot. The range is half open, aggregate overflow requires a narrower range, and no export object or background job is created. File verification proves structural consistency only; restored-database comparison additionally requires a separately trusted manifest bound to the same quiesced recovery point.
+// Requires current tenant-wide audit.export permission and the audit.export OAuth scope when scopes are enforced. Returns one synchronous oldest-first audit range and a self-consistency manifest from a repeatable PostgreSQL snapshot. The range is half open. Aggregate overflow requires a narrower range. The operation creates no export object or background Job. File verification checks structural consistency. Restored-database comparison requires a separately trusted manifest bound to the same quiesced recovery point.
 //
 // Takes a body of the `application/json` content type.
 //
@@ -40120,7 +40120,7 @@ type ClientWithResponsesInterface interface {
 
 	// ListAuditEventsWithResponse Investigate authorized audit events
 	//
-	// Returns one newest-first page after applying exact tenant-scoped filters at the PostgreSQL boundary. The paired target filters must be supplied together; occurredFrom is inclusive and occurredBefore is exclusive. Preparing a successful page appends an audit-only access record before response bytes are returned.
+	// Requires current tenant-wide audit.read permission and the audit.read OAuth scope when scopes are enforced. Returns one newest-first page from a fresh database view after applying exact tenant-scoped filters. Supply both target filters together. occurredFrom is inclusive and occurredBefore is exclusive. Preparing a successful page commits an audit-only access record before returning the result. Implicit HEAD uses the same authorization and audit behavior and returns response headers without a body.
 	//
 	// Returns a wrapper object for the known response body format(s).
 	//
@@ -40129,7 +40129,7 @@ type ClientWithResponsesInterface interface {
 
 	// ExportAuditEventsWithBodyWithResponse Export one bounded deterministic audit range
 	//
-	// Returns one synchronous ascending audit slice and a self-consistency manifest from a repeatable PostgreSQL snapshot. The range is half open, aggregate overflow requires a narrower range, and no export object or background job is created. File verification proves structural consistency only; restored-database comparison additionally requires a separately trusted manifest bound to the same quiesced recovery point.
+	// Requires current tenant-wide audit.export permission and the audit.export OAuth scope when scopes are enforced. Returns one synchronous oldest-first audit range and a self-consistency manifest from a repeatable PostgreSQL snapshot. The range is half open. Aggregate overflow requires a narrower range. The operation creates no export object or background Job. File verification checks structural consistency. Restored-database comparison requires a separately trusted manifest bound to the same quiesced recovery point.
 	//
 	// Takes any type of body and a specified content type, and returns a wrapper object for the known response body format(s).
 	//
@@ -40138,7 +40138,7 @@ type ClientWithResponsesInterface interface {
 
 	// ExportAuditEventsWithResponse Export one bounded deterministic audit range
 	//
-	// Returns one synchronous ascending audit slice and a self-consistency manifest from a repeatable PostgreSQL snapshot. The range is half open, aggregate overflow requires a narrower range, and no export object or background job is created. File verification proves structural consistency only; restored-database comparison additionally requires a separately trusted manifest bound to the same quiesced recovery point.
+	// Requires current tenant-wide audit.export permission and the audit.export OAuth scope when scopes are enforced. Returns one synchronous oldest-first audit range and a self-consistency manifest from a repeatable PostgreSQL snapshot. The range is half open. Aggregate overflow requires a narrower range. The operation creates no export object or background Job. File verification checks structural consistency. Restored-database comparison requires a separately trusted manifest bound to the same quiesced recovery point.
 	//
 	// Takes a body of the `application/json` content type, and returns a wrapper object for the known response body format(s).
 	//
@@ -44928,7 +44928,8 @@ func (r ReadArtworkResponse) ContentType() string {
 
 // ListAuditEventsResponse200Headers the declared response headers of an HTTP 200 response for ListAuditEvents
 type ListAuditEventsResponse200Headers struct {
-	XRequestID *string
+	CacheControl *string
+	XRequestID   *string
 }
 
 // ListAuditEventsResponseDefaultHeaders the declared response headers of an HTTP default response for ListAuditEvents
@@ -44992,6 +44993,7 @@ func (r ListAuditEventsResponse) ContentType() string {
 
 // ExportAuditEventsResponse200Headers the declared response headers of an HTTP 200 response for ExportAuditEvents
 type ExportAuditEventsResponse200Headers struct {
+	CacheControl        *string
 	ContentDisposition  *string
 	IdempotencyReplayed *string
 	XRequestID          *string
@@ -58649,7 +58651,7 @@ func (c *ClientWithResponses) ReadArtworkWithResponse(ctx context.Context, body 
 
 // ListAuditEventsWithResponse Investigate authorized audit events
 //
-// Returns one newest-first page after applying exact tenant-scoped filters at the PostgreSQL boundary. The paired target filters must be supplied together; occurredFrom is inclusive and occurredBefore is exclusive. Preparing a successful page appends an audit-only access record before response bytes are returned.
+// Requires current tenant-wide audit.read permission and the audit.read OAuth scope when scopes are enforced. Returns one newest-first page from a fresh database view after applying exact tenant-scoped filters. Supply both target filters together. occurredFrom is inclusive and occurredBefore is exclusive. Preparing a successful page commits an audit-only access record before returning the result. Implicit HEAD uses the same authorization and audit behavior and returns response headers without a body.
 //
 // Returns a wrapper object for the known response body format(s).
 //
@@ -58664,7 +58666,7 @@ func (c *ClientWithResponses) ListAuditEventsWithResponse(ctx context.Context, p
 
 // ExportAuditEventsWithBodyWithResponse Export one bounded deterministic audit range
 //
-// Returns one synchronous ascending audit slice and a self-consistency manifest from a repeatable PostgreSQL snapshot. The range is half open, aggregate overflow requires a narrower range, and no export object or background job is created. File verification proves structural consistency only; restored-database comparison additionally requires a separately trusted manifest bound to the same quiesced recovery point.
+// Requires current tenant-wide audit.export permission and the audit.export OAuth scope when scopes are enforced. Returns one synchronous oldest-first audit range and a self-consistency manifest from a repeatable PostgreSQL snapshot. The range is half open. Aggregate overflow requires a narrower range. The operation creates no export object or background Job. File verification checks structural consistency. Restored-database comparison requires a separately trusted manifest bound to the same quiesced recovery point.
 //
 // Takes any type of body and a specified content type, and returns a wrapper object for the known response body format(s).
 //
@@ -58679,7 +58681,7 @@ func (c *ClientWithResponses) ExportAuditEventsWithBodyWithResponse(ctx context.
 
 // ExportAuditEventsWithResponse Export one bounded deterministic audit range
 //
-// Returns one synchronous ascending audit slice and a self-consistency manifest from a repeatable PostgreSQL snapshot. The range is half open, aggregate overflow requires a narrower range, and no export object or background job is created. File verification proves structural consistency only; restored-database comparison additionally requires a separately trusted manifest bound to the same quiesced recovery point.
+// Requires current tenant-wide audit.export permission and the audit.export OAuth scope when scopes are enforced. Returns one synchronous oldest-first audit range and a self-consistency manifest from a repeatable PostgreSQL snapshot. The range is half open. Aggregate overflow requires a narrower range. The operation creates no export object or background Job. File verification checks structural consistency. Restored-database comparison requires a separately trusted manifest bound to the same quiesced recovery point.
 //
 // Takes a body of the `application/json` content type, and returns a wrapper object for the known response body format(s).
 //
@@ -65870,6 +65872,13 @@ func ParseListAuditEventsResponse(rsp *http.Response) (result *ListAuditEventsRe
 	switch {
 	case rsp.StatusCode == 200:
 		var headers ListAuditEventsResponse200Headers
+		if values := rsp.Header.Values("Cache-Control"); len(values) > 0 {
+			var value string
+			if err := runtime.BindStyledParameterWithOptions("simple", "Cache-Control", values[0], &value, runtime.BindStyledParameterOptions{ParamLocation: runtime.ParamLocationHeader, Explode: false, Required: false, Type: "string", Format: ""}); err != nil {
+				return nil, safeError(err)
+			}
+			headers.CacheControl = &value
+		}
 		if values := rsp.Header.Values("X-Request-ID"); len(values) > 0 {
 			var value string
 			if err := runtime.BindStyledParameterWithOptions("simple", "X-Request-ID", values[0], &value, runtime.BindStyledParameterOptions{ParamLocation: runtime.ParamLocationHeader, Explode: false, Required: false, Type: "string", Format: ""}); err != nil {
@@ -65941,6 +65950,13 @@ func ParseExportAuditEventsResponse(rsp *http.Response) (result *ExportAuditEven
 	switch {
 	case rsp.StatusCode == 200:
 		var headers ExportAuditEventsResponse200Headers
+		if values := rsp.Header.Values("Cache-Control"); len(values) > 0 {
+			var value string
+			if err := runtime.BindStyledParameterWithOptions("simple", "Cache-Control", values[0], &value, runtime.BindStyledParameterOptions{ParamLocation: runtime.ParamLocationHeader, Explode: false, Required: false, Type: "string", Format: ""}); err != nil {
+				return nil, safeError(err)
+			}
+			headers.CacheControl = &value
+		}
 		if values := rsp.Header.Values("Content-Disposition"); len(values) > 0 {
 			var value string
 			if err := runtime.BindStyledParameterWithOptions("simple", "Content-Disposition", values[0], &value, runtime.BindStyledParameterOptions{ParamLocation: runtime.ParamLocationHeader, Explode: false, Required: false, Type: "string", Format: ""}); err != nil {

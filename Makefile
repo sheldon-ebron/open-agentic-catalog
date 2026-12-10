@@ -1866,7 +1866,7 @@ ui-dead-code-check: ## Reject unused UI code/dependencies and analyzer failures 
 ui-check: ## Run UI lint, dead-code, type checks and generated API drift checks
 	cd catalog-ui && npm run check
 
-ui-client-check: ## Verify UI types match the authoritative OpenAPI
+ui-client-check: ## Verify generated UI types and audit action IDs against OpenAPI
 	cd catalog-ui && npm run client-check
 
 ui-test-unit: ## Run isolated UI component, Node helper and Go host unit tests

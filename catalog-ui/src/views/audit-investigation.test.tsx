@@ -102,9 +102,13 @@ it("stages several literal event criteria against the applied range, requires Se
   click("Next page");
   await waitFor(() => expect(w.get).toHaveBeenCalledTimes(2));
   change("Reason", "Keep this export reason");
+  change("Find an activity", "webhooks");
   const confirm = vi.spyOn(window, "confirm").mockReturnValue(false);
   click("Use target as filter");
   expect(screen.getByLabelText("Time range")).toHaveProperty("value", "day");
+  expect(
+    screen.getByRole("searchbox", { name: "Find an activity" }),
+  ).toHaveProperty("value", "webhooks");
   confirm.mockReturnValue(true);
   click("Use target as filter");
   click("Use action as filter");
@@ -112,6 +116,9 @@ it("stages several literal event criteria against the applied range, requires Se
   click("Use request as filter");
   expect(w.get).toHaveBeenCalledTimes(2);
   expect(screen.getByLabelText("Time range")).toHaveProperty("value", "custom");
+  expect(
+    screen.getByRole("searchbox", { name: "Find an activity" }),
+  ).toHaveProperty("value", "");
   expect(screen.getByLabelText("Exact action")).toHaveProperty(
     "value",
     event.action,

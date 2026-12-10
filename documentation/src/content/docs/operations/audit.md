@@ -6,13 +6,15 @@ Use this runbook to investigate one tenant, export a bounded audit range, verify
 
 ## Access and evidence model
 
-`GET /api/v1/audit-events` requires current `audit.read` permission; `POST /api/v1/audit-exports` requires `audit.export`. The Security Reviewer and Tenant Administrator templates include these permissions. When OAuth ceilings are enabled, the matching OAuth scope is also required. Authentication, current permissions, tenant isolation and OAuth checks apply before export replay.
+`GET /api/v1/audit-events` requires current tenant-wide `audit.read`. `POST /api/v1/audit-exports` requires current tenant-wide `audit.export`. The Security Reviewer and Tenant Administrator templates include both. Grant `audit.read` alone in a custom role for investigation access. A custom role that grants `audit.export` also requires `audit.read`.
+
+When OAuth scopes are enforced, the token must carry the matching scope for the operation. A caller with both Catalog permissions and only the `audit.export` scope can export a range. Browsing pages also requires the `audit.read` scope. The service rechecks current authority and tenant isolation before disclosing a retained export.
 
 Each version-1 record identifies a stable Catalog membership, service executor or database login. Interactive actors use the internal membership UUID, not an external subject or issuer. Unversioned records and incomplete attribution are rejected. No pre-release audit format is supported.
 
 Keep reasons concise because they become durable evidence. Do not include credentials, tokens, URLs, raw queries, documents, source responses or other sensitive payloads.
 
-Each successful audit investigation or export creates its own audit record. It never copies the returned events or unrestricted filter values. Investigation records the page count and deterministic page digest. Export records the half-open time range, row count and event-array digest. If this access record cannot commit, the service withholds the result. These actions create no notification.
+Each successfully prepared audit page and each newly executed export creates an access record. Investigation records the page count and deterministic page digest. Export records the half-open time range, row count and event-array digest. The access record excludes the returned events and unrestricted filter values. If the record cannot commit, the service withholds the result. These actions create no notification.
 
 A separately classified public transition must bind its notification to the exact mutation and audit record. This includes schema-owner identity provisioning and realm changes. The notification reference permits only the reviewed action, target, digest and applicable host. These values must match the notification expected for the committed operation. The normalized notification time must match the audit record's event time.
 
@@ -24,28 +26,56 @@ A failed evidence write rolls back the local change or withholds the private pag
 
 Tenant settings saves and resets record `tenant.settings.changed` against the tenant. The record includes before/after revisions, override values and explicit presence flags. The save and required audit commit together. Exact command replay creates no second change record or notification. See [live tenant settings](../reference/configuration.mdx#live-tenant-settings).
 
+## Configure and operate audit storage
+
+| Area | Operator behavior |
+| --- | --- |
+| Persistence | Audit writes are part of the classified operation. The PostgreSQL deployment retains audit events in the Catalog database. The `catalogd all` in-memory development profile loses its events on restart. |
+| Probes and cursors | Investigation uses the API's normal writer connection. Use [readiness probes](observability.mdx#readiness-degradation-and-drain) for health monitoring. Configure the [same cursor signing key](../reference/configuration.mdx#environment-overrides) on API replicas. Audit cursors expire within 15 minutes. Key rotation invalidates outstanding cursors. |
+| Diagnostic settings | [Log levels and formats](../reference/configuration.mdx#logging-configuration) control operational output. Catalog writes required audit evidence regardless of log level or trace sampling. |
+| Retention and growth | Catalog has no audit-event expiry setting. [Housekeeping](housekeeping.md#what-is-reclaimed) can reclaim an expired export's replay response and preserves the audit event. The 24-hour replay window determines eligibility for replay. Measure [table and index growth](maintenance.mdx#plan-storage-growth), including audit events produced by investigations. |
+| Backup and file access | Include audit history in [PostgreSQL backups](backup-restore.mdx#backup-contract). Restrict access to exported files and recovery-point manifests. File access is controlled by the storage location after download. |
+
 ## Investigate one tenant
 
-PostgreSQL applies exact filters before limiting the audit page. Combine `actor`, `action`, `requestId`, paired `targetType` and `targetId`, inclusive `occurredFrom`, and exclusive `occurredBefore` as needed. Results sort newest first by occurrence time and event UUID. A page contains at most 100 rows. Its opaque, short-lived cursor binds the current authorization, exact filters and page size.
+PostgreSQL applies exact filters before limiting the audit page. Combine `actor`, `action`, `requestId`, paired `targetType` and `targetId`, inclusive `occurredFrom`, and exclusive `occurredBefore` as needed. Results sort newest first by occurrence time and event UUID. A page contains at most 100 rows. Responses use `Cache-Control: no-store`. Implicit HEAD performs the same authorization and audit write, then returns headers without a body.
 
 ```sh
 curl -fsS 'http://127.0.0.1:8080/api/v1/audit-events?action=resource.created&occurredFrom=2026-09-03T08%3A00%3A00Z&occurredBefore=2026-09-03T09%3A00%3A00Z&limit=50' \
   -H 'Authorization: Bearer local-admin'
 ```
 
-Use the returned `actor` value for an exact actor filter. Supply both target fields or neither. Return `nextCursor` unchanged with the same filters and limit. Restart if these inputs or the actor's authorization change. Each retained record must fit within 64 KiB. Malformed or oversized records fail closed without an access-success event; investigate corruption rather than skipping evidence.
+Return `nextCursor` unchanged with the same filters and limit. The signed cursor binds those inputs, current authorization and position. Each page reads a fresh database view. An earlier-timestamped event can commit between page requests and sort before the cursor. Restart at the first page for a fresh traversal. An export uses its own snapshot and can differ from pages already viewed with the same filters.
+
+Use explicit past time bounds and a narrow action or target when you can. A later search in an open interval can show the audit event from your earlier search. Supply both target fields or neither. If a selected record is malformed or oversized, investigate the corruption. The service withholds the result.
+
+Use the returned `actor` for an exact principal filter. For a Catalog membership UUID, ask a tenant administrator with current `access.manage` and, when enforced, `tenant.admin` to resolve it with `GET /api/v1/memberships/{membershipId}`. Audit access does not confer authority to read memberships. Service executor and database login values identify their respective execution principals.
+
+### Find the relevant action
+
+Use these exact action names to narrow common investigations.
+
+| Question | Actions and related evidence |
+| --- | --- |
+| Who changed access? | Use `identity.role_assignment.granted` or `identity.role_assignment.revoked` for named templates. Use `authorization.assignment.granted` or `authorization.assignment.revoked` for retained scoped assignments. See [access management](../guides/access-management.mdx#manage-access-in-the-ui) for role, group and membership changes. |
+| Which snapshot was restored or withdrawn? | Use `publication.rolled_back` or `publication.unpublished`. Check the recorded host and snapshot. See [change release disposition or withdraw discovery](../guides/publishing.mdx#change-release-disposition-or-withdraw-discovery). |
+| Was a federation source tested or synchronized? | Use `source.tested` for an authorized **Test source** that reached the fetch boundary. Use `source.sync.requested` for manual admission and `source.sync.completed` or `source.sync.failed` for committed snapshots. The [source health check](federation.mdx#check-whether-a-saved-source-endpoint-responds) checks current reachability and creates no audit or outbox row. Use [synchronization history](federation.mdx#find-configurations-and-retained-evidence) for retained indexed outcomes. |
+| Who canceled or retried a Job? | Use `job.cancellation_requested` or `job.retried`. Use the [retained Job](observability.mdx#investigate-one-retained-job) for its observed state and result. For hybrid search, `semantic.reindex.requested` records admission. The [Job and index state](hybrid-search.mdx#check-a-rebuild-outcome) show the rebuild outcome. |
+| What happened with a webhook? | Use `webhook.delivery_attempted` for a committed send outcome or `webhook.deliveries_read` for access to delivery evidence. See [durable delivery and audit](webhooks.mdx#durable-delivery-and-audit) for the sender and evidence guarantees. |
 
 ### Investigate and export in the UI
 
-The heading's **Audit investigation guide** link opens this procedure in the bundled manual. **Audit events pagination** identifies the current result pager; it keeps the applied absolute interval and exact criteria. Settings' **Settings history pagination** is a separate read and cursor. Restarting either after a stale continuation does not change the other page's draft or prepare a command.
+The heading's **Audit investigation guide** link opens this procedure in the bundled manual. **Audit events pagination** keeps the applied absolute interval and exact criteria. Settings' **Settings history pagination** uses a separate read and cursor. Restarting either traversal leaves the other page's draft and prepared commands intact.
 
 Audit events first show action, time, actor and target summaries. Expand an event for exact references and filter-staging controls. **Export matching events** is beside the applied criteria; it exports the selected range, not only the visible page.
 
-In Audit, start with Last 24 hours and All activities, then select Search audit events. Choose Last hour, Last 7 days or a custom range to narrow the investigation. Common actions have readable choices; Other exact action accepts an action copied from event details. Advanced filters match exact principal, request and object identifiers, not names.
+In Audit, start with **Last 24 hours** and **All activities**, then select **Search audit events**. Choose **Last hour**, **Last 7 days** or a custom range to narrow the investigation. **Activity** offers the current service actions grouped by workflow, with common choices first. Use **Find an activity** to narrow the choices by name, exact ID or group. For example, `source sync` finds source synchronization actions. The finder filters the choices in your browser. Select an action and choose **Search audit events** to read matching records.
 
-Results show the time, activity, a short reason when present and principal. Expand **Details, identifiers and filter actions** for exact references and filter controls. **Event details and identifiers** retains the complete authorized evidence. The selected range is fixed at search time for consistent pagination and export. Searching again reloads results, even if custom filters are unchanged. A new search asks before discarding an unfinished export reason.
+Use **Other exact action** to enter an ID copied from event details if it is absent from the bundled list. Advanced filters match exact principal, request and object identifiers.
 
-**Named-template access granted/revoked** selects `identity.role_assignment.granted` or `.revoked`. **Role or group access assigned/revoked** selects `authorization.assignment.granted` or `.revoked`. These are separate exact actions; neither choice includes both families. Role definitions, groups, memberships, Settings, feedback and ratings have their own choices. Unknown historical actions retain a readable fallback and remain selectable through **Other exact action**. **Audit events read** and **Audit exported** describe access to evidence, separately from the changes under investigation.
+Results show the time, activity, a short reason when present and principal. Expand **Details, identifiers and filter actions** for exact references and filter controls. **Event details and identifiers** shows the complete authorized evidence. The UI reuses the absolute range for continuation and export. Each request still reads its own database view. Searching again reloads results, even if custom filters are unchanged. A new search asks before discarding an unfinished export reason.
+
+**Named-template access granted/revoked** selects `identity.role_assignment.granted` or `.revoked`. **Role or group access assigned/revoked** selects `authorization.assignment.granted` or `.revoked`. Each choice applies one exact action. Role definitions, groups, memberships, Settings, feedback and ratings have their own choices. Use **Other exact action** for action names outside the shortcuts. **Audit events read** and **Audit exported** describe access to evidence.
 
 Copy an event ID, principal, request ID or target reference with its adjacent copy control. If clipboard access fails, select the displayed reference manually. **Use principal/action/request as filter** stages that exact value. **Use target as filter** stages both target type and ID. These actions switch to **Custom range** and preserve the applied absolute time bounds in your local-time inputs. They do not reread evidence. Select **Search audit events** to apply them. Choosing a new relative range deliberately captures fresh bounds on the next Search.
 
@@ -93,9 +123,20 @@ curl -fsS -X POST http://127.0.0.1:8080/api/v1/audit-exports \
 
 Supply both `occurredFrom` and `occurredBefore` in increasing order. The range includes its start and excludes its end. Its end cannot exceed the server cutoff. Range values, positions, cutoff and generation time use UTC microseconds, matching PostgreSQL timestamp precision. Optional exact filters match investigation; target fields remain paired. Supply the required non-secret reason.
 
-Each export permits at most 1,000 rows, 64 KiB per encoded record and 8 MiB total. For `AUDIT_EXPORT_RANGE_TOO_LARGE`, narrow the range or add exact filters. Malformed or oversized records fail closed. The service never silently skips them.
+Each export permits at most 1,000 rows, 64 KiB per encoded record and 8 MiB total. For `AUDIT_EXPORT_RANGE_TOO_LARGE`, narrow the range or add exact filters. To split by time without gaps or overlaps, use one range's exclusive end as the next range's inclusive start. Each export takes its own snapshot. Use the [recovery-point procedure](#bind-and-check-a-recovery-point) when the ranges must describe a quiesced backup. If a retained record is malformed or oversized, the export fails.
 
-An identical authenticated request with the same idempotency key returns the exact retained response. It adds no second export-access record. Protect the file as tenant evidence, even though new audit records exclude raw content, external subjects and unrestricted queries.
+Within 24 hours of the original reservation, retry the same request with the same idempotency key. A currently authorized replay returns the original body without another export-access record. The `X-Request-ID` header identifies the current attempt. After expiry, the same key can start a new export. Save the original response bytes and protect the file as tenant evidence.
+
+### Save the original bytes with an SDK
+
+Use the raw body from the successful response. Re-encoding a parsed export can change the event-array bytes that the verifier checks.
+
+| SDK | Where to read the original bytes |
+| --- | --- |
+| Go | Call `ExportAuditEvents` and save the successful `http.Response.Body`. Close the body after reading it. |
+| Python | Call `export_audit_events_without_preload_content` and save the bytes from `await response.read()`. The synchronous variant is `export_audit_events_sync_without_preload_content` and its response exposes the bytes as `data`. |
+| TypeScript | Pass `parseAs: "blob"` to `client.POST("/api/v1/audit-exports", ...)`. Save the successful result's Blob data. |
+| Rust | Call `export_audit_events` and save the successful response's `raw_body`. |
 
 ## Verify an export file
 

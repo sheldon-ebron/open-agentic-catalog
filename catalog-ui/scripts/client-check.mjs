@@ -1,30 +1,18 @@
-// Compare a disposable generated contract without rewriting checked-in types.
-import { mkdtemp, readFile, rm } from "node:fs/promises";
-import { tmpdir } from "node:os";
-import { join } from "node:path";
-import { execFileSync } from "node:child_process";
+import { readFile, writeFile } from "node:fs/promises";
+import { renderClientSources } from "./client-sources.mjs";
 
-const directory = await mkdtemp(join(tmpdir(), "catalog-ui-client-"));
-try {
-  const output = join(directory, "schema.d.ts");
-  execFileSync(
-    process.execPath,
-    [
-      "node_modules/openapi-typescript/bin/cli.js",
-      "../api/openapi/control-v1.yaml",
-      "-o",
-      output,
-    ],
-    { stdio: "pipe" },
-  );
-  if (
-    (await readFile(output, "utf8")) !==
-    (await readFile("src/api/schema.d.ts", "utf8"))
-  ) {
-    throw new Error(
-      "UI API types have drifted; run npm run generate in catalog-ui/",
-    );
+const sources = await renderClientSources();
+for (const [name, content] of Object.entries(sources)) {
+  const path = new URL(`../src/api/${name}`, import.meta.url);
+  if (process.argv[2] === "--write") {
+    await writeFile(path, content);
+  } else {
+    const checkedIn = await readFile(path, "utf8").catch((error) => {
+      if (error.code !== "ENOENT") throw error;
+    });
+    if (checkedIn !== content)
+      throw new Error(
+        `UI API output ${name} is missing or out of date. Run npm run generate in catalog-ui/.`,
+      );
   }
-} finally {
-  await rm(directory, { recursive: true, force: true });
 }

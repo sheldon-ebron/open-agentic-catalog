@@ -219,7 +219,7 @@ For example, the Control API returns HTTP 200 for a paused source whose endpoint
 | `failed` with `policy_denied`, `policy_changed`, or `credential_unavailable` | Local policy or credential admission blocked the check. Peer availability remains undetermined. |
 | `failed` with `transport_error` | DNS, connection, TLS, or HTTP transport failed before a final response. |
 
-A local capacity refusal returns a Control HTTP 503 with `Retry-After`. A classified upstream 503 appears in the health object. Use [synchronization history](#find-configurations-and-retained-evidence) for the outcome of an indexed attempt and the last complete view. Use **Test source** to revalidate the reviewed discovery interface and retain administrative evidence.
+A local capacity refusal returns a Control HTTP 503 with `Retry-After`. A classified upstream 503 appears in the health object. The health check creates no audit or outbox row. Use [synchronization history](#find-configurations-and-retained-evidence) for the outcome of an indexed attempt and the last complete view. Use **Test source** to revalidate the reviewed discovery interface and record the [audit outcome](audit.md#core-operation-classification) when the operation reaches the fetch boundary.
 
 ### Compare two saved synchronizations
 
@@ -1412,7 +1412,7 @@ Read the Job through the normal Jobs API. A successful `source.trust_verify` Job
 Keep API and worker clocks synchronized.
 A read returns `applicability: expired` if its clock precedes the assessment's `checkedAt` time, even before `validUntil`.
 
-The complete encoded evidence bundle is at most 1 MiB. The retained result has an additional 32 KiB for its fixed summary. Configured evidence limits can be smaller. Generic Job responses omit the bundle and assessment summary. Job retention deletes the private result with its Job; audit evidence remains subject to audit retention. Validity expiry does not delete evidence.
+The complete encoded evidence bundle is at most 1 MiB. The retained result has an additional 32 KiB for its fixed summary. Configured evidence limits can be smaller. Generic Job responses omit the bundle and assessment summary. Housekeeping deletes the private result when it reclaims the eligible terminal Job. The separate audit events remain. Validity expiry changes the assessment's applicability without deleting the result.
 
 Invalid signatures, unsupported formats and insufficient evidence produce terminal assessment results. Transport failures, HTTP 429 and transient server errors use the existing Job retry policy. Each attempt acquires fresh evidence. Exhausted retries leave a failed or dead-letter Job without a successful assessment. Use existing Job cancellation and retry commands. Completed assessments require a new request, not a retry of a successful Job.
 
