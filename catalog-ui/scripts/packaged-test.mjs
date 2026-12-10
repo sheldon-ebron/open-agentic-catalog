@@ -2662,6 +2662,11 @@ try {
         );
         await signInWithCallback();
         await expect(page.getByTitle("Account", { exact: true })).toBeVisible();
+        // The callback opens Catalog and starts its initial Search. Let the
+        // recovered workspace render before opening the retained namespace.
+        await expect(
+          page.locator("article.resource-card").first(),
+        ).toBeVisible();
         await page.goto(savedNamespaceURL);
         await expect(
           page.getByLabel("Display name", { exact: true }),

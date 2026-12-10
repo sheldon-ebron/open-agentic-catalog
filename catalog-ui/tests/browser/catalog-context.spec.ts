@@ -58,12 +58,13 @@ for (const variant of [
     let available = true;
     const queries: Record<string, string>[] = [];
     let artworkWrites = 0;
+    let catalogSearches = 0;
+    const searchPath = catalog.basePath + "/_catalog/api/v1/catalog/search";
     page.on("request", (request) => {
-      if (
-        request.method() === "POST" &&
-        new URL(request.url()).pathname.endsWith("/artwork")
-      )
-        artworkWrites++;
+      if (request.method() !== "POST") return;
+      const path = new URL(request.url()).pathname;
+      if (path.endsWith("/artwork")) artworkWrites++;
+      if (path === searchPath) catalogSearches++;
     });
     await page.route("**/_catalog/api/v1/catalog/search", async (route) => {
       const response = await route.fetch();
@@ -172,8 +173,10 @@ for (const variant of [
     await page
       .getByRole("searchbox", { name: "Search Catalog", exact: true })
       .fill("submitted text");
+    if (variant.saved) expect(catalogSearches).toBe(0);
     await page.getByRole("button", { name: "Search", exact: true }).click();
     await expect(page.locator("article.resource-card")).toHaveCount(12);
+    if (variant.saved) expect(catalogSearches).toBe(1);
     await page
       .getByRole("searchbox", { name: "Search Catalog", exact: true })
       .fill("unsubmitted text");
@@ -288,10 +291,18 @@ for (const variant of [
     expect(queries).toHaveLength(3);
     expect(artworkWrites).toBe(0);
     available = true;
+    const searchesBeforeReload = catalogSearches;
     await page.reload();
+    await expect(
+      page.getByRole("heading", { name: external.displayName, exact: true }),
+    ).toBeVisible();
+    expect(queries).toHaveLength(4);
+    expect(catalogSearches).toBe(searchesBeforeReload);
     await page
       .getByRole("link", { name: "Back to Catalog", exact: true })
       .click();
+    await expect(page.locator("article.resource-card")).toHaveCount(12);
+    expect(catalogSearches).toBe(searchesBeforeReload + 1);
     await expect(
       page.getByRole("searchbox", { name: "Search Catalog", exact: true }),
     ).toHaveValue("");
@@ -306,6 +317,15 @@ test("subpath: Explore retains both mode contexts and transfers applied local co
   catalog,
 }) => {
   await publishFixture(catalog, 188);
+  let catalogSearches = 0;
+  const searchPath = catalog.basePath + "/_catalog/api/v1/catalog/search";
+  page.on("request", (request) => {
+    if (
+      request.method() === "POST" &&
+      new URL(request.url()).pathname === searchPath
+    )
+      catalogSearches++;
+  });
   await login(page, catalog, "local-reader", "/explore");
   await page
     .getByRole("combobox", { name: "Kind", exact: true })
@@ -363,10 +383,11 @@ test("subpath: Explore retains both mode contexts and transfers applied local co
       exact: true,
     }),
   ).toBeDisabled();
+  expect(catalogSearches).toBe(0);
   const search = page.waitForResponse(
     (response) =>
       response.request().method() === "POST" &&
-      response.url().endsWith("/api/v1/catalog/search"),
+      new URL(response.url()).pathname === searchPath,
   );
   await page
     .getByRole("button", { name: "Search local Catalog", exact: true })
@@ -380,6 +401,7 @@ test("subpath: Explore retains both mode contexts and transfers applied local co
     limit: 24,
   });
   await expect(page.locator("article.resource-card")).toHaveCount(1);
+  expect(catalogSearches).toBe(1);
   expect(new URL(page.url()).search).toBe("");
   expect(
     await page.evaluate(() => JSON.stringify(history.state)),
