@@ -40,7 +40,12 @@ Catalog qualification is pending for the managed services listed here. Apply the
 | Workloads using SPIRE | The inbound JWT-SVID profile uses the API's single issuer and a dedicated tenant. It requires OAuth scope enforcement to be off. A Catalog that only uses SPIRE to authenticate to an upstream source can keep its own inbound issuer. See [SPIRE prerequisites and restrictions](spire-workload-identity.md#connect-an-existing-installation). |
 | Public or tenant-only discovery | Map each discovery host to its tenant and audience, preserve the host through ingress and activate its publication. The authenticated Control MCP endpoint and host-scoped ARD Search tool are separate opt-ins. See [discovery hosts](../reference/configuration.mdx#discovery-host-configuration) and [HTTP MCP](../reference/configuration.mdx#optional-http-mcp). |
 | Discovery across Catalogs | Indexed sources add worker and database load during synchronization. Live queries also depend on peer latency and availability. Choose allowed origins and decide which peers may receive search text. See [indexed, live and referral participation](federation.mdx#choose-indexed-live-and-referral-participation). |
+| Hybrid search (optional) | Enable semantic retrieval with an embedding provider, pgvector, and the optional schema. [Hybrid search planning](#plan-for-hybrid-search). |
 | Event notifications | Plan receiver capacity, signing, retries and outbound HTTPS when enabling webhooks. Helm defaults to off. The local Compose launcher enables delivery by default. See [webhook operations](webhooks.mdx). |
+
+Each admitted introspection check uses one uncached HTTPS request. Size the endpoint for the protected request rate and include its latency in the API budget. Use OIDC for production deployments that require Control HTTP MCP or authenticated ARD HTTP MCP. [Introspection setup](sign-in.md#use-oauth-token-introspection).
+
+Plan for at most 1,000 eligible releases per publication host and audience. Publication also has size and work limits. Public hybrid search compares up to 1,000 filtered entries, including a matching Registry self-entry. Fresh queries above that limit use keyword fallback. [Publication limits](../architecture/publication.mdx#evidence), [hybrid search behavior](hybrid-search.mdx#search-behavior-and-monitoring).
 
 Use your existing metrics collector or install the [monitoring companion chart](helm-monitoring.mdx). For request traces, supply an [OTLP/HTTP endpoint](observability.mdx#distributed-tracing). See [capability activation and retained state](../reference/configuration.mdx#capability-activation-and-retained-state) for other optional features.
 
@@ -103,13 +108,17 @@ Lexical search is the default and needs no model. To enable hybrid search, provi
 | Self-hosted inference | Provision the model server separately. Helm accepts an existing endpoint. If inference shares cluster nodes with the Catalog or PostgreSQL, budget its compute and memory alongside those workloads. |
 | Hosted provider | Check network latency, request and token quotas, and which tenant data may leave your deployment. Eligible query text and selected metadata go to the configured endpoint. Review [provider inputs and tenant exclusions](hybrid-search.mdx#data-sent-to-the-provider). |
 
+Compare models on representative queries in the languages your Catalog serves. Record the model revision, vector dimensions, preprocessing, and input limits. The maintained comparison measured serial requests on English test data. [Choose an embedding model](hybrid-search.mdx#choose-an-embedding-model).
+
 The throughput figures above cover lexical search. With hybrid search enabled, the API asks the configured embedding provider for a query vector before PostgreSQL ranks the results. Only eligible queries take this path. For example, an exact AIR identifier lookup uses no inference. Workers send batches of metadata to the same provider during indexing and rebuilds.
 
 Estimate provider demand from the fraction of traffic that needs a query embedding. At 100 searches/s, if 60% need an embedding, allow for 60 query requests/s (3,600/minute), plus indexing traffic. Check the provider's request and token limits for your model and typical input lengths. Adding API replicas can increase demand on a provider that already throttles requests.
 
 Budget concurrent calls as well as requests per minute. At the default settings, three API replicas can issue up to 12 concurrent query calls (`queryConcurrency` of four per replica). Two workers allow up to two concurrent batch calls (`batchConcurrency` of one per worker). Leave room for batches when setting the provider quota. Longer provider response times keep these slots busy and leave less time for PostgreSQL ranking within your search latency objective.
 
-Track end-to-end latency and count responses that actually used hybrid retrieval. During indexing or a provider outage, a fresh search can return keyword results. In Control Search, inspect `tier` and `fallbackReason`. On the ARD Search HTTP endpoint, inspect the `Catalog-Search-Tier` and `Catalog-Search-Fallback` response headers. If the provider is unavailable during hybrid pagination, retry the same cursor or restart the search. See [hybrid search behavior and monitoring](hybrid-search.mdx#search-behavior-and-monitoring).
+Measure initial indexing and a full rebuild at the expected Catalog size. Track their completion time, query latency while they run, and the share of responses that use hybrid retrieval.
+
+During indexing or a provider outage, a fresh search can return keyword results. In Control Search, inspect `tier` and `fallbackReason`. On the ARD Search HTTP endpoint, inspect the `Catalog-Search-Tier` and `Catalog-Search-Fallback` response headers. If the provider is unavailable during hybrid pagination, retry the same cursor or restart the search. [Hybrid search behavior and monitoring](hybrid-search.mdx#search-behavior-and-monitoring).
 
 ### Work the connection budget by hand
 
@@ -129,4 +138,12 @@ Set recovery time and data loss objectives, assign a database recovery owner, an
 
 ## Prepare to install
 
-Record the serving hosts, deployment values, database identities, issuer and audiences, backup destination and monitoring owner. Confirm the [operator decisions](deployment.mdx#record-the-operator-decisions). If Flux or Argo CD manages the application, establish [who controls migrations and rollout](maintenance.mdx#application-ownership-with-flux-or-argo-cd). Follow the [coordinated installation procedure](maintenance.mdx#coordinated-release-deployment). After installation, check readiness and an authenticated search through the intended route. Use [Performance tuning](performance-tuning.md) to compare the deployment with your latency and throughput objectives.
+Record the serving hosts, deployment values, database identities, issuer and audiences, backup destination and monitoring owner. [Operator decisions](deployment.mdx#record-the-operator-decisions).
+
+- For a restricted network, stage the release artifacts and images for the selected components. Include the provider image and pinned model weights if you operate inference locally. Verify internal DNS, trust, and required connections from each workload and client. [Outbound connections](deployment.mdx#check-outbound-connections-separately), [disconnected UI](deployment.mdx#run-the-ui-on-a-disconnected-network).
+- Make the deployment configuration and required key versions recoverable alongside the database. Keep protected recovery references outside the database archive. [Recovery inventory](backup-restore.mdx#recovery-inventory-and-ownership).
+- If Flux or Argo CD manages the application, establish who controls migrations and rollout. [Application ownership](maintenance.mdx#application-ownership-with-flux-or-argo-cd).
+
+Use the [coordinated installation procedure](maintenance.mdx#coordinated-release-deployment). After installation, check readiness and run an authenticated search through the intended route. If hybrid search is enabled, verify that the intended index generation is active. Search with a representative task description. Check for `tier: hybrid` in Control Search or `Catalog-Search-Tier: hybrid` on the intended ARD Search route. [Confirm hybrid Search is active](hybrid-search.mdx#confirm-hybrid-search-is-active).
+
+Use [Performance tuning](performance-tuning.md) to compare the deployment with your latency and throughput objectives.
