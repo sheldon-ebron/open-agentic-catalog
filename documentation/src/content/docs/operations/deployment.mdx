@@ -576,6 +576,14 @@ The UI forwards authorized requests to one fixed Catalog API and has no database
 
 Optional `ui.networkPolicy.enabled` limits the UI's network access. Its defaults allow cluster DNS and this release's API; add the intended ingress peers and issuer egress, plus API egress when overriding the upstream. The chart cannot infer those deployment-specific destinations. See [UI architecture](../architecture/catalog-ui.mdx) for session and authorization boundaries.
 
+For hashed JavaScript and CSS, the UI host can serve gzip or identity at the same URL. To use the host's gzip delivery, forward `Accept-Encoding` through ingress and preserve the returned `Vary: Accept-Encoding` in shared caches. See [UI image delivery](../contributing/build-and-release.md#optional-ui-image).
+
+### Run the UI on a disconnected network
+
+The packaged UI serves its scripts, styles, icons, and bundled manual search assets from the UI origin. Users need access to that origin, the UI host needs access to its configured Catalog API, and the backend needs PostgreSQL. Use the bundled Help at `/docs/` or point `documentationUrl` to an internal manual. Configure the internal destinations for any enabled integrations that make outbound requests. See [UI host configuration](../reference/ui-host-configuration.md#configuration-fields).
+
+For production OIDC sign-in, make the configured identity provider reachable from both the browser and the UI host. Keep the API's configured token verification endpoints reachable from the API. Configure internal DNS, trusted certificates and the network rules for each path. The UI NetworkPolicy governs Pod traffic. Apply the browser's network restrictions separately. See [authentication and sign-in](sign-in.md) and [UI network policy](#optional-ui-network-policy).
+
 ## OCI image
 
 The repository-root `Containerfile` is the canonical build and `deployments/container/Dockerfile` is a byte-identical compatibility copy checked by `make container-check`. The byte-identical `.containerignore` and `.dockerignore` files default-deny the build context and admit module metadata, project license, license collection script and reviewed service and functional-fixture source. The backend, functional-fixture and UI Containerfiles are linted. The Dockerfile frontend and Go base are digest-pinned.

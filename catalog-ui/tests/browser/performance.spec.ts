@@ -27,6 +27,8 @@ type Sample = {
     decodedBytes: number;
     zeroTransferEntries: number;
     assetTransferBytes: number;
+    assetEncodedBytes: number;
+    assetDecodedBytes: number;
     cachedJavaScriptEntries: number;
   };
 };
@@ -279,6 +281,7 @@ test("production UI performance journeys", async ({
         check();
         if (navigation) expect(timing.origin).not.toBe(before.origin);
         else expect(timing.origin).toBe(before.origin);
+        const assets = timing.resources.filter((r) => r.asset);
         samples.push({
           journey,
           iteration,
@@ -289,12 +292,11 @@ test("production UI performance journeys", async ({
             transferBytes: timing.resources.reduce((n, r) => n + r.transfer, 0),
             encodedBytes: timing.resources.reduce((n, r) => n + r.encoded, 0),
             decodedBytes: timing.resources.reduce((n, r) => n + r.decoded, 0),
-            assetTransferBytes: timing.resources
-              .filter((r) => r.asset)
-              .reduce((n, r) => n + r.transfer, 0),
-            cachedJavaScriptEntries: timing.resources.filter(
-              (r) =>
-                r.asset && r.javaScript && r.transfer === 0 && r.encoded > 0,
+            assetTransferBytes: assets.reduce((n, r) => n + r.transfer, 0),
+            assetEncodedBytes: assets.reduce((n, r) => n + r.encoded, 0),
+            assetDecodedBytes: assets.reduce((n, r) => n + r.decoded, 0),
+            cachedJavaScriptEntries: assets.filter(
+              (r) => r.javaScript && r.transfer === 0 && r.encoded > 0,
             ).length,
             zeroTransferEntries: timing.resources.filter(
               (r) => r.transfer === 0 && r.encoded > 0,

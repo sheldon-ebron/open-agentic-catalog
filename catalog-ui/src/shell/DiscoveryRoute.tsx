@@ -22,7 +22,12 @@ export function DiscoveryRoute(props: WorkspaceProps) {
     };
   }, []);
 
-  if (!result) return <p role="status">Loading Catalog...</p>;
+  if (!result)
+    return (
+      <p>
+        <output>Loading Catalog...</output>
+      </p>
+    );
   if ("error" in result) throw result.error;
   const Workspace = result.component;
   return <Workspace {...props} />;

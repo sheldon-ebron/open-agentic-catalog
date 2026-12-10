@@ -570,6 +570,8 @@ The manual uses its own Content Security Policy. Final HTML supplies exact inlin
 
 `/licenses/frontend/inventory.json` retains production npm package versions, declared licenses and notice paths together with the lockfile and built-asset hashes. Inspection validates the extracted assets, and the SBOM combines this image-owned evidence with Trivy's Go inventory. This inventory includes all production dependencies recorded in the lockfile. It does not identify exactly which modules remain after tree shaking.
 
+The frontend build stores smaller gzip copies of finalized hashed JavaScript and CSS under `/app/assets/encoded/gzip/`. The same frontend inventory covers both forms. The Go host negotiates gzip on the canonical asset URLs and serves the original files to identity clients. Coverage-instrumented builds omit the gzip copies. Runtime configuration, API and manual routes have separate delivery policies.
+
 Build/test dependencies, Node and the OIDC test provider are not shipped-runtime packages. An older image is never compared with the current checkout's lockfile. The targets resolve the local image ID without building or publishing and use the same `ARTIFACT_OUTPUT` and no-overwrite rules as the backend targets.
 
 The manual adds reviewed browser asset suppliers to the SBOM and UI scan. Its complete npm inventory remains separate build evidence. The notices retain all available license texts, including those for build-only components; their presence does not mean those tools ship as executable code. Supplier evidence is conservative and does not claim an exact module inventory after bundling.

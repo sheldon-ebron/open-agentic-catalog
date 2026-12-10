@@ -1,4 +1,5 @@
-import { diffChars, diffLines } from "diff";
+import { diffChars } from "diff/lib/diff/character.js";
+import { diffLines } from "diff/lib/diff/line.js";
 
 // Detailed navigation is deliberately smaller than the 2 MiB exact-text view.
 // Bound input, Myers edit distance, refinement work and rendered regions separately.

@@ -179,6 +179,8 @@ export function summarizeSamples(samples, budgets) {
           "decodedBytes",
           "zeroTransferEntries",
           "assetTransferBytes",
+          "assetEncodedBytes",
+          "assetDecodedBytes",
           "cachedJavaScriptEntries",
         ].map((key) => sample.resources[key]),
       ])
@@ -196,12 +198,17 @@ export function summarizeSamples(samples, budgets) {
       if (!sample.resources.entries) throw new Error("Missing resource timing");
       if (
         journey === "catalog-cold" &&
-        (!assets || !sample.resources.assetTransferBytes)
+        (!assets ||
+          !sample.resources.assetTransferBytes ||
+          !sample.resources.assetEncodedBytes ||
+          !sample.resources.assetDecodedBytes)
       )
         throw new Error("Missing cold asset transfer");
       if (
         journey === "catalog-warm" &&
-        (!assets || !sample.resources.cachedJavaScriptEntries)
+        (!assets ||
+          !sample.resources.cachedJavaScriptEntries ||
+          sample.resources.assetTransferBytes !== 0)
       )
         throw new Error("Missing warm cache observations");
     }

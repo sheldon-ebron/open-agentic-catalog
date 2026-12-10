@@ -6,6 +6,10 @@ import { execFileSync } from "node:child_process";
 import { cpus, platform, release, arch } from "node:os";
 import { gzipSync } from "node:zlib";
 import {
+  gzipAssetDirectory,
+  isCompressibleAsset,
+} from "./precompress-assets.mjs";
+import {
   assetInventory,
   checkAssets,
   summarizeSamples,
@@ -46,6 +50,7 @@ export async function sourceIdentity(root) {
 
 export async function buildInventory(directory) {
   const files = [];
+  const gzipFiles = [];
   const hash = createHash("sha256");
   async function walk(current) {
     for (const entry of (await readdir(current, { withFileTypes: true })).sort(
@@ -63,17 +68,34 @@ export async function buildInventory(directory) {
           .update(name + "\0")
           .update(data)
           .update("\0");
-        files.push({
-          path: name,
-          bytes: data.length,
-          gzipBytes: gzipSync(data, { level: 9 }).length,
-        });
+        if (name.startsWith(gzipAssetDirectory + "/")) {
+          const asset = name.slice(gzipAssetDirectory.length + 1, -3);
+          if (!name.endsWith(".gz") || !isCompressibleAsset(asset))
+            throw new Error("Invalid gzip representation");
+          gzipFiles.push({ asset, bytes: data.length });
+        } else {
+          files.push({
+            path: name,
+            bytes: data.length,
+            gzipBytes: gzipSync(data).length,
+          });
+        }
       } else throw new Error("Unsupported build input");
     }
   }
   await walk(directory);
+  const originalSizes = new Map(files.map((file) => [file.path, file.bytes]));
+  for (const { asset, bytes } of gzipFiles) {
+    const original = originalSizes.get(asset);
+    if (original === undefined || !bytes || bytes >= original)
+      throw new Error("Gzip representation needs a larger canonical asset");
+  }
   return {
     sha256: hash.digest("hex"),
+    gzip: {
+      files: gzipFiles,
+      bytes: gzipFiles.reduce((total, file) => total + file.bytes, 0),
+    },
     ...assetInventory(
       JSON.parse(
         await readFile(join(directory, ".vite/manifest.json"), "utf8"),
@@ -124,7 +146,16 @@ export async function finishPerformance(output, inputs, build, budgets) {
   if (typeof measurements.browser !== "string" || !measurements.browser)
     throw new Error("Missing browser identity");
   checkAssets(build, budgets);
+  if (!build.gzip?.bytes) throw new Error("Missing build-produced gzip assets");
   const summary = summarizeSamples(measurements.samples, budgets);
+  if (
+    measurements.samples.some(
+      ({ journey, resources }) =>
+        journey === "catalog-cold" &&
+        resources.assetEncodedBytes >= resources.assetDecodedBytes,
+    )
+  )
+    throw new Error("Cold Catalog did not receive compressed assets");
   const report = {
     version: 1,
     status: "passed",

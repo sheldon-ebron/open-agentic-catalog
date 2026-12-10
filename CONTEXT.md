@@ -678,7 +678,7 @@ SRE owns replicas, autoscaling, database HA/backups, writer routing, regions, ac
 
 ## Observability and performance
 
-The UI performance harness uses seven journeys, one warm-up and five recorded observations. It enforces 500 KiB entry JavaScript, 100 KiB entry CSS, 1,280 KiB total JavaScript and 200 KiB total CSS ceilings. Compact Search and explicit detail checks remain separate. Durations are report-only. `UI_PERFORMANCE_TIMEOUT_SCALE` defaults to 3 and accepts integers 1-10; it changes test patience only.
+The UI build emits smaller gzip copies of hashed JavaScript and CSS, and the Go host negotiates gzip on the static asset URLs with an identity fallback. Revision comparison and lifecycle panels load with their owning screens, outside the Catalog grid's initial bundle. The UI performance harness uses seven journeys, one warm-up and five recorded observations. It measures encoded, decoded and transferred asset bytes separately and enforces 500 KiB entry JavaScript, 100 KiB entry CSS, 1,280 KiB total JavaScript and 200 KiB total CSS ceilings on canonical files. Compact Search and explicit detail checks remain separate. Durations are report-only. `UI_PERFORMANCE_TIMEOUT_SCALE` defaults to 3 and accepts integers 1-10 and changes test patience only.
 
 Backend and UI service logs use stdout with a startup-configurable threshold (`debug|info|warn|error`) and format (`text|json`), defaulting to INFO structured text. Command failures now project reviewed messages and fixed stage/code/type fields, never raw dependency chains. Service terminal failures use the effective format on stderr after configuration, with structured-text bootstrap fallback; CLI results remain stdout and remote-client errors retain their bounded JSON shape.
 

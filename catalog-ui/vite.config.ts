@@ -5,12 +5,24 @@ import react from "@vitejs/plugin-react";
 
 import { legalAssets } from "./scripts/licenses.mjs";
 import { coveragePlugin } from "./scripts/e2e-instrument.mjs";
+import { precompressAssets } from "./scripts/precompress-assets.mjs";
 
 const sourceDirectory = normalizePath(
   fileURLToPath(new URL("./src/", import.meta.url)),
 );
 const reactRuntime = normalizePath(
   fileURLToPath(new URL("./src/react-runtime.ts", import.meta.url)),
+);
+
+// These screens are shared by other routes and sit outside the Catalog grid.
+const comparisonAndLifecycleModules = new Set(
+  [
+    "views/RevisionComparison.tsx",
+    "views/LifecycleOverview.tsx",
+    "views/DocumentChanges.tsx",
+    "views/declaration-changes.ts",
+    "views/document-changes.ts",
+  ].map((file) => sourceDirectory + file),
 );
 
 // Group small shared helpers without pulling lazy screen code into startup.
@@ -49,6 +61,7 @@ export default defineConfig({
     },
     react({ jsxRuntime: "classic" }),
     legalAssets(fileURLToPath(new URL(".", import.meta.url))),
+    process.env.CATALOG_UI_E2E_COVERAGE ? undefined : precompressAssets(),
   ],
   oxc: {
     jsx: {
@@ -76,7 +89,14 @@ export default defineConfig({
                   tags: ["$initial"],
                 },
                 // Keep helpers used by only a few screens with their consumers.
-                { ...sharedHelpers, name: "shared-lazy", minShareCount: 4 },
+                {
+                  ...sharedHelpers,
+                  name: "shared-lazy",
+                  minShareCount: 4,
+                  test: (id: string) =>
+                    sharedHelpers.test(id) &&
+                    !comparisonAndLifecycleModules.has(normalizePath(id)),
+                },
               ],
         },
       },

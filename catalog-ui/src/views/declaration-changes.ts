@@ -1,5 +1,5 @@
 // Interpret only fields from the two pinned native profiles. Keep other data in the document view.
-import { diffArrays } from "diff";
+import { diffArrays } from "diff/lib/diff/array.js";
 import { object } from "../api/values";
 import {
   jsonNestingLimit,

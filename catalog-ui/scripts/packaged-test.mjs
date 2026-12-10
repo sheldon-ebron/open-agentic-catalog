@@ -22,6 +22,7 @@ import { createServer, get, request as tlsRequest } from "node:https";
 import { tmpdir } from "node:os";
 import { basename, dirname, join, resolve } from "node:path";
 import { fileURLToPath } from "node:url";
+import { gunzipSync } from "node:zlib";
 import { chromium, expect } from "@playwright/test";
 import { localPorts, runtimeEnvironment } from "./browser-fixture.mjs";
 import { networkObserver } from "./network-observer.mjs";
@@ -413,6 +414,86 @@ async function ready(url, ca) {
       console.error("Owned readiness diagnostic target unavailable");
     }
     throw error;
+  }
+}
+
+/** Read the wire bytes through the fixture TLS proxy without auto-decompression. */
+async function verifyPackagedAssetEncoding(origin, basePath, ca) {
+  const read = (path, encoding) =>
+    new Promise((resolve, reject) => {
+      get(
+        origin + path,
+        {
+          ca,
+          headers: { "Accept-Encoding": encoding },
+          signal: AbortSignal.timeout(10000),
+        },
+        async (response) => {
+          try {
+            const chunks = [];
+            let size = 0;
+            for await (const chunk of response) {
+              size += chunk.length;
+              if (size > 1 << 20)
+                throw new Error("Owned UI asset is too large");
+              chunks.push(chunk);
+            }
+            resolve({
+              status: response.statusCode,
+              headers: response.headers,
+              body: Buffer.concat(chunks, size),
+            });
+          } catch (error) {
+            reject(error);
+          }
+        },
+      ).once("error", reject);
+    });
+  const shell = await read(basePath + "/catalog", "gzip");
+  expect(shell.status).toBe(200);
+  expect(shell.headers["content-encoding"]).toBeUndefined();
+  const prefix = basePath + "/assets/";
+  const assets = Array.from(
+    shell.body
+      .toString("utf8")
+      .matchAll(/\b(?:src|href)="([^"]+\.(?:js|css))"/g),
+    ([, path]) => path,
+  );
+  for (const extension of [".js", ".css"]) {
+    const path = assets.find(
+      (asset) =>
+        asset.startsWith(prefix) &&
+        /^[A-Za-z0-9._-]+$/.test(asset.slice(prefix.length)) &&
+        asset.endsWith(extension),
+    );
+    expect(
+      path,
+      `Packaged shell references a local ${extension} asset`,
+    ).toBeDefined();
+    const [identity, gzip] = await Promise.all([
+      read(path, "identity"),
+      read(path, "gzip"),
+    ]);
+    for (const { status, headers, body } of [identity, gzip]) {
+      expect(status).toBe(200);
+      expect(
+        headers.vary?.split(",").map((name) => name.trim().toLowerCase()),
+      ).toContain("accept-encoding");
+      expect(headers["cache-control"]).toBe(
+        "public, max-age=31536000, immutable",
+      );
+      expect(headers["content-length"]).toBe(String(body.length));
+    }
+    expect(identity.headers["content-encoding"]).toBeUndefined();
+    expect(gzip.headers["content-encoding"]).toBe("gzip");
+    expect(gzip.headers["content-type"]).toBe(identity.headers["content-type"]);
+    expect(gzip.body.length).toBeLessThan(identity.body.length);
+    expect(
+      gunzipSync(gzip.body, { maxOutputLength: identity.body.length }).equals(
+        identity.body,
+      ),
+      `Packaged ${extension} gzip bytes decode to the canonical asset`,
+    ).toBe(true);
   }
 }
 let phase = "setup";
@@ -1395,6 +1476,12 @@ try {
     }
     uiPort = await publishedPort("ui-browser");
     await ready(`http://127.0.0.1:${uiPort}/readyz`);
+    if (plainCompose) {
+      await verifyPackagedAssetEncoding(origin, basePath, cert);
+      console.log(
+        `Packaged gzip and identity assets passed at ${basePath || "/"}`,
+      );
+    }
     if (!readinessEvidenceCalibrated) {
       const previousPhase = phase;
       phase = "owned-readiness-evidence-calibration";

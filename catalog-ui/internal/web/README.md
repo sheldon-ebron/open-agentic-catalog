@@ -2,6 +2,8 @@
 
 Package `web` serves one configured browser deployment. It has no database access. `config.go` validates closed startup JSON, exact deployment URLs and mounted inputs. `server.go` validates local assets before readiness, dispatches browser routes, applies origin/admission checks and manages local drain state. Root health endpoints do not call the API or issuer.
 
+`assets.go` serves immutable static assets. For hashed JavaScript and CSS it selects the original file or a smaller build-produced gzip representation at the same URL. It varies caches on `Accept-Encoding` and preserves conditional reads. Identity responses support byte ranges. A request that selects gzip receives the full representation when a body is needed. If neither available representation is acceptable, the host returns 406. The encoded files live outside the public asset routes.
+
 `documentation.go` serves the immutable manual at the fixed `/docs/` route, before UI base-path dispatch. It checks bounded build evidence and regular files at startup. Requests use the admitted inventory and an `os.Root` to contain file access. Missing files return 404s, without SPA fallback. The public route reads no session or API state. It has a separate hashed CSP, same-origin search/WASM support and explicit cache policy. Source fixtures can omit the bundle; malformed present bundles fail startup. Image inspection verifies the complete inventory and hashes. `/docs` and its descendants cannot be UI base paths.
 
 Current-session reads obtain fresh Catalog access, retain absolute session expiry and never expose the bearer. The separate 64 KiB self-context limit rejects oversized responses before parsing, including valid JSON prefixes followed by excess bytes.
