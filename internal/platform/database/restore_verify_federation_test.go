@@ -251,7 +251,7 @@ func TestRestoreSourceSnapshotDocumentAndRelationalBindings(t *testing.T) {
 			case "member mismatch":
 				row[11] = 0
 			case "member overflow":
-				row[11] = federation.MaxSynchronizationEntries + 1
+				row[11] = federation.MaxResumableRegistryMembers + 1
 			}
 			positions := &identityScriptedRows{values: [][]any{{snapshot.ID, int64(len(raw))}}}
 			attempts := &identityScriptedRows{}
@@ -277,7 +277,7 @@ func TestRestoreSourceSnapshotDocumentAndRelationalBindings(t *testing.T) {
 			if (records[0].finding != nil) != (mode != "valid") || records[0].finding != nil && records[0].finding.Code != "RESTORE_SOURCE_SNAPSHOT_INVALID" {
 				t.Fatalf("snapshot finding=%+v", records[0].finding)
 			}
-			if !reflect.DeepEqual(tx.queryRowArguments[0], []any{restoreTestTenant, snapshot.ID, federation.MaxSynchronizationEntries + 1}) {
+			if !reflect.DeepEqual(tx.queryRowArguments[0], []any{restoreTestTenant, snapshot.ID, federation.MaxResumableRegistryMembers + 1}) {
 				t.Fatal("snapshot binding lost tenant or bounded member selection")
 			}
 		})

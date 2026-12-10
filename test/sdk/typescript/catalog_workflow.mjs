@@ -30,6 +30,35 @@ assert.equal(
   changes.data.items[0].occurrence.snapshotId,
   adoption.body.snapshotId,
 );
+const retrievalPath = "/api/v1/federation/snapshots/{snapshotId}/retrievals";
+const retrievalSelection = {
+  params: { path: { snapshotId: adoption.body.snapshotId } },
+};
+const retained = await adopter.api.GET(retrievalPath, retrievalSelection);
+assert.equal(retained.response.status, 200);
+assert.deepEqual(
+  retained.data.items.map((item) => item.id),
+  adoption.retrievalIds,
+);
+assert.ok(
+  retained.data.items.some(
+    (item) =>
+      item.receivedBody &&
+      !item.reused &&
+      item.status === 200 &&
+      item.representationDigest === adoption.body.retrievalDigest,
+  ),
+);
+const unauthenticated = createCatalogClient({
+  origin: adoption.origin,
+  allowLoopbackHTTP: true,
+});
+const deniedRetrieval = await unauthenticated.api.GET(
+  retrievalPath,
+  retrievalSelection,
+);
+assert.equal(deniedRetrieval.response.status, 401);
+assert.equal(deniedRetrieval.error.code, "UNAUTHENTICATED");
 const destination = await adopter.api.GET(
   "/api/v1/observations/{observationId}/adoption-target",
   { params: { path: { observationId: adoption.body.observationId } } },

@@ -212,3 +212,41 @@ func TestSourceSyncRequiresClaimBeforeProgress(t *testing.T) {
 		t.Fatalf("unclaimed source Job returned %v, %v", result, err)
 	}
 }
+
+func TestSourceSyncHandlerResumableRegistryDispositions(t *testing.T) {
+	t.Parallel()
+	for _, tc := range []struct {
+		name      string
+		cause     error
+		committed bool
+		want      any
+		outcome   string
+	}{
+		{name: "bounded chunk", cause: &federation.RegistryContinuationError{Delay: time.Second}, want: jobs.SourceSyncContinuation{Delay: time.Second}},
+		{name: "durable retry", cause: &federation.RegistryContinuationError{Delay: 11 * time.Second, RetryScheduled: true},
+			want: jobs.SourceSyncContinuation{Delay: 11 * time.Second, RetryScheduled: true}},
+		{name: "atomic completion", committed: true, want: jobs.SourceSyncCommitted{}, outcome: "succeeded"},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			metrics := observability.New(time.Now)
+			handler := sourceSyncJobHandler(func(ctx context.Context, sourceID string, revision int64) (federation.Snapshot, error) {
+				lease, ok := identity.InternalLeaseFrom(ctx)
+				if !ok || lease.Kind != "source.sync" || lease.Target != sourceID || revision != 7 {
+					t.Fatalf("sync execution = %+v, revision %d", lease, revision)
+				}
+				return federation.Snapshot{State: federation.SnapshotComplete, RegistryCheckpointCommit: tc.committed}, tc.cause
+			}, metrics)
+			job := sourceSyncTestJob("manual")
+			job.Progress = 34
+			var progress []int
+			result, err := claimedHandler(t, "source.sync", handler)(t.Context(), job, func(step int) error {
+				progress = append(progress, step)
+				return nil
+			})
+			if err != nil || !reflect.DeepEqual(tc.want, result) || !slices.Equal(progress, []int{34}) {
+				t.Fatalf("result %v, error %v, progress %v", result, err, progress)
+			}
+			assertJobOperationOutcome(t, metrics, "source_sync", tc.outcome)
+		})
+	}
+}

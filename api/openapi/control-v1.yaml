@@ -4616,9 +4616,33 @@ paths:
       tags: [Federation]
       summary: Get a federation source snapshot
       operationId: getFederationSourceSnapshot
-      description: Returns an authorized retained source snapshot and its retrieval evidence. Partial snapshots do not acquire complete-snapshot withdrawal authority.
+      description: Returns an authorized retained source snapshot and up to 32 retrieval records. The retrievals subresource returns the full bounded evidence. Partial snapshots do not acquire complete-snapshot withdrawal authority.
       responses:
         '200': {$ref: '#/components/responses/FederationSnapshot'}
+        default: {$ref: '#/components/responses/Problem'}
+  /api/v1/federation/snapshots/{snapshotId}/retrievals:
+    parameters: [{$ref: '#/components/parameters/SnapshotId'}]
+    get:
+      tags: [Federation]
+      summary: Get the full bounded retrieval evidence for a federation snapshot
+      operationId: getFederationSourceSnapshotRetrievals
+      description: >-
+        Requires current tenant source.read and, when enforced, sources.read OAuth authority.
+        Returns all retained retrieval records in traversal order without upstream requests or disclosure of URLs,
+        continuation tokens or response bodies.
+      responses:
+        '200':
+          description: The immutable digest-based retrieval evidence for the selected snapshot.
+          headers:
+            X-Request-ID: {$ref: '#/components/headers/RequestId'}
+          content:
+            application/json:
+              schema:
+                type: object
+                additionalProperties: false
+                required: [items]
+                properties:
+                  items: {type: array, maxItems: 128, items: {$ref: '#/components/schemas/FederationRetrievalEvidence'}}
         default: {$ref: '#/components/responses/Problem'}
   /api/v1/federation/snapshots/{snapshotId}/comparison:
     parameters: [{$ref: '#/components/parameters/SnapshotId'}]

@@ -1491,3 +1491,154 @@ func TestWorkerAndMemoryStoreFailureBoundaries(t *testing.T) {
 		t.Fatalf("expired lease was not reclaimable: %v", err)
 	}
 }
+
+type registryContinuationJobStore struct {
+	*MemoryStore
+	continuation    State
+	continuationErr error
+	handoff         func(Job, string, time.Time, time.Time)
+	completions     int
+	failures        int
+}
+
+func (s *registryContinuationJobStore) ContinueSourceSync(_ context.Context, job Job, owner string, at, due time.Time) (State, error) {
+	s.handoff(job, owner, at, due)
+	return s.continuation, s.continuationErr
+}
+
+func (s *registryContinuationJobStore) Complete(ctx context.Context, tenant, job, owner string, now time.Time, result json.RawMessage, evidence ...audit.Record) (Job, error) {
+	s.completions++
+	return s.MemoryStore.Complete(ctx, tenant, job, owner, now, result, evidence...)
+}
+
+func (s *registryContinuationJobStore) Fail(ctx context.Context, tenant, job, owner string, now time.Time, class FailureClass, message string, due time.Time) (Job, error) {
+	s.failures++
+	return s.MemoryStore.Fail(ctx, tenant, job, owner, now, class, message, due)
+}
+
+func TestWorkerRegistryContinuationDispositions(t *testing.T) {
+	t.Parallel()
+	lostClaim := catalog.E(catalog.CodeConflict, "claim no longer owned")
+	for _, tc := range []struct {
+		name       string
+		result     any
+		delay      time.Duration
+		state      State
+		handoffErr error
+		outcome    AttemptResult
+		retry      time.Duration
+	}{
+		{name: "bounded chunk", result: SourceSyncContinuation{Delay: time.Second}, delay: time.Second, state: StateWaiting,
+			outcome: AttemptResult{Outcome: "waiting", Committed: true}},
+		{name: "concurrent cancellation", result: SourceSyncContinuation{Delay: time.Second}, delay: time.Second, state: StateCancelled,
+			outcome: AttemptResult{Outcome: "cancelled", Committed: true}},
+		{name: "lost claim", result: SourceSyncContinuation{Delay: time.Second}, delay: time.Second, handoffErr: lostClaim,
+			outcome: AttemptResult{Outcome: "dependency_error"}},
+		{name: "retry already saved", result: SourceSyncContinuation{Delay: 11 * time.Second, RetryScheduled: true},
+			outcome: AttemptResult{Outcome: "waiting", Committed: true}, retry: 11 * time.Second},
+		{name: "completion already saved", result: SourceSyncCommitted{}, outcome: AttemptResult{Outcome: "succeeded", Committed: true}},
+		{name: "invalid continuation delay", result: SourceSyncContinuation{}, outcome: AttemptResult{Outcome: "dead_letter", FailureClass: FailureInternal, Committed: true}},
+		{name: "continuation beyond run age", result: SourceSyncContinuation{Delay: 30*time.Minute + time.Second},
+			outcome: AttemptResult{Outcome: "dead_letter", FailureClass: FailureInternal, Committed: true}},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			at := time.Date(2026, 9, 1, 11, 0, 0, 0, time.UTC)
+			const owner = "registry-worker"
+			ctx := t.Context()
+			job := Job{ID: "job", TenantID: "tenant", Kind: "source.sync", State: StateQueued, AttemptLimit: 1, CreatedAt: at,
+				UpdatedAt: at, NotBefore: at, DeduplicationKey: "registry"}
+			handoffs := 0
+			store := &registryContinuationJobStore{MemoryStore: NewMemoryStore(), continuation: tc.state, continuationErr: tc.handoffErr,
+				handoff: func(claim Job, gotOwner string, now, due time.Time) {
+					handoffs++
+					if tc.delay == 0 || claim.ID != job.ID || claim.TenantID != job.TenantID || claim.Attempt != 1 ||
+						claim.LeaseOwner != owner || gotOwner != owner || !now.Equal(at) || !due.Equal(at.Add(tc.delay)) {
+						t.Fatalf("handoff = %v / %s / %v / %v", claim, gotOwner, now, due)
+					}
+				}}
+			if _, _, err := store.Enqueue(ctx, job); err != nil {
+				t.Fatal(err)
+			}
+			observer := &recordingJobObserver{}
+			worker, err := NewWorker(store, clock.NewFake(at), owner, time.Minute, time.Second, time.Hour, map[string]Handler{
+				"source.sync": func(context.Context, Job, func(int) error) (any, error) {
+					if _, committed := tc.result.(SourceSyncCommitted); committed {
+						// Model source publication consuming the lease inside the handler.
+						if _, err := store.MemoryStore.Complete(ctx, job.TenantID, job.ID, owner, at, json.RawMessage(`{"id":"retained"}`)); err != nil {
+							return nil, err
+						}
+					}
+					return tc.result, nil
+				},
+			}, observer)
+			if err != nil {
+				t.Fatal(err)
+			}
+			runErr := worker.RunOnce(ctx)
+			if !errors.Is(runErr, tc.handoffErr) || len(observer.results) != 1 || observer.results[0] != tc.outcome || store.completions != 0 {
+				t.Fatalf("run error %v, dispositions %+v, repeated completions %d", runErr, observer.results, store.completions)
+			}
+			if (tc.delay > 0 && handoffs != 1) || (tc.delay == 0 && handoffs != 0) ||
+				(tc.outcome.FailureClass != "" && store.failures != 1) || (tc.outcome.FailureClass == "" && store.failures != 0) {
+				t.Fatalf("handoffs %d, failure writes %d", handoffs, store.failures)
+			}
+			if tc.retry == 0 && len(observer.retries) != 0 ||
+				tc.retry > 0 && (len(observer.retries) != 1 || observer.retries[0] != (jobRetryObservation{kind: job.Kind, delay: tc.retry})) {
+				t.Fatalf("retry observations = %+v", observer.retries)
+			}
+		})
+	}
+}
+
+func TestWorkerKeepsDurableRegistryDispositionWhenHeartbeatLosesLease(t *testing.T) {
+	t.Parallel()
+	for _, retry := range []bool{false, true} {
+		t.Run(map[bool]string{false: "completed", true: "retry"}[retry], func(t *testing.T) {
+			synctest.Test(t, func(t *testing.T) {
+				at := time.Now()
+				const owner = "registry-worker"
+				const delay = 11 * time.Second
+				store := NewMemoryStore()
+				job := Job{ID: "job", TenantID: "tenant", Kind: "source.sync", State: StateQueued, AttemptLimit: 2,
+					CreatedAt: at, UpdatedAt: at, NotBefore: at, DeduplicationKey: "registry"}
+				if _, _, err := store.Enqueue(t.Context(), job); err != nil {
+					t.Fatal(err)
+				}
+				observer := &recordingJobObserver{}
+				want := StateSucceeded
+				if retry {
+					want = StateWaiting
+				}
+				worker, err := NewWorker(store, clock.NewFake(at), owner, time.Minute, time.Second, time.Hour, map[string]Handler{
+					job.Kind: func(ctx context.Context, job Job, _ func(int) error) (any, error) {
+						var result any = SourceSyncCommitted{}
+						var err error
+						if retry {
+							_, err = store.Fail(ctx, job.TenantID, job.ID, owner, at, FailureTransientUpstream, "fixture retry", at.Add(delay))
+							result = SourceSyncContinuation{Delay: delay, RetryScheduled: true}
+						} else {
+							_, err = store.Complete(ctx, job.TenantID, job.ID, owner, at, json.RawMessage(`{"id":"retained"}`))
+						}
+						if err != nil {
+							return nil, err
+						}
+						// The next simulated heartbeat observes the released lease and cancels this context.
+						<-ctx.Done()
+						return result, nil
+					},
+				}, observer)
+				if err != nil {
+					t.Fatal(err)
+				}
+				if err := worker.RunOnce(t.Context()); err != nil {
+					t.Fatalf("durable %s was replaced by heartbeat failure: %v", want, err)
+				}
+				got, err := store.Get(t.Context(), job.TenantID, job.ID)
+				if err != nil || got.State != want || got.LeaseOwner != "" ||
+					len(observer.results) != 1 || observer.results[0] != (AttemptResult{Outcome: string(want), Committed: true}) {
+					t.Fatalf("durable disposition = %s, error %v, observations %+v", got.State, err, observer.results)
+				}
+			})
+		})
+	}
+}

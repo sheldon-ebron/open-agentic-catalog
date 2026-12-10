@@ -18899,7 +18899,7 @@ type ClientInterface interface {
 
 	// GetFederationSourceSnapshot Get a federation source snapshot
 	//
-	// Returns an authorized retained source snapshot and its retrieval evidence. Partial snapshots do not acquire complete-snapshot withdrawal authority.
+	// Returns an authorized retained source snapshot and up to 32 retrieval records. The retrievals subresource returns the full bounded evidence. Partial snapshots do not acquire complete-snapshot withdrawal authority.
 	//
 	// Corresponds with GET /api/v1/federation/snapshots/{snapshotId} (the `GetFederationSourceSnapshot` operationId).
 	GetFederationSourceSnapshot(ctx context.Context, snapshotId SnapshotId, reqEditors ...RequestEditorFn) (*http.Response, error)
@@ -18910,6 +18910,13 @@ type ClientInterface interface {
 	//
 	// Corresponds with GET /api/v1/federation/snapshots/{snapshotId}/comparison (the `CompareFederationSourceSnapshots` operationId).
 	CompareFederationSourceSnapshots(ctx context.Context, snapshotId SnapshotId, params *CompareFederationSourceSnapshotsParams, reqEditors ...RequestEditorFn) (*http.Response, error)
+
+	// GetFederationSourceSnapshotRetrievals Get the full bounded retrieval evidence for a federation snapshot
+	//
+	// Requires current tenant source.read and, when enforced, sources.read OAuth authority. Returns all retained retrieval records in traversal order without upstream requests or disclosure of URLs, continuation tokens or response bodies.
+	//
+	// Corresponds with GET /api/v1/federation/snapshots/{snapshotId}/retrievals (the `GetFederationSourceSnapshotRetrievals` operationId).
+	GetFederationSourceSnapshotRetrievals(ctx context.Context, snapshotId SnapshotId, reqEditors ...RequestEditorFn) (*http.Response, error)
 
 	// InspectFederationSourceWithBody Inspect a federation source
 	//
@@ -22304,7 +22311,7 @@ func (c *Client) RemoveCollectionMember(ctx context.Context, collectionId UUID, 
 
 // GetFederationSourceSnapshot Get a federation source snapshot
 //
-// Returns an authorized retained source snapshot and its retrieval evidence. Partial snapshots do not acquire complete-snapshot withdrawal authority.
+// Returns an authorized retained source snapshot and up to 32 retrieval records. The retrievals subresource returns the full bounded evidence. Partial snapshots do not acquire complete-snapshot withdrawal authority.
 //
 // Corresponds with GET /api/v1/federation/snapshots/{snapshotId} (the `GetFederationSourceSnapshot` operationId).
 func (c *Client) GetFederationSourceSnapshot(ctx context.Context, snapshotId SnapshotId, reqEditors ...RequestEditorFn) (*http.Response, error) {
@@ -22326,6 +22333,23 @@ func (c *Client) GetFederationSourceSnapshot(ctx context.Context, snapshotId Sna
 // Corresponds with GET /api/v1/federation/snapshots/{snapshotId}/comparison (the `CompareFederationSourceSnapshots` operationId).
 func (c *Client) CompareFederationSourceSnapshots(ctx context.Context, snapshotId SnapshotId, params *CompareFederationSourceSnapshotsParams, reqEditors ...RequestEditorFn) (*http.Response, error) {
 	req, err := NewCompareFederationSourceSnapshotsRequest(c.Server, snapshotId, params)
+	if err != nil {
+		return nil, safeError(err)
+	}
+	req = req.WithContext(ctx)
+	if err := c.applyEditors(ctx, req, reqEditors); err != nil {
+		return nil, safeError(err)
+	}
+	return c.Client.Do(req)
+}
+
+// GetFederationSourceSnapshotRetrievals Get the full bounded retrieval evidence for a federation snapshot
+//
+// Requires current tenant source.read and, when enforced, sources.read OAuth authority. Returns all retained retrieval records in traversal order without upstream requests or disclosure of URLs, continuation tokens or response bodies.
+//
+// Corresponds with GET /api/v1/federation/snapshots/{snapshotId}/retrievals (the `GetFederationSourceSnapshotRetrievals` operationId).
+func (c *Client) GetFederationSourceSnapshotRetrievals(ctx context.Context, snapshotId SnapshotId, reqEditors ...RequestEditorFn) (*http.Response, error) {
+	req, err := NewGetFederationSourceSnapshotRetrievalsRequest(c.Server, snapshotId)
 	if err != nil {
 		return nil, safeError(err)
 	}
@@ -30016,6 +30040,40 @@ func NewCompareFederationSourceSnapshotsRequest(server string, snapshotId Snapsh
 			rawQueryFragments = append(rawQueryFragments, encoded)
 		}
 		queryURL.RawQuery = strings.Join(rawQueryFragments, "&")
+	}
+
+	req, err := http.NewRequest(http.MethodGet, queryURL.String(), nil)
+	if err != nil {
+		return nil, safeError(err)
+	}
+
+	return req, nil
+}
+
+// NewGetFederationSourceSnapshotRetrievalsRequest constructs an http.Request for the GetFederationSourceSnapshotRetrievals method
+func NewGetFederationSourceSnapshotRetrievalsRequest(server string, snapshotId SnapshotId) (*http.Request, error) {
+	var err error
+
+	var pathParam0 string
+
+	pathParam0, err = runtime.StyleParamWithOptions("simple", false, "snapshotId", snapshotId, runtime.StyleParamOptions{ParamLocation: runtime.ParamLocationPath, Type: "string", Format: "uuid"})
+	if err != nil {
+		return nil, safeError(err)
+	}
+
+	serverURL, err := url.Parse(server)
+	if err != nil {
+		return nil, safeError(err)
+	}
+
+	operationPath := fmt.Sprintf("/api/v1/federation/snapshots/%s/retrievals", pathParam0)
+	if operationPath[0] == '/' {
+		operationPath = "." + operationPath
+	}
+
+	queryURL, err := serverURL.Parse(operationPath)
+	if err != nil {
+		return nil, safeError(err)
 	}
 
 	req, err := http.NewRequest(http.MethodGet, queryURL.String(), nil)
@@ -40377,7 +40435,7 @@ type ClientWithResponsesInterface interface {
 
 	// GetFederationSourceSnapshotWithResponse Get a federation source snapshot
 	//
-	// Returns an authorized retained source snapshot and its retrieval evidence. Partial snapshots do not acquire complete-snapshot withdrawal authority.
+	// Returns an authorized retained source snapshot and up to 32 retrieval records. The retrievals subresource returns the full bounded evidence. Partial snapshots do not acquire complete-snapshot withdrawal authority.
 	//
 	// Returns a wrapper object for the known response body format(s).
 	//
@@ -40392,6 +40450,15 @@ type ClientWithResponsesInterface interface {
 	//
 	// Corresponds with GET /api/v1/federation/snapshots/{snapshotId}/comparison (the `CompareFederationSourceSnapshots` operationId).
 	CompareFederationSourceSnapshotsWithResponse(ctx context.Context, snapshotId SnapshotId, params *CompareFederationSourceSnapshotsParams, reqEditors ...RequestEditorFn) (*CompareFederationSourceSnapshotsResponse, error)
+
+	// GetFederationSourceSnapshotRetrievalsWithResponse Get the full bounded retrieval evidence for a federation snapshot
+	//
+	// Requires current tenant source.read and, when enforced, sources.read OAuth authority. Returns all retained retrieval records in traversal order without upstream requests or disclosure of URLs, continuation tokens or response bodies.
+	//
+	// Returns a wrapper object for the known response body format(s).
+	//
+	// Corresponds with GET /api/v1/federation/snapshots/{snapshotId}/retrievals (the `GetFederationSourceSnapshotRetrievals` operationId).
+	GetFederationSourceSnapshotRetrievalsWithResponse(ctx context.Context, snapshotId SnapshotId, reqEditors ...RequestEditorFn) (*GetFederationSourceSnapshotRetrievalsResponse, error)
 
 	// InspectFederationSourceWithBodyWithResponse Inspect a federation source
 	//
@@ -46536,6 +46603,74 @@ func (r CompareFederationSourceSnapshotsResponse) StatusCode() int {
 
 // ContentType is a convenience method to retrieve the Content-Type value from the HTTP response headers
 func (r CompareFederationSourceSnapshotsResponse) ContentType() string {
+	if r.HTTPResponse != nil {
+		return r.HTTPResponse.Header.Get("Content-Type")
+	}
+	return ""
+}
+
+// GetFederationSourceSnapshotRetrievalsResponse200Headers the declared response headers of an HTTP 200 response for GetFederationSourceSnapshotRetrievals
+type GetFederationSourceSnapshotRetrievalsResponse200Headers struct {
+	XRequestID *string
+}
+
+// GetFederationSourceSnapshotRetrievalsResponseDefaultHeaders the declared response headers of an HTTP default response for GetFederationSourceSnapshotRetrievals
+type GetFederationSourceSnapshotRetrievalsResponseDefaultHeaders struct {
+	IdempotencyReplayed *string
+	RetryAfter          *string
+	XRequestID          *string
+}
+
+type GetFederationSourceSnapshotRetrievalsResponse struct {
+	Body         []byte
+	HTTPResponse *http.Response
+	// JSON200 the response for an HTTP 200 `application/json` response
+	JSON200 *struct {
+		Items []FederationRetrievalEvidence `json:"items"`
+	}
+	// ApplicationproblemJSONDefault the response for an HTTP default `application/problem+json` response
+	ApplicationproblemJSONDefault *ProblemResponse
+	// Headers200 the parsed response headers for an HTTP 200 response
+	Headers200 *GetFederationSourceSnapshotRetrievalsResponse200Headers
+	// HeadersDefault the parsed response headers for an HTTP default response
+	HeadersDefault *GetFederationSourceSnapshotRetrievalsResponseDefaultHeaders
+}
+
+// GetJSON200 returns the response for an HTTP 200 `application/json` response
+func (r GetFederationSourceSnapshotRetrievalsResponse) GetJSON200() *struct {
+	Items []FederationRetrievalEvidence `json:"items"`
+} {
+	return r.JSON200
+}
+
+// GetApplicationproblemJSONDefault returns the response for an HTTP default `application/problem+json` response
+func (r GetFederationSourceSnapshotRetrievalsResponse) GetApplicationproblemJSONDefault() *ProblemResponse {
+	return r.ApplicationproblemJSONDefault
+}
+
+// GetBody returns the raw response body bytes
+func (r GetFederationSourceSnapshotRetrievalsResponse) GetBody() []byte {
+	return r.Body
+}
+
+// Status returns HTTPResponse.Status
+func (r GetFederationSourceSnapshotRetrievalsResponse) Status() string {
+	if r.HTTPResponse != nil {
+		return r.HTTPResponse.Status
+	}
+	return http.StatusText(0)
+}
+
+// StatusCode returns HTTPResponse.StatusCode
+func (r GetFederationSourceSnapshotRetrievalsResponse) StatusCode() int {
+	if r.HTTPResponse != nil {
+		return r.HTTPResponse.StatusCode
+	}
+	return 0
+}
+
+// ContentType is a convenience method to retrieve the Content-Type value from the HTTP response headers
+func (r GetFederationSourceSnapshotRetrievalsResponse) ContentType() string {
 	if r.HTTPResponse != nil {
 		return r.HTTPResponse.Header.Get("Content-Type")
 	}
@@ -59039,7 +59174,7 @@ func (c *ClientWithResponses) RemoveCollectionMemberWithResponse(ctx context.Con
 
 // GetFederationSourceSnapshotWithResponse Get a federation source snapshot
 //
-// Returns an authorized retained source snapshot and its retrieval evidence. Partial snapshots do not acquire complete-snapshot withdrawal authority.
+// Returns an authorized retained source snapshot and up to 32 retrieval records. The retrievals subresource returns the full bounded evidence. Partial snapshots do not acquire complete-snapshot withdrawal authority.
 //
 // Returns a wrapper object for the known response body format(s).
 //
@@ -59065,6 +59200,21 @@ func (c *ClientWithResponses) CompareFederationSourceSnapshotsWithResponse(ctx c
 		return nil, safeError(err)
 	}
 	return ParseCompareFederationSourceSnapshotsResponse(rsp)
+}
+
+// GetFederationSourceSnapshotRetrievalsWithResponse Get the full bounded retrieval evidence for a federation snapshot
+//
+// Requires current tenant source.read and, when enforced, sources.read OAuth authority. Returns all retained retrieval records in traversal order without upstream requests or disclosure of URLs, continuation tokens or response bodies.
+//
+// Returns a wrapper object for the known response body format(s).
+//
+// Corresponds with GET /api/v1/federation/snapshots/{snapshotId}/retrievals (the `GetFederationSourceSnapshotRetrievals` operationId).
+func (c *ClientWithResponses) GetFederationSourceSnapshotRetrievalsWithResponse(ctx context.Context, snapshotId SnapshotId, reqEditors ...RequestEditorFn) (*GetFederationSourceSnapshotRetrievalsResponse, error) {
+	rsp, err := c.GetFederationSourceSnapshotRetrievals(ctx, snapshotId, reqEditors...)
+	if err != nil {
+		return nil, safeError(err)
+	}
+	return ParseGetFederationSourceSnapshotRetrievalsResponse(rsp)
 }
 
 // InspectFederationSourceWithBodyWithResponse Inspect a federation source
@@ -67677,6 +67827,79 @@ func ParseCompareFederationSourceSnapshotsResponse(rsp *http.Response) (result *
 		response.Headers200 = &headers
 	case true:
 		var headers CompareFederationSourceSnapshotsResponseDefaultHeaders
+		if values := rsp.Header.Values("Idempotency-Replayed"); len(values) > 0 {
+			var value string
+			if err := runtime.BindStyledParameterWithOptions("simple", "Idempotency-Replayed", values[0], &value, runtime.BindStyledParameterOptions{ParamLocation: runtime.ParamLocationHeader, Explode: false, Required: false, Type: "string", Format: ""}); err != nil {
+				return nil, safeError(err)
+			}
+			headers.IdempotencyReplayed = &value
+		}
+		if values := rsp.Header.Values("Retry-After"); len(values) > 0 {
+			var value string
+			if err := runtime.BindStyledParameterWithOptions("simple", "Retry-After", values[0], &value, runtime.BindStyledParameterOptions{ParamLocation: runtime.ParamLocationHeader, Explode: false, Required: false, Type: "string", Format: ""}); err != nil {
+				return nil, safeError(err)
+			}
+			headers.RetryAfter = &value
+		}
+		if values := rsp.Header.Values("X-Request-ID"); len(values) > 0 {
+			var value string
+			if err := runtime.BindStyledParameterWithOptions("simple", "X-Request-ID", values[0], &value, runtime.BindStyledParameterOptions{ParamLocation: runtime.ParamLocationHeader, Explode: false, Required: false, Type: "string", Format: ""}); err != nil {
+				return nil, safeError(err)
+			}
+			headers.XRequestID = &value
+		}
+		response.HeadersDefault = &headers
+	}
+
+	return response, nil
+}
+
+// ParseGetFederationSourceSnapshotRetrievalsResponse parses an HTTP response from a GetFederationSourceSnapshotRetrievalsWithResponse call
+func ParseGetFederationSourceSnapshotRetrievalsResponse(rsp *http.Response) (result *GetFederationSourceSnapshotRetrievalsResponse, err error) {
+	defer func() { err = safeResponseError(err, rsp) }()
+	bodyBytes, err := io.ReadAll(rsp.Body)
+	defer func() { _ = rsp.Body.Close() }()
+	if err != nil {
+		return nil, safeError(err)
+	}
+
+	response := &GetFederationSourceSnapshotRetrievalsResponse{
+		Body:         bodyBytes,
+		HTTPResponse: rsp,
+	}
+
+	switch {
+	case strings.Contains(rsp.Header.Get("Content-Type"), "json") && rsp.StatusCode == 200:
+		var dest struct {
+			Items []FederationRetrievalEvidence `json:"items"`
+		}
+		if err := json.Unmarshal(bodyBytes, &dest); err != nil {
+			return nil, err
+		}
+		response.JSON200 = &dest
+
+	case strings.Contains(rsp.Header.Get("Content-Type"), "json") && true:
+		var dest ProblemResponse
+		if err := json.Unmarshal(bodyBytes, &dest); err != nil {
+			return nil, err
+		}
+		response.ApplicationproblemJSONDefault = &dest
+
+	}
+
+	switch {
+	case rsp.StatusCode == 200:
+		var headers GetFederationSourceSnapshotRetrievalsResponse200Headers
+		if values := rsp.Header.Values("X-Request-ID"); len(values) > 0 {
+			var value string
+			if err := runtime.BindStyledParameterWithOptions("simple", "X-Request-ID", values[0], &value, runtime.BindStyledParameterOptions{ParamLocation: runtime.ParamLocationHeader, Explode: false, Required: false, Type: "string", Format: ""}); err != nil {
+				return nil, safeError(err)
+			}
+			headers.XRequestID = &value
+		}
+		response.Headers200 = &headers
+	case true:
+		var headers GetFederationSourceSnapshotRetrievalsResponseDefaultHeaders
 		if values := rsp.Header.Values("Idempotency-Replayed"); len(values) > 0 {
 			var value string
 			if err := runtime.BindStyledParameterWithOptions("simple", "Idempotency-Replayed", values[0], &value, runtime.BindStyledParameterOptions{ParamLocation: runtime.ParamLocationHeader, Explode: false, Required: false, Type: "string", Format: ""}); err != nil {

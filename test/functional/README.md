@@ -87,6 +87,10 @@ The OIDC outage control distinguishes unavailable verification from invalid cred
 
 The Minikube topology launcher reuses the federation client and builds the same response validator into its owned host temporary directory. It does not install Keycloak or add a second topology; Kubernetes-specific assertions stay under [test/minikube/](../minikube).
 
+## Selected larger Registry
+
+Run `make test-functional-large-registry` to qualify live HTTPS acquisition from an owned synthetic Registry in an isolated Compose stack. The fixture pauses progress at a saved boundary while the harness replaces the worker. The test checks the previous view during the pause, then verifies complete retained membership, one retrieval per accepted page and over-limit refusal. `make test-minikube-large-registry` runs the same workflow with Helm and replaces the worker Pods. The full topology suite also includes this case.
+
 ## API operation reports
 
 The default-off publication journey reads the same Skill artifact before unpublication, while its public URL returns 404, and after reactivation. It checks the private bytes throughout and reuses the artifact's ETag on the anonymous URL.

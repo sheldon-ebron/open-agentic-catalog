@@ -102,7 +102,7 @@ A successful direct Search probe alone does not establish List support. The reta
 
 ARD v0.91 does not guarantee that every page comes from the same point in time. An item can therefore disappear between pages without having been withdrawn by its publisher.
 
-After a complete import, the Catalog marks previously observed items absent from the new List as `stale`. It keeps these items in history. If any page fails, the Catalog keeps the previous complete set of imported items. The Catalog does not retain List continuation tokens between imports.
+After a complete import, the Catalog marks previously observed items absent from the new List as `stale`. It keeps these items in history. If any page fails, the Catalog keeps the previous complete set of imported items. The default import keeps continuation tokens only while the attempt runs. For the [opt-in resumable List profile](../operations/federation.mdx#synchronize-a-selected-larger-registry), the worker retains the next token privately across chunks of one Job and never reuses it for a different Job.
 
 ### ARD and AI Catalog document selection
 

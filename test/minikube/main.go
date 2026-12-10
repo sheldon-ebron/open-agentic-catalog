@@ -27,6 +27,7 @@ func run() int {
 	lab := flag.Bool("argocd-lab", false, "retain the owned Argo CD lab until signaled by its lifecycle command")
 	scenario := flag.String("scenario", "basic", "basic, release-upgrade, topology, monitoring, tracing, ui, replicas, semantic, pgbouncer, agntcy, gateway, ans, peers, backup-restore, search-capacity, autoscaling, cert-manager, vault, spire, flux or argocd")
 	upgradeOnly := flag.Bool("upgrade-only", false, "qualify coordinated upgrades only in the topology scenario")
+	registryOnly := flag.Bool("registry-only", false, "qualify large Registry synchronization in the topology scenario")
 	ansCapture := flag.Bool("ans-capture", false, "capture authentic ANS V1/V2 public verification fixtures; requires --scenario ans")
 	ansTrust := flag.Bool("ans-trust", false, "qualify explicit ANS assessment Jobs; requires --scenario ans")
 	vaultCleanupTest := flag.String("vault-cleanup-test", "", "test cleanup after failure or interrupt; requires --scenario vault")
@@ -91,6 +92,11 @@ func run() int {
 		fmt.Fprintln(os.Stderr, "--upgrade-only requires --scenario topology")
 		return 2
 	}
+	if *registryOnly && (*scenario != "topology" || *upgradeOnly) {
+		fmt.Fprintln(os.Stderr, "--registry-only requires the topology scenario and excludes --upgrade-only")
+		return 2
+	}
+	configured.registryOnly = *registryOnly
 	if err := validateVaultCleanupTest(*scenario, *vaultCleanupTest); err != nil {
 		fmt.Fprintln(os.Stderr, err)
 		return 2

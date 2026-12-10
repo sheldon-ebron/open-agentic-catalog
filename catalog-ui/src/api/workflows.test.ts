@@ -202,6 +202,8 @@ const workflows = {
   resumeFederationSource: "screen:federation",
   getFederationSourceSnapshot: "screen:federation",
   compareFederationSourceSnapshots: "screen:federation",
+  getFederationSourceSnapshotRetrievals:
+    "supporting:federation-snapshot-evidence",
   listObservations: "screen:federation",
   getObservationGroup: "screen:federation",
   getRawObservation: "screen:federation",
@@ -271,6 +273,10 @@ it("keeps equivalent capabilities, supporting reads and nonproduct endpoints out
     ["getVersion", "supporting:static-build"],
     ["getMetrics", "operations:metrics"],
     ["getFederationSourceHealth", "supporting:federation-source-health"],
+    [
+      "getFederationSourceSnapshotRetrievals",
+      "supporting:federation-snapshot-evidence",
+    ],
     ["getARDManifest", "transport:public-discovery"],
     ["getAICatalog", "transport:public-discovery"],
     ["searchARDRegistry", "transport:public-discovery"],

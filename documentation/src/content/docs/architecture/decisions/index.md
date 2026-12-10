@@ -38,6 +38,7 @@ An `Accepted` decision defines an architecture choice; it does not establish tha
 | [0024](0024-optional-ans-registration-verification.md) | What can optional ANS registration verification establish, and which authority must operators supply? | Accepted |
 | [0025](0025-tenant-operational-settings.md) | Which tenant operations can administrators change without replacing processes? | Accepted |
 | [0026](0026-pending-review-withdrawal.md) | Can an author withdraw a pending submission under the supported review and audit contracts? | Accepted |
+| [0027](0027-resumable-registry-list.md) | How can a selected larger Registry inventory resume while keeping incomplete membership private? | Accepted |
 
 ## Maintain the current decisions
 

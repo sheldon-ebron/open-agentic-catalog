@@ -213,7 +213,11 @@ func ValidateSnapshotCommit(snapshot Snapshot, observations []Observation) error
 // without requiring all occurrence members to be loaded into memory. Current
 // source-revision provenance is required.
 func ValidateRetainedSnapshotIntegrity(snapshot Snapshot) error {
-	if snapshot.ID == "" || snapshot.TenantID == "" || snapshot.SourceID == "" || snapshot.StartedAt.IsZero() || snapshot.MemberCount < 0 || snapshot.MemberCount > MaxSynchronizationEntries || snapshot.Added < 0 || snapshot.Added > MaxSynchronizationEntries || snapshot.Updated < 0 || snapshot.Updated > MaxSynchronizationEntries || snapshot.Withdrawn < 0 || snapshot.Withdrawn > MaxSynchronizationEntries || snapshot.Added+snapshot.Updated > snapshot.MemberCount || snapshot.WithdrawalAuthority && snapshot.ReconcileCurrentView {
+	limit := MaxSynchronizationEntries
+	if snapshot.State == SnapshotComplete && snapshot.ReconcileCurrentView {
+		limit = MaxResumableRegistryMembers
+	}
+	if snapshot.ID == "" || snapshot.TenantID == "" || snapshot.SourceID == "" || snapshot.StartedAt.IsZero() || snapshot.MemberCount < 0 || snapshot.MemberCount > limit || snapshot.Added < 0 || snapshot.Added > limit || snapshot.Updated < 0 || snapshot.Updated > limit || snapshot.Withdrawn < 0 || snapshot.Withdrawn > limit || snapshot.Added+snapshot.Updated > snapshot.MemberCount || snapshot.WithdrawalAuthority && snapshot.ReconcileCurrentView {
 		return catalog.E(catalog.CodeInvalidArgument, "source snapshot completion evidence is invalid")
 	}
 	switch snapshot.State {

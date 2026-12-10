@@ -293,6 +293,7 @@ it("focuses a newly opened indexing fragment without another server read", async
     .mockResolvedValueOnce(reply(version))
     .mockResolvedValueOnce(reply(capabilities));
   render(<Service {...w.props} />);
+  await screen.findByRole("heading", { name: "Catalog API" });
   await screen.findByRole("heading", { name: "Capabilities" });
   const target = screen.getByRole("region", { name: "Search indexing" });
   target.scrollIntoView = vi.fn();

@@ -253,7 +253,41 @@ API clients use `GET /api/v1/federation/snapshots/{snapshotId}/comparison?otherS
 
 For shell use, run [`catalogctl remote source-compare`](../reference/commands.md#compare-saved-source-synchronizations) with the two snapshot UUIDs. The [four SDKs](../../../../../sdk/README.md#choose-a-task) expose the same operation. VS Code remains a discovery and consumption client; source administration and synchronization history are available in the Catalog UI and authorized API clients.
 
-### Review test results and prepared changes
+### Synchronize a selected larger Registry
+
+Resumable synchronization is opt-in on a split PostgreSQL deployment. It selects one exact endpoint for the `ard-0.91-aa3e598` Registry List profile. Choose an upstream that permits complete enumeration at the configured worker concurrency. Its continuation tokens must remain usable after an interrupted request. Lower worker concurrency if the upstream requires it.
+
+1. Use an existing reviewed Source with **Indexed** or **Hybrid** retrieval, or inspect and connect the Registry. [Source inspection and approval](#inspect-and-connect-a)
+2. Read `registryListUrl` from the saved Source. Check that the inspection returned `sourceType: "ard_registry"` and `capabilities.list: true`. Use the exact HTTPS URL ending in `/agents`, with no query or fragment.
+3. Set `CATALOG_FEDERATION_RESUMABLE_REGISTRY_LIST_URL` on all API and worker replicas. The equivalent startup JSON setting is `federation.resumableRegistryListUrl`. For Helm, set `configEnv.CATALOG_FEDERATION_RESUMABLE_REGISTRY_LIST_URL`. Roll out the configuration to apply it.
+4. Test the Source and request one synchronization. Follow the returned Job ID until it reaches a terminal state. [Test and synchronize a Source](#test-synchronize-and-inspect-the-result)
+
+The worker requests 100 items per page and uses pinned local contexts. It traverses the selected inventory and applies the approved Source scope locally. The profile uses only List page size and continuation parameters.
+
+| Boundary | Limit |
+| --- | --- |
+| Worker claim | 8 List pages, one request at a time, and up to 30 seconds processing acquisition |
+| Chunk handoff | At least one second between productive chunks. Transient errors use bounded backoff. Retry timing and failure accounting are committed together, so a replacement worker honors an accepted retry hint. A hint that would run past the whole-Job deadline ends the traversal. |
+| Entire Job | 128 successful pages, 12,800 observed slots, 192 request reservations and 30 minutes from the first checkpoint |
+| Per response | 512 KiB decoded, or the deployment's smaller fetch limit. Redirects and extra context fetches are refused. |
+| Total response budget | At most 96 MiB decoded across all reserved attempts |
+| Private staging | 64 MiB of charged page evidence, members, cursor sizes and duplicate keys per Job |
+| Consecutive transient failures | The fifth failure exhausts the retry budget. Saved progress clears the consecutive failure count. |
+| Finalization | Up to 60 seconds, within the remaining whole-Job budget. The transaction makes observations, retrieval evidence, audit, outbox records and Job success visible together. |
+
+The previous complete view remains available until the final transaction commits. A `waiting` Job may have saved progress or scheduled a retry. Check `notBefore` for the earliest next claim. Each claim advances `attempt`, which can exceed the stored `attemptLimit` during a successful run. Resumable work uses the checkpoint budgets above.
+
+After the Job succeeds, open `result.snapshotId`. Confirm `state: "complete"`, `enumerationComplete: true`, and that the Source's `lastCompleteSnapshotId` matches. The snapshot describes the interval from the first checkpoint through completion. It has `withdrawalAuthority: false`. Entries absent from the complete inventory become stale.
+
+Each accepted page supplies one retrieval record. Snapshot detail and history include up to 32 inline records. Read all records with `GET /api/v1/federation/snapshots/{snapshotId}/retrievals`. It returns digest-based metadata in traversal order and requires current tenant `source.read` and any enforced `sources.read` OAuth scope. Comparison still returns HTTP 412 if either snapshot exceeds 10,000 occurrences or the pair exceeds 32 MiB of projected text.
+
+A replacement worker continues the same Job and saved token. An expired or rejected token ends that run. Changing the selected endpoint, Source revision, policy or credential generation prevents the saved run from completing. Inspect the terminal Job for the failure because a rejected run can end before creating a snapshot. Correct the cause and request a new Job to start at page one. A successful commit releases staged pages. Terminal Job retention reclaims abandoned staging with its Job.
+
+Use `make test-functional-large-registry` for the owned HTTPS fixture and worker replacement in Compose. `make test-minikube-large-registry` exercises the same fixture under Helm with replaced worker Pods and a 10-second lease. These tests use synthetic entries and independent expected membership. They establish the selected profile's local behavior.
+
+Source removal retires the retained observation rows within the API request budget. Qualification at the selected ceiling uses the default 10-second API request deadline. Verify this command against representative retained inventory before lowering that deadline.
+
+## Review test results and prepared changes
 
 **Test source** shows the recorded succeeded/failed outcome, tested time, HTTP status or **No HTTP response**, safe diagnostic, entry count and advertised capabilities. Full policy/profile evidence remains under **Command result**. A failed retrieval result is different from API admission refusal or an unknown command outcome. The UI checks the exact Source and returned revision before displaying a receipt. Success activates refreshed policy evidence and returns the requested revision plus one. A returned failed retrieval keeps the requested revision. Reload before another command. Testing does not synchronize observations or establish future availability.
 

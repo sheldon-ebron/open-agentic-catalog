@@ -34,6 +34,12 @@ func (g federationGeneration) Fetch(ctx context.Context, request fetcher.Request
 	return g.router.Fetch(ctx, request)
 }
 
+func (g federationGeneration) ValidateRegistryCredential(ctx context.Context, source federation.Source) error {
+	return g.router.ValidateCredentialRevision(ctx, fetcher.CredentialRequest{
+		TenantID: source.TenantID, Binding: source.CredentialBinding, Origin: source.RegistryListURL,
+	}, source.CredentialRevision)
+}
+
 func (g federationGeneration) PolicyDigest() string                  { return g.approval.Digest }
 func (g federationGeneration) EgressPolicy() federation.EgressPolicy { return g.approval }
 
@@ -75,6 +81,10 @@ type reloadingFederation struct {
 func (r reloadingFederation) Fetch(ctx context.Context, request fetcher.Request) (fetcher.Result, error) {
 	generation := r.policy.active.Load()
 	return generation.value.router.Fetch(r.policy.exchange(ctx, generation), request)
+}
+
+func (r reloadingFederation) ValidateRegistryCredential(ctx context.Context, source federation.Source) error {
+	return r.policy.active.Load().value.ValidateRegistryCredential(ctx, source)
 }
 
 func (r reloadingFederation) PolicyDigest() string { return r.policy.active.Load().digest }

@@ -277,7 +277,7 @@ CATALOG_RUNTIME_ENV_VARS := CATALOG_DEMO_ARCHIVES CATALOG_LOG_LEVEL CATALOG_LOG_
 	CATALOG_WORKER_LEASE_DURATION CATALOG_WORKER_CONCURRENCY CATALOG_WORKER_SOURCE_MAINTENANCE_INTERVAL \
 	CATALOG_WORKER_HOUSEKEEPING_INTERVAL CATALOG_WORKER_TERMINAL_JOB_RETENTION \
 	CATALOG_WORKER_ACKNOWLEDGED_OUTBOX_RETENTION \
-	CATALOG_WORKER_OPERATIONS_ADDRESS CATALOG_FEDERATION_VERSION_ADOPTION_ENABLED CATALOG_FEDERATION_REQUEST_TIMEOUT \
+	CATALOG_WORKER_OPERATIONS_ADDRESS CATALOG_FEDERATION_RESUMABLE_REGISTRY_LIST_URL CATALOG_FEDERATION_VERSION_ADOPTION_ENABLED CATALOG_FEDERATION_REQUEST_TIMEOUT \
 	CATALOG_FEDERATION_MAX_RESPONSE_BYTES CATALOG_FEDERATION_MAX_REDIRECTS \
 	CATALOG_FEDERATION_MAX_FANOUT CATALOG_FEDERATION_MAX_HOPS \
 	CATALOG_FEDERATION_MAX_LIVE_PAGES_PER_SOURCE \
@@ -2118,6 +2118,10 @@ local-auth-down: ## Remove only the password setup containers/network; retain ac
 
 test-functional: test-functional-default-off test-functional-webhooks test-functional-oidc ## Exercise default-off, webhook and independent OIDC profiles in owned Compose stacks
 
+.PHONY: test-functional-large-registry
+test-functional-large-registry: ## Qualify resumable Registry List against an owned HTTPS fixture
+	@PYTHONDONTWRITEBYTECODE=1 PYTHONOPTIMIZE=0 CATALOG_FUNCTIONAL_COMPOSE_COMMAND="$(COMPOSE)" CATALOG_FUNCTIONAL_ENGINE_COMMAND="$(CONTAINER_ENGINE)" $(PYTHON) test/functional/runner.py run-large-registry
+
 test-functional-oidc: ## Qualify one exact independent HTTPS identity provider and Catalog tenancy mappings
 	@CATALOG_FUNCTIONAL_COMPOSE_COMMAND="$(COMPOSE)" CATALOG_FUNCTIONAL_ENGINE_COMMAND="$(CONTAINER_ENGINE)" CATALOG_FUNCTIONAL_MAKE_COMMAND="$(MAKE)" $(PYTHON) test/functional/runner.py run-oidc
 
@@ -2196,8 +2200,14 @@ test-functional-workflow: conformance-prerequisite
 		export CATALOG_FUNCTIONAL_CONTRACT_DRIVER="$$fixture_directory/response-contract"; \
 		export CATALOG_FUNCTIONAL_OPERATION_COVERAGE=on; \
 		"$$CATALOG_FUNCTIONAL_CONTRACT_DRIVER" --operations > "$$CATALOG_FUNCTIONAL_STATE_DIRECTORY/operations.json"; \
+		unset CATALOG_FEDERATION_RESUMABLE_REGISTRY_LIST_URL; \
+		export CATALOG_HTTP_REQUEST_TIMEOUT=3s; \
+		if [ "$${CATALOG_FUNCTIONAL_PROFILE:-default-off}" = large-registry ]; then \
+			export CATALOG_FEDERATION_RESUMABLE_REGISTRY_LIST_URL=https://federation-fixture:8443/large-registry/agents; \
+			export CATALOG_HTTP_REQUEST_TIMEOUT=10s; \
+		fi; \
 		catalog_compose() { \
-			IMAGE="$$image" VERSION="$${CATALOG_FUNCTIONAL_VERSION:-functional}" SOURCE_STATE="$${CATALOG_FUNCTIONAL_SOURCE_STATE:-unknown}" COMMIT="$${CATALOG_FUNCTIONAL_COMMIT:?}" CATALOG_COMPOSE_HTTP_PORT="$$http_port" CATALOG_COMPOSE_POSTGRES_PORT=0 CATALOG_COMPOSE_FIXTURE_PORT="$$fixture_port" CATALOG_COMPOSE_SUBNET="$$subnet" CATALOG_COMPOSE_FEDERATION_POLICY_FILE="$$fixture_directory/policy.json" CATALOG_COMPOSE_FEDERATION_TRUST_DIRECTORY="$$fixture_directory/trust" CATALOG_FUNCTIONAL_FIXTURE_IMAGE="$$fixture_image" CATALOG_FUNCTIONAL_FIXTURE_DIRECTORY="$$fixture_directory" CATALOG_HTTP_REQUEST_TIMEOUT=3s CATALOG_WORKER_SOURCE_MAINTENANCE_INTERVAL=1m CATALOG_WORKER_HOUSEKEEPING_INTERVAL=1m CATALOG_WORKER_TERMINAL_JOB_RETENTION=24h CATALOG_WORKER_ACKNOWLEDGED_OUTBOX_RETENTION=1h $(COMPOSE) --env-file /dev/null -f compose.yaml -f test/functional/compose.yaml $$failover_overlay $$backup_overlay $$peer_overlay $$security_overlay $$generated_overlay -p "$$project" "$$@"; \
+			IMAGE="$$image" VERSION="$${CATALOG_FUNCTIONAL_VERSION:-functional}" SOURCE_STATE="$${CATALOG_FUNCTIONAL_SOURCE_STATE:-unknown}" COMMIT="$${CATALOG_FUNCTIONAL_COMMIT:?}" CATALOG_COMPOSE_HTTP_PORT="$$http_port" CATALOG_COMPOSE_POSTGRES_PORT=0 CATALOG_COMPOSE_FIXTURE_PORT="$$fixture_port" CATALOG_COMPOSE_SUBNET="$$subnet" CATALOG_COMPOSE_FEDERATION_POLICY_FILE="$$fixture_directory/policy.json" CATALOG_COMPOSE_FEDERATION_TRUST_DIRECTORY="$$fixture_directory/trust" CATALOG_FUNCTIONAL_FIXTURE_IMAGE="$$fixture_image" CATALOG_FUNCTIONAL_FIXTURE_DIRECTORY="$$fixture_directory" CATALOG_WORKER_SOURCE_MAINTENANCE_INTERVAL=1m CATALOG_WORKER_HOUSEKEEPING_INTERVAL=1m CATALOG_WORKER_TERMINAL_JOB_RETENTION=24h CATALOG_WORKER_ACKNOWLEDGED_OUTBOX_RETENTION=1h $(COMPOSE) --env-file /dev/null -f compose.yaml -f test/functional/compose.yaml $$failover_overlay $$backup_overlay $$peer_overlay $$security_overlay $$generated_overlay -p "$$project" "$$@"; \
 		}; \
 		request_status() { \
 			$(CURL) --silent --connect-timeout 1 --max-time 3 --output /dev/null --write-out '%{http_code}' "$$1" 2>/dev/null || true; \
@@ -2389,6 +2399,19 @@ test-functional-workflow: conformance-prerequisite
 			$(GO) build -o "$$fixture_directory/trace-decode" ./test/tracing/decode; \
 			CATALOG_FUNCTIONAL_FIXTURE_PORT="$$fixture_port" CATALOG_FUNCTIONAL_BASE_URL="$$base_url" CATALOG_FUNCTIONAL_FIXTURE_URL="$$fixture_url" $(PYTHON) test/functional/tracing.py; \
 			$(PYTHON) test/functional/runner.py mark enabled-tracing; \
+			exit 0; \
+		fi; \
+		if [ "$${CATALOG_FUNCTIONAL_PROFILE:-default-off}" = large-registry ]; then \
+			smoke_report="$$(run_smoke)"; \
+			printf '%s\n' "$$smoke_report" | $(PYTHON) test/functional/runner.py smoke; \
+			$(PYTHON) test/functional/runner.py mark packaged-smoke; \
+			registry_workflow() { $(PYTHON) test/functional/large_registry.py --base-url "$$base_url" --fixture-url "$$fixture_url" --ca-file "$$fixture_directory/trust/functional-ca.pem" --state "$$fixture_directory/large-registry.json" "$$@"; }; \
+			registry_workflow begin; \
+			old_worker="$$(catalog_compose ps -q worker)"; \
+			catalog_compose up --no-deps --no-build --force-recreate --detach worker; \
+			test "$$old_worker" != "$$(catalog_compose ps -q worker)"; \
+			registry_workflow finish; \
+			$(PYTHON) test/functional/runner.py mark large-registry; \
 			exit 0; \
 		fi; \
 		$(PYTHON) test/functional/federation.py --base-url "$$base_url" --fixture-url "$$fixture_url" --ca-file "$$fixture_directory/trust/functional-ca.pem" --run-id "$$run_id" >"$$fixture_directory/federation-report.json"; \
@@ -2739,6 +2762,10 @@ test-interoperability-gateway: export CATALOG_GATEWAY_PYTHON := $(subst ',,$(PYT
 test-interoperability-gateway: export PYTHONOPTIMIZE := 0
 test-interoperability-gateway: helm-check test-minikube-contract ## Qualify local Gateway lifecycle (opt-in INTEROPERABILITY_TRUST_VERIFICATION=on)
 	$(call run_minikube_scenario,gateway)
+
+.PHONY: test-minikube-large-registry
+test-minikube-large-registry: helm-check test-minikube-contract ## Qualify a selected larger Registry across worker Pod replacement
+	$(call run_minikube_scenario,topology,--registry-only)
 
 test-minikube-topology: helm-check test-minikube-contract ## Exercise replicas, disruption, and Calico isolation in an owned three-node cluster
 	$(call run_minikube_scenario,topology)

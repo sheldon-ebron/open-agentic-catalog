@@ -174,6 +174,9 @@ def webhook_evidence(directory):
 
 
 def selected_steps(profile):
+    if profile == "large-registry":
+        return {"startup-contract": ["process-topology"], "packaged-smoke": STEPS["packaged-smoke"],
+                "large-registry": ["large-registry-synchronization"]}
     if profile in ("security-passive", "security-active"):
         return {"startup-contract": ["process-topology"], "packaged-smoke": STEPS["packaged-smoke"], "security-scan": ["catalog-search-smoke"]}
     if profile == "generated-api":
@@ -744,7 +747,8 @@ def compose_environment(base, suffix, fixture):
         "CATALOG_COMPOSE_SUBNET": f"172.31.{index // 16}.{index % 16 * 16}/28",
         "CATALOG_COMPOSE_FEDERATION_POLICY_FILE": str(fixture / "policy.json"),
         "CATALOG_COMPOSE_FEDERATION_TRUST_DIRECTORY": str(fixture / "trust"),
-        "CATALOG_HTTP_REQUEST_TIMEOUT": "3s", "CATALOG_WORKER_SOURCE_MAINTENANCE_INTERVAL": "1m",
+        "CATALOG_HTTP_REQUEST_TIMEOUT": "10s" if base.get("CATALOG_FUNCTIONAL_PROFILE") == "large-registry" else "3s",
+        "CATALOG_WORKER_SOURCE_MAINTENANCE_INTERVAL": "1m",
         "CATALOG_WORKER_HOUSEKEEPING_INTERVAL": "1m", "CATALOG_WORKER_TERMINAL_JOB_RETENTION": "24h",
         "CATALOG_WORKER_ACKNOWLEDGED_OUTBOX_RETENTION": "1h",
     }
@@ -1294,11 +1298,11 @@ def main():
             if run(profile):
                 return 1
         return 0
-    if sys.argv[1:] in (["run"], ["run-webhooks"], ["run-oidc"], ["run-tracing"], ["run-backup-restore"], ["run-pitr-recovery"], ["run-pitr-report"], ["run-peers"], ["run-generated-api"], ["run-security-passive"], ["run-security-active"]):
+    if sys.argv[1:] in (["run"], ["run-webhooks"], ["run-oidc"], ["run-tracing"], ["run-backup-restore"], ["run-pitr-recovery"], ["run-pitr-report"], ["run-peers"], ["run-generated-api"], ["run-large-registry"], ["run-security-passive"], ["run-security-active"]):
         def interrupt(_number, _frame):
             raise KeyboardInterrupt
         signal.signal(signal.SIGTERM, interrupt)
-        return run({"run": "default-off", "run-webhooks": "webhooks", "run-oidc": "oidc", "run-tracing": "tracing", "run-backup-restore": "backup-restore", "run-pitr-recovery": "pitr-recovery", "run-pitr-report": "pitr-report", "run-peers": "peers", "run-generated-api": "generated-api", "run-security-passive": "security-passive", "run-security-active": "security-active"}[sys.argv[1]])
+        return run({"run": "default-off", "run-webhooks": "webhooks", "run-oidc": "oidc", "run-tracing": "tracing", "run-backup-restore": "backup-restore", "run-pitr-recovery": "pitr-recovery", "run-pitr-report": "pitr-report", "run-peers": "peers", "run-generated-api": "generated-api", "run-large-registry": "large-registry", "run-security-passive": "security-passive", "run-security-active": "security-active"}[sys.argv[1]])
     directory = Path(os.environ["CATALOG_FUNCTIONAL_STATE_DIRECTORY"])
     if len(sys.argv) == 3 and sys.argv[1] == "mark":
         mark(directory, sys.argv[2], selected_steps(os.environ.get("CATALOG_FUNCTIONAL_PROFILE", "default-off")))

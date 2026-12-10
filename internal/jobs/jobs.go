@@ -699,6 +699,21 @@ func requireJobPermission(ctx context.Context, kind, operation string) error {
 // Work may run again after interruption, so side effects must be retry-safe.
 type Handler func(context.Context, Job, func(int) error) (any, error)
 
+// SourceSyncContinuation releases an owned Registry sync claim after a
+// checkpoint. Claim attempts remain monotonic lease epochs.
+type SourceSyncContinuation struct {
+	Delay          time.Duration
+	RetryScheduled bool
+}
+
+// SourceSyncCommitted signals that the durable Registry transaction already
+// completed the Job together with its snapshot and audit evidence.
+type SourceSyncCommitted struct{}
+
+type sourceSyncContinuationStore interface {
+	ContinueSourceSync(context.Context, Job, string, time.Time, time.Time) (State, error)
+}
+
 // CompletionAdmission lets a handler's result retain a local policy fence
 // through the durable completion. Rejecting admission follows handler failure
 // disposition without writing successful evidence.
@@ -960,6 +975,18 @@ func (w *Worker) RunOnce(ctx context.Context) (resultErr error) {
 		result.Outcome = "error"
 		return errors.Join(heartbeatErr, handlerErr)
 	}
+	if _, committed := value.(SourceSyncCommitted); committed && job.Kind == "source.sync" && handlerErr == nil {
+		result = AttemptResult{Outcome: "succeeded", Committed: true}
+		return nil
+	}
+	continuation, continuing := value.(SourceSyncContinuation)
+	if continuing && continuation.RetryScheduled && job.Kind == "source.sync" && handlerErr == nil {
+		result = AttemptResult{Outcome: "waiting", Committed: true}
+		if w.observer != nil {
+			w.observer.JobRetryScheduled(job.Kind, continuation.Delay)
+		}
+		return nil
+	}
 	if ctx.Err() != nil {
 		result.Outcome = "cancelled"
 		return ctx.Err()
@@ -970,6 +997,21 @@ func (w *Worker) RunOnce(ctx context.Context) (resultErr error) {
 	}
 	if cancellationRequested.Load() {
 		handlerErr = context.Canceled
+	}
+	if continuing && handlerErr == nil {
+		store, supported := w.store.(sourceSyncContinuationStore)
+		if job.Kind != "source.sync" || !supported || continuation.Delay <= 0 || continuation.Delay > 30*time.Minute {
+			handlerErr = &HandlerError{Class: FailureInternal, Safe: "Source synchronization continuation is invalid."}
+		} else {
+			now := w.clock.Now()
+			state, err := store.ContinueSourceSync(ctx, job, w.owner, now, now.Add(continuation.Delay))
+			if err != nil {
+				result.Outcome = "dependency_error"
+				return err
+			}
+			result = AttemptResult{Outcome: string(state), Committed: true}
+			return nil
+		}
 	}
 	if handlerErr == nil {
 		raw, err := json.Marshal(value)

@@ -4,6 +4,7 @@ package runtime
 
 import (
 	"context"
+	"errors"
 
 	"github.com/open-agentic-catalog/open-agentic-catalog/internal/audit"
 	"github.com/open-agentic-catalog/open-agentic-catalog/internal/federation"
@@ -29,11 +30,15 @@ func sourceSyncJobHandler(syncAtRevision func(context.Context, string, int64) (f
 		if authorityErr != nil {
 			return nil, authorityErr
 		}
-		if err := progress(10); err != nil {
+		if err := progress(max(10, job.Progress)); err != nil {
 			return nil, err
 		}
 		ctx = audit.WithJobTrigger(ctx, input.Trigger)
 		snapshot, err := syncAtRevision(ctx, input.SourceID, input.SourceRevision)
+		var continuation *federation.RegistryContinuationError
+		if errors.As(err, &continuation) {
+			return jobs.SourceSyncContinuation{Delay: continuation.Delay, RetryScheduled: continuation.RetryScheduled}, nil
+		}
 		if err != nil {
 			metrics.ObserveOperation(observability.OperationSourceSync, observability.OutcomeFailed)
 			class, retryAfter := federation.ClassifySyncError(err)
@@ -44,6 +49,9 @@ func sourceSyncJobHandler(syncAtRevision func(context.Context, string, int64) (f
 			syncOutcome = observability.OutcomePartial
 		}
 		metrics.ObserveOperation(observability.OperationSourceSync, syncOutcome)
+		if snapshot.RegistryCheckpointCommit {
+			return jobs.SourceSyncCommitted{}, nil
+		}
 		if err := progress(100); err != nil {
 			return nil, err
 		}

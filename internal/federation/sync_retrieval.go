@@ -24,8 +24,11 @@ import (
 	"github.com/open-agentic-catalog/open-agentic-catalog/internal/standards"
 )
 
+// MaxSnapshotInlineRetrievals preserves the supported snapshot response bound.
+const MaxSnapshotInlineRetrievals = 32
+
 const (
-	maxSyncRequests      = 32
+	maxSyncRequests      = MaxSnapshotInlineRetrievals
 	maxSyncDuration      = 30 * time.Second
 	maxSyncDecodedBytes  = 64 << 20
 	maxSyncContextURLs   = 64
@@ -39,6 +42,7 @@ type syncRunContextKey struct{}
 type syncRun struct {
 	source        Source
 	requests      int
+	requestLimit  int
 	decodedBytes  int64
 	contexts      map[string]contextResult
 	retrievals    []RetrievalEvidence
@@ -69,7 +73,11 @@ func syncRunFromContext(ctx context.Context) *syncRun {
 // beforeFetch charges one outbound request and rejects work beyond the
 // aggregate sync ceiling.
 func (r *syncRun) beforeFetch() error {
-	if r.requests >= maxSyncRequests {
+	limit := maxSyncRequests
+	if r.requestLimit > 0 {
+		limit = min(limit, r.requestLimit)
+	}
+	if r.requests >= limit {
 		return catalog.E(catalog.CodeDependencyUnavailable, "source synchronization exhausted its aggregate request budget")
 	}
 	r.requests++
@@ -392,7 +400,11 @@ func optionalDigest(value string) string {
 // validateSnapshotRetrievals proves that retained conditional state came from
 // this bounded run and is safe to reuse during a later sync of that revision.
 func validateSnapshotRetrievals(snapshot Snapshot) error {
-	if len(snapshot.Retrievals) > maxSyncRequests || len(snapshot.RetrievalStates) > maxSyncRequests || len(snapshot.RetrievalInvalidations) > maxSyncRequests {
+	limit := maxSyncRequests
+	if snapshot.State == SnapshotComplete && snapshot.ReconcileCurrentView {
+		limit = MaxResumableRegistryPages
+	}
+	if len(snapshot.Retrievals) > limit || len(snapshot.RetrievalStates) > maxSyncRequests || len(snapshot.RetrievalInvalidations) > maxSyncRequests {
 		return catalog.E(catalog.CodeInvalidArgument, "source snapshot retrieval evidence exceeds its run bounds")
 	}
 	identifiers := make(map[string]struct{}, len(snapshot.Retrievals))

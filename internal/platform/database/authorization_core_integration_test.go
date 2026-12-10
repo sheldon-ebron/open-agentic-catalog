@@ -357,7 +357,7 @@ func TestPostgresAuthorizationCoreForwardMigration(t *testing.T) {
 				if _, err := pool.Exec(t.Context(), `UPDATE idempotency_keys SET released_at=clock_timestamp(), repair_reason='Owned cutover repair',execution_token=NULL WHERE tenant_id=$1 AND idempotency_key='unfinished'`, housekeepingTenantA); err != nil {
 					t.Fatal(err)
 				}
-				if resumed, err := applyMigrationsForTest(t.Context(), pool); err != nil || !hasMigrationRange(resumed, 36, 58) {
+				if resumed, err := applyMigrationsForTest(t.Context(), pool); err != nil || !hasMigrationRange(resumed, 36, 59) {
 					t.Fatalf("repaired cutover did not resume: %v %v", resumed, err)
 				}
 			case invalidGate:
@@ -369,7 +369,7 @@ func TestPostgresAuthorizationCoreForwardMigration(t *testing.T) {
 					t.Fatal("failed migration left new state", err)
 				}
 			default:
-				if err != nil || !hasMigrationRange(applied, 34, 58) {
+				if err != nil || !hasMigrationRange(applied, 34, 59) {
 					t.Fatalf("%v %v", applied, err)
 				}
 				var reference string

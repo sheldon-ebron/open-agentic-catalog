@@ -993,6 +993,11 @@ pub enum GetFederationSourceInspectionApiError {
 pub enum GetFederationSourceSnapshotApiError {
     Default(Problem),
 }
+///Typed error responses for `getFederationSourceSnapshotRetrievals`. One variant per declared non-2xx response.
+#[derive(Debug, Clone)]
+pub enum GetFederationSourceSnapshotRetrievalsApiError {
+    Default(Problem),
+}
 ///Typed error responses for `getFeedback`. One variant per declared non-2xx response.
 #[derive(Debug, Clone)]
 pub enum GetFeedbackApiError {
@@ -7034,7 +7039,7 @@ impl Client {
     }
     /// Get a federation source snapshot
     ///
-    /// Returns an authorized retained source snapshot and its retrieval evidence. Partial snapshots do not acquire complete-snapshot withdrawal authority.
+    /// Returns an authorized retained source snapshot and up to 32 retrieval records. The retrievals subresource returns the full bounded evidence. Partial snapshots do not acquire complete-snapshot withdrawal authority.
     ///
     /// `GET /api/v1/federation/snapshots/{snapshotId}`
     pub async fn get_federation_source_snapshot(
@@ -7089,6 +7094,84 @@ impl Client {
                 _ => match serde_json::from_slice::<Problem>(&raw_body) {
                     Ok(v) => {
                         typed = Some(GetFederationSourceSnapshotApiError::Default(v));
+                        parse_error = None;
+                    }
+                    Err(e) => {
+                        typed = None;
+                        parse_error = Some(e.to_string());
+                    }
+                },
+            }
+            Err(ApiOpError::api(ApiError {
+                status: status_code,
+                headers,
+                body: body_text,
+                raw_body,
+                typed,
+                parse_error,
+            }))
+        }
+    }
+    /// Get the full bounded retrieval evidence for a federation snapshot
+    ///
+    /// Requires current tenant source.read and, when enforced, sources.read OAuth authority. Returns all retained retrieval records in traversal order without upstream requests or disclosure of URLs, continuation tokens or response bodies.
+    ///
+    /// `GET /api/v1/federation/snapshots/{snapshotId}/retrievals`
+    pub async fn get_federation_source_snapshot_retrievals(
+        &self,
+        snapshot_id: impl AsRef<str>,
+    ) -> Result<
+        Response<GetFederationSourceSnapshotRetrievalsResponse>,
+        ApiOpError<GetFederationSourceSnapshotRetrievalsApiError>,
+    > {
+        let request_url = format!(
+            "{}{}",
+            self.base_url,
+            format!(
+                "/api/v1/federation/snapshots/{}/retrievals",
+                __pct_encode_path_segment(snapshot_id.as_ref())
+            )
+        );
+        let mut req = self.http_client.get(request_url);
+        req = req.header(reqwest::header::ACCEPT, "application/json");
+        let response = self.send(req).await?;
+        let status = response.status();
+        let status_code = status.as_u16();
+        let headers = response.headers().clone();
+        let body_bytes = response.body.clone();
+        let raw_body = body_bytes;
+        let body_text = String::from_utf8_lossy(&raw_body).into_owned();
+        if false || status_code == 200u16 {
+            match serde_json::from_slice(&raw_body) {
+                Ok(body) => Ok(Response::new(body, status_code, headers, raw_body)),
+                Err(e) => Err(ApiOpError::api(ApiError {
+                    status: status_code,
+                    headers: headers,
+                    body: body_text,
+                    raw_body,
+                    typed: None,
+                    parse_error: Some(format!("failed to deserialize 2xx response body: {}", e)),
+                })),
+            }
+        } else if status.is_success() {
+            Err(ApiOpError::api(ApiError {
+                status: status_code,
+                headers,
+                body: body_text,
+                raw_body,
+                typed: None,
+                parse_error: Some(format!(
+                    "unexpected successful status {}; generated return type selects `{}`",
+                    status_code, "200",
+                )),
+            }))
+        } else {
+            let typed: Option<GetFederationSourceSnapshotRetrievalsApiError>;
+            let parse_error: Option<String>;
+            match status_code {
+                _ => match serde_json::from_slice::<Problem>(&raw_body) {
+                    Ok(v) => {
+                        typed = Some(GetFederationSourceSnapshotRetrievalsApiError::Default(v));
                         parse_error = None;
                     }
                     Err(e) => {

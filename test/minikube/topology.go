@@ -82,10 +82,61 @@ func (h *harness) runTopology() error {
 	if err := h.verifyWorkerLeaseRecovery(baseURL, "https://"+fixtureAddress, caPath, sourceID); err != nil {
 		return err
 	}
+	if err := h.verifyLargeRegistry(baseURL, "https://"+fixtureAddress, caPath, filepath.Join(h.temporary, "functional-contracts")); err != nil {
+		return err
+	}
 	if err := h.verifyDirectPodLoss(); err != nil {
 		return err
 	}
 	h.report.Checks = append(h.report.Checks, "multi-replica-topology-disruption-and-isolation")
+	return nil
+}
+
+// verifyLargeRegistry replaces all worker Pods while a separately served inventory is incomplete.
+func (h *harness) verifyLargeRegistry(baseURL, fixtureURL, caPath, validator string) error {
+	run := func(phase string) error {
+		command := exec.CommandContext(h.ctx, "python3", "test/functional/large_registry.py", "--base-url", baseURL, "--fixture-url", fixtureURL, "--ca-file", caPath, "--state", filepath.Join(h.temporary, "large-registry.json"), phase) // #nosec G204 -- arguments belong to this invocation.
+		command.Dir = h.options.repositoryRoot
+		command.Env = append(h.environment(),
+			"CATALOG_FUNCTIONAL_ADMIN_TOKEN="+h.tokens["admin"],
+			"CATALOG_FUNCTIONAL_READER_TOKEN="+h.tokens["reader"],
+			"CATALOG_FUNCTIONAL_OTHER_TENANT_TOKEN="+h.tokens["other"],
+			"CATALOG_FUNCTIONAL_CONTRACT_DRIVER="+validator, "PYTHONOPTIMIZE=0")
+		output := &boundedBuffer{limit: 8 << 10}
+		command.Stdout, command.Stderr = output, output
+		if err := command.Run(); err != nil {
+			return fmt.Errorf("qualify large Registry %s: %w: %s", phase, err, h.redactDiagnostic(output.String()))
+		}
+		return nil
+	}
+	if err := run("begin"); err != nil {
+		return err
+	}
+	before, err := h.pods("worker")
+	if err != nil {
+		return err
+	}
+	if _, err := h.kubectl("replace Registry synchronization workers", "-n", namespace, "rollout", "restart", "deployment/catalog-worker"); err != nil {
+		return err
+	}
+	if _, err := h.kubectl("wait for replacement Registry synchronization workers", "-n", namespace, "rollout", "status", "deployment/catalog-worker", "--timeout=2m"); err != nil {
+		return err
+	}
+	after, err := h.pods("worker")
+	if err != nil {
+		return err
+	}
+	for _, oldPod := range before {
+		for _, newPod := range after {
+			if oldPod.UID == newPod.UID {
+				return errors.New("worker Pod remained after the Registry synchronization rollout")
+			}
+		}
+	}
+	if err := run("finish"); err != nil {
+		return err
+	}
+	h.report.Checks = append(h.report.Checks, "large-registry-list-worker-replacement")
 	return nil
 }
 
@@ -141,12 +192,18 @@ func runtimeEgressRules(usePooler bool) map[string][]any {
 	return runtimeRules
 }
 
-// runFederationWorkflow builds the local response validator and runs the controlled federation workflow, returning its retained source ID.
-func (h *harness) runFederationWorkflow(baseURL, fixtureURL, caPath string) (string, error) {
+// buildFederationContractValidator builds the local response validator for the selected Registry workflow.
+func (h *harness) buildFederationContractValidator() (string, error) {
 	validator := filepath.Join(h.temporary, "functional-contracts")
 	buildContext, cancelBuild := context.WithTimeout(h.ctx, 2*time.Minute)
 	defer cancelBuild()
-	if _, err := h.runWithInput(buildContext, "build owned response validator", nil, "go", "build", "-mod=readonly", "-trimpath", "-o", validator, "./test/functional/contracts"); err != nil {
+	_, err := h.runWithInput(buildContext, "build owned response validator", nil, "go", "build", "-mod=readonly", "-trimpath", "-o", validator, "./test/functional/contracts")
+	return validator, err
+}
+
+func (h *harness) runFederationWorkflow(baseURL, fixtureURL, caPath string) (string, error) {
+	validator, err := h.buildFederationContractValidator()
+	if err != nil {
 		return "", err
 	}
 	fmt.Printf("[%s] exercise allowed Service and DNS federation path\n", h.options.scenario)

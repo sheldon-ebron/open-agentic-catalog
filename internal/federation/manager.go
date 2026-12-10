@@ -68,6 +68,7 @@ const (
 // Manager applies administrator-owned federation topology and safety limits to
 // source inspection, synchronization, indexed observations, and live search.
 type Manager struct {
+	resumableRegistryList       string
 	trust                       TrustVerifier
 	store                       Store
 	fetcher                     Fetcher
@@ -1434,14 +1435,14 @@ func (m *Manager) PreviewChange(ctx context.Context, sourceID string, input Patc
 			return ChangePreview{}, err
 		}
 	}
-	observationSet, overflow, err := m.store.CurrentObservationSet(ctx, actor.TenantID, source.ID, m.maxEntries)
+	observationSet, overflow, err := m.store.CurrentObservationSet(ctx, actor.TenantID, source.ID, m.currentMembershipLimit(source))
 	if err != nil {
 		return ChangePreview{}, err
 	}
 	if overflow {
 		return ChangePreview{}, catalog.E(catalog.CodeWorkLimitExceeded, "current source observations exceed the supported change-preview limit")
 	}
-	observations, overflow, err := m.store.ListCurrentObservations(ctx, actor.TenantID, source.ID, m.maxEntries)
+	observations, overflow, err := m.store.ListCurrentObservations(ctx, actor.TenantID, source.ID, m.currentMembershipLimit(source))
 	if err != nil {
 		return ChangePreview{}, err
 	}
@@ -1483,7 +1484,7 @@ func (m *Manager) PreviewChange(ctx context.Context, sourceID string, input Patc
 	if intent == ChangeRemove || EffectivePresentationGeneration(proposed) != EffectivePresentationGeneration(source) {
 		if store, ok := m.store.(ArtworkConsequenceStore); ok {
 			var overflow bool
-			artworkAffected, overflow, err = store.ArtworkOverrideCount(ctx, actor.TenantID, source.ID, EffectivePresentationGeneration(source), MaxSynchronizationEntries)
+			artworkAffected, overflow, err = store.ArtworkOverrideCount(ctx, actor.TenantID, source.ID, EffectivePresentationGeneration(source), m.maxEntries)
 			if err != nil {
 				return ChangePreview{}, err
 			}
@@ -1573,7 +1574,7 @@ func (m *Manager) UpdateSource(ctx context.Context, sourceID string, input Patch
 	if preview.SourceID != source.ID || preview.SourceRevision != source.Revision || preview.Intent != ChangeUpdate || preview.ConfigurationDigest != configurationDigest || !preview.ExpiresAt.After(m.clock.Now()) {
 		return Source{}, catalog.E(catalog.CodePreconditionFailed, "source change preview is missing or stale")
 	}
-	currentSet, overflow, err := m.store.CurrentObservationSet(ctx, actor.TenantID, source.ID, m.maxEntries)
+	currentSet, overflow, err := m.store.CurrentObservationSet(ctx, actor.TenantID, source.ID, m.currentMembershipLimit(source))
 	if err != nil {
 		return Source{}, err
 	}
@@ -1918,7 +1919,7 @@ func (m *Manager) SetStatus(ctx context.Context, sourceID string, status SourceS
 		if err != nil || preview.SourceID != source.ID || preview.SourceRevision != source.Revision || preview.Intent != ChangeRemove || !preview.ExpiresAt.After(m.clock.Now()) {
 			return Source{}, catalog.E(catalog.CodePreconditionFailed, "source removal preview is missing or stale")
 		}
-		currentSet, overflow, setErr := m.store.CurrentObservationSet(ctx, actor.TenantID, source.ID, m.maxEntries)
+		currentSet, overflow, setErr := m.store.CurrentObservationSet(ctx, actor.TenantID, source.ID, m.currentMembershipLimit(source))
 		if setErr != nil {
 			return Source{}, setErr
 		}
@@ -2583,6 +2584,22 @@ func (m *Manager) sync(ctx context.Context, sourceID string, expectedRevision in
 	if policy.ID != "" {
 		activeSource.PolicyID, activeSource.PolicyRevision, activeSource.PolicyDigest = policy.ID, policy.Revision, policy.Digest
 	}
+	if source.Type == SourceRegistry && source.ProfileID == ardProfileID && m.resumableRegistryList != "" && source.RegistryListURL == m.resumableRegistryList {
+		return m.syncRegistryChunk(ctx, actor, activeSource)
+	}
+	if source.Type == SourceRegistry {
+		if store, ok := m.store.(RegistryCheckpointStore); ok {
+			if _, claimed := identity.InternalLeaseFrom(ctx); claimed {
+				exists, err := store.HasRegistryCheckpoint(ctx, source)
+				if err != nil {
+					return Snapshot{}, err
+				}
+				if exists {
+					return Snapshot{}, catalog.E(catalog.CodePreconditionFailed, "Registry checkpoint selection changed since this Job began")
+				}
+			}
+		}
+	}
 	now := catalog.TransitionTime(m.clock.Now(), source.UpdatedAt)
 	snapshotID, err := m.ids.New(now)
 	if err != nil {
@@ -2653,7 +2670,7 @@ func (m *Manager) sync(ctx context.Context, sourceID string, expectedRevision in
 	snapshot.MemberCount = len(observations)
 	snapshot.CompletedAt = &completed
 	snapshot.Findings = findings
-	previous, overflow, err := m.store.ListCurrentObservations(ctx, actor.TenantID, source.ID, m.maxEntries)
+	previous, overflow, err := m.store.ListCurrentObservations(ctx, actor.TenantID, source.ID, m.currentMembershipLimit(source))
 	if err != nil {
 		return Snapshot{}, err
 	}

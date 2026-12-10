@@ -123,6 +123,8 @@ var (
 	ErrPolicyDenied = errors.New("outbound target is denied by policy")
 	// ErrTransport identifies a failed status-only HTTP exchange.
 	ErrTransport = errors.New("outbound transport failed")
+	// ErrResponseTooLarge identifies a response over the decoded byte limit.
+	ErrResponseTooLarge = errors.New("fetched body exceeds the configured decoded size limit")
 )
 
 var deniedSpecialUsePrefixes = []netip.Prefix{
@@ -290,7 +292,7 @@ func (f *Fetcher) Fetch(ctx context.Context, request Request) (Result, error) {
 		return Result{}, fmt.Errorf("read fetched body: %w", err)
 	}
 	if int64(len(body)) > maxResponseBytes {
-		return Result{}, errors.New("fetched body exceeds the configured decoded size limit")
+		return Result{}, ErrResponseTooLarge
 	}
 	mediaType := strings.TrimSpace(strings.Split(response.Header.Get("Content-Type"), ";")[0])
 	if mediaType == "" {

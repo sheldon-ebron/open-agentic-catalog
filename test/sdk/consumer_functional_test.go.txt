@@ -230,6 +230,30 @@ func TestManagedSDKVersionAdoption(t *testing.T) {
 	if row.Outcome != "unadopted_version" || row.Target.ResourceId.String() != input.ResourceID || row.Occurrence.SnapshotId.String() != input.Body.SnapshotID || row.Target.PriorVersionRevisionId.String() != input.PriorVersionRevisionID {
 		t.Fatal("incorrect SDK inventory handoff", row)
 	}
+	snapshot := decode[sdk.SnapshotId](t, []byte(strconv.Quote(input.Body.SnapshotID)))
+	retrievals, err := c.GetFederationSourceSnapshotRetrievalsWithResponse(t.Context(), snapshot)
+	must(t, err)
+	if retrievals.JSON200 == nil || retrievals.StatusCode() != http.StatusOK {
+		t.Fatalf("read retained retrievals: HTTP %d", retrievals.StatusCode())
+	}
+	ids := make([]string, 0, len(retrievals.JSON200.Items))
+	foundDigest := false
+	for _, item := range retrievals.JSON200.Items {
+		ids = append(ids, item.Id.String())
+		foundDigest = foundDigest || item.ReceivedBody && !item.Reused && item.Status == http.StatusOK &&
+			item.RepresentationDigest != nil && *item.RepresentationDigest == input.Body.RetrievalDigest
+	}
+	if !reflect.DeepEqual(ids, input.RetrievalIDs) || !foundDigest {
+		t.Fatalf("SDK lost traversal order or selected occurrence evidence: %v", ids)
+	}
+	anonymous, err := sdk.New(sdk.Config{Origin: input.Origin, AllowLoopbackHTTP: true})
+	must(t, err)
+	defer anonymous.Close()
+	denied, err := anonymous.GetFederationSourceSnapshotRetrievalsWithResponse(t.Context(), snapshot)
+	must(t, err)
+	if denied.StatusCode() != http.StatusUnauthorized || denied.JSON200 != nil || denied.ApplicationproblemJSONDefault == nil || denied.ApplicationproblemJSONDefault.Code != "UNAUTHENTICATED" {
+		t.Fatalf("anonymous retrieval read: HTTP %d", denied.StatusCode())
+	}
 	target, err := c.GetVersionAdoptionTargetWithResponse(t.Context(), observation)
 	must(t, err)
 	if target.JSON200 == nil || target.JSON200.ResourceId.String() != input.ResourceID || target.JSON200.PriorVersionRevisionId.String() != input.PriorVersionRevisionID || target.JSON200.Version != "opaque-first" || target.JSON200.UpstreamVersion != "opaque-next" {

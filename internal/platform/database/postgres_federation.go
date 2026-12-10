@@ -16,6 +16,7 @@ import (
 	"github.com/open-agentic-catalog/open-agentic-catalog/internal/audit"
 	"github.com/open-agentic-catalog/open-agentic-catalog/internal/catalog"
 	"github.com/open-agentic-catalog/open-agentic-catalog/internal/federation"
+	"github.com/open-agentic-catalog/open-agentic-catalog/internal/identity"
 )
 
 // PostgresFederationStore persists source configuration, observations, and immutable sync evidence.
@@ -157,7 +158,7 @@ func (p *PostgresFederationStore) UpdateSource(ctx context.Context, source feder
 			return federation.Source{}, err
 		}
 		if expected := federationExpectedObservationSet(evidence); expected != nil {
-			actual, overflow, setErr := currentObservationSetTx(ctx, tx, source.TenantID, source.ID, federation.MaxSynchronizationEntries)
+			actual, overflow, setErr := currentObservationSetTx(ctx, tx, source.TenantID, source.ID, federation.MaxResumableRegistryMembers)
 			if setErr != nil {
 				return federation.Source{}, setErr
 			}
@@ -681,55 +682,91 @@ func decodeFederationSource(raw, currentRaw []byte, status federation.SourceStat
 // observations, advances source state, and appends audit/outbox evidence. The
 // expected source revision prevents a stale network run from committing.
 func (p *PostgresFederationStore) CommitSync(ctx context.Context, snapshot federation.Snapshot, observations []federation.Observation, source federation.Source, expectedSourceRevision int64, evidence ...federation.MutationEvidence) (federation.Snapshot, federation.Source, error) {
-	type result struct {
-		snapshot federation.Snapshot
-		source   federation.Source
+	if snapshot.RegistryCheckpointCommit {
+		committed, err := commitRegistrySync(ctx, p.repository.pool, snapshot, observations, source, expectedSourceRevision, evidence)
+		return committed.snapshot, committed.source, err
 	}
-	committed, err := withTenantTx(ctx, p.repository.pool, snapshot.TenantID, pgx.TxOptions{}, func(tx pgx.Tx) (result, error) {
-		current, err := readFederationSource(ctx, tx, snapshot.TenantID, snapshot.SourceID, true)
-		if err != nil {
-			return result{}, err
+	committed, err := withTenantTx(ctx, p.repository.pool, snapshot.TenantID, pgx.TxOptions{}, func(tx pgx.Tx) (federationSyncCommit, error) {
+		return commitFederationSyncTx(ctx, tx, snapshot, observations, source, expectedSourceRevision, evidence)
+	})
+	return committed.snapshot, committed.source, err
+}
+
+type federationSyncCommit struct {
+	snapshot federation.Snapshot
+	source   federation.Source
+}
+
+// commitRegistrySync opens a standalone transaction so publication can admit
+// the Job without blocking heartbeats until the final lease check.
+func commitRegistrySync(ctx context.Context, connection commandConnection, snapshot federation.Snapshot, observations []federation.Observation, source federation.Source, expectedSourceRevision int64, evidence []federation.MutationEvidence) (federationSyncCommit, error) {
+	lease, ok := identity.InternalLeaseFrom(ctx)
+	if !ok || lease.Kind != "source.sync" || lease.TenantID != snapshot.TenantID || lease.Target != snapshot.SourceID || commandTransactionFrom(ctx) != nil {
+		return federationSyncCommit{}, catalog.E(catalog.CodeForbidden, "Registry finalization requires its standalone leased Job")
+	}
+	ctx = context.WithValue(ctx, registryFinalizationFenceKey{}, struct{}{})
+	return withStandaloneTenantTx(ctx, connection, snapshot.TenantID, pgx.TxOptions{}, func(tx pgx.Tx) (federationSyncCommit, error) {
+		return commitFederationSyncTx(ctx, tx, snapshot, observations, source, expectedSourceRevision, evidence)
+	})
+}
+
+func commitFederationSyncTx(ctx context.Context, tx pgx.Tx, snapshot federation.Snapshot, observations []federation.Observation, source federation.Source, expectedSourceRevision int64, evidence []federation.MutationEvidence) (federationSyncCommit, error) {
+	current, err := readFederationSource(ctx, tx, snapshot.TenantID, snapshot.SourceID, true)
+	if err != nil {
+		return federationSyncCommit{}, err
+	}
+	if source.ID != current.ID || source.TenantID != snapshot.TenantID || current.TenantID != snapshot.TenantID {
+		return federationSyncCommit{}, catalog.E(catalog.CodeNotFound, "federation source was not found")
+	}
+	if current.Revision != expectedSourceRevision || source.Revision != expectedSourceRevision || snapshot.SourceRevision != expectedSourceRevision {
+		return federationSyncCommit{}, catalog.E(catalog.CodePreconditionFailed, "source changed while the sync was running")
+	}
+	syncStatus := source.Status
+	syncSnapshotID := source.LastCompleteSnapshotID
+	syncAt := source.LastSyncAt
+	syncError := source.LastError
+	syncUpdatedAt := source.UpdatedAt
+	source = current
+	source.Status = syncStatus
+	source.LastCompleteSnapshotID = syncSnapshotID
+	source.LastSyncAt = syncAt
+	source.LastError = syncError
+	source.UpdatedAt = syncUpdatedAt
+	if snapshot.ReconcileCurrentView && (current.Type != federation.SourceRegistry || current.RegistryListURL == "" || current.RetrievalMode != federation.RetrievalIndexed && current.RetrievalMode != federation.RetrievalHybrid) {
+		return federationSyncCommit{}, catalog.E(catalog.CodeInvalidArgument, "current-view reconciliation requires an inspected Registry List source")
+	}
+	if err := federation.ValidateSnapshotCommit(snapshot, observations); err != nil {
+		return federationSyncCommit{}, err
+	}
+	members := make([]string, 0, len(observations))
+	memberIdentities := make([]string, 0, len(observations))
+	memberExactDigests := make([]string, 0, len(observations))
+	incomingDigests := make(map[string][]string, len(observations))
+	for _, observation := range observations {
+		members = append(members, observation.SourceKey)
+		identityDigest := observation.IdentityDigest
+		memberIdentities = append(memberIdentities, identityDigest)
+		memberExactDigests = append(memberExactDigests, observation.ExactEntryDigest)
+		if !slices.Contains(incomingDigests[observation.SourceKey], identityDigest) {
+			incomingDigests[observation.SourceKey] = append(incomingDigests[observation.SourceKey], identityDigest)
 		}
-		if source.ID != current.ID || source.TenantID != snapshot.TenantID || current.TenantID != snapshot.TenantID {
-			return result{}, catalog.E(catalog.CodeNotFound, "federation source was not found")
+	}
+	if snapshot.RegistryCheckpointCommit {
+		if err := tx.QueryRow(ctx, `WITH current AS (
+			 SELECT source_key,array_agg(identity_digest) AS identities FROM observations
+			 WHERE tenant_id=$1 AND source_id=$2 AND freshness='current' GROUP BY source_key
+			)
+			SELECT count(*) FILTER (WHERE current.source_key IS NULL),
+			       count(*) FILTER (WHERE current.source_key IS NOT NULL AND NOT incoming.identity=ANY(current.identities))
+			 FROM unnest($3::text[],$4::text[]) incoming(key,identity) LEFT JOIN current ON current.source_key=incoming.key`,
+			snapshot.TenantID, snapshot.SourceID, members, memberIdentities).Scan(&snapshot.Added, &snapshot.Updated); err != nil {
+			return federationSyncCommit{}, translateError("count staged Registry membership changes", err)
 		}
-		if current.Revision != expectedSourceRevision || source.Revision != expectedSourceRevision || snapshot.SourceRevision != expectedSourceRevision {
-			return result{}, catalog.E(catalog.CodePreconditionFailed, "source changed while the sync was running")
-		}
-		syncStatus := source.Status
-		syncSnapshotID := source.LastCompleteSnapshotID
-		syncAt := source.LastSyncAt
-		syncError := source.LastError
-		syncUpdatedAt := source.UpdatedAt
-		source = current
-		source.Status = syncStatus
-		source.LastCompleteSnapshotID = syncSnapshotID
-		source.LastSyncAt = syncAt
-		source.LastError = syncError
-		source.UpdatedAt = syncUpdatedAt
-		if snapshot.ReconcileCurrentView && (current.Type != federation.SourceRegistry || current.RegistryListURL == "" || current.RetrievalMode != federation.RetrievalIndexed && current.RetrievalMode != federation.RetrievalHybrid) {
-			return result{}, catalog.E(catalog.CodeInvalidArgument, "current-view reconciliation requires an inspected Registry List source")
-		}
-		if err := federation.ValidateSnapshotCommit(snapshot, observations); err != nil {
-			return result{}, err
-		}
-		members := make([]string, 0, len(observations))
-		memberIdentities := make([]string, 0, len(observations))
-		memberExactDigests := make([]string, 0, len(observations))
-		incomingDigests := make(map[string][]string, len(observations))
-		for _, observation := range observations {
-			members = append(members, observation.SourceKey)
-			identityDigest := observation.IdentityDigest
-			memberIdentities = append(memberIdentities, identityDigest)
-			memberExactDigests = append(memberExactDigests, observation.ExactEntryDigest)
-			if !slices.Contains(incomingDigests[observation.SourceKey], identityDigest) {
-				incomingDigests[observation.SourceKey] = append(incomingDigests[observation.SourceKey], identityDigest)
-			}
-		}
-		snapshot.Withdrawn = 0
-		if snapshot.WithdrawalAuthority || snapshot.ReconcileCurrentView {
-			var withdrawn int
-			updateErr := tx.QueryRow(ctx, `
+	}
+	snapshot.Withdrawn = 0
+	if snapshot.WithdrawalAuthority || snapshot.ReconcileCurrentView {
+		var withdrawn int
+		updateErr := tx.QueryRow(ctx, `
 		WITH changed AS (
 		  UPDATE observations observation SET freshness=CASE
 		    WHEN $3 AND (
@@ -744,82 +781,75 @@ func (p *PostgresFederationStore) CommitSync(ctx context.Context, snapshot feder
 		  ) RETURNING freshness
 		)
 		SELECT count(*) FILTER (WHERE freshness=$8) FROM changed`, snapshot.TenantID, snapshot.SourceID, snapshot.WithdrawalAuthority, federation.FreshCurrent, members, memberIdentities, memberExactDigests, federation.FreshWithdrawn, federation.FreshStale).Scan(&withdrawn)
-			if updateErr != nil {
-				return result{}, translateError("reconcile missing source observations", updateErr)
-			}
-			if snapshot.WithdrawalAuthority {
-				snapshot.Withdrawn = withdrawn
-			}
+		if updateErr != nil {
+			return federationSyncCommit{}, translateError("reconcile missing source observations", updateErr)
 		}
-		if len(evidence) == 1 && evidence[0].Audit.ID != "" {
-			finalized, finalizeErr := federation.FinalizeSyncEvidence(evidence[0], snapshot)
-			if finalizeErr != nil {
-				return result{}, finalizeErr
-			}
-			evidence[0] = finalized
+		if snapshot.WithdrawalAuthority {
+			snapshot.Withdrawn = withdrawn
 		}
-		details, err := json.Marshal(snapshot)
-		if err != nil {
-			return result{}, catalog.Wrap(catalog.CodeInternal, "encode source snapshot", err)
+	}
+	if len(evidence) == 1 && evidence[0].Audit.ID != "" {
+		finalized, finalizeErr := federation.FinalizeSyncEvidence(evidence[0], snapshot)
+		if finalizeErr != nil {
+			return federationSyncCommit{}, finalizeErr
 		}
-		_, err = tx.Exec(ctx, `
+		evidence[0] = finalized
+	}
+	details, err := json.Marshal(snapshot)
+	if err != nil {
+		return federationSyncCommit{}, catalog.Wrap(catalog.CodeInternal, "encode source snapshot", err)
+	}
+	_, err = tx.Exec(ctx, `
       INSERT INTO source_snapshots(id,tenant_id,source_id,source_revision,state,enumeration_complete,withdrawal_authority,member_count,body_digest,details,started_at,completed_at)
       VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12)`,
-			snapshot.ID, snapshot.TenantID, snapshot.SourceID, snapshot.SourceRevision, snapshot.State, snapshot.EnumerationComplete, snapshot.WithdrawalAuthority,
-			snapshot.MemberCount, snapshot.BodyDigest, details, snapshot.StartedAt, snapshot.CompletedAt)
-		if err != nil {
-			return result{}, translateError("save source snapshot", err)
+		snapshot.ID, snapshot.TenantID, snapshot.SourceID, snapshot.SourceRevision, snapshot.State, snapshot.EnumerationComplete, snapshot.WithdrawalAuthority,
+		snapshot.MemberCount, snapshot.BodyDigest, details, snapshot.StartedAt, snapshot.CompletedAt)
+	if err != nil {
+		return federationSyncCommit{}, translateError("save source snapshot", err)
+	}
+	if snapshot.RegistryCheckpointCommit {
+		if err := writeRegistryObservations(ctx, tx, observations); err != nil {
+			return federationSyncCommit{}, err
 		}
+	} else {
 		for _, observation := range observations {
 			if observation.Freshness == federation.FreshCurrent {
 				if _, err := tx.Exec(ctx, `
 	        UPDATE observations SET freshness=$4
 	        WHERE tenant_id=$1 AND source_id=$2 AND source_key=$3 AND NOT (semantic_digest=ANY($5::text[])) AND freshness=$6`,
 					observation.TenantID, observation.SourceID, observation.SourceKey, federation.FreshStale, incomingDigests[observation.SourceKey], federation.FreshCurrent); err != nil {
-					return result{}, translateError("supersede source observation", err)
+					return federationSyncCommit{}, translateError("supersede source observation", err)
 				}
 			}
-			compatibility, marshalErr := json.Marshal(observation.Compatibility)
-			if marshalErr != nil {
-				return result{}, catalog.Wrap(catalog.CodeInternal, "encode observation compatibility", marshalErr)
+			arguments, err := sourceObservationInsertArguments(observation)
+			if err != nil {
+				return federationSyncCommit{}, err
 			}
 			var retainedID string
-			err = tx.QueryRow(ctx, `
-	        INSERT INTO observations(id,tenant_id,source_id,snapshot_id,source_key,identifier,version,version_present,kind,media_type,completeness,compatibility,semantic_digest,identity_digest,exact_entry_digest,normalized_entry_digest,normalization_profile,raw_entry_bytes,normalized_entry_bytes,freshness,first_seen_at,last_seen_at,search_display_name,search_description,search_tags,search_representative_queries,search_publisher,search_vector,artwork_metadata,ratings_metadata)
-	        VALUES ($1,$2,$3,$4,$5,nullif($6,''),CASE WHEN $8 THEN $7 ELSE NULL END,$8,nullif($9,''),nullif($10,''),$11,$12,$13,$13,$14,nullif($15,''),nullif($16,''),$17,$18,$19,$20,$21,
-	          CASE WHEN $15<>'' THEN $22 ELSE NULL END,CASE WHEN $15<>'' THEN $23 ELSE NULL END,CASE WHEN $15<>'' THEN $24::text[] ELSE NULL END,CASE WHEN $15<>'' THEN $25::text[] ELSE NULL END,CASE WHEN $15<>'' THEN $26 ELSE NULL END,
-	          CASE WHEN $15<>'' THEN catalog_core_lexical_vector_v1($6) || catalog_core_lexical_vector_v1($22) || catalog_core_lexical_vector_v1($23) || catalog_core_lexical_vector_v1(array_to_string($24::text[],' ')) || catalog_core_lexical_vector_v1(array_to_string($25::text[],' ')) ELSE NULL END,$28,$29)
-	        ON CONFLICT (tenant_id,source_id,source_key,semantic_digest) DO UPDATE SET
-	          freshness=CASE WHEN excluded.freshness=$27 THEN excluded.freshness ELSE observations.freshness END,
-	          last_seen_at=GREATEST(observations.last_seen_at,excluded.last_seen_at),
- artwork_metadata=excluded.artwork_metadata,ratings_metadata=excluded.ratings_metadata
-	        RETURNING id::text`,
-				observation.ID, observation.TenantID, observation.SourceID, observation.SnapshotID, observation.SourceKey, observation.Identifier,
-				observation.Version, observation.VersionPresent, observation.Kind, observation.MediaType, observation.Completeness, compatibility,
-				observation.IdentityDigest, observation.ExactEntryDigest, observation.NormalizedEntryDigest, observation.NormalizationProfile, observation.RawEntry, observation.NormalizedEntry, observation.Freshness, observation.FirstSeenAt, observation.LastSeenAt,
-				observation.SearchDisplayName, observation.SearchDescription, observation.SearchTags, observation.SearchQueries, observation.SearchPublisher, federation.FreshCurrent, nullableArtworkMetadata(observation.ArtworkMetadata), nullableArtworkMetadata(observation.RatingsMetadata)).Scan(&retainedID)
+			err = tx.QueryRow(ctx, sourceObservationUpsertSQL, arguments...).Scan(&retainedID)
 			if err != nil {
-				return result{}, translateError("save source observation", err)
+				return federationSyncCommit{}, translateError("save source observation", err)
 			}
 			occurrence := observation.Occurrence
 			if _, err := tx.Exec(ctx, `
 		  INSERT INTO observation_occurrences(tenant_id,observation_id,source_id,snapshot_id,source_revision,retrieval_digest,entry_location,exact_entry_digest,normalized_entry_digest,evidence_complete,observed_at,normalization_input_digest)
 		  VALUES ($1,$2,$3,$4,$5,$6,$7,$8,nullif($9,''),$10,$11,nullif($12,''))`, observation.TenantID, retainedID, occurrence.SourceID, occurrence.SnapshotID, occurrence.SourceRevision, occurrence.RetrievalDigest, occurrence.EntryLocation, occurrence.ExactEntryDigest, occurrence.NormalizedEntryDigest, occurrence.EvidenceComplete, occurrence.ObservedAt, occurrence.NormalizationInputDigest); err != nil {
-				return result{}, translateError("save observation occurrence", err)
+				return federationSyncCommit{}, translateError("save observation occurrence", err)
 			}
 		}
-		for _, requestKey := range snapshot.RetrievalInvalidations {
-			if _, err := tx.Exec(ctx, `DELETE FROM source_retrieval_states WHERE tenant_id=$1 AND source_id=$2 AND source_revision=$3 AND request_key=$4`, snapshot.TenantID, snapshot.SourceID, snapshot.SourceRevision, requestKey); err != nil {
-				return result{}, translateError("invalidate source retrieval state", err)
-			}
+	}
+	for _, requestKey := range snapshot.RetrievalInvalidations {
+		if _, err := tx.Exec(ctx, `DELETE FROM source_retrieval_states WHERE tenant_id=$1 AND source_id=$2 AND source_revision=$3 AND request_key=$4`, snapshot.TenantID, snapshot.SourceID, snapshot.SourceRevision, requestKey); err != nil {
+			return federationSyncCommit{}, translateError("invalidate source retrieval state", err)
 		}
-		for _, state := range snapshot.RetrievalStates {
-			if _, err := tx.Exec(ctx, `
+	}
+	for _, state := range snapshot.RetrievalStates {
+		if _, err := tx.Exec(ctx, `
           INSERT INTO source_retrieval_documents(tenant_id,source_id,source_revision,representation_digest,body,created_at)
           VALUES ($1,$2,$3,$4,$5,$6) ON CONFLICT DO NOTHING`, state.TenantID, state.SourceID, state.SourceRevision, state.RepresentationDigest, state.Body, state.UpdatedAt); err != nil {
-				return result{}, translateError("retain source retrieval document", err)
-			}
-			if _, err := tx.Exec(ctx, `
+			return federationSyncCommit{}, translateError("retain source retrieval document", err)
+		}
+		if _, err := tx.Exec(ctx, `
           INSERT INTO source_retrieval_states(tenant_id,source_id,source_revision,request_key,requested_url,final_url,request_identity_digest,profile_id,media_type,policy_digest,credential_revision,representation_digest,etag,last_modified,vary_names,vary_selection_digest,list_terminal,updated_at)
           VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12,$13,$14,coalesce($15::text[],ARRAY[]::text[]),$16,$17,$18)
           ON CONFLICT (tenant_id,source_id,source_revision,request_key) DO UPDATE SET
@@ -827,35 +857,38 @@ func (p *PostgresFederationStore) CommitSync(ctx context.Context, snapshot feder
             profile_id=excluded.profile_id,media_type=excluded.media_type,policy_digest=excluded.policy_digest,credential_revision=excluded.credential_revision,
             representation_digest=excluded.representation_digest,etag=excluded.etag,last_modified=excluded.last_modified,
             vary_names=excluded.vary_names,vary_selection_digest=excluded.vary_selection_digest,list_terminal=excluded.list_terminal,updated_at=excluded.updated_at`,
-				state.TenantID, state.SourceID, state.SourceRevision, state.RequestKey, state.RequestedURL, state.FinalURL, state.RequestIdentityDigest, state.ProfileID, state.MediaType, state.PolicyDigest, state.CredentialRevision, state.RepresentationDigest, state.ETag, state.LastModified, state.VaryNames, state.VarySelectionDigest, state.ListTerminal, state.UpdatedAt); err != nil {
-				return result{}, translateError("save source retrieval state", err)
-			}
+			state.TenantID, state.SourceID, state.SourceRevision, state.RequestKey, state.RequestedURL, state.FinalURL, state.RequestIdentityDigest, state.ProfileID, state.MediaType, state.PolicyDigest, state.CredentialRevision, state.RepresentationDigest, state.ETag, state.LastModified, state.VaryNames, state.VarySelectionDigest, state.ListTerminal, state.UpdatedAt); err != nil {
+			return federationSyncCommit{}, translateError("save source retrieval state", err)
 		}
-		for _, attempt := range snapshot.Retrievals {
-			if _, err := tx.Exec(ctx, `
+	}
+	for _, attempt := range snapshot.Retrievals {
+		if _, err := tx.Exec(ctx, `
           INSERT INTO source_retrieval_attempts(tenant_id,id,source_id,source_revision,snapshot_id,request_key,requested_url_digest,final_url_digest,profile_id,status,received_body,reused,representation_digest,etag_digest,last_modified_digest,fetched_at)
           VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12,nullif($13,''),nullif($14,''),nullif($15,''),$16)`,
-				snapshot.TenantID, attempt.ID, snapshot.SourceID, snapshot.SourceRevision, snapshot.ID, attempt.RequestKey, attempt.RequestedURLDigest, attempt.FinalURLDigest, attempt.ProfileID, attempt.Status, attempt.ReceivedBody, attempt.Reused, attempt.RepresentationDigest, attempt.ETagDigest, attempt.LastModifiedDigest, attempt.FetchedAt); err != nil {
-				return result{}, translateError("save source retrieval evidence", err)
-			}
+			snapshot.TenantID, attempt.ID, snapshot.SourceID, snapshot.SourceRevision, snapshot.ID, attempt.RequestKey, attempt.RequestedURLDigest, attempt.FinalURLDigest, attempt.ProfileID, attempt.Status, attempt.ReceivedBody, attempt.Reused, attempt.RepresentationDigest, attempt.ETagDigest, attempt.LastModifiedDigest, attempt.FetchedAt); err != nil {
+			return federationSyncCommit{}, translateError("save source retrieval evidence", err)
 		}
-		command, err := tx.Exec(ctx, `
+	}
+	command, err := tx.Exec(ctx, `
 			UPDATE federation_sources
 			   SET status=$3,last_complete_snapshot_id=nullif($4,'')::uuid,last_sync_at=$5,last_error=$6,updated_at=$7
 			 WHERE tenant_id=$1 AND id=$2 AND revision=$8`, source.TenantID, source.ID, source.Status,
-			source.LastCompleteSnapshotID, source.LastSyncAt, source.LastError, source.UpdatedAt, source.Revision)
-		if err != nil {
-			return result{}, translateError("commit federation source sync state", err)
+		source.LastCompleteSnapshotID, source.LastSyncAt, source.LastError, source.UpdatedAt, source.Revision)
+	if err != nil {
+		return federationSyncCommit{}, translateError("commit federation source sync state", err)
+	}
+	if command.RowsAffected() != 1 {
+		return federationSyncCommit{}, catalog.E(catalog.CodePreconditionFailed, "source revision changed before synchronization committed")
+	}
+	if err := insertFederationEvidence(ctx, tx, snapshot.TenantID, snapshot.ID, evidence, audit.ActionSourceSyncCompleted, audit.ActionSourceSyncFailed); err != nil {
+		return federationSyncCommit{}, err
+	}
+	if snapshot.RegistryCheckpointCommit {
+		if err := completeRegistryJob(ctx, tx, source, snapshot); err != nil {
+			return federationSyncCommit{}, err
 		}
-		if command.RowsAffected() != 1 {
-			return result{}, catalog.E(catalog.CodePreconditionFailed, "source revision changed before synchronization committed")
-		}
-		if err := insertFederationEvidence(ctx, tx, snapshot.TenantID, snapshot.ID, evidence, audit.ActionSourceSyncCompleted, audit.ActionSourceSyncFailed); err != nil {
-			return result{}, err
-		}
-		return result{snapshot: snapshot, source: source}, nil
-	})
-	return committed.snapshot, committed.source, err
+	}
+	return federationSyncCommit{snapshot: snapshot, source: source}, nil
 }
 
 // federationExpectedObservationSet extracts the consequence-preview binding only

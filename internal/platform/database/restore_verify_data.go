@@ -35,7 +35,7 @@ const (
 	maxRestorePackageMetaBytes   = 32 << 20
 	maxRestoreObservationBytes   = 34 << 20
 	maxRestoreRetrievalBodyBytes = 64 << 20
-	maxRestoreSnapshotRetrievals = 32
+	maxRestoreSnapshotRetrievals = federation.MaxResumableRegistryPages
 	maxRestoreRevisionFiles      = 16 * catalog.MaxSkillPackageFiles
 )
 
@@ -844,7 +844,7 @@ SELECT snapshot.id::text,snapshot.source_id::text,snapshot.source_revision,snaps
        snapshot.details,snapshot.started_at,snapshot.completed_at,
        (SELECT count(*) FROM (SELECT 1 FROM observation_occurrences occurrence WHERE occurrence.tenant_id=snapshot.tenant_id AND occurrence.snapshot_id=snapshot.id LIMIT $3) bounded_members)
   FROM source_snapshots snapshot
- WHERE snapshot.tenant_id=$1 AND snapshot.id=$2`, tenantID, position.id, federation.MaxSynchronizationEntries+1).Scan(&id, &sourceID, &sourceRevision, &state, &enumerationComplete, &withdrawalAuthority, &memberCount, &bodyDigest, &raw, &started, &completed, &occurrenceCount); err != nil {
+ WHERE snapshot.tenant_id=$1 AND snapshot.id=$2`, tenantID, position.id, federation.MaxResumableRegistryMembers+1).Scan(&id, &sourceID, &sourceRevision, &state, &enumerationComplete, &withdrawalAuthority, &memberCount, &bodyDigest, &raw, &started, &completed, &occurrenceCount); err != nil {
 			return nil, false, err
 		}
 		var snapshot federation.Snapshot
@@ -868,7 +868,7 @@ SELECT snapshot.id::text,snapshot.source_id::text,snapshot.source_revision,snaps
 			record.finding = integrityFinding("RESTORE_SOURCE_SNAPSHOT_INVALID", "source_snapshot", id, "preserve the last complete source pointer and investigate the retained snapshot document")
 		case !attemptsMatch:
 			record.finding = integrityFinding("RESTORE_SOURCE_SNAPSHOT_INVALID", "source_snapshot", id, "preserve the last complete source pointer and reconcile the snapshot retrieval-attempt evidence")
-		case occurrenceCount > federation.MaxSynchronizationEntries || occurrenceCount != memberCount:
+		case occurrenceCount > federation.MaxResumableRegistryMembers || occurrenceCount != memberCount:
 			record.finding = integrityFinding("RESTORE_SOURCE_SNAPSHOT_INVALID", "source_snapshot", id, "preserve the last complete source pointer and reconcile the snapshot member evidence")
 		case !rowMatches:
 			record.finding = integrityFinding("RESTORE_SOURCE_SNAPSHOT_INVALID", "source_snapshot", id, "preserve the last complete source pointer and reconcile the snapshot row with its immutable document")

@@ -589,6 +589,7 @@ These startup settings bound the shared hardened fetcher. They apply to API and 
 
 | JSON field | Environment override | Default | Accepted values |
 | --- | --- | --- | --- |
+| `federation.resumableRegistryListUrl` | `CATALOG_FEDERATION_RESUMABLE_REGISTRY_LIST_URL` | Unset | Exact approved HTTPS Registry List URL ending in `/agents`, with no query or fragment. Requires split PostgreSQL-backed runtimes. See [selected Registry synchronization](../operations/federation.mdx#synchronize-a-selected-larger-registry). |
 | `federation.versionAdoptionEnabled` | `CATALOG_FEDERATION_VERSION_ADOPTION_ENABLED` | `false` | Deployment administrator opt-in for the private upstream changes inventory and explicit Version adoption into existing Resources. Restart the API after changing it. |
 | `federation.maxResponseBytes` | `CATALOG_FEDERATION_MAX_RESPONSE_BYTES` | `2097152` bytes, 2 MiB | Integer, `1024` through `67108864` bytes |
 | `federation.maxRedirects` | `CATALOG_FEDERATION_MAX_REDIRECTS` | `3` redirects | Integer, `0` through `10`; zero refuses redirects |
@@ -619,7 +620,9 @@ Core Search uses a fixed 50-candidate live window before client slicing. Each co
 
 ### Durable Job retry policy
 
-`jobs.maxAttempts` defaults to `5` and accepts `1..20`, including the initial attempt. It supplies the creation default for manual source sync, ANS assessments and semantic reindex plus automatic source and semantic maintenance. Set `CATALOG_JOBS_MAX_ATTEMPTS` identically for API and worker producers. A value of one permits only the initial attempt. Existing Jobs retain their stored limit. Explicit retry children inherit their parent's limit. Live deduplication never rewrites it.
+`jobs.maxAttempts` defaults to `5` and accepts `1..20`, including the initial attempt. It supplies the creation default for manual source sync, ANS assessments and semantic reindex plus automatic source and semantic maintenance. Set `CATALOG_JOBS_MAX_ATTEMPTS` identically for API and worker producers. A value of one leaves no ordinary failure retries. Existing Jobs retain their stored limit. Explicit retry children inherit their parent's limit. Live deduplication never rewrites it.
+
+The [selected resumable Registry List](../operations/federation.mdx#synchronize-a-selected-larger-registry) schedules checkpoint work under its own request, age, and consecutive-failure budgets. Each lease claim advances the Job's `attempt`, including claims that continue successful work. That count can exceed the stored `attemptLimit` on a successful run.
 
 Publication builds remain synchronous.
 

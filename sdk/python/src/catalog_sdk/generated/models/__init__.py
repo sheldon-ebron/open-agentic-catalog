@@ -299,6 +299,9 @@ from catalog_sdk.generated.models.feedback_receipt import FeedbackReceipt
 from catalog_sdk.generated.models.feedback_response import FeedbackResponse
 from catalog_sdk.generated.models.feedback_state import FeedbackState
 from catalog_sdk.generated.models.finding import Finding
+from catalog_sdk.generated.models.get_federation_source_snapshot_retrievals200_response import (
+    GetFederationSourceSnapshotRetrievals200Response,
+)
 from catalog_sdk.generated.models.git_handoff_reference import GitHandoffReference
 from catalog_sdk.generated.models.grant_role import GrantRole
 from catalog_sdk.generated.models.indexed_catalog_search_evidence import (

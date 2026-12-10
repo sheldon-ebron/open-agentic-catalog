@@ -135,7 +135,7 @@ func TestRuntimePrivilegeManifestsStayNarrowAndInternallyConsistent(t *testing.T
 			t.Fatalf("API role has unexpected DELETE on %s", table)
 		}
 	}
-	workerDeleteTables := []string{"idempotency_keys", "jobs", "outbox_events", "source_change_previews", "source_inspections", "source_maintenance_state", "source_retrieval_states", "webhook_deliveries", "semantic_generations", "semantic_vectors", "semantic_members"}
+	workerDeleteTables := []string{"idempotency_keys", "jobs", "outbox_events", "source_change_previews", "source_inspections", "source_maintenance_state", "source_retrieval_states", "source_registry_pages", "webhook_deliveries", "semantic_generations", "semantic_vectors", "semantic_members"}
 	for table, privilege := range worker.tables {
 		if !slices.Contains(workerDeleteTables, table) && privilege.deleteRows {
 			t.Fatalf("worker role has unexpected DELETE on %s", table)

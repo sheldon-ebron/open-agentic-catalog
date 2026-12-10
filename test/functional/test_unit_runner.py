@@ -14,6 +14,20 @@ from publication_report_test_helpers import evidence as report_evidence
 
 
 class RunnerTests(unittest.TestCase):
+    def test_large_registry_has_its_own_scope_and_request_budget(self):
+        self.assertEqual(runner.selected_steps("large-registry"), {
+            "startup-contract": ["process-topology"],
+            "packaged-smoke": runner.STEPS["packaged-smoke"],
+            "large-registry": ["large-registry-synchronization"],
+        })
+        inputs = {"CATALOG_FUNCTIONAL_COMMIT": "a" * 40}
+        for profile, timeout in (("large-registry", "10s"), ("default-off", "3s")):
+            with self.subTest(profile=profile):
+                env = runner.compose_environment(
+                    {**inputs, "CATALOG_FUNCTIONAL_PROFILE": profile}, "owned-suffix", Path.cwd()
+                )
+                self.assertEqual(env["CATALOG_HTTP_REQUEST_TIMEOUT"], timeout)
+
     def test_egress_policy_events_require_convergence_on_existing_processes(self):
         first, next_digest = ("sha256:" + digit * 64 for digit in ("a", "b"))
 

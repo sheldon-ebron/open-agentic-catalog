@@ -3340,9 +3340,32 @@ export interface paths {
         };
         /**
          * Get a federation source snapshot
-         * @description Returns an authorized retained source snapshot and its retrieval evidence. Partial snapshots do not acquire complete-snapshot withdrawal authority.
+         * @description Returns an authorized retained source snapshot and up to 32 retrieval records. The retrievals subresource returns the full bounded evidence. Partial snapshots do not acquire complete-snapshot withdrawal authority.
          */
         get: operations["getFederationSourceSnapshot"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/federation/snapshots/{snapshotId}/retrievals": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                /** @description Publication or source snapshot identifier for the selected route. */
+                snapshotId: components["parameters"]["SnapshotId"];
+            };
+            cookie?: never;
+        };
+        /**
+         * Get the full bounded retrieval evidence for a federation snapshot
+         * @description Requires current tenant source.read and, when enforced, sources.read OAuth authority. Returns all retained retrieval records in traversal order without upstream requests or disclosure of URLs, continuation tokens or response bodies.
+         */
+        get: operations["getFederationSourceSnapshotRetrievals"];
         put?: never;
         post?: never;
         delete?: never;
@@ -13817,6 +13840,33 @@ export interface operations {
         requestBody?: never;
         responses: {
             200: components["responses"]["FederationSnapshot"];
+            default: components["responses"]["Problem"];
+        };
+    };
+    getFederationSourceSnapshotRetrievals: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                /** @description Publication or source snapshot identifier for the selected route. */
+                snapshotId: components["parameters"]["SnapshotId"];
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description The immutable digest-based retrieval evidence for the selected snapshot. */
+            200: {
+                headers: {
+                    "X-Request-ID": components["headers"]["RequestId"];
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": {
+                        items: components["schemas"]["FederationRetrievalEvidence"][];
+                    };
+                };
+            };
             default: components["responses"]["Problem"];
         };
     };

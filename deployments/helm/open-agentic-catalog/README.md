@@ -57,7 +57,7 @@ See the [deployment guide](../../../documentation/src/content/docs/operations/de
 
 For a fresh installation, the chart's pre-install Job creates the Catalog schema and configures runtime database permissions automatically. Supply the database, roles, Secrets and configuration listed above. No separate migration command or runtime drain is needed.
 
-The current schema runs through migration 000058 with exact privilege manifest v32. Documentation contract tests compare these values with embedded migrations and manifest code.
+The current schema runs through migration 000059 with exact privilege manifest v33. Documentation contract tests compare these values with embedded migrations and manifest code.
 
 For a fresh, single-tenant installation, start with a values file such as `catalog-values.yaml`. Replace the image repository and digest, public URL, issuer, access-token audience and tenant ID with your deployment's values. This example serves the authenticated Control API with no discovery hosts. The Secret references select existing keys in the release namespace.
 
@@ -555,6 +555,10 @@ The chart delivers startup inputs. Saved automatic-source and new-Job attempt ov
 ## API request statistics
 
 `configEnv.CATALOG_HTTP_SERVICE_ACTIVITY_ENABLED` defaults to `"false"`. Set it to `"true"` to permit cross-tenant process statistics through `GET /api/v1/service-activity`. Current tenant-wide `access.manage` and enforced `tenant.admin` remain required. The configuration change rolls the backend workloads through the existing checksum. It adds no collector, Service or ingress path. See [request statistics](../../../documentation/src/content/docs/operations/observability.mdx#read-api-request-statistics).
+
+### Optional resumable Registry List synchronization
+
+Set `configEnv.CATALOG_FEDERATION_RESUMABLE_REGISTRY_LIST_URL` to the exact inspected `registryListUrl` of the selected Source. Use an HTTPS URL ending in `/agents` with no query or fragment. The shared configuration rollout applies the setting to the API and worker. Omit the setting to use the ordinary synchronization budgets. Follow the [federation runbook](../../../documentation/src/content/docs/operations/federation.mdx#synchronize-a-selected-larger-registry) to qualify the Source and verify the result.
 
 ### Optional upstream Version adoption
 

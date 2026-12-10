@@ -143,7 +143,7 @@ func TestRetainedSnapshotAttemptComparison(t *testing.T) {
 			}
 		})
 	}
-	for _, count := range []int{0, 1, maxRestoreSnapshotRetrievals + 1} {
+	for _, count := range []int{0, 1, maxRestoreSnapshotRetrievals, maxRestoreSnapshotRetrievals + 1} {
 		t.Run(fmt.Sprintf("row count %d", count), func(t *testing.T) {
 			rows := &identityScriptedRows{}
 			for index := 0; index < count; index++ {
@@ -151,9 +151,18 @@ func TestRetainedSnapshotAttemptComparison(t *testing.T) {
 				value.ID = fmt.Sprint(index)
 				rows.values = append(rows.values, toRow(value))
 			}
-			match, err := retainedSnapshotAttemptsMatch(t.Context(), &identityScriptedTx{queryResults: []identityQueryResult{{rows: rows}}}, restoreTestTenant, "snapshot", []federation.RetrievalEvidence{first, second})
-			if err != nil || match || !rows.closed {
-				t.Fatalf("incorrect row count matched: %v %v", match, err)
+			expected := []federation.RetrievalEvidence{first, second}
+			wantMatch := count == maxRestoreSnapshotRetrievals
+			if wantMatch {
+				expected = make([]federation.RetrievalEvidence, count)
+				for index := range expected {
+					expected[index] = first
+					expected[index].ID = fmt.Sprint(index)
+				}
+			}
+			match, err := retainedSnapshotAttemptsMatch(t.Context(), &identityScriptedTx{queryResults: []identityQueryResult{{rows: rows}}}, restoreTestTenant, "snapshot", expected)
+			if err != nil || match != wantMatch || !rows.closed {
+				t.Fatalf("retained row count %d matched %t, want %t; error %v", count, match, wantMatch, err)
 			}
 		})
 	}

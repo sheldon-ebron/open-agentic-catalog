@@ -20,6 +20,7 @@ import (
 	"net/http"
 	"net/http/httptest"
 	"net/url"
+	"reflect"
 	"slices"
 	"strconv"
 	"strings"
@@ -1553,6 +1554,40 @@ func TestHTTPFederationLifecycleAndEvidence(t *testing.T) {
 	snapshotResult := requestJSON(t, testServer.URL, http.MethodGet, "/api/v1/federation/snapshots/"+snapshot.ID, "source-admin", "", "", nil)
 	requireStatus(t, snapshotResult, http.StatusOK)
 	requireControlSchema(t, "FederationSnapshot", snapshotResult.body)
+	t.Run("retrieval evidence OAuth ceiling", func(t *testing.T) {
+		scoped := dependencies
+		scoped.EnforceOAuthScopes = true
+		scoped.Authenticator = discoveryAdmissionAuthenticator(func(ctx context.Context, token string) (identity.Actor, error) {
+			user, scope, _ := strings.Cut(token, "/")
+			actor, err := authenticator.Authenticate(ctx, user)
+			actor.Claims = map[string]string{"scope:" + scope: "true"}
+			return actor, err
+		})
+		server, err := New(scoped)
+		if err != nil {
+			t.Fatal(err)
+		}
+		httpFixture := httptest.NewServer(server.Handler())
+		defer httpFixture.Close()
+		path := "/api/v1/federation/snapshots/" + snapshot.ID + "/retrievals"
+		beforeFetches := fetches.calls
+		denied := requestJSON(t, httpFixture.URL, http.MethodGet, path, "source-admin/sources.manage", "", "", nil)
+		requireControlProblem(t, denied, http.StatusForbidden, catalog.CodeForbidden)
+		if denied.header.Get("WWW-Authenticate") != `Bearer error="insufficient_scope", scope="sources.read"` {
+			t.Fatalf("scope refusal challenge = %q", denied.header.Get("WWW-Authenticate"))
+		}
+		requireControlProblem(t, requestJSON(t, httpFixture.URL, http.MethodGet, path, "reader/sources.read", "", "", nil), http.StatusForbidden, catalog.CodeForbidden)
+		requireControlProblem(t, requestJSON(t, httpFixture.URL, http.MethodGet, path, "foreign-source-admin/sources.read", "", "", nil), http.StatusNotFound, catalog.CodeNotFound)
+		allowed := requestJSON(t, httpFixture.URL, http.MethodGet, path, "source-admin/sources.read", "", "", nil)
+		requireStatus(t, allowed, http.StatusOK)
+		var evidence struct {
+			Items []federation.RetrievalEvidence `json:"items"`
+		}
+		decodeResult(t, allowed, &evidence)
+		if !reflect.DeepEqual(evidence.Items, snapshot.Retrievals) || fetches.calls != beforeFetches {
+			t.Fatalf("retained evidence did not match authorized snapshot: %d items, upstream requests %d", len(evidence.Items), fetches.calls-beforeFetches)
+		}
+	})
 	observationsResult := requestJSON(t, testServer.URL, http.MethodGet, "/api/v1/observations?sourceId="+source.ID, "source-admin", "", "", nil)
 	requireStatus(t, observationsResult, http.StatusOK)
 	requireControlSchema(t, "ObservationPage", observationsResult.body)
