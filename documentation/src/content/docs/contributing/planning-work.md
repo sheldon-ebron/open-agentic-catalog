@@ -45,24 +45,31 @@ Extend the existing tests where an acceptance criterion lacks an assertion. Use 
 
 ## Create, edit, or review the issue
 
-With GitHub CLI (`gh`) installed and signed in, run these commands from the Catalog repository. Choose search terms that match the proposed work. Replace `ISSUE_NUMBER` with the number of the issue you want to inspect.
+Install and sign in to GitHub CLI (`gh`). These commands target the upstream Catalog repository, including from a fork checkout. Choose search terms that match the proposed work. Replace `ISSUE_NUMBER` with the upstream issue number.
 
 ```sh
-gh issue list --state all --search "retained Listing upgrade"
-gh issue view ISSUE_NUMBER --comments
+gh issue list --repo open-agentic-catalog/open-agentic-catalog --state all --search "retained Listing upgrade"
+gh issue view ISSUE_NUMBER --repo open-agentic-catalog/open-agentic-catalog --comments
 ```
 
-Use the GitHub issue chooser or prepare a Markdown draft such as `epic.md`. Put the issue body in that file and supply the title and labels separately on the command line. Review the draft, then create the issue with its actual title.
+Use the Epic template in GitHub's issue chooser if you lack label permissions. To create an epic with the CLI, put the reviewed issue body in a file such as `epic.md`. Use the actual title and append `--label epic` if you have permission to apply labels.
 
 ```sh
-gh issue create --title "[EPIC][TESTING]: Qualify a retained Listing through an upgrade" --body-file epic.md --label epic
+gh issue create --repo open-agentic-catalog/open-agentic-catalog \
+  --title "[EPIC][TESTING]: Qualify a retained Listing through an upgrade" --body-file epic.md
 ```
 
-To revise an existing epic, read its latest body and relevant discussion. Preserve decisions and evidence outside the requested revision. Update the acceptance criteria and planned checks if a requirement changes. Replace `ISSUE_NUMBER` with the issue to update, then verify the published description.
+Use the number of the created issue to check its labels. If the `epic` label is missing, leave it for triage on that issue.
 
 ```sh
-gh issue edit ISSUE_NUMBER --body-file epic.md
-gh issue view ISSUE_NUMBER
+gh issue view ISSUE_NUMBER --repo open-agentic-catalog/open-agentic-catalog --json url,labels
+```
+
+To revise an existing epic, read its latest body and relevant discussion. Preserve decisions and evidence outside the requested revision. Update the acceptance criteria and planned checks if a requirement changes. Verify the published description after editing.
+
+```sh
+gh issue edit ISSUE_NUMBER --repo open-agentic-catalog/open-agentic-catalog --body-file epic.md
+gh issue view ISSUE_NUMBER --repo open-agentic-catalog/open-agentic-catalog
 ```
 
 Before closing an epic, check its acceptance criteria against the implementation and test evidence. Check the actual release or deployment when a criterion requires it. Record any follow-up scope and link the relevant PRs. [Review and merge pull requests](review-pull-requests.md).

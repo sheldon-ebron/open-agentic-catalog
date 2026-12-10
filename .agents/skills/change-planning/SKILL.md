@@ -37,6 +37,8 @@ Report the chosen approach, affected areas, acceptance checks, and decisions tha
 
 ## Draft, review, or revise an issue
 
+Select the intended repository with `--repo` for every GitHub issue command. Use `open-agentic-catalog/open-agentic-catalog` for upstream Catalog work.
+
 - For a new issue, use the supplied context and search open and closed issues for related work with `gh issue list --state all --search` when GitHub is available. Choose the template using `.github/TEMPLATES.md`. Use `.github/ISSUE_TEMPLATE/03-epic.md` for an epic. Keep stories in the epic unless a work item needs independent tracking. Return the draft in the response or in the requested file.
 - For an existing issue, read its body and status with `gh issue view`. Use `--comments` for relevant discussion and follow linked work that affects the request. Preserve decisions, references, and verified results outside the requested revision. If a requirement changes, update its affected acceptance criteria and planned checks. When asked for a review, propose exact changes and identify open decisions.
 - Write each requested story around a concrete actor, action, and outcome. For planned work, keep each observable requirement in one acceptance checklist and map it to a planned check. Include denial, recovery, upgrade, or compatibility evidence where the behavior depends on it. Use synthetic examples and keep credentials, private paths, and raw reports out of published issue text.
@@ -44,8 +46,8 @@ Report the chosen approach, affected areas, acceptance checks, and decisions tha
 
 ## Publish an authorized issue change
 
-Follow the GitHub authorization boundary in `AGENTS.md`. Select the intended repository with `--repo` on the issue command. Use the drafted Markdown body without the template frontmatter. A request to publish the scoped change is sufficient authorization for that operation.
+Follow the GitHub authorization boundary in `AGENTS.md`. Use the drafted Markdown body without the template frontmatter. A request to publish the scoped change is sufficient authorization for that operation.
 
-- Create a requested issue with `gh issue create --title ... --body-file ...`. Use the template's title convention and pass `--label epic` for an epic. If the result is uncertain, check recent issues for the draft and retry only if you establish that creation failed.
+- Create a requested issue with `gh issue create --title ... --body-file ...`. Use the template's title convention. Request `--label epic` if the account can apply labels. Recommend the Epic chooser to contributors without label permissions. If the result is uncertain, check recent issues for the draft and retry only if you establish that creation failed.
 - Re-read the current body before editing. Incorporate concurrent changes or surface any conflict with the agreed scope. Use `gh issue edit NUMBER --body-file ...` for description edits. Change the title, labels, or status, or post a comment, only as authorized.
-- Use `gh issue view` to verify the issue and the requested changes. Return its number and URL.
+- Use `gh issue view` to verify the issue and the requested changes. After CLI creation, check the `epic` label on an epic. Leave any missing label for triage on that issue. Return its number and URL.
