@@ -8,7 +8,7 @@ import (
 )
 
 func FuzzControlJSON(f *testing.F) {
-	for _, seed := range []string{`{"name":"Example"}`, `{"name":"\ud83d\ude42"}`, `{"name":"\ud800"}`, `{"name":null}`, `{"Name":"alias"}`, `{"name":"first","Name":"second"}`, "{\"name\":\"\xff\"}", `{"name":"\u0000"}`, `{"name":"�"}`} {
+	for _, seed := range []string{`{"name":"Example"}`, `{"name":"\ud83d\ude42"}`, `{"name":"\ud800"}`, `{"name":null}`, `{"Name":"alias"}`, `{"name":"first","Name":"second"}`, "{\"name\":\"\xff\"}", `{"name":"\u0000"}`, `{"name":"` + "\uFFFD" + `"}`} {
 		f.Add([]byte(seed))
 	}
 	f.Fuzz(func(t *testing.T, raw []byte) {
