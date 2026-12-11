@@ -61,6 +61,11 @@ class Session(requests.Session):
         self.authoring_creates = 0
         self.deadline = time.monotonic() + 150
 
+    def get_redirect_target(self, response):
+        # Requests otherwise drains a redirect body to prepare Response.next,
+        # even with redirects disabled. Leave the response unread for send.
+        return None
+
     def send(self, request, **kwargs):
         parsed = urlsplit(request.url)
         assert f"{parsed.scheme}://{parsed.netloc}" == self.base, "unowned request origin"
@@ -105,6 +110,7 @@ class Session(requests.Session):
         kwargs.update(timeout=5, allow_redirects=False, stream=True)
         response = super().send(request, **kwargs)
         try:
+            assert not 300 <= response.status_code < 400, "redirect rejected"
             assert sum(len(k) + len(v) for k, v in response.headers.items()) <= 65536, "response header budget"
             body = bytearray()
             for chunk in response.iter_content(8192):
@@ -112,7 +118,6 @@ class Session(requests.Session):
                 assert len(body) <= 2 * 1024 * 1024 and time.monotonic() < self.deadline, "response/time budget"
             response._content = bytes(body)
             response._content_consumed = True
-            assert not 300 <= response.status_code < 400, "redirect rejected"
             return response
         finally:
             response.close()

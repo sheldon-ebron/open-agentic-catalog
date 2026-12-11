@@ -14,8 +14,16 @@ def fixture():
     class Handler(BaseHTTPRequestHandler):
         mode = "valid"
         page = None
+        redirects = 0
 
         def do_GET(self):
+            if self.mode == "redirect":
+                type(self).redirects += 1
+                self.send_response(302)
+                self.send_header("Location", "/api/v1/namespaces?limit=1")
+                self.send_header("Content-Length", "0")
+                self.end_headers()
+                return
             body = {"items": []} if self.mode != "response" else {"items": "wrong"}
             if self.page is not None:
                 body = self.page
@@ -91,9 +99,21 @@ def test_authentication_loss(fixture):
         exercise(fixture, "authentication")
 
 
-def test_transport_bounds(fixture):
+def test_transport_bounds(fixture, monkeypatch):
     import requests
-    _, base = fixture
+    handler, base = fixture
+    handler.mode = "redirect"
+
+    def forbidden_read(*_args, **_kwargs):
+        pytest.fail("redirect body was read")
+
+    with monkeypatch.context() as redirect_checks:
+        redirect_checks.setattr(requests.Response, "iter_content", forbidden_read)
+        with Session(base) as session, pytest.raises(AssertionError, match="redirect rejected"):
+            session.get(base + "/api/v1/namespaces")
+    assert handler.redirects == 1
+    handler.mode = "valid"
+
     with Session(base) as session:
         for method, url in (("GET", "http://example.invalid/api/v1/namespaces"),
                             ("DELETE", base + "/api/v1/namespaces"),

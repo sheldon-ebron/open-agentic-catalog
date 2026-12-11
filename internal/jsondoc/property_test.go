@@ -117,7 +117,7 @@ func TestPropertyLosslessJSONText(t *testing.T) {
 			}
 			return []byte("{\"text\":" + text + "}")
 		}
-		valid := rapid.SampledFrom([]string{"é", "🙂", "�", `\ufffd`, `\ud83d\ude42`, `\u0000`}).Draw(t, "valid text")
+		valid := rapid.SampledFrom([]string{"é", "🙂", "\uFFFD", `\ufffd`, `\ud83d\ude42`, `\u0000`}).Draw(t, "valid text")
 		if err := Validate(wrap(valid)); err != nil {
 			t.Fatalf("valid text rejected: %v", err)
 		}

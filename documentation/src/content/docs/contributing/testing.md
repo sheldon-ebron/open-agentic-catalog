@@ -593,7 +593,7 @@ Reference-implementation compatibility evidence is static and local. The maintai
 
 Run `make schemathesis-tools-install`, then `make test-api-generated`, each alone. The isolated, hash-locked [Schemathesis](https://schemathesis.readthedocs.io/en/stable/) 4.33.1 tool uses the unchanged Control OpenAPI against the owned PostgreSQL/API/worker Compose fixture and smoke seed. It requires Python 3.12 on Linux amd64 plus the [packaged-functional prerequisites](#full-stack-functional-environment). Execution checks installed versions without acquiring Python dependencies. Ordinary units and runtime images remain independent.
 
-The pilot first checks eight operations: namespace list/create/get/update, Catalog Search/Browse, Resource List and Version List. It generates 20 positive and 20 negative examples for each of seven operations with variable body or query inputs. Namespace GET uses a known-ID control without generated input. Resource List checks exact seeded identities, kind filters and descending update-time/ID order; Version List binds a real parent and checks ascending immutable IDs independently of labels.
+The pilot first checks eight operations: namespace list/create/get/update, Catalog Search/Browse, Resource List and Version List. It generates 20 positive and 20 negative examples for each of seven operations with variable body or query inputs. Namespace GET uses a known-ID control without generated input. Search and Browse verify the complete set of seeded Resource and Listing identities across pages. Resource List checks exact seeded identities, kind filters and descending update-time/ID order; Version List binds a real parent and checks ascending immutable IDs independently of labels.
 
 Both have Reader success, valid no-Reader denial and other-tenant controls. Three exact Resource GETs and one later version creation are separately bounded setup requests within the 1,000-request cap. Four negative query generators must remain invalid after Requests serialization.
 
@@ -603,7 +603,7 @@ Invalid bodies must reach validation, and rejected namespace mutations must pres
 
 The Go contract driver supplies an independent inventory from the original OpenAPI before generated traffic. Schemathesis must load the same IDs. Selected and omitted IDs form an exact disjoint partition, checked again during report finalization. Omitted operations can still appear in separately disclosed setup and readback traffic.
 
-Nine calibration cases and native JUnit completeness checks guard against false passes. The supervisor bounds requests, records, bytes, time and cleanup. It restricts traffic to the selected owned origin and methods.
+Nine calibration cases and native JUnit completeness checks guard against false passes. The supervisor bounds requests, records, bytes, time and cleanup. It restricts traffic to the selected owned origin and methods and rejects redirects before reading their bodies.
 
 The same command then tests Resource and Version creation in a separate bounded selection. Each operation generates twenty positive and twenty negative examples. Successful controls and exact readbacks precede generated traffic. Readbacks verify the bound tenant, identity, kind, parent, version label, immutable revision references and native content digests.
 
@@ -611,7 +611,7 @@ Invalid control bodies must remain invalid after fixture binding and serializati
 
 SQL checks row and combined encoded-byte limits before hash aggregation. Valid creation controls verify exact table changes and bind audit/outbox evidence to the creating request. A valid Skill Markdown control qualifies blob retention. Four SQL controls detect injected side-table writes and permit legal outbox bookkeeping. These deliberate fixture writes do not describe product defects. Six additional real-tool cases qualify response checks, writes after rejection, serialized binding and transport limits. The authoring selection retains the pilot's request, byte and time limits. Native documents stay fixed; their parser fuzz tests remain separate.
 
-Reports under `output/functional/run-<id>/` retain source/schema/image/tool identity, counts, omitted operations and sanitized synthetic diagnostics. Replay with `SCHEMATHESIS_SEED=<recorded-seed> make test-api-generated`. Fresh fixture identities and ETags are supplied automatically.
+Reports under `output/functional/run-<id>/` retain source/schema/image/tool identity, counts, omitted operations and sanitized synthetic diagnostics. The supervisor writes `generatedSeed` in `report.json` before fixture setup so failed runs retain it. Replay with `SCHEMATHESIS_SEED=<recorded-seed> make test-api-generated`. Fresh fixture identities and ETags are supplied automatically.
 
 Generated counts do not add to Go statement coverage or replace curated functional tests. See the [pilot harness](../../../../../test/apigenerated/README.md) for exact scope, bounds, dependency licenses and remaining limitations.
 
@@ -706,7 +706,7 @@ Helper units check cursor progress, duplicate tools, safe diagnostics, credentia
 
 A real invalid-token response verifies that diagnostics preserve the HTTP failure.
 
-The check uses installed peer tools. Missing or stale installations fail without automatic acquisition. The latest stable ContextForge image has no release-age wait.
+The check uses installed peer tools and the digest-pinned ContextForge image. Its report records the local image ID that Compose ran.
 
 The project uses an internal network and generated private inputs. Success, failure and handled interruption remove its owned services, state and credentials.
 
@@ -847,9 +847,13 @@ Reports under `output/interoperability/minikube-gateway-*/` retain original resp
 
 ## Local AGNTCY interoperability
 
-Run `make test-interoperability-agntcy AGNTCY_LAB_DIR=/path/to/lab PYTHON=python3` alone against an explicitly selected, already running local Directory research lab. Follow the [AGNTCY harness prerequisites](../../../../../test/interoperability/agntcy/README.md): the pinned Linux AMD64 source/CLI/chart/images, private loopback kubeconfig, reviewed isolation policies, native HTTP/gRPC listeners and verified TLS gateway must be available. Install the repository Go toolchain/modules and the shared dev group with `make dev-tools-install` first and use the owned interpreter or an explicitly qualified PYTHON override. This target ignores deployment environment files, builds Catalog offline and fails on missing prerequisites. It does not install tools, provision a cluster or contact a hosted Registry/model.
+Use `make test-interoperability-agntcy` alone with `AGNTCY_ORIGIN` and `AGNTCY_CA_FILE` to check the native List response and the published ARD manifest of a selected running Directory. The HTTPS check is read-only by default and requires the shared Python dev group from `make dev-tools-install`. To push and verify the synthetic A2A fixture, explicitly supply `AGNTCY_DISPOSABLE_GRPC` and use the loopback HTTPS and gRPC forwards of a disposable Directory instance. Follow the [existing-deployment guide](../../../../../test/interoperability/agntcy/README.md#existing-directory-deployment) for inputs and report details.
 
-The AGNTCY target checks four groups:
+### Retained Directory research lab
+
+Run `make test-interoperability-agntcy-retained AGNTCY_LAB_DIR=/path/to/lab` alone against the already running v1.7.1 research lab. Follow the [retained lab prerequisites](../../../../../test/interoperability/agntcy/README.md#retained-v171-research-lab) for pinned artifacts, isolation and local endpoints. Use the owned interpreter or an explicitly qualified `PYTHON` override after `make dev-tools-install`. The target ignores deployment environment files and builds its temporary Catalog offline.
+
+The retained lab target checks four groups.
 
 - A current A2A Card through native push, pull and export, then Catalog API creation, validation and readback.
 - Worker synchronization of an empty predecessor manifest.

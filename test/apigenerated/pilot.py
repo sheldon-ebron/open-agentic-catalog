@@ -14,7 +14,7 @@ from schemathesis.specs.openapi.checks import content_type_conformance, response
 
 from support import Session, invalid_wire_query, schema, validate, write_counts
 from namespace_sequence import KINDS, check_reply, check_state, stored
-from resource_lists import canonical_filter, check_page, check_seed
+from resource_lists import canonical_filter, check_catalog_pages, check_page, check_seed
 from generated_api import EXAMPLES, OPERATIONS
 
 SCHEMA = schema()
@@ -68,20 +68,20 @@ def test_controls():
     assert changed.json()["displayName"] == "Updated generated control" and changed.json()["revision"] == 2
     assert checked("getNamespace").json()["revision"] == changed.json()["revision"]
     assert any(item["id"] == NAMESPACE["id"] for item in checked("listNamespaces").json()["items"])
+    seed_resources = json.loads(Path(os.environ["CATALOG_FUNCTIONAL_STATE_DIRECTORY"], "generated-seed.json").read_text())
     for name in ("browseCatalog", "searchCatalog"):
-        values, cursor = [], None
-        for _ in range(4):
+        pages, cursor = [], None
+        for _ in seed_resources:
             parameters = {"limit": 1}
             if cursor:
                 parameters["cursor"] = cursor
             response = checked(name, **({"body": parameters} if name == "searchCatalog" else {"query": parameters}))
             page = response.json()
-            assert len(page["items"]) == 1, "smoke seed not visible"
-            values.extend(page["items"])
+            pages.append(page)
             cursor = page.get("nextCursor")
             if not cursor:
                 break
-        assert len(values) == 3 and not cursor, "missing continuation fixture"
+        check_catalog_pages(name, pages, seed_resources)
     assert not checked("searchCatalog", body={"publisher": "generated-unmatched-publisher", "limit": 1}).json()["items"]
     for field in ("publisher", "text", "tags"):
         case, response = call("searchCatalog", body={field: ["\0"] if field == "tags" else "\0", "limit": 1})
@@ -94,7 +94,6 @@ def test_controls():
         # Response shape is still checked for the selected isolation controls.
         case.validate_response(response, checks=(status_code_conformance, content_type_conformance, response_schema_conformance))
         assert response.status_code == status
-    seed_resources = json.loads(Path(os.environ["CATALOG_FUNCTIONAL_STATE_DIRECTORY"], "generated-seed.json").read_text())
     SESSION.resource_ids = {item["resourceId"] for item in seed_resources}
     for item in seed_resources:
         resource = checked("getResource", resource_id=item["resourceId"]).json()

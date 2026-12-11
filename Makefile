@@ -132,7 +132,7 @@ $(error Cleanup targets must run alone)
 endif
 override CATALOG_ENV_FILE := /dev/null
 endif
-ifneq ($(filter spire-tools-install test-interoperability-spire test-interoperability-spire-renewal agentfield-tools-install test-interoperability-agentfield test-interoperability-agentfield-cleanup adk-tools-install test-interoperability-adk test-interoperability-adk-cleanup test-interoperability-pi-ard pi-ard-tools-install test-interoperability-pi-ard-prepare ard-explorer-tools-install test-interoperability-ard-explorer-startup test-interoperability-ard-explorer plugin-tools-install test-interoperability-plugins skill-tools-install test-interoperability-skills ard-registry-tools-install test-interoperability-ard-registry test-interoperability-ard-registry-cleanup agentfinder-tools-install test-interoperability-agentfinder test-interoperability-publication-replay agentic-registry-tools-install test-interoperability-agentic-registry test-demo-catalog test-demo-runtimes demo-runtimes-test a2a-tools-install test-interoperability-a2a mcp-tools-install mcp-catalog-tools-install contextforge-tools-install test-interoperability-contextforge test-interoperability-mcp test-interoperability-mcp-catalog interoperability-tools-install test-interoperability test-interoperability-hf test-interoperability-agntcy agntcy-tools-install test-minikube-agntcy gateway-tools-install test-interoperability-gateway ans-tools-install test-interoperability-ans capture-ans-trust-fixtures test-trust-verification,$(MAKECMDGOALS)),)
+ifneq ($(filter spire-tools-install test-interoperability-spire test-interoperability-spire-renewal agentfield-tools-install test-interoperability-agentfield test-interoperability-agentfield-cleanup adk-tools-install test-interoperability-adk test-interoperability-adk-cleanup test-interoperability-pi-ard pi-ard-tools-install test-interoperability-pi-ard-prepare ard-explorer-tools-install test-interoperability-ard-explorer-startup test-interoperability-ard-explorer plugin-tools-install test-interoperability-plugins skill-tools-install test-interoperability-skills ard-registry-tools-install test-interoperability-ard-registry test-interoperability-ard-registry-cleanup agentfinder-tools-install test-interoperability-agentfinder test-interoperability-publication-replay agentic-registry-tools-install test-interoperability-agentic-registry test-demo-catalog test-demo-runtimes demo-runtimes-test a2a-tools-install test-interoperability-a2a mcp-tools-install mcp-catalog-tools-install contextforge-tools-install test-interoperability-contextforge test-interoperability-mcp test-interoperability-mcp-catalog interoperability-tools-install test-interoperability test-interoperability-hf test-interoperability-agntcy test-interoperability-agntcy-retained agntcy-tools-install test-minikube-agntcy gateway-tools-install test-interoperability-gateway ans-tools-install test-interoperability-ans capture-ans-trust-fixtures test-trust-verification,$(MAKECMDGOALS)),)
 ifneq ($(words $(MAKECMDGOALS)),1)
 $(error Interoperability targets must run alone)
 endif
@@ -1448,7 +1448,7 @@ restore-verify: ## Verify one bounded page of an isolated restored tenant
 # ━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━
 
 .PHONY: interoperability-tools-install test-interoperability test-interoperability-hf client-go-tools-install client-go-generate
-.PHONY: test-interoperability-agntcy mcp-tools-install test-interoperability-mcp test-interoperability-mcp-catalog a2a-tools-install test-interoperability-a2a
+.PHONY: test-interoperability-agntcy test-interoperability-agntcy-retained mcp-tools-install test-interoperability-mcp test-interoperability-mcp-catalog a2a-tools-install test-interoperability-a2a
 .PHONY: client-go-check client-skill-check validation-tools-install api-yaml-check api-validate
 .PHONY: api-contract-check api-lint api-check api-validation-test api-diff api-breaking-check profiles
 .PHONY: conformance-prerequisite conformance-fixture conformance-live
@@ -1549,8 +1549,8 @@ mcp-catalog-tools-install: ## Install the patched independent dual-protocol Pyth
 	$(PYTHON) -B test/interoperability/mcp_runner.py catalog-install
 
 .PHONY: contextforge-tools-install test-interoperability-contextforge
-contextforge-tools-install: ## Install and inventory the reviewed latest stable ContextForge image (downloads allowed)
-	PYTHONOPTIMIZE=0 $(PYTHON) -B test/interoperability/contextforge_tools.py
+contextforge-tools-install: ## Pull the digest-pinned ContextForge test image for Linux AMD64
+	$(PYTHON) -B test/interoperability/contextforge_tools.py
 
 test-interoperability-contextforge: ## Qualify Catalog MCP proxying and governed ContextForge runtime handoff in isolated Compose
 	PYTHONOPTIMIZE=0 $(PYTHON) -B test/interoperability/contextforge_runner.py check
@@ -1611,9 +1611,15 @@ ans-tools-install: ## Acquire and build pinned ANS RA, TL and Finder; no cluster
 gateway-tools-install: ## Acquire and verify pinned Gateway source, Registry/auth-server images and MongoDB; no deployment
 	PYTHONOPTIMIZE=0 $(PYTHON) -B test/interoperability/gateway_tools.py install
 
-test-interoperability-agntcy: export AGNTCY_LAB_DIR := $(AGNTCY_LAB_DIR)
-test-interoperability-agntcy: export AGNTCY_GO := $(GO)
-test-interoperability-agntcy: ## Qualify A2A interchange and ARD limits against an explicitly selected local Directory lab
+test-interoperability-agntcy: export AGNTCY_ORIGIN := $(AGNTCY_ORIGIN)
+test-interoperability-agntcy: export AGNTCY_CA_FILE := $(AGNTCY_CA_FILE)
+test-interoperability-agntcy: export AGNTCY_DISPOSABLE_GRPC := $(AGNTCY_DISPOSABLE_GRPC)
+test-interoperability-agntcy: ## Read a selected running Directory's HTTPS List and manifest (AGNTCY_ORIGIN, AGNTCY_CA_FILE)
+	$(PYTHON) -B test/interoperability/agntcy_existing.py
+
+test-interoperability-agntcy-retained: export AGNTCY_LAB_DIR := $(AGNTCY_LAB_DIR)
+test-interoperability-agntcy-retained: export AGNTCY_GO := $(GO)
+test-interoperability-agntcy-retained: ## Qualify the retained Directory v1.7.1 research lab (AGNTCY_LAB_DIR)
 	$(PYTHON) -B test/interoperability/agntcy_runner.py
 
 test-interoperability: ## Qualify HF Search, native filters/paging, navigation and client limits locally

@@ -870,7 +870,10 @@ def finalize(report, completed, failure, cleanup_ok):
         from generated_api import valid_authoring, valid_evidence
         report["qualification"] = "generated-api-pilot"
         authority = report.get("operationCoverage", {}).get("denominator")
-        if not valid_evidence(report.get("generatedAPI"), authority) or not valid_authoring(report.get("generatedAPI", {}).get("authoring"), authority):
+        evidence = report.get("generatedAPI")
+        seed = report.get("generatedSeed")
+        if (not valid_evidence(evidence, authority) or type(seed) is not int or evidence["seed"] != seed
+                or not valid_authoring(evidence.get("authoring"), authority)):
             report.update(status="failed", failureCode=failure or "missing-generated-evidence")
             return False
     if report.get("profile") == "oidc":
@@ -918,6 +921,12 @@ class Runner:
 
     def execute(self):
         deadline = time.monotonic() + RUN_SECONDS
+        if self.report["profile"] == "generated-api":
+            from generated_api import parse_seed
+            seed = parse_seed(self.base.get("SCHEMATHESIS_SEED", "1"))
+            self.base["SCHEMATHESIS_SEED"] = str(seed)
+            self.report["generatedSeed"] = seed
+            write_document(self.report_path, self.report)
         # Allocate under the checkout, not the system temporary directory. A
         # container engine that runs in a VM, such as Colima, shares the home
         # directory but not the host's per-user temporary directory.

@@ -392,7 +392,7 @@ The optional [Agent Finder publication gate](test/interoperability/agentfinder/R
 
 The [Agentic Resource Registry qualification](test/interoperability/agentic-registry/README.md) exercises a locally deployed independent peer. Its approved MCP Server can appear in both indexed and live Search. The peer's Skill and vendor Prompt remain administrative evidence.
 
-The optional [Desvela and Nevermined replay](test/interoperability/publication-replay/README.md) checks two privately held ARD publications. Indexed Search projects four of five Desvela entries and one of 158 Nevermined entries. All entries remain available through authorized raw evidence reads, including two Nevermined entries with JSON-LD expansion findings.
+The optional [Desvela and Nevermined replay](test/interoperability/publication-replay/README.md) checks two privately held ARD publications. Indexed Search projects four of five Desvela entries and one of 157 Nevermined entries. All entries remain available through authorized raw evidence reads, including two Nevermined entries with JSON-LD expansion findings.
 
 Operators can select one exact inspected Registry List endpoint for resumable indexed synchronization in split PostgreSQL deployments. One source synchronization Job retains worker-private checkpoints across claims, with a ceiling of 128 pages and 12,800 observed entries. A complete fenced run switches current membership together with provenance, audit and Job success. The [federation runbook](documentation/src/content/docs/operations/federation.mdx#synchronize-a-selected-larger-registry) owns the operating budgets.
 
@@ -968,7 +968,7 @@ The [Python service reader](examples/tutorials/local-oidc/service-read.py) uses 
 
 The [ContextForge guide](documentation/src/content/docs/guides/contextforge.mdx) provides isolated Compose setup, Catalog MCP proxying and CLI-selected virtual-server handoff. The maintained fixture covers both supported protocols, six tools, tenant isolation, revocation, administrator credential replacement and recovery. The selected bearer Gateway blocks caller upstream-authorization overrides. Governed echo and static resource reads remain explicit client actions. Runtime outages do not change sealed Catalog metadata. Native prompt forwarding retains the peer's private-CA limitation.
 
-The trusted ContextForge image has no release-age wait. Explicit installation verifies the latest stable release and pins its digest. Report execution, cleanup, image advisories and unresolved failures separately.
+The ContextForge setup pulls the digest-pinned Linux AMD64 image. The test verifies the local image ID at startup and records it with the compatibility and cleanup results.
 
 ## Catalog consumer behavior
 

@@ -182,7 +182,6 @@ Rule `python:S5779` flags assertions inside try blocks whose handlers catch asse
 | `test/interoperability/ans/lifecycle.py` | 341, 342, 343 | Evidence starts in a failed state. The assertions must pass before the report can record success. The handler preserves failure and the phase exits nonzero. |
 | `test/interoperability/ard_registry_campaign.py` | 106, 108, 109, 111, 114, 167, 168 | An observation that fails its assertion returns no result. The bounded waiter requires the exact native state or the expected TLS refusal and raises on timeout. |
 | `test/interoperability/ard_registry_runner.py` | 111, 123, 132, 136, 137, 138, 139, 140, 142, 196, 200, 201 | The supervisor records the failed phase, tears down the owned project, and raises unless every required phase and cleanup passed. |
-| `test/interoperability/contextforge_tools.py` | 110, 111, 112, 113, 114 | The installation guard raises a chained RuntimeError when the validated tool installation is stale or incomplete. |
 | `test/interoperability/mcp_catalog_tools.py` | 103, 104, 105, 106, 107 | The installation guard raises a chained RuntimeError when the independent client fails its pin or inventory checks. |
 | `test/interoperability/peer_runner.py` | 181, 215, 217, 218, 219, 220, 256, 280, 281, 287 | The qualification handler records failure before cleanup. The process returns nonzero for failed qualification or cleanup. |
 | `test/interoperability/peer_runner.py` | 319 | The final source-identity assertion turns changed inputs into invalid evidence and a nonzero exit. |

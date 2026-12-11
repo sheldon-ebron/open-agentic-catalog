@@ -68,7 +68,10 @@ class Supervisor(helpers.SupervisorFixture, unittest.TestCase):
         with tempfile.TemporaryDirectory() as name:
             env = Path(name) / "env"
             env.write_text("$(error must not be loaded)\n")
-            for target in ("test-interoperability", "test-interoperability-hf", "test-interoperability-agntcy", "interoperability-tools-install", "gateway-tools-install", "test-interoperability-gateway", "ans-tools-install", "test-interoperability-ans", "capture-ans-trust-fixtures", "test-trust-verification"):
+            for target in ("test-interoperability", "test-interoperability-hf", "test-interoperability-agntcy",
+                           "test-interoperability-agntcy-retained", "interoperability-tools-install", "gateway-tools-install",
+                           "test-interoperability-gateway", "ans-tools-install", "test-interoperability-ans",
+                           "capture-ans-trust-fixtures", "test-trust-verification"):
                 result = subprocess.run(["make", "-n", "-C", str(r.ROOT), target, "CATALOG_ENV_FILE=" + str(env)], capture_output=True, text=True, timeout=10)
                 self.assertEqual(result.returncode, 0, result.stderr)
             result = subprocess.run(["make", "-n", "-C", str(r.ROOT), "test-interoperability", "check"], capture_output=True, text=True, timeout=10)

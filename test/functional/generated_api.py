@@ -30,6 +30,12 @@ AUTHORING_CASES = tuple(f"test_authoring[{name}-{mode}]" for name in AUTHORING_O
 AUTHORING_CALIBRATIONS = ("test_authoring_valid", "test_authoring_invalid_acceptance", "test_authoring_response_defect", "test_authoring_rejected_write", "test_authoring_wire_binding", "test_authoring_transport")
 
 
+def parse_seed(raw):
+    if not re.fullmatch(r"[0-9]{1,10}", raw) or int(raw) > 2**32-1:
+        raise Failure("generated-seed-invalid")
+    return int(raw)
+
+
 def prepare(environment):
     """An authenticated identity with no Catalog Reader, only in this fixture."""
     if environment.get("CATALOG_FUNCTIONAL_PROFILE") != "generated-api":
@@ -43,11 +49,12 @@ def prepare(environment):
 
 
 def retain_seed(directory, resources):
-    seed = [{key: item.get(key) for key in ("resourceId", "kind", "identifier")} for item in resources]
+    seed = [{key: item.get(key) for key in ("resourceId", "listingId", "kind", "identifier")} for item in resources]
     if (len(seed) != 3 or {item["kind"] for item in seed} != {"agent", "mcp_server", "skill"}
-            or len({item["resourceId"] for item in seed}) != 3
-            or any(not isinstance(item["resourceId"], str) or re.fullmatch(r"[0-9a-f]{8}(?:-[0-9a-f]{4}){3}-[0-9a-f]{12}", item["resourceId"]) is None
-                   or not isinstance(item["identifier"], str) or not item["identifier"].startswith("urn:air:") for item in seed)):
+            or any(not isinstance(item[key], str) or re.fullmatch(r"[0-9a-f]{8}(?:-[0-9a-f]{4}){3}-[0-9a-f]{12}", item[key]) is None
+                   for item in seed for key in ("resourceId", "listingId"))
+            or any(len({item[key] for item in seed}) != 3 for key in ("resourceId", "listingId"))
+            or any(not isinstance(item["identifier"], str) or not item["identifier"].startswith("urn:air:") for item in seed)):
         raise Failure("generated-seed-invalid")
     write_document(directory / "generated-seed.json", seed)
 
@@ -176,17 +183,15 @@ def run_suite():
     env = child_env()
     authority = json.loads(command([env["CATALOG_FUNCTIONAL_CONTRACT_DRIVER"], "--operations"], env, 15, capture=True, limit=65536))
     require_inventory(read_document(directory / "operations.json"), authority)
-    seed = env.get("SCHEMATHESIS_SEED", "1")
-    if not re.fullmatch(r"[0-9]{1,10}", seed) or int(seed) > 2**32-1:
-        raise Failure("generated-seed-invalid")
-    env["SCHEMATHESIS_SEED"] = seed
+    seed = parse_seed(env.get("SCHEMATHESIS_SEED", "1"))
+    env["SCHEMATHESIS_SEED"] = str(seed)
     pytest_file("calibration.py", directory / "generated-calibration.xml", {**env, "CATALOG_FUNCTIONAL_OPERATION_COVERAGE": "off"})
     junit(report_bytes(directory / "generated-calibration.xml"), CALIBRATIONS)
     pytest_file("pilot.py", directory / "generated.xml", env)
     count = junit(report_bytes(directory / "generated.xml"), ["test_controls", *CASES, "test_sequences"])
     evidence = read_document(directory / "generated-counts.json")
     evidence.update(tool="schemathesis-4.33.1", operations=list(OPERATIONS), controls=list(OPERATIONS), tests=count,
-                    calibrations=len(CALIBRATIONS), seed=int(seed), lockDigest=hashlib.sha256((TOOLS / "tools.txt").read_bytes()).hexdigest())
+                    calibrations=len(CALIBRATIONS), seed=seed, lockDigest=hashlib.sha256((TOOLS / "tools.txt").read_bytes()).hexdigest())
     if not valid_evidence(evidence, authority):
         raise Failure("generated-evidence-incomplete")
     pytest_file("authoring_calibration.py", directory / "generated-authoring-calibration.xml", {**env, "CATALOG_FUNCTIONAL_OPERATION_COVERAGE": "off"})

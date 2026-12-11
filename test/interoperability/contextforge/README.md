@@ -6,9 +6,9 @@ The Catalog remains an independent metadata service. ContextForge is a test tool
 
 ## Prerequisites
 
-Use local Linux AMD64 Docker with Compose, GNU Make, Python 3.12-3.14, Git, curl, `gh`, Trivy and the repository's Go toolchain. Use a local Unix socket and a non-root account with Docker access.
+Use local Linux AMD64 Docker with Compose, GNU Make, Python 3.12-3.14, Git, curl and the repository's Go toolchain. Use a local Unix socket and a non-root account with Docker access.
 
-Prepare the module cache, pinned PostgreSQL image and Trivy database through the [tutorial prerequisites](../../../documentation/src/content/docs/guides/contextforge.mdx#prerequisites).
+Prepare the module cache and pinned PostgreSQL image through the [tutorial prerequisites](../../../documentation/src/content/docs/guides/contextforge.mdx#prerequisites).
 
 Install the independent MCP client and Everything tools separately:
 
@@ -18,15 +18,7 @@ make mcp-catalog-tools-install
 make contextforge-tools-install
 ```
 
-The last command checks the latest stable official ContextForge release against [inputs.json](inputs.json). It verifies source and image identities, then installs the digest-pinned image.
-
-Review and update the pin if a newer stable release exists. The ContextForge image has no release-age wait. Other tools retain their existing dependency policies.
-
-The installer requires Trivy's existing local database. It records the image inventory and scan under ignored `output/interoperability/contextforge/`. It does not upload either report.
-
-Keep these reports while you use the pin. Retire the exact image reference after its owned runs stop. Do not prune shared Docker storage.
-
-Retain [the upstream license](UPSTREAM-LICENSE) with this fixture. The image remains a local execution input. Do not copy it into Catalog packages or generate Catalog release notices from it.
+The last command pulls the exact ContextForge image in [inputs.json](inputs.json) from GHCR for Linux AMD64. ContextForge is a local compatibility test input.
 
 ## Run the controls
 
@@ -36,7 +28,7 @@ Run this command alone from the repository root:
 make test-interoperability-contextforge
 ```
 
-Missing or stale ContextForge, SDK or Everything installations fail the check. The check never installs those tools.
+The runner checks for the pinned ContextForge image in the local Docker engine and records the image ID in its report. Install the separate SDK and Everything tools with their own setup commands before running the test.
 
 The runner builds current Catalog and fixture images under private test tags. It starts only [this Compose file](compose.yaml), with explicit project and environment arguments.
 

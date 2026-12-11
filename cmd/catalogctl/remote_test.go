@@ -201,7 +201,7 @@ func FuzzRemoteJSON(f *testing.F) {
 			return
 		}
 		// encoding/json's normal invalid-UTF8 replacement remains explicit.
-		value = strings.ToValidUTF8(value, "�")
+		value = strings.ToValidUTF8(value, "\uFFFD")
 		encoded, err := remoteJSON(value)
 		var decoded string
 		if err != nil || json.Unmarshal(encoded, &decoded) != nil || decoded != value {

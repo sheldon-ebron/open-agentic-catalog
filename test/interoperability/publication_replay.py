@@ -25,12 +25,9 @@ FEEDS = {
     },
     "nevermined": {
         "publisher": "api.live.nevermined.app", "header": "application/json; charset=utf-8",
-        "types": {"application/json": 139, "application/openapi+json": 17, A2A: 1, REGISTRY: 1}, "warnings": 157,
+        "types": {"application/json": 138, "application/openapi+json": 17, A2A: 1, REGISTRY: 1}, "warnings": 156,
         "selected": "urn:air:api.live.nevermined.app:service:flylabs", "expansionFailures": ["quicknode-mpp", "tempo-rpc"],
-        "captures": [
-            ("NEVERMINED_CAPTURE", 552014, "9c11d1130515fe577615d0e9b794ead276bda7fcca9df14d26a2a6c796493518"),
-            ("NEVERMINED_TRANSPORT_CAPTURE", 551036, "47fde7c56fcdc26ed60e3ca74bb476db65953da2d4abf60460b5824a4648eaee"),
-        ],
+        "captures": [("NEVERMINED_CAPTURE", 543626, "bd82d903e86d190f106fc8e66c565341635da412792dc8e20652a3fbd35cb639")],
     },
 }
 
