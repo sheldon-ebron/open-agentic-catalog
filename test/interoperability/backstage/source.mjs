@@ -2,7 +2,9 @@ import { readFileSync } from 'node:fs';
 import { createServer } from 'node:https';
 
 const mode = process.argv[2];
-const replayModes = new Set(['plugin', 'duplicate', 'missing-registry', 'entry-limit', 'entry-url']);
+const replayModes = new Set([
+  'plugin', 'duplicate', 'missing-registry', 'invalid-registry', 'invalid-resource', 'entry-limit', 'entry-url',
+]);
 const payload = replayModes.has(mode) ? publication(mode) : '{"entries":';
 const oversized = mode === 'oversized' ? Buffer.alloc(16 * 1024 * 1024 + 1, 0x20) : undefined;
 let reads = 0;
@@ -23,6 +25,16 @@ function publication(replayMode) {
     case 'missing-registry':
       manifest.entries = [resource];
       break;
+    case 'invalid-registry': {
+      const identifier = 'urn:air::registry:open-agentic-catalog';
+      manifest.entries = [{ ...registry, identifier, '@id': identifier }];
+      break;
+    }
+    case 'invalid-resource': {
+      const identifier = 'urn:air:x';
+      manifest.entries = [registry, { ...resource, identifier, '@id': identifier }];
+      break;
+    }
     case 'entry-limit':
       manifest.entries = [registry, ...Array.from({ length: 1_001 }, (_, index) => {
         const identifier = `${resource.identifier}-${index}`;

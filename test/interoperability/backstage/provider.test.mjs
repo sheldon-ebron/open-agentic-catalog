@@ -71,6 +71,18 @@ test('loads one optional provider and validates its configuration', () => {
   }
 });
 
+test('accepts Backstage owner references and rejects invalid Group and User names or namespaces', () => {
+  const ownerOf = owner => readSettings(configFor({ ...settings, owner })).owner;
+  assert.equal(ownerOf('Group:team-1/Platform_Team'), 'group:team-1/platform_team');
+  assert.equal(ownerOf('user:Reader.Smith'), 'user:default/reader.smith');
+  for (const owner of [
+    'group:default/my team', 'group:default/owner#bad', 'user:default/one/two', 'group:default/..',
+    'group:bad_ns/team', 'user:-invalid/reader', 'group:default/' + 'a'.repeat(64),
+  ]) {
+    assert.throws(() => ownerOf(owner), /owner/i, owner);
+  }
+});
+
 test('projects exact metadata and one stable Component across versions', async () => {
   const item = subject(() => Response.json(inventory));
   await item.refresh();
@@ -166,6 +178,34 @@ test('applies identity, artifact and display validation before projection', () =
   }
 });
 
+test('preserves canonical AIR identifiers at the Catalog byte, publisher and segment limits', () => {
+  const publisher = ('a'.repeat(63) + '.').repeat(3) + 'b'.repeat(61);
+  const longest = 'urn:air:example.com:' + ('n'.repeat(64) + ':').repeat(7) + 'x'.repeat(37);
+  assert.equal(longest.length, 512);
+  assert.equal(publisher.length, 253);
+  const identifiers = [
+    'urn:air:example.com:Agent',
+    'urn:air:a0-z9.example:Team_09:Agent-1.2',
+    'urn:air:' + publisher + ':agent',
+    longest,
+  ];
+  const entries = identifiers.map(identifier => ({ ...entry, identifier, '@id': identifier }));
+  const rows = projectManifest({ entries: [registry, ...entries] }, settings);
+  assert.deepEqual(rows.map(row => row.entity.metadata.annotations[annotation + '/identifier']), identifiers);
+
+  for (const identifier of [
+    longest + 'x', 'urn:air:' + publisher + 'b:agent', 'urn:air:' + 'a'.repeat(64) + '.com:agent',
+    'other:air:example.com:agent', 'urn:air:example.com', 'urn:air:localhost:agent',
+    'urn:air:127.0.0.1:agent', 'urn:air:-example.com:agent', 'urn:air:example-.com:agent',
+    'urn:air:example..com:agent', 'urn:air:exam_ple.com:agent', 'urn:air:example.com:team::agent',
+    'urn:air:example.com:.', 'urn:air:example.com:..:agent', 'urn:air:example.com:team/agent',
+    'urn:air:example.com:agént', 'urn:air:example.com:' + 'a'.repeat(65),
+  ]) {
+    assert.throws(() => projectManifest({ entries: [registry, { ...entry, identifier }] }, settings),
+      /Invalid ARD entry identity or metadata/, identifier);
+  }
+});
+
 test('requires a Catalog Registry self-entry at the exact anonymous route', () => {
   for (const overrides of [
     { identifier: entry.identifier }, { url: undefined, data: {} }, { url: `${origin}/ard/v1` },
@@ -183,6 +223,10 @@ for (const [label, document] of Object.entries({
   empty: { entries: [] }, missingRegistry: { entries: [entry] },
   duplicateRegistry: { entries: [registry, { ...registry, identifier: 'urn:air:other.example.com:registry:open-agentic-catalog' }] },
   duplicateResource: { entries: [registry, entry, { ...entry, version: '2.0.0' }] },
+  invalidResource: { entries: [registry, entry, { ...entry, identifier: 'urn:air:x', '@id': 'urn:air:x' }] },
+  emptyRegistryPublisher: { entries: [{ ...registry, identifier: 'urn:air::registry:open-agentic-catalog' }] },
+  numericRegistryPublisher: { entries: [{ ...registry, identifier: 'urn:air:12.34:registry:open-agentic-catalog' }] },
+  extraRegistryNamespace: { entries: [{ ...registry, identifier: 'urn:air:example.com:extra:registry:open-agentic-catalog' }] },
   differentIds: { entries: [registry, { ...entry, '@id': 'urn:air:different' }] },
   wrongContext: { entries: [registry, { ...entry, '@context': 'https://unrelated.example.test/context' }] },
   wrongRegistry: { entries: [{ ...registry, url: `${origin}/ard/v1/?secret=hidden` }] },
@@ -302,6 +346,9 @@ test('registers the opt-in task and uses Backstage service credentials for owner
     logger: { warn: (...args) => reports.push(args), info: (...args) => reports.push(args) },
   };
   await registration.init.func({ ...services, config: configFor(undefined) });
+  await assert.rejects(registration.init.func({
+    ...services, config: configFor({ ...settings, owner: 'group:default/my team' }),
+  }), /owner/i);
   assert.deepEqual(schedules, []);
   assert.deepEqual(providers, []);
 

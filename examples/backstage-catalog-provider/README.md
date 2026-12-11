@@ -32,6 +32,8 @@ catalog:
 
 Set `origin` to the exact HTTPS discovery host and port without a path. For a private certificate authority (CA), mount the trust bundle and set `NODE_EXTRA_CA_CERTS` to its path before Backstage starts. `frequencySeconds` accepts integer seconds from 1 to 86,400. `timeoutSeconds` accepts integer seconds from 1 to 120.
 
+At startup, the provider checks the owner reference against Backstage's default naming rules. Verify separately that the Group or User exists in your Software Catalog.
+
 Build and deploy your [Backstage backend image](https://backstage.io/docs/deployment/docker/) with your existing authentication and storage. If you use a local SDK tarball, copy it into the image build before the dependency installation step. Keep it at the path recorded by the backend package. For Backstage's skeleton-based build, copy it separately because the skeleton contains package manifests.
 
 ### Deploy to an existing Minikube cluster
@@ -54,7 +56,9 @@ Each refresh makes at most one anonymous request for the complete manifest. It a
 
 The provider checks visible ownership claims before submitting a replacement. A competing provider can claim a reference between that check and submission. Reserve the namespace exclusively for this provider.
 
-An unavailable source, a `404` response, an invalid manifest or a visible ownership conflict preserves the last successful set. Check the logs for the time of the last `Catalog publication submitted` entry and any later failures. For a `404`, verify the configured discovery origin and check whether it has an active publication. If the provider reports a successful submission, check Backstage's processing status for the affected Component. An active manifest that contains only the Registry entry clears the provider's set.
+An unavailable source, a `404` response, an invalid manifest or a visible ownership conflict preserves the last successful set. A malformed AIR identifier in any entry prevents the entire refresh. Only a valid Registry-only publication clears the provider's set during refresh.
+
+Check the logs for the time of the last `Catalog publication submitted` entry and any later failures. For a `404`, verify the configured discovery origin and check whether it has an active publication. If the provider reports a successful submission, check Backstage's processing status for the affected Component.
 
 ## Remove or move the provider
 

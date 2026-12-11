@@ -417,6 +417,8 @@ try {
             "oversized",
             "duplicate",
             "missing-registry",
+            "invalid-registry",
+            "invalid-resource",
             "entry-limit",
             "stalled",
             "entry-url",
@@ -471,6 +473,8 @@ try {
             ("oversized", failure, {"stage": "request", "code": "response_too_large"}),
             ("duplicate", failure, projection),
             ("missing-registry", failure, projection),
+            ("invalid-registry", failure, projection),
+            ("invalid-resource", failure, projection),
             ("entry-limit", failure, projection),
         )
         for mode, message, facts in faults:

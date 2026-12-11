@@ -31,6 +31,8 @@ var backstageAssertions = []string{
 	"oversized-keeps-last-successful-set",
 	"duplicate-keeps-last-successful-set",
 	"missing-registry-keeps-last-successful-set",
+	"invalid-registry-keeps-last-successful-set",
+	"invalid-resource-keeps-last-successful-set",
 	"entry-limit-keeps-last-successful-set",
 	"scheduler-cancellation-closes-connection-and-retains-set",
 	"scheduled-deadline-closes-connection-and-retains-set",

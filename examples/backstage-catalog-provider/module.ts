@@ -1,4 +1,5 @@
 import { createHash } from 'node:crypto';
+import { isIP } from 'node:net';
 import {
   coreServices,
   createBackendModule,
@@ -9,6 +10,7 @@ import {
 import {
   ANNOTATION_LOCATION,
   ANNOTATION_ORIGIN_LOCATION,
+  makeValidator,
   parseEntityRef,
   stringifyEntityRef,
   type ComponentEntity,
@@ -25,6 +27,7 @@ const manifestPath = '/.well-known/ard.json';
 const context = 'https://agenticresourcediscovery.org/context/v1';
 const registryMediaType = 'application/ai-registry+json';
 const registryRelease = 'registry:self';
+const dnsLabel = /^[a-z0-9](?:[a-z0-9-]{0,61}[a-z0-9])?$/u;
 const maxBytes = 16 * 1024 * 1024;
 const maxEntries = 1_001;
 const annotationPrefix = 'open-agentic-catalog.github.io';
@@ -70,9 +73,13 @@ export function readSettings(config: RootConfigService): ProviderSettings | unde
   const origin = originOf(scope.getString('origin'));
   const frequencySeconds = scope.getNumber('frequencySeconds');
   const timeoutSeconds = scope.getNumber('timeoutSeconds');
-  if (![id, namespace].every(name => /^[a-z0-9](?:[a-z0-9-]{0,61}[a-z0-9])?$/u.test(name)) ||
-      !['group', 'user'].includes(owner.kind.toLowerCase())) {
-    throw new Error('Invalid Open Agentic Catalog provider ID, namespace or owner');
+  if (!dnsLabel.test(id) || !dnsLabel.test(namespace)) {
+    throw new Error('Invalid Open Agentic Catalog provider ID or namespace');
+  }
+  const validator = makeValidator();
+  if (!['group', 'user'].includes(owner.kind.toLowerCase()) ||
+      !validator.isValidNamespace(owner.namespace.toLowerCase()) || !validator.isValidEntityName(owner.name)) {
+    throw new Error('Invalid Open Agentic Catalog owner reference');
   }
   if (!Number.isInteger(frequencySeconds) || frequencySeconds < 1 || frequencySeconds > 86_400 ||
       !Number.isInteger(timeoutSeconds) || timeoutSeconds < 1 || timeoutSeconds > 120) {
@@ -125,6 +132,22 @@ function supportedContext(value: unknown): boolean {
   });
 }
 
+// Catalog emits canonical AIR identifiers. Validate the entire identifier
+// before using its exact spelling for a Component or a Registry-only refresh.
+function airPublisher(identifier: string): string {
+  if (identifier.length > 512 || !identifier.startsWith('urn:air:')) {
+    throw new Error('Invalid ARD entry identity or metadata');
+  }
+  const [, , publisher, ...segments] = identifier.split(':');
+  if (publisher.length > 253 || !publisher.includes('.') || isIP(publisher) ||
+      !publisher.split('.').every(label => dnsLabel.test(label)) ||
+      !segments.length || !segments.every(segment =>
+        segment !== '.' && segment !== '..' && /^[a-zA-Z0-9_.-]{1,64}$/u.test(segment))) {
+    throw new Error('Invalid ARD entry identity or metadata');
+  }
+  return publisher;
+}
+
 function registryURL(value: string, origin: string): boolean {
   const address = parseHTTPSAddress(value);
   return address?.origin === origin && address.path === '/ard/v1/';
@@ -146,12 +169,13 @@ export function projectManifest(source: unknown, settings: ProviderSettings): De
   let registryCount = 0;
   for (const entry of source.entries as unknown[]) {
     if (!record(entry) || !supportedContext(entry['@context']) ||
-        typeof entry.identifier !== 'string' || !/^urn:air:[!-~]{1,504}$/u.test(entry.identifier) ||
+        typeof entry.identifier !== 'string' ||
         (entry['@id'] !== undefined && entry['@id'] !== entry.identifier) || seen.has(entry.identifier) ||
         !boundedString(entry.displayName, 160) || !normalizedText(entry.displayName) ||
         !boundedString(entry.type, 255) || /\p{Cc}/u.test(entry.type)) {
       throw new Error('Invalid ARD entry identity or metadata');
     }
+    const publisher = airPublisher(entry.identifier);
     seen.add(entry.identifier);
     if ((entry.data !== undefined) === (entry.url !== undefined) ||
         (entry.data !== undefined && !record(entry.data)) ||
@@ -160,7 +184,8 @@ export function projectManifest(source: unknown, settings: ProviderSettings): De
     }
     const self = record(entry.metadata) && entry.metadata.catalogReleaseId === registryRelease;
     if (self || entry.type === registryMediaType) {
-      if (!self || entry.type !== registryMediaType || !entry.identifier.endsWith(':registry:open-agentic-catalog') ||
+      if (!self || entry.type !== registryMediaType || /^[0-9.]+$/u.test(publisher) ||
+          entry.identifier !== `urn:air:${publisher}:registry:open-agentic-catalog` ||
           typeof entry.url !== 'string' || !registryURL(entry.url, origin)) {
         throw new Error('Invalid Catalog Registry self-entry');
       }
