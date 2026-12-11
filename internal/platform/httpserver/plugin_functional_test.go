@@ -13,6 +13,7 @@ import (
 	"net/http"
 	"net/http/httptest"
 	"net/netip"
+	"os"
 	"reflect"
 	"strings"
 	"sync/atomic"
@@ -114,14 +115,23 @@ func TestHTTPPluginArchiveContractReplayAndDisclosure(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	p, err := publication.NewManager(publication.Options{Records: service, Store: publication.NewMemoryStore(), Clock: c, IDs: id.Generator{}, BaseURL: "https://catalog.example.com", PublisherDomain: "catalog.example.com", ARDProfile: "ard-test", AICatalogProfile: "ai-test", CursorKey: key[:]})
+	destination := os.Getenv("CATALOG_BACKSTAGE_PLUGIN_CAPTURE")
+	publicBase := "https://catalog.example.com"
+	publicHost := "127.0.0.1"
+	if destination != "" {
+		publicHost = backstagePublicationHost
+		publicBase = "https://" + publicHost + ":8443"
+	}
+	p, err := publication.NewManager(publication.Options{Records: service, Store: publication.NewMemoryStore(), Clock: c, IDs: id.Generator{}, Host: publicHost, BaseURL: publicBase, PublisherDomain: "catalog.example.com", ARDProfile: "ard-test", AICatalogProfile: "ai-test", CursorKey: key[:]})
 	if err != nil {
 		t.Fatal(err)
 	}
-	auth, identities := newTestIdentity(t, c, map[string]config.DevelopmentUser{"admin": {Subject: "admin", TenantID: "00000000-0000-7000-8000-000000000001", Roles: []identity.Role{identity.RoleTenantAdmin}}, "other-admin": {Subject: "other", TenantID: "00000000-0000-7000-8000-000000000002", Roles: []identity.Role{identity.RoleTenantAdmin}}, "reader": {Subject: "reader", TenantID: "00000000-0000-7000-8000-000000000001", Roles: []identity.Role{identity.RoleReader}}})
+	auth, identities := newTestIdentity(t, c, map[string]config.DevelopmentUser{"admin": {Subject: "admin", TenantID: "00000000-0000-7000-8000-000000000001", Roles: []identity.Role{identity.RoleTenantAdmin}}, "other-admin": {Subject: "other", TenantID: "00000000-0000-7000-8000-000000000002", Roles: []identity.Role{identity.RoleTenantAdmin}}, "reviewer": {Subject: "reviewer", TenantID: "00000000-0000-7000-8000-000000000001", Roles: []identity.Role{identity.RoleReviewer, identity.RoleReader}}, "publisher": {Subject: "publisher", TenantID: "00000000-0000-7000-8000-000000000001", Roles: []identity.Role{identity.RolePublisher, identity.RoleReader}}, "reader": {Subject: "reader", TenantID: "00000000-0000-7000-8000-000000000001", Roles: []identity.Role{identity.RoleReader}}})
 	// Exercise archive rejection and replay within the normal service budget.
 	// The large encoded-overflow case is not a two-second latency assertion.
-	server, err := New(Dependencies{Catalog: service, Identity: identities, Federation: f, Jobs: j, Authenticator: auth, Idempotency: idempotency.NewMemoryStore(), Logger: slog.New(slog.DiscardHandler), DiscoveryHosts: []DiscoveryHost{anonymousDiscoveryHost(p)}, MaxBodyBytes: 1 << 20, RequestTimeout: config.Defaults().HTTP.RequestTimeout.Duration, CursorKey: key[:], Now: c.Now})
+	discoveryHost := anonymousDiscoveryHost(p)
+	discoveryHost.Host = publicHost
+	server, err := New(Dependencies{Catalog: service, Identity: identities, Federation: f, Jobs: j, Authenticator: auth, Idempotency: idempotency.NewMemoryStore(), Logger: slog.New(slog.DiscardHandler), DiscoveryHosts: []DiscoveryHost{discoveryHost}, MaxBodyBytes: 1 << 20, RequestTimeout: config.Defaults().HTTP.RequestTimeout.Duration, CursorKey: key[:], Now: c.Now})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -256,6 +266,10 @@ func TestHTTPPluginArchiveContractReplayAndDisclosure(t *testing.T) {
 			t.Fatal("append did not retain exact archive identity and inspection")
 		}
 	})
+
+	if destination != "" {
+		captureBackstagePublication(t, httpServer, destination, origin.URL+"/plugin.zip", ns, resource, envelope.Revision)
+	}
 
 	// Valid UTF-8 can expand sixfold when retained inside JSON. Serve an
 	// uncompressed ZIP so this tests the storage budget, not archive ratios.

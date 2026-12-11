@@ -30,7 +30,7 @@ func peerHost(side string) string   { return "peer-" + side + "." + namespace + 
 func peerOrigin(side string) string { return "https://" + peerHost(side) + ":8443" }
 
 // configureCatalogPeerValues selects separate advertised discovery hosts without changing chart inputs.
-func configureCatalogPeerValues(values map[string]any, scope string) error {
+func configureCatalogPeerValues(values map[string]any, scope string, sourceCredentials bool) error {
 	side := "b"
 	if scope == catalogPeerNamespace {
 		side = "a"
@@ -47,7 +47,7 @@ func configureCatalogPeerValues(values map[string]any, scope string) error {
 	}
 	if side == "a" {
 		hosts = append(hosts, map[string]string{"host": peerHost("private-a"), "tenantId": primaryTenantID, "mode": "authenticated", "publisherDomain": "catalog.example.com"})
-	} else {
+	} else if sourceCredentials {
 		secrets, ok := values["secrets"].(map[string]any)
 		if !ok {
 			return errors.New("missing peer Secret references")

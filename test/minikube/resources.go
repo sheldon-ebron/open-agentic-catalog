@@ -736,8 +736,8 @@ func (h *harness) writeHelmValues(marker, apiRole string) (string, error) {
 		config["CATALOG_WEBHOOKS_POLL_INTERVAL"] = "100ms"
 		config["CATALOG_WEBHOOKS_RETRY_CEILING"] = "5s"
 	}
-	if h.options.scenario == "peers" {
-		if err := configureCatalogPeerValues(values, h.catalogNamespace()); err != nil {
+	if h.options.scenario == "peers" || h.options.scenario == "backstage" {
+		if err := configureCatalogPeerValues(values, h.catalogNamespace(), h.options.scenario == "peers"); err != nil {
 			return "", err
 		}
 	}

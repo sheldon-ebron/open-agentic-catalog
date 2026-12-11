@@ -62,6 +62,7 @@ export default defineConfig({
         { label: 'Git draft delivery', slug: 'guides/git-draft-delivery', attrs: { 'data-nav-icon': 'link' } },
         { label: 'Go webhook publication report', slug: 'guides/go-publication-report', attrs: { 'data-nav-icon': 'link' } },
         { label: 'TypeScript published discovery', slug: 'guides/typescript-ard-list', attrs: { 'data-nav-icon': 'link' } },
+        { label: 'Backstage publication provider', slug: 'guides/backstage-catalog-provider', attrs: { 'data-nav-icon': 'link' } },
         { label: 'Catalog MCP server', slug: 'guides/mcp-server', attrs: { 'data-nav-icon': 'link' } },
         { label: 'Connect with ContextForge', slug: 'guides/contextforge', attrs: { 'data-nav-icon': 'link' } },
         { label: 'Use metadata in AgentField', slug: 'guides/agentfield', attrs: { 'data-nav-icon': 'link' } },

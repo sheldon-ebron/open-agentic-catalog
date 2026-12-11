@@ -1,0 +1,84 @@
+apiVersion: v1
+kind: PersistentVolumeClaim
+metadata:
+  name: backstage-state
+spec:
+  accessModes: [ReadWriteOnce]
+  resources:
+    requests:
+      storage: 512Mi
+---
+apiVersion: v1
+kind: Service
+metadata:
+  name: oac-backstage
+spec:
+  selector:
+    app: oac-backstage
+  ports:
+    - port: 7007
+      targetPort: 7007
+---
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: oac-backstage
+spec:
+  replicas: 1
+  strategy:
+    type: Recreate
+  selector:
+    matchLabels:
+      app: oac-backstage
+  template:
+    metadata:
+      labels:
+        app: oac-backstage
+    spec:
+      automountServiceAccountToken: false
+      securityContext:
+        runAsNonRoot: true
+        runAsUser: 1000
+        runAsGroup: 1000
+        fsGroup: 1000
+        seccompProfile:
+          type: RuntimeDefault
+      containers:
+        - name: backstage
+          image: '$image'
+          imagePullPolicy: Never
+          resources:
+            requests: {cpu: 100m, memory: 256Mi, ephemeral-storage: 32Mi}
+            limits: {memory: 1Gi, ephemeral-storage: 256Mi}
+          securityContext:
+            allowPrivilegeEscalation: false
+            capabilities:
+              drop: [ALL]
+          ports:
+            - containerPort: 7007
+          env:
+            - name: NODE_EXTRA_CA_CERTS
+              value: ''
+            - name: BACKSTAGE_TEST_TOKEN
+              valueFrom:
+                secretKeyRef:
+                  name: backstage-access
+                  key: token
+          volumeMounts:
+            - name: config
+              mountPath: /config
+              readOnly: true
+            - name: state
+              mountPath: /state
+          readinessProbe:
+            httpGet:
+              path: /.backstage/health/v1/readiness
+              port: 7007
+            periodSeconds: 2
+      volumes:
+        - name: config
+          configMap:
+            name: backstage-config
+        - name: state
+          persistentVolumeClaim:
+            claimName: backstage-state

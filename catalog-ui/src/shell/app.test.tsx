@@ -1253,7 +1253,8 @@ it("clears an open Account on refreshed identity and removes it on session loss"
   expect(
     screen.getByText("replacement subject", { selector: "strong" }),
   ).toBeTruthy();
-  fireEvent.click(screen.getByRole("button", { name: "Expired read" }));
+  // The replacement identity remounts the workspace after the header updates.
+  fireEvent.click(await screen.findByRole("button", { name: "Expired read" }));
   expect(screen.queryByLabelText("Account")).toBeNull();
   expect(screen.getByLabelText("Appearance")).toBeTruthy();
 });

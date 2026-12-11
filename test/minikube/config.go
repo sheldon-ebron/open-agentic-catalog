@@ -108,12 +108,12 @@ func loadOptions(scenario string) (options, error) {
 	switch scenario {
 	case "basic":
 		configured.overallTimeout = 25 * time.Minute
-	case "release-upgrade", "monitoring", "tracing", "ui", "replicas", "semantic", "pgbouncer", "agntcy", "gateway", "ans", "peers", "backup-restore", "search-capacity", "autoscaling", "cert-manager", "vault", "spire", "flux", "argocd":
+	case "release-upgrade", "monitoring", "tracing", "ui", "replicas", "semantic", "pgbouncer", "agntcy", "gateway", "ans", "peers", "backstage", "backup-restore", "search-capacity", "autoscaling", "cert-manager", "vault", "spire", "flux", "argocd":
 		configured.overallTimeout = 40 * time.Minute
 	case "topology":
 		configured.overallTimeout = 40 * time.Minute
 	default:
-		return options{}, errors.New("scenario must be basic, release-upgrade, topology, monitoring, tracing, ui, replicas, semantic, pgbouncer, agntcy, gateway, ans, peers, backup-restore, search-capacity, autoscaling, cert-manager, vault, spire, flux or argocd")
+		return options{}, errors.New("scenario must be basic, release-upgrade, topology, monitoring, tracing, ui, replicas, semantic, pgbouncer, agntcy, gateway, ans, peers, backstage, backup-restore, search-capacity, autoscaling, cert-manager, vault, spire, flux or argocd")
 	}
 	if scenario == "gateway" || scenario == "agntcy" {
 		value, present := os.LookupEnv("INTEROPERABILITY_TRUST_VERIFICATION")

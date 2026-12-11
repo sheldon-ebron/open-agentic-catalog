@@ -178,6 +178,8 @@ export const downloads = [
   'api/examples/hybrid-search.json', 'api/examples/mcp-tools-search.json',
   'api/examples/https-representation.json', 'api/examples/publication-webhook-delivery.json',
   'api/examples/source-webhook-delivery.json', 'api/examples/webhook-delivery.json',
+  'examples/backstage-catalog-provider/module.ts',
+  'examples/backstage-catalog-provider/config.d.ts',
   'examples/native-import/mcp-registry-response.json',
   'examples/native-import/mcp-registry-import.yaml',
   'examples/native-import/drafts/agent.json',

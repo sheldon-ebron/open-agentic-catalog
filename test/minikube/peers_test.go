@@ -7,6 +7,8 @@ import (
 	"encoding/json"
 	"os"
 	"path/filepath"
+	"reflect"
+	"strings"
 	"testing"
 )
 
@@ -106,7 +108,7 @@ func TestCatalogPeerEvidenceRejectsIncompleteSuccess(t *testing.T) {
 }
 
 func TestCatalogPeerCNISelection(t *testing.T) {
-	for _, scenario := range []string{"basic", "ui", "replicas", "monitoring", "tracing", "peers"} {
+	for _, scenario := range []string{"basic", "ui", "replicas", "monitoring", "tracing", "peers", "backstage"} {
 		if (options{scenario: scenario}).clusterCNI() != "bridge" {
 			t.Fatalf("%s requires the ordinary bridge fixture", scenario)
 		}
@@ -114,6 +116,66 @@ func TestCatalogPeerCNISelection(t *testing.T) {
 	for _, scenario := range []string{"topology", "semantic", "pgbouncer", "agntcy", "gateway", "ans"} {
 		if (options{scenario: scenario}).clusterCNI() != "calico" {
 			t.Fatalf("%s lost Calico qualification", scenario)
+		}
+	}
+}
+
+func TestBackstageHelmValuesSelectAnonymousHostWithoutPeerCredentials(t *testing.T) {
+	h := &harness{temporary: t.TempDir(), application: "catalog:test", options: options{scenario: "backstage"}}
+	path, err := h.writeHelmValues("backstage", "catalog_api")
+	if err != nil {
+		t.Fatal(err)
+	}
+	raw, err := os.ReadFile(path) // #nosec G304 -- this test owns the generated path under t.TempDir.
+	if err != nil {
+		t.Fatal(err)
+	}
+	var values struct {
+		Config  map[string]string          `json:"configEnv"`
+		Secrets map[string]json.RawMessage `json:"secrets"`
+	}
+	if err := json.Unmarshal(raw, &values); err != nil {
+		t.Fatal(err)
+	}
+	if values.Config["CATALOG_PUBLIC_BASE_URL"] != "https://peer-b.open-agentic-catalog-e2e.svc.cluster.local:8443" {
+		t.Fatal("Backstage lost the fixture's exact public origin")
+	}
+	if _, ok := values.Secrets["federationCredentials"]; ok || values.Config["CATALOG_CREDENTIAL_RESOLUTION_ENABLED"] != "" || values.Config["CATALOG_CREDENTIAL_RESOLUTION_DIRECTORY"] != "" {
+		t.Fatal("Backstage enabled peer credential resolution")
+	}
+	var hosts []map[string]string
+	if err := json.Unmarshal([]byte(values.Config["CATALOG_DISCOVERY_HOSTS"]), &hosts); err != nil {
+		t.Fatal(err)
+	}
+	want := []map[string]string{
+		{"host": "peer-b.open-agentic-catalog-e2e.svc.cluster.local", "tenantId": primaryTenantID, "mode": "anonymous", "publisherDomain": "catalog.example.com"},
+		{"host": "catalog.open-agentic-catalog-e2e.svc.cluster.local", "tenantId": primaryTenantID, "mode": "authenticated", "publisherDomain": "catalog.example.com"},
+	}
+	if !reflect.DeepEqual(hosts, want) {
+		t.Fatalf("unexpected Backstage discovery hosts: %#v", hosts)
+	}
+}
+
+func TestBackstageCommandsUseOnlyOwnedClusterSelectorsAndKeepAssertionsEnabled(t *testing.T) {
+	t.Setenv("KUBECONFIG", "/ambient/config")
+	t.Setenv("MINIKUBE_HOME", "/ambient/state")
+	t.Setenv("MINIKUBE_PROFILE", "ambient-profile")
+	t.Setenv("PYTHONOPTIMIZE", "2")
+	t.Setenv("HTTPS_PROXY", "http://ambient.invalid")
+	h := &harness{options: options{scenario: "backstage"}, kubeconfig: "/owned/config", minikubeHome: "/owned/state", profile: "owned-profile"}
+	actual := make(map[string][]string)
+	for _, entry := range h.environment() {
+		key, value, _ := strings.Cut(entry, "=")
+		actual[key] = append(actual[key], value)
+	}
+	for key, value := range map[string]string{"KUBECONFIG": "/owned/config", "MINIKUBE_HOME": "/owned/state", "MINIKUBE_PROFILE": "owned-profile"} {
+		if !reflect.DeepEqual(actual[key], []string{value}) {
+			t.Fatalf("fixture retained an ambient cluster selector for %s: %v", key, actual[key])
+		}
+	}
+	for _, key := range []string{"PYTHONOPTIMIZE", "HTTPS_PROXY"} {
+		if len(actual[key]) != 0 {
+			t.Fatalf("fixture inherited %s", key)
 		}
 	}
 }

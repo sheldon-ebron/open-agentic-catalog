@@ -503,6 +503,25 @@ test("real streamed limits, truncation, deadline, cancellation and recovery", as
   assert.equal((await c.raw("/ok")).text(), "ok");
 });
 
+test("cancellation still closes a pending connection after garbage collection", async (t) => {
+  const arrived = Promise.withResolvers();
+  const origin = await serve(t, (_req, res) => arrived.resolve(res));
+  const controller = new AbortController();
+  const pending = client(origin).raw("/stalled", { signal: controller.signal });
+  const response = await arrived.promise;
+  // Hold back the headers and collect any short-lived Request wrappers.
+  await new Promise(setImmediate);
+  globalThis.gc();
+  const closed = once(response.socket, "close", {
+    signal: AbortSignal.timeout(3000),
+  });
+  controller.abort();
+  await Promise.all([
+    assert.rejects(pending, (e) => e.code === "cancelled"),
+    closed,
+  ]);
+});
+
 test("real TLS trusts only the selected CA and verifies hostnames", async (t) => {
   const work = await mkdtemp(join(tmpdir(), "catalog-sdk-tls-"));
   t.after(() => rm(work, { recursive: true, force: true }));

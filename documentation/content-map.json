@@ -46,6 +46,11 @@
     "projection": true
   },
   {
+    "source": "examples/backstage-catalog-provider/README.md",
+    "route": "guides/backstage-catalog-provider",
+    "projection": true
+  },
+  {
     "source": "sdk/README.md",
     "route": "sdk/overview",
     "projection": true

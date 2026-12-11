@@ -41,6 +41,7 @@ type harness struct {
 	profile            string
 	network            string
 	suffix             string
+	backstageImage     string
 	application        string
 	upgradeTarget      string
 	fixture            string
@@ -119,6 +120,7 @@ type runReport struct {
 	ServiceDisruption *serviceDisruptionReport        `json:"serviceDisruption,omitempty"`
 	ServiceRoute      *serviceRouteReport             `json:"serviceRoute,omitempty"`
 	ReplicaPressure   *replicaPressureReport          `json:"replicaPressure,omitempty"`
+	Backstage         *backstageEvidence              `json:"backstage,omitempty"`
 	Peers             map[string]any                  `json:"peers,omitempty"`
 	ANS               *ansReport                      `json:"ans,omitempty"`
 	Gateway           *gatewayReport                  `json:"gateway,omitempty"`
@@ -244,7 +246,7 @@ func (h *harness) environment() []string {
 	environment := make([]string, 0, len(os.Environ())+5)
 	for _, entry := range os.Environ() {
 		name := strings.SplitN(entry, "=", 2)[0]
-		if (h.options.scenario == "agntcy" || h.options.scenario == "gateway" || h.options.scenario == "ans" || h.options.scenario == "peers") && !slices.Contains([]string{"PATH", "HOME", "LANG", "LC_ALL", "TMPDIR", "DOCKER_HOST", "DOCKER_CONTEXT", "DOCKER_CONFIG"}, name) {
+		if (h.options.scenario == "agntcy" || h.options.scenario == "gateway" || h.options.scenario == "ans" || h.options.scenario == "peers" || h.options.scenario == "backstage") && !slices.Contains([]string{"PATH", "HOME", "LANG", "LC_ALL", "TMPDIR", "DOCKER_HOST", "DOCKER_CONTEXT", "DOCKER_CONFIG"}, name) {
 			continue
 		}
 		if slices.Contains([]string{"KUBECONFIG", "MINIKUBE_HOME", "MINIKUBE_PROFILE", "MINIKUBE_ACTIVE_DOCKERD"}, name) {
@@ -494,7 +496,7 @@ func (h *harness) buildImages() error {
 		h.report.Images["metrics-server-config"] = strings.TrimSpace(string(raw))
 	}
 
-	if h.releaseUpgrade != nil || h.options.scenario == "spire" || h.options.scenario == "basic" || h.options.scenario == "topology" || h.options.scenario == "pgbouncer" || h.options.scenario == "peers" || h.options.scenario == "backup-restore" || h.options.scenario == "autoscaling" || h.options.scenario == "cert-manager" || h.options.scenario == "vault" || h.options.scenario == "flux" {
+	if h.releaseUpgrade != nil || h.options.scenario == "spire" || h.options.scenario == "basic" || h.options.scenario == "topology" || h.options.scenario == "pgbouncer" || h.options.scenario == "peers" || h.options.scenario == "backstage" || h.options.scenario == "backup-restore" || h.options.scenario == "autoscaling" || h.options.scenario == "cert-manager" || h.options.scenario == "vault" || h.options.scenario == "flux" {
 		if _, err := h.run("build deployment coordinator", "go", "build", "-o", filepath.Join(h.temporary, "catalog-deploy"), "./test/deployment"); err != nil {
 			return err
 		}
@@ -852,6 +854,11 @@ func (h *harness) labelTestWorkers() error {
 
 // loadImages imports only the invocation's local image tags into its Minikube profile.
 func (h *harness) loadImages() error {
+	if h.backstageImage != "" {
+		if _, err := h.minikube("load locally built Backstage image", "image", "load", "--daemon=true", "--overwrite=true", h.backstageImage); err != nil {
+			return err
+		}
+	}
 	if h.releaseUpgrade != nil {
 		if _, err := h.minikube("load admitted candidate image", "image", "load", "--daemon=true", "--overwrite=true", h.upgradeTarget); err != nil {
 			return err
@@ -1109,6 +1116,9 @@ func (h *harness) cleanup() error {
 			}
 		}
 		ownedImages := []string{h.application, h.fixture, h.postgres}
+		if h.backstageImage != "" {
+			ownedImages = append(ownedImages, h.backstageImage)
+		}
 		if h.upgradeTarget != "" {
 			ownedImages = append(ownedImages, h.upgradeTarget)
 		}
