@@ -847,9 +847,13 @@ Reports under `output/interoperability/minikube-gateway-*/` retain original resp
 
 ## Local AGNTCY interoperability
 
-Run `make test-interoperability-agntcy AGNTCY_LAB_DIR=/path/to/lab PYTHON=python3` alone against an explicitly selected, already running local Directory research lab. Follow the [AGNTCY harness prerequisites](../../../../../test/interoperability/agntcy/README.md): the pinned Linux AMD64 source/CLI/chart/images, private loopback kubeconfig, reviewed isolation policies, native HTTP/gRPC listeners and verified TLS gateway must be available. Install the repository Go toolchain/modules and the shared dev group with `make dev-tools-install` first and use the owned interpreter or an explicitly qualified PYTHON override. This target ignores deployment environment files, builds Catalog offline and fails on missing prerequisites. It does not install tools, provision a cluster or contact a hosted Registry/model.
+Use `make test-interoperability-agntcy` alone with `AGNTCY_ORIGIN` and `AGNTCY_CA_FILE` to check the native List response and the published ARD manifest of a selected running Directory. The HTTPS check is read-only by default and requires the shared Python dev group from `make dev-tools-install`. To push and verify the synthetic A2A fixture, explicitly supply `AGNTCY_DISPOSABLE_GRPC` and use the loopback HTTPS and gRPC forwards of a disposable Directory instance. Follow the [existing-deployment guide](../../../../../test/interoperability/agntcy/README.md#existing-directory-deployment) for inputs and report details.
 
-The AGNTCY target checks four groups:
+### Retained Directory research lab
+
+Run `make test-interoperability-agntcy-retained AGNTCY_LAB_DIR=/path/to/lab` alone against the already running v1.7.1 research lab. Follow the [retained lab prerequisites](../../../../../test/interoperability/agntcy/README.md#retained-v171-research-lab) for pinned artifacts, isolation and local endpoints. Use the owned interpreter or an explicitly qualified `PYTHON` override after `make dev-tools-install`. The target ignores deployment environment files and builds its temporary Catalog offline.
+
+The retained lab target checks four groups.
 
 - A current A2A Card through native push, pull and export, then Catalog API creation, validation and readback.
 - Worker synchronization of an empty predecessor manifest.

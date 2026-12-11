@@ -1,9 +1,40 @@
 # Local AGNTCY interoperability
 
-The retained-lab target below uses an explicitly selected, already running Directory research lab and a freshly built memory Catalog. It qualifies one positive A2A artifact path and characterizes the pinned peer's ARD limits. It does not provision a cluster, install dependencies, run a hosted Registry or qualify automatic federation.
+Use the [fresh Minikube workflow](#fresh-owned-deployment) for a repeatable local deployment of Directory and Catalog. Use the existing-deployment check below when you already have a Directory HTTPS endpoint to qualify. The [retained research lab](#retained-v171-research-lab) has a separate historical check.
+
+## Existing Directory deployment
+
+Run the target alone with the exact HTTPS origin of a Directory deployment you are authorized to test and a PEM file for its CA. Install the shared Python dev tools first with `make dev-tools-install`.
 
 ```sh
 make test-interoperability-agntcy \
+  AGNTCY_ORIGIN=https://directory.example.test:8443 \
+  AGNTCY_CA_FILE=/path/to/directory-ca.pem
+```
+
+The probe makes a GET for one item from the native `/v1/agents` list. It checks the response envelope and reports whether a continuation exists. It checks `/.well-known/ard.json` first and only tries `/.well-known/ai-catalog.json` if the first path returns HTTP 404. The selected manifest must pass the pinned local ARD checker. Missing manifests, authorization failures, TLS failures, redirects, invalid response envelopes and invalid manifests fail the target. An empty valid manifest can pass.
+
+The probe uses only the selected origin, verifies the server name and certificate against the supplied CA, and disables proxies and redirects. It sends GET requests without credentials and follows no entry or collections URLs. The report in `output/interoperability/agntcy-existing-*/result.json` includes the checks, counts, manifest digest and any failed stage. Response bodies and the temporary manifest are discarded. This checks the selected Directory's wire responses. Use the fresh deployment for Catalog API/worker synchronization, Search and PostgreSQL evidence.
+
+### Optional artifact round trip
+
+Run this mode only against a disposable Directory instance. Install the pinned CLI with `make agntcy-tools-install` and expose both HTTPS and native gRPC through `127.0.0.1` forwards to that instance. The HTTPS certificate must cover `127.0.0.1`. The loopback gRPC forward is used without native authentication.
+
+```sh
+make test-interoperability-agntcy \
+  AGNTCY_ORIGIN=https://127.0.0.1:18443 \
+  AGNTCY_CA_FILE=/path/to/directory-ca.pem \
+  AGNTCY_DISPOSABLE_GRPC=127.0.0.1:18888
+```
+
+After the HTTPS checks pass, the pinned `dirctl` pushes the deterministic synthetic record, pulls it back and exports its A2A card. The same card must be available from the selected HTTPS origin. Identical seed content can be reused. The record stays in the disposable instance, including if verification fails after the push. Remove it by tearing down that instance. Omitting `AGNTCY_DISPOSABLE_GRPC` selects the read-only check.
+
+## Retained v1.7.1 research lab
+
+The historical target requires a separately provisioned, already running Directory v1.7.1 research lab and builds a temporary memory Catalog. The repository's installer prepares the fresh Minikube inputs. The research lab's own runbook owns its setup.
+
+```sh
+make test-interoperability-agntcy-retained \
   AGNTCY_LAB_DIR=/path/to/agntcy-dir-lab \
   PYTHON=python3
 ```
@@ -54,7 +85,7 @@ Service-free helper checks run with the existing interoperability unit/functiona
 
 ## Fresh owned deployment
 
-The separate `test-minikube-agntcy` target creates a disposable cluster. It does not require `AGNTCY_LAB_DIR` or the retained research lab.
+The `test-minikube-agntcy` target creates a disposable cluster from the pinned test inputs.
 
 ```sh
 make agntcy-tools-install
