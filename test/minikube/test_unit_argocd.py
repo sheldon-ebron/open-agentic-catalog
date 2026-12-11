@@ -151,6 +151,8 @@ class PreparedInputsTest(unittest.TestCase):
         from fixtures.argocd import install
 
         with (
+            patch.object(install.platform, "system", return_value="Linux"),
+            patch.object(install.platform, "machine", return_value="x86_64"),
             patch.object(install.os, "access", return_value=True),
             patch.object(install, "verify", return_value=False),
             patch.object(install.subprocess, "run") as run,
@@ -160,3 +162,25 @@ class PreparedInputsTest(unittest.TestCase):
                 install.prepare(check=True)
             run.assert_not_called()
             acquire.assert_not_called()
+
+    def test_unsupported_host_refuses_before_checking_or_acquiring_inputs(self):
+        from unittest.mock import patch
+        from fixtures.argocd import install
+
+        for system, machine in (("Darwin", "x86_64"), ("Linux", "aarch64")):
+            for check in (True, False):
+                with (
+                    self.subTest(system=system, machine=machine, check=check),
+                    patch.object(install.platform, "system", return_value=system),
+                    patch.object(install.platform, "machine", return_value=machine),
+                    patch.object(install.os, "access") as access,
+                    patch.object(install, "verify") as verify,
+                    patch.object(install, "acquire_files") as acquire,
+                    patch.object(install.subprocess, "run") as run,
+                ):
+                    with self.assertRaisesRegex(ValueError, "Argo CD qualification requires Linux AMD64"):
+                        install.prepare(check=check)
+                    access.assert_not_called()
+                    verify.assert_not_called()
+                    acquire.assert_not_called()
+                    run.assert_not_called()
