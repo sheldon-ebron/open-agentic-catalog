@@ -43,6 +43,10 @@ The [TypeScript discovery client](../../../../../examples/typescript-ard-list/RE
 
 The client checks response fields and prints bounded JSON metadata. It reports complete, page-limited and failed traversals separately. Private CA trust uses Node's startup configuration. It does not follow entry URLs or execute resources.
 
+### Discover a publication in Backstage
+
+The [Backstage publication provider](../../../../../examples/backstage-catalog-provider/README.md) reads one anonymous ARD publication on a schedule and reconciles standard Components in the existing Software Catalog. Add the module and TypeScript SDK to the Backstage backend image. The guide covers setup, refresh diagnosis, removal and local verification in Minikube.
+
 ### Set up password login and federation
 
 The [interactive Keycloak tutorial](../operations/oidc-keycloak.md#run-the-interactive-local-tutorial) prepares an owned local environment. It requires Docker with Compose, Python, OpenSSL, Make, Go, curl and a browser. Its preparation creates private credentials and TLS inputs outside the checkout. Following the procedure creates database and issuer state, accounts and Catalog access assignments.

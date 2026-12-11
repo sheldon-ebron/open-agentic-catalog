@@ -58,6 +58,11 @@ func (h *harness) execute() error {
 	if err := h.buildImages(); err != nil {
 		return err
 	}
+	if h.options.scenario == "backstage" {
+		if err := h.buildBackstageImage(); err != nil {
+			return err
+		}
+	}
 	if err := h.startCluster(); err != nil {
 		return err
 	}
@@ -75,7 +80,7 @@ func (h *harness) execute() error {
 	if err := h.loadImages(); err != nil {
 		return err
 	}
-	if h.options.scenario == "peers" {
+	if h.options.scenario == "peers" || h.options.scenario == "backstage" {
 		if err := h.prepareCatalogPeerTLS(); err != nil {
 			return err
 		}
@@ -120,6 +125,9 @@ func (h *harness) execute() error {
 	}
 	if h.options.scenario == "peers" {
 		return h.verifyCatalogPeers(baseURL)
+	}
+	if h.options.scenario == "backstage" {
+		return h.verifyBackstage(baseURL)
 	}
 	runID := "minikube-" + h.suffix
 	initialSmoke, err := h.runSmoke(baseURL, runID)
@@ -319,7 +327,7 @@ func (h *harness) installCatalog() error {
 		}
 		h.setManagedCatalogValues(fmt.Sprintf("%x", sha256.Sum256([]byte(h.redactDiagnostic(string(raw))))))
 		err = h.installManagedCatalog(append([]string{command}, arguments...))
-	case h.options.scenario == "basic" || h.options.scenario == "pgbouncer" || h.options.scenario == "peers" || h.options.scenario == "backup-restore" || h.options.scenario == "vault":
+	case h.options.scenario == "basic" || h.options.scenario == "pgbouncer" || h.options.scenario == "peers" || h.options.scenario == "backstage" || h.options.scenario == "backup-restore" || h.options.scenario == "vault":
 		err = h.deployCatalog(values, "4m")
 	default:
 		_, err = h.helm("install Catalog through Helm", append([]string{command}, arguments...)...)

@@ -32,6 +32,7 @@ TARGETS = FILE_TARGETS + (
     "test/validation/node_modules", "sdk/typescript/node_modules", "test/ci/markdown/node_modules",
     "test/interoperability/mcp/node_modules", "examples/typescript-ard-list/node_modules",
     "test/interoperability/pi-ard/runtime/node_modules",
+    "test/interoperability/backstage/node_modules",
     "catalog-ui/dist", "documentation/dist",
     "documentation/.astro", "documentation/src/content/docs/generated",
     "documentation/public/generated", "test/validation/.tools",

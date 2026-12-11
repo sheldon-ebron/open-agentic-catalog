@@ -31,6 +31,7 @@ COPY examples/langgraph/README.md /src/examples/langgraph/README.md
 COPY examples/rust-catalog-report/README.md /src/examples/rust-catalog-report/README.md
 COPY examples/publication-report/README.md /src/examples/publication-report/README.md
 COPY examples/typescript-ard-list/README.md /src/examples/typescript-ard-list/README.md
+COPY examples/backstage-catalog-provider/README.md examples/backstage-catalog-provider/module.ts examples/backstage-catalog-provider/config.d.ts /src/examples/backstage-catalog-provider/
 COPY examples/webhookreceiver/README.md /src/examples/webhookreceiver/README.md
 COPY examples/native-import/drafts /src/examples/native-import/drafts
 COPY examples/native-import/mcp-registry-response.json examples/native-import/mcp-registry-import.yaml /src/examples/native-import/

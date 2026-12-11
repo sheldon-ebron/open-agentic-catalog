@@ -1,0 +1,30 @@
+FROM docker.io/library/node:24.22.3-trixie-slim@sha256:6709bf854652e2d21610e952df82ff9c0b98cc7315acdce75236bbb66bd8aa06 AS build
+RUN apt-get update && apt-get install -y --no-install-recommends python3=3.13.5-1 make=4.4.1-2 g++=4:14.2.0-1 && rm -rf /var/lib/apt/lists/*
+WORKDIR /app
+COPY package.json package-lock.json ./
+RUN --mount=type=cache,target=/root/.npm npm ci --ignore-scripts --no-audit --no-fund
+COPY module.ts tsconfig.backend.json app-config.yaml catalog-sdk.tgz ./
+COPY src ./src
+COPY public ./public
+RUN mkdir -p node_modules/@open-agentic-catalog/client && \
+    tar -xf catalog-sdk.tgz --strip-components=1 -C node_modules/@open-agentic-catalog/client && \
+    npm run compile && npm run build
+COPY provider.test.mjs ./
+RUN npm test
+RUN --mount=type=cache,target=/root/.npm npm ci --omit=dev --ignore-scripts --no-audit --no-fund && \
+    mkdir -p node_modules/@open-agentic-catalog/client && \
+    tar -xf catalog-sdk.tgz --strip-components=1 -C node_modules/@open-agentic-catalog/client && \
+    ln -s .. node_modules/app && \
+    node /usr/local/lib/node_modules/npm/node_modules/node-gyp/bin/node-gyp.js rebuild \
+      --release --nodedir=/usr/local --directory=node_modules/better-sqlite3
+
+FROM docker.io/library/node:24.22.3-trixie-slim@sha256:6709bf854652e2d21610e952df82ff9c0b98cc7315acdce75236bbb66bd8aa06
+ENV NODE_ENV=production
+WORKDIR /app
+COPY --from=build /app/package.json /app/app-config.yaml ./
+COPY --from=build /app/node_modules ./node_modules
+COPY --from=build /app/dist ./dist
+COPY --from=build /app/compiled ./compiled
+COPY backend.mjs ./
+USER 1000:1000
+ENTRYPOINT ["node", "/app/backend.mjs", "--config", "/app/app-config.yaml", "--config", "/config/app-config.yaml"]

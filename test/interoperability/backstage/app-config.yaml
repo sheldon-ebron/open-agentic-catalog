@@ -1,0 +1,27 @@
+app:
+  title: Backstage Software Catalog
+  baseUrl: http://127.0.0.1:7007
+  extensions:
+    - page:catalog:
+        config:
+          path: /
+backend:
+  baseUrl: http://127.0.0.1:7007
+  listen:
+    host: 0.0.0.0
+    port: 7007
+  database:
+    client: better-sqlite3
+    connection:
+      directory: /state
+catalog:
+  processingInterval:
+    seconds: 2
+  rules:
+    - allow: [Component, Group, User, Location]
+auth:
+  providers:
+    guest:
+      userEntityRef: user:default/catalog-reader
+      ownershipEntityRefs: [group:default/catalog-team]
+      dangerouslyAllowOutsideDevelopment: true

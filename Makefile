@@ -1997,7 +1997,7 @@ container-sync-check: ## Verify compatibility files match the canonical containe
 	@cmp -s .containerignore .dockerignore || { printf '%s\n' '.containerignore and .dockerignore differ.' >&2; exit 1; }
 
 container-check: container-sync-check container-inventory-check ## Verify compatibility files and lint every Containerfile
-	$(HADOLINT) "$(CONTAINERFILE)" "$(FUNCTIONAL_CONTAINERFILE)" catalog-ui/Containerfile test/ci/Containerfile.act test/interoperability/Containerfile test/embeddings/Containerfile test/interoperability/mcp/Containerfile test/interoperability/a2a/Containerfile test/interoperability/adk/Containerfile test/interoperability/skills/Containerfile test/interoperability/plugins/Containerfile test/interoperability/agntcy/router/Containerfile test/interoperability/ans/Containerfile test/interoperability/ard-registry/Containerfile test/interoperability/agentfield/Containerfile test/mcp-scanner/Containerfile examples/tutorials/local-oidc/Containerfile test/interoperability/mcp/catalog/Containerfile
+	$(HADOLINT) "$(CONTAINERFILE)" "$(FUNCTIONAL_CONTAINERFILE)" catalog-ui/Containerfile test/ci/Containerfile.act test/interoperability/Containerfile test/embeddings/Containerfile test/interoperability/mcp/Containerfile test/interoperability/a2a/Containerfile test/interoperability/adk/Containerfile test/interoperability/skills/Containerfile test/interoperability/plugins/Containerfile test/interoperability/backstage/Containerfile test/interoperability/agntcy/router/Containerfile test/interoperability/ans/Containerfile test/interoperability/ard-registry/Containerfile test/interoperability/agentfield/Containerfile test/mcp-scanner/Containerfile examples/tutorials/local-oidc/Containerfile test/interoperability/mcp/catalog/Containerfile
 
 container-build: container-sync-check ## Build the minimal OCI runtime image with Docker or Podman
 	@case "$(CONTAINER_PLATFORM)" in linux/amd64|linux/arm64) ;; *) printf 'CONTAINER_PLATFORM must be linux/amd64 or linux/arm64, got %s\n' "$(CONTAINER_PLATFORM)" >&2; exit 2 ;; esac
@@ -2779,6 +2779,13 @@ test-minikube-topology: helm-check test-minikube-contract ## Exercise replicas, 
 .PHONY: test-minikube-pgbouncer
 test-minikube-pgbouncer: helm-check test-minikube-contract ## Qualify optional session PgBouncer, private TLS and network isolation in an owned cluster
 	$(call run_minikube_scenario,pgbouncer)
+
+.PHONY: test-minikube-backstage
+test-minikube-backstage: export CATALOG_BACKSTAGE_PYTHON := $(subst ',,$(PYTHON))
+test-minikube-backstage: export CATALOG_BACKSTAGE_GO := $(GO)
+test-minikube-backstage: helm-check test-minikube-contract ## Qualify the optional Backstage provider through its container, native Catalog API and stock browser UI
+	$(MAKE) sdk-package SDK_LANGUAGE=typescript
+	$(call run_minikube_scenario,backstage)
 
 test-minikube-peers: helm-check test-minikube-contract ## Qualify federation between two owned Helm releases with separate PostgreSQL instances
 	$(call run_minikube_scenario,peers)

@@ -1,0 +1,38 @@
+{
+  "name": "app",
+  "version": "0.0.0",
+  "private": true,
+  "type": "module",
+  "backstage": {
+    "role": "frontend"
+  },
+  "scripts": {
+    "build": "backstage-cli package build",
+    "compile": "tsc -p tsconfig.backend.json",
+    "test": "node --test --experimental-test-coverage --test-coverage-include=compiled/module.js --test-coverage-lines=100 --test-coverage-branches=100 --test-coverage-functions=100 provider.test.mjs"
+  },
+  "dependencies": {
+    "@backstage/backend-defaults": "0.19.1",
+    "@backstage/backend-plugin-api": "1.12.0",
+    "@backstage/catalog-model": "1.10.3",
+    "@backstage/plugin-app-backend": "0.5.20",
+    "@backstage/plugin-auth-backend": "0.31.1",
+    "@backstage/plugin-auth-backend-module-guest-provider": "0.2.25",
+    "@backstage/plugin-catalog-backend": "4.0.6",
+    "@backstage/plugin-catalog-node": "3.0.0",
+    "better-sqlite3": "12.4.1",
+    "openapi-fetch": "0.17.0"
+  },
+  "devDependencies": {
+    "@backstage/cli": "0.36.8",
+    "@backstage/frontend-defaults": "0.5.8",
+    "@backstage/plugin-catalog": "2.1.0",
+    "@backstage/ui": "0.20.0",
+    "@types/node": "24.13.3",
+    "react": "18.3.1",
+    "react-dom": "18.3.1",
+    "react-router": "6.30.3",
+    "react-router-dom": "6.30.3",
+    "typescript": "5.9.3"
+  }
+}

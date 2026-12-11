@@ -338,6 +338,10 @@ Wrong-host, unrelated-CA and expired-client-time probes must fail at their speci
 
 The report contains only public certificate fingerprints, serials, expiry, image identities and fixed outcomes. It retains no private keys or tokens. The test removes its Certificate and Issuer before normal cleanup. Independent supervisor cleanup removes the entire private cluster, network, local image aliases and temporary inputs after failure too. Upstream images and verified tool archives remain cached until explicit cleanup. The [operator procedure](../../documentation/src/content/docs/operations/deployment.mdx#optional-mcp-ingress-certificates) covers setup, renewal, issuer recovery, expiry signals and shared-resource precautions.
 
+## Backstage publication provider
+
+Run `make test-minikube-backstage` to qualify the optional [Backstage provider](../interoperability/backstage/README.md) in an owned cluster. It uses the same Minikube prerequisites and the installed TypeScript SDK tooling. A locally built Backstage container and a Chromium run exercise the live Helm Catalog and a genuine Plugin manifest replay.
+
 ## Federation between two independent Catalogs
 
 Run `make test-minikube-peers` with the same Minikube tools, cached images and explicit preload archive. This scenario uses one owned node with eight CPUs and 12 GiB of memory. It deploys the application chart in two namespaces. Each Catalog has its own PostgreSQL instance, persistent claim, database credentials and OIDC signing keys. The deployment coordinator drains only the selected namespace.

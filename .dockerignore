@@ -128,6 +128,10 @@ test/interoperability/spire/*
 !examples/publication-report/README.md
 !examples/typescript-ard-list/
 !examples/typescript-ard-list/README.md
+!examples/backstage-catalog-provider/
+!examples/backstage-catalog-provider/README.md
+!examples/backstage-catalog-provider/module.ts
+!examples/backstage-catalog-provider/config.d.ts
 !examples/webhookreceiver/
 !examples/webhookreceiver/verify.go
 !examples/webhookreceiver/README.md
