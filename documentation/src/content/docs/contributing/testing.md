@@ -706,7 +706,7 @@ Helper units check cursor progress, duplicate tools, safe diagnostics, credentia
 
 A real invalid-token response verifies that diagnostics preserve the HTTP failure.
 
-The check uses installed peer tools. Missing or stale installations fail without automatic acquisition. The latest stable ContextForge image has no release-age wait.
+The check uses installed peer tools and the digest-pinned ContextForge image. Its report records the local image ID that Compose ran.
 
 The project uses an internal network and generated private inputs. Success, failure and handled interruption remove its owned services, state and credentials.
 

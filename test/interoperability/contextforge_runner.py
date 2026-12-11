@@ -98,7 +98,7 @@ def prepare():
     retained = docker("ps", "-q").stdout.split()
     state = dict(project=project, directory=str(directory.resolve()), source=fingerprint(SOURCE), retained=retained,
                  scope="contextforge-native-catalog-proxy-and-governed-handoff", phase="prepared", success=False, cleanup=False,
-                 installation=cf, clients={"pythonMCP": client, "everything": everything}, cases={})
+                 contextforgeImage=cf, clients={"pythonMCP": client, "everything": everything}, cases={})
     json_file(directory / OWNER_STATE_FILENAME, state)
     build = directory / "build"
     build.mkdir(mode=0o700)
@@ -238,6 +238,7 @@ def start(directory):
         net = json.loads(docker("network", "inspect", state["project"] + "_owned").stdout)[0]
         assert net["Internal"], "fixture permits external egress"
         if service == "contextforge":
+            assert data["Image"] == state["contextforgeImage"]["id"], "running ContextForge image differs from the pinned image"
             assert data["Config"]["User"] == "10001:10001", "ContextForge native runtime user changed"
     state["phase"] = "started"
     json_file(directory / OWNER_STATE_FILENAME, state)
@@ -592,6 +593,9 @@ if __name__ == "__main__":
     signal.alarm(1800)
     try:
         main()
+    except tools.ImageUnavailable as error:
+        print(str(error), file=sys.stderr)
+        raise SystemExit(1) from None
     except (Exception, KeyboardInterrupt) as error:
         # Dependency exceptions and raw process diagnostics stay private.
         print("ContextForge qualification failed: " + type(error).__name__, file=sys.stderr)

@@ -968,7 +968,7 @@ The [Python service reader](examples/tutorials/local-oidc/service-read.py) uses 
 
 The [ContextForge guide](documentation/src/content/docs/guides/contextforge.mdx) provides isolated Compose setup, Catalog MCP proxying and CLI-selected virtual-server handoff. The maintained fixture covers both supported protocols, six tools, tenant isolation, revocation, administrator credential replacement and recovery. The selected bearer Gateway blocks caller upstream-authorization overrides. Governed echo and static resource reads remain explicit client actions. Runtime outages do not change sealed Catalog metadata. Native prompt forwarding retains the peer's private-CA limitation.
 
-The trusted ContextForge image has no release-age wait. Explicit installation verifies the latest stable release and pins its digest. Report execution, cleanup, image advisories and unresolved failures separately.
+The ContextForge setup pulls the digest-pinned Linux AMD64 image. The test verifies the local image ID at startup and records it with the compatibility and cleanup results.
 
 ## Catalog consumer behavior
 

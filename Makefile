@@ -1549,8 +1549,8 @@ mcp-catalog-tools-install: ## Install the patched independent dual-protocol Pyth
 	$(PYTHON) -B test/interoperability/mcp_runner.py catalog-install
 
 .PHONY: contextforge-tools-install test-interoperability-contextforge
-contextforge-tools-install: ## Install and inventory the reviewed latest stable ContextForge image (downloads allowed)
-	PYTHONOPTIMIZE=0 $(PYTHON) -B test/interoperability/contextforge_tools.py
+contextforge-tools-install: ## Pull the digest-pinned ContextForge test image for Linux AMD64
+	$(PYTHON) -B test/interoperability/contextforge_tools.py
 
 test-interoperability-contextforge: ## Qualify Catalog MCP proxying and governed ContextForge runtime handoff in isolated Compose
 	PYTHONOPTIMIZE=0 $(PYTHON) -B test/interoperability/contextforge_runner.py check

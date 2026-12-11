@@ -235,9 +235,7 @@ Review the complete installed inventory and current advisories when updating pin
 
 Preserve the exact Everything source license retained beside the lock: its npm archive omits the file, and the source is transitioning from MIT to Apache-2.0, with CC-BY-4.0 documentation. The installed closure declares permissive licenses, MPL-2.0 and permissively selectable dual licenses; the included pino test fixture has no separate license field. These are local execution-only tools, outside the Go import allowlist and shipped Catalog images. npm audit assesses the exposed graph, not all embedded/native code or the base image; recheck provenance, notices, vulnerabilities and real qualification when updating pins. Ordinary source/unit checks neither acquire nor execute these tools.
 
-The trusted upstream [ContextForge](https://github.com/IBM/mcp-context-forge) test image is exempt from the 14-day release-age rule. Select the latest stable official image during explicit installation. Record its release tag and immutable digest. Use that digest throughout qualification. This exception covers only the ContextForge image.
-
-`make contextforge-tools-install` verifies [the reviewed inputs](../../../../../test/interoperability/contextforge/inputs.json), source license and Linux AMD64 manifest. It records Python and OS inventories and a local image scan. The [ContextForge harness](../../../../../test/interoperability/contextforge/README.md) describes acquisition, retention and isolated execution. Its image remains outside Catalog runtime packages and notices.
+The [ContextForge test inputs](../../../../../test/interoperability/contextforge/inputs.json) pin the public GHCR image by digest for Linux AMD64. `make contextforge-tools-install` pulls that image for isolated compatibility testing. See the [ContextForge harness](../../../../../test/interoperability/contextforge/README.md) for setup and execution.
 
 ## ARD conformance Python prerequisite
 

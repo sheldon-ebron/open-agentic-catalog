@@ -71,29 +71,31 @@ class Inputs(unittest.TestCase):
         with self.assertRaises(AssertionError):
             runner.validate_native({})
 
-    def test_linux_manifest_is_bound_to_the_reviewed_index(self):
-        pin = {"manifest": "sha256:expected"}
-        manifest = {"digest": "sha256:expected", "platform": {"os": "linux", "architecture": "amd64"}}
-        tools.validate_index(pin, {"manifests": [manifest, {"digest": "arm64", "platform": {"os": "linux", "architecture": "arm64"}}]})
-        for values in ([], [manifest, manifest], [dict(manifest, digest="sha256:changed")], [dict(manifest, platform={"os": "windows", "architecture": "amd64"})]):
-            with self.subTest(values=values), self.assertRaises(AssertionError):
-                tools.validate_index(pin, {"manifests": values})
+    def test_install_pulls_only_the_pinned_image(self):
+        value = tools.pins()
+        with (patch.object(tools, "local_daemon", return_value="amd64"),
+              patch.object(tools, "docker", return_value=Result(0, "pulled", "")) as docker,
+              redirect_stdout(io.StringIO())):
+            tools.install()
+        docker.assert_called_once_with("pull", "--platform", "linux/amd64", value["reference"], timeout=900)
 
-    def test_latest_stable_must_match_the_reviewed_pin_without_an_age_wait(self):
-        pin = {"tag": "v1.1.0"}
-        tools.validate_release(pin, {"tag_name": "v1.1.0", "draft": False, "prerelease": False, "published_at": "2099-01-01"})
-        for release in ({"tag_name": "v1.1.1", "draft": False, "prerelease": False},
-                        {"tag_name": "v1.1.0", "draft": True, "prerelease": False},
-                        {"tag_name": "v1.1.0", "draft": False, "prerelease": True}):
-            with self.subTest(release=release), self.assertRaises(AssertionError):
-                tools.validate_release(pin, release)
+    def test_local_image_supplies_the_reference_and_id(self):
+        reference = tools.pins()["reference"]
+        image_id = "sha256:" + "a" * 64
+        image = {"Id": image_id, "Os": "linux", "Architecture": "amd64"}
+        with patch.object(tools, "docker", return_value=Result(0, json.dumps([image]), "")) as docker:
+            self.assertEqual(tools.installed(), {"reference": reference, "id": image_id, "platform": "linux/amd64"})
+        docker.assert_called_once_with("image", "inspect", reference, timeout=10)
+        with (patch.object(tools, "docker", return_value=Result(0, json.dumps([{**image, "Architecture": "arm64"}]), "")),
+              self.assertRaisesRegex(RuntimeError, "must be Linux AMD64")):
+            tools.installed()
 
-    def test_missing_install_fails_without_download_or_process(self):
-        with tempfile.TemporaryDirectory() as temp, patch.object(tools, "STAMP", Path(temp) / "absent"), patch.object(tools, "run") as run, patch.object(tools, "docker") as docker:
+    def test_missing_image_fails_after_one_local_inspection(self):
+        reference = tools.pins()["reference"]
+        with patch.object(tools, "docker", side_effect=RuntimeError("No such image")) as docker:
             with self.assertRaisesRegex(RuntimeError, "contextforge-tools-install"):
                 tools.installed()
-            run.assert_not_called()
-            docker.assert_not_called()
+        docker.assert_called_once_with("image", "inspect", reference, timeout=10)
 
     def test_environment_excludes_workflow_secrets_and_compose_or_proxy_selectors(self):
         ambient = {"HOME": "/home/test", "PATH": "/bin", "COMPOSE_FILE": "retained.yaml", "COMPOSE_PROJECT_NAME": "retained",
