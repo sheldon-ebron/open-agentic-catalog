@@ -273,18 +273,20 @@ export function createCatalogClient(
         headers.delete(name);
       if (credential) headers.set("Authorization", `Bearer ${credential}`);
       headers.set("Accept-Encoding", "identity");
-      upstream = await fetcher(
-        new Request(request.url, {
-          method: request.method,
-          headers,
-          ...(request.body ? { body } : {}),
-          signal: controller.signal,
-          credentials: "omit",
-          redirect: "manual",
-          cache: "no-store",
-          referrerPolicy: "no-referrer",
-        }),
-      );
+      const outbound = new Request(request.url, {
+        method: request.method,
+        headers,
+        ...(request.body ? { body } : {}),
+        signal: controller.signal,
+        credentials: "omit",
+        redirect: "manual",
+        cache: "no-store",
+        referrerPolicy: "no-referrer",
+      });
+      upstream = await fetcher(outbound);
+      // Node links the Request to its parent signal through a weak reference.
+      // Keep the Request alive until headers arrive so abort closes the socket.
+      outbound.signal.throwIfAborted();
       checkActive();
       let count = 0;
       for (const [key, value] of upstream.headers)
