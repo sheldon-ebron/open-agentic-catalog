@@ -16,6 +16,8 @@ The existing packaged harness builds current-source images, seeds three governed
 
 Schemathesis 4.33.1 reads the original `api/openapi/control-v1.yaml`. Local references are required before loading it; no flattened or relaxed schema is generated. Successful controls exercise `listNamespaces`, `createNamespace`, `getNamespace`, `updateNamespace`, `searchCatalog`, `browseCatalog`, `listResources` and `listResourceVersions`, including create/read/update, nonempty browse/search continuation and selected reader/other-tenant denials.
 
+Search and Browse traverse one item per page and match the exact Resource and Listing identities from the smoke seed. Both controls reject duplicate items, repeated cursors and incomplete traversal. The smoke seed supplies the expected identity set without relying on search ranking.
+
 Resource List and parent-bound Version List add complete fixture identity, exact canonical-identifier and intersected kind filtering (including an empty Plugin selection), nonempty continuation and exact timestamp/UUID ordering controls. Both reads succeed for global Reader; a valid fixture-only member with only the inert Service client template receives an empty Resource List and 403 for the exact parent-bound Version List. Other-tenant Resource List is empty and foreign-parent Version List receives 404.
 
 Resource and version cursors reject changed kind/parent binding. The independent Resource oracle also applies canonical-identifier criteria before limits, preserves opaque case and normalizes AIR scheme/publisher spelling. Real-tool calibration catches ignored criteria and erroneous nonempty results; Namespace controls check exact name/normalized-slug intersection. Owned IDs, current ETags and fresh command keys provide valid prerequisites. The private smoke projection supplies three exact Resource IDs/kinds/identifiers; three setup-only exact-ID GETs supply their authoritative metadata.
@@ -44,13 +46,13 @@ Nine real-tool calibrations exercise valid HTTP, deliberately accepted invalid i
 
 The pilot is sequential, with 1,000 requests, at most 100 namespace-creation attempts, 1 MiB request bodies, 64 KiB URLs/headers, 2 MiB responses, five-second socket timeouts and a 150-second HTTP budget. The child supervisor additionally limits each pytest process to 180 seconds and 8 MiB output. The packaged supervisor retains its 20-minute workflow and independent cleanup bounds.
 
-Requests stay on the selected loopback origin and operation/method allowlist, with proxies and redirects disabled. Incomplete examples, missing/failed/skipped JUnit cases, authentication loss, child errors and cleanup failures fail the gate.
+Requests stay on the selected loopback origin and operation/method allowlist, with proxies disabled. The transport calibration verifies that the session rejects a redirect at the response headers before reading its body or sending a second request. Incomplete examples, missing/failed/skipped JUnit cases, authentication loss, child errors and cleanup failures fail the gate.
 
 Inspect `output/functional/run-<id>/report.json`, `generated.xml` and `generated-calibration.xml`. Reports bind the source, schema, images, served version, dependency lock, seed, selected/omitted operations, controls, examples and actual HTTP count. Existing operation counters include observed validated responses; generated request counts are not Go statement coverage.
 
 Failures retain native JUnit diagnostics with all four fixed development tokens removed, plus the last minimized synthetic body/query when available. No production/OIDC identity is accepted by this profile. Raw artifacts remain ignored.
 
-Replay the recorded seed through the same Make command; the new invocation supplies its own IDs, tokens and ETags. The synthetic reproducer records the operation, generation mode, body/query and status, not reusable credentials. Add confirmed defects as minimal regressions in the owning Go suite.
+Read `generatedSeed` in `report.json` and pass it as `SCHEMATHESIS_SEED` to the same Make command. The supervisor records the seed before fixture setup and checks it against completed generator evidence. The new invocation supplies its own IDs, tokens and ETags. The synthetic reproducer records the operation, generation mode, body/query and status, not reusable credentials. Add confirmed defects as minimal regressions in the owning Go suite.
 
 Seeded examples are bounded evidence, not exhaustive validation or a security certificate.
 

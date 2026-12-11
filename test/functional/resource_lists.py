@@ -40,3 +40,26 @@ def check_seed(item, seed):
     assert (item["id"], item["kind"], item["canonicalIdentifier"]) == (
         seed["resourceId"], seed["kind"], seed["identifier"]), "seed Resource identity mismatch"
     assert item["tenantId"] == "00000000-0000-7000-8000-000000000001", "seed Resource tenant mismatch"
+
+
+def check_catalog_pages(name, pages, inventory):
+    """Compare single-item Search/Browse pages to the independent smoke seed."""
+    assert name in {"searchCatalog", "browseCatalog"}
+    expected = {(seed["resourceId"], seed["listingId"], seed["kind"], seed["identifier"]) for seed in inventory}
+    assert expected and len(pages) == len(expected), "incorrect catalog page count"
+    seen = set()
+    cursors = []
+    for page in pages:
+        assert len(page["items"]) == 1, "incorrect catalog page size"
+        item = page["items"][0]
+        if name == "searchCatalog":
+            assert item["type"] == "local", "nonlocal item in seeded catalog search"
+            local = item["local"]
+            assert (item["kind"], item["identifier"]) == (local["resource"]["kind"], local["resource"]["canonicalIdentifier"]), "incorrect search projection"
+        else:
+            local = item
+        resource = local["resource"]
+        seen.add((resource["id"], local["listing"]["id"], resource["kind"], resource["canonicalIdentifier"]))
+        cursors.append(page.get("nextCursor"))
+    assert seen == expected, "incorrect catalog item identities"
+    assert not cursors[-1] and all(cursors[:-1]) and len(set(cursors[:-1])) == len(pages) - 1, "incorrect catalog continuation"

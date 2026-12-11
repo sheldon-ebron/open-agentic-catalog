@@ -55,7 +55,7 @@ class GeneratedTests(unittest.TestCase):
         for loaded in (AUTHORITY[1:], AUTHORITY + [AUTHORITY[0]], AUTHORITY + ["unknownOperation"]):
             with self.assertRaises(AssertionError):
                 generated.require_inventory(loaded, AUTHORITY)
-        base = dict(profile="generated-api", operationCoverage=coverage(), generatedAPI={**evidence(), "authoring": authoring_evidence()}, images={"api": "owned"}, servedVersion={"version": "functional"}, smoke={"resourceCount": 3})
+        base = dict(profile="generated-api", generatedSeed=1, operationCoverage=coverage(), generatedAPI={**evidence(), "authoring": authoring_evidence()}, images={"api": "owned"}, servedVersion={"version": "functional"}, smoke={"resourceCount": 3})
         steps = list(runner.selected_steps("generated-api"))
         for selection in (None, "authoring"):
             changed = copy.deepcopy(base)
@@ -156,14 +156,32 @@ class GeneratedTests(unittest.TestCase):
         self.assertFalse(generated.valid_evidence(data, AUTHORITY))
 
     def test_profile_requires_evidence_all_steps_and_cleanup(self):
-        base = dict(profile="generated-api", operationCoverage=coverage(), generatedAPI=evidence(), images={"api": "owned"}, servedVersion={"version": "functional"}, smoke={"resourceCount": 3})
+        base = dict(profile="generated-api", generatedSeed=1, operationCoverage=coverage(), generatedAPI=evidence(), images={"api": "owned"}, servedVersion={"version": "functional"}, smoke={"resourceCount": 3})
         base["generatedAPI"]["authoring"] = authoring_evidence()
         steps = list(runner.selected_steps("generated-api"))
         self.assertTrue(runner.finalize(copy.deepcopy(base), steps, None, True))
         for completed, failure, cleanup in ((steps[:-1], None, True), (steps, "deadline", True), (steps, None, False)):
             self.assertFalse(runner.finalize(copy.deepcopy(base), completed, failure, cleanup))
+        for seed in (None, True, 2):
+            self.assertFalse(runner.finalize({**copy.deepcopy(base), "generatedSeed": seed}, steps, None, True))
         del base["generatedAPI"]
         self.assertFalse(runner.finalize(base, steps, None, True))
+
+    def test_seed_is_recorded_before_fixture_failure(self):
+        with tempfile.TemporaryDirectory() as directory, mock.patch.object(runner.Path, "cwd", return_value=Path(directory)):
+            for environment, expected in (({}, 1), ({"SCHEMATHESIS_SEED": "00037"}, 37),
+                                          ({"SCHEMATHESIS_SEED": "4294967295"}, 2**32-1)):
+                with self.subTest(environment=environment):
+                    run = runner.Runner(environment, "generated-api")
+                    with mock.patch.object(runner, "command", side_effect=runner.Failure("fixture-preflight")), self.assertRaisesRegex(runner.Failure, "fixture-preflight"):
+                        run.execute()
+                    report = runner.read_document(run.report_path)
+                    self.assertEqual(report["generatedSeed"], expected)
+                    self.assertEqual(run.base["SCHEMATHESIS_SEED"], str(expected))
+                    self.assertNotIn("generatedAPI", report)
+        for invalid in ("", "4294967296", "-1", "1.5", " 1"):
+            with self.subTest(invalid=invalid), self.assertRaisesRegex(runner.Failure, "generated-seed-invalid"):
+                generated.parse_seed(invalid)
 
     def test_authoring_report_requires_both_generators_controls_readbacks_and_state_checks(self):
         data = authoring_evidence()
@@ -306,13 +324,19 @@ class GeneratedTests(unittest.TestCase):
     def test_owned_seed_and_no_reader_config_are_private_projections(self):
         with tempfile.TemporaryDirectory() as directory:
             path = Path(directory)
-            seed = [{"kind": kind, "resourceId": f"00000000-0000-7000-8000-{index:012d}", "identifier": "urn:air:example.com:owned:" + kind, "secret": "omit"}
+            seed = [{"kind": kind, "resourceId": f"00000000-0000-7000-8000-{index:012d}",
+                     "listingId": f"00000000-0000-7000-8001-{index:012d}",
+                     "identifier": "urn:air:example.com:owned:" + kind, "secret": "omit"}
                     for index, kind in enumerate(("agent", "mcp_server", "skill"), 1)]
             generated.retain_seed(path, seed)
-            self.assertNotIn("secret", (path / "generated-seed.json").read_text())
+            expected = [{key: value for key, value in item.items() if key != "secret"} for item in seed]
+            self.assertEqual(runner.read_document(path / "generated-seed.json"), expected)
             for items in ([], seed[:2], [seed[0]] * 3, [{**item, "resourceId": "not-a-uuid"} for item in seed]):
                 with self.assertRaises(runner.Failure):
                     generated.retain_seed(path, items)
+            for listing in (None, "not-a-uuid", [], seed[1]["listingId"]):
+                with self.subTest(listing=listing), self.assertRaisesRegex(runner.Failure, "generated-seed-invalid"):
+                    generated.retain_seed(path, [{**seed[0], "listingId": listing}, *seed[1:]])
             environment = {"CATALOG_FUNCTIONAL_PROFILE": "generated-api", "CATALOG_FUNCTIONAL_FIXTURE_DIRECTORY": directory}
             generated.prepare(environment)
             actor = runner.read_document(path / "generated-config.json")["auth"]["developmentTokens"]["generated-no-reader"]
@@ -358,6 +382,36 @@ class GeneratedTests(unittest.TestCase):
                      {"items": []}, {"items": versions, "nextCursor": "opaque"}):
             with self.assertRaises(AssertionError):
                 check_page("listResourceVersions", page, versions, parent="owned")
+
+    def test_catalog_pages_match_seeded_resource_and_listing_identities(self):
+        from resource_lists import check_catalog_pages
+        seeds = [
+            {"resourceId": f"resource-{kind}", "listingId": f"listing-{kind}", "kind": kind,
+             "identifier": f"urn:air:example.com:owned:{kind}"}
+            for kind in ("agent", "skill", "mcp_server")
+        ]
+        for name in ("browseCatalog", "searchCatalog"):
+            items = []
+            for seed in seeds:
+                local = {"resource": {"id": seed["resourceId"], "kind": seed["kind"], "canonicalIdentifier": seed["identifier"]},
+                         "listing": {"id": seed["listingId"]}}
+                items.append(local if name == "browseCatalog" else {
+                    "type": "local", "identifier": seed["identifier"], "kind": seed["kind"], "local": local,
+                })
+            pages = [{"items": [items[0]], "nextCursor": "first"}, {"items": [items[1]], "nextCursor": "second"}, {"items": [items[2]]}]
+            check_catalog_pages(name, pages, seeds[::-1])
+            with self.subTest(name=name), self.assertRaisesRegex(AssertionError, "incorrect catalog item identities"):
+                check_catalog_pages(name, [pages[0], {**pages[1], "items": [items[0]]}, pages[2]], seeds)
+            wrong_listing = copy.deepcopy(pages)
+            item = wrong_listing[1]["items"][0]
+            projection = item if name == "browseCatalog" else item["local"]
+            projection["listing"]["id"] = seeds[0]["listingId"]
+            with self.subTest(name=name), self.assertRaisesRegex(AssertionError, "incorrect catalog item identities"):
+                check_catalog_pages(name, wrong_listing, seeds)
+            with self.subTest(name=name), self.assertRaisesRegex(AssertionError, "incorrect catalog continuation"):
+                check_catalog_pages(name, [pages[0], {**pages[1], "nextCursor": "first"}, pages[2]], seeds)
+            with self.subTest(name=name), self.assertRaisesRegex(AssertionError, "incorrect catalog page count"):
+                check_catalog_pages(name, pages[:-1], seeds)
 
     def test_resource_exact_filter_oracle_keeps_normalization_intersection_and_empty_results(self):
         from resource_lists import canonical_filter, check_page
