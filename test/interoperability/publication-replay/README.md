@@ -8,11 +8,10 @@ The repository carries checksums and synthetic tests. Supply each original HTTP 
 
 | Environment variable | File observed | Bytes | SHA-256 |
 | --- | --- | ---: | --- |
-| `DESVELA_CAPTURE` | Desvela, 21 November 2026. The 26 November HTTP capture has identical bytes. | 7,025 | `a12cc3f1e4941c60789eaeac7377e31bdc6c33422a7ff4d4d2a6a28389dc88a2` |
-| `NEVERMINED_CAPTURE` | Nevermined, 21 November 2026. Used for retention and recovery. | 552,014 | `9c11d1130515fe577615d0e9b794ead276bda7fcca9df14d26a2a6c796493518` |
-| `NEVERMINED_TRANSPORT_CAPTURE` | Nevermined, 26 November 2026. Used for independent schema validation and inspection with its recorded media type. | 551,036 | `47fde7c56fcdc26ed60e3ca74bb476db65953da2d4abf60460b5824a4648eaee` |
+| `DESVELA_CAPTURE` | Desvela, 11 December 2026. Byte-identical to the November capture. | 7,025 | `a12cc3f1e4941c60789eaeac7377e31bdc6c33422a7ff4d4d2a6a28389dc88a2` |
+| `NEVERMINED_CAPTURE` | Nevermined, 11 December 2026. | 543,626 | `bd82d903e86d190f106fc8e66c565341635da412792dc8e20652a3fbd35cb639` |
 
-Both publishers served `/.well-known/ard.json`. The HTTP captures on 26 November returned 200 at the requested HTTPS URLs, with no redirect or Link header. Desvela returned `application/json` at 00:22:15 UTC. Nevermined returned `application/json; charset=utf-8` at 00:22:16 UTC. The original captures have no retained HTTP headers. The older Nevermined replay uses the later observed generic JSON transport as an explicit assumption. The byte-identical Desvela recapture corroborates its transport. [Desvela publication](https://desvela.dev/.well-known/ard.json) and [Nevermined publication](https://api.live.nevermined.app/.well-known/ard.json)
+Both publishers returned HTTP 200 at `/.well-known/ard.json`, with no redirect or `Link` header. Desvela returned `application/json` and Nevermined returned `application/json; charset=utf-8`. The fixture serves each saved body with its recorded Content-Type for both inspection and import. [Desvela publication](https://desvela.dev/.well-known/ard.json) and [Nevermined publication](https://api.live.nevermined.app/.well-known/ard.json)
 
 If conducting a new assessment, download only the public manifest for which you have permission to retain a copy. Make a single credential-free GET, cap it at 2 MiB and 15 seconds, and leave redirects disabled. Record the UTC time, URL, status, Content-Type, Location, Link and SHA-256 alongside the private body. A different digest requires separate review of format selection, entry inventory and projections before updating a pin. The test rejects a missing or changed file.
 
@@ -34,12 +33,11 @@ docker compose --env-file /dev/null pull postgres
 docker pull "$(awk '$1 == "FROM" {print $2; exit}' test/interoperability/Containerfile)"
 ```
 
-The replay itself disables pulls and builds. It uses `open-agentic-catalog:dev` and `open-agentic-catalog:publication-replay-fixture` by default. To reuse other local builds, set `PUBLICATION_REPLAY_IMAGE` and `PUBLICATION_REPLAY_FIXTURE_IMAGE`. Point the three capture variables at your private files and run the target:
+The replay itself disables pulls and builds. It uses `open-agentic-catalog:dev` and `open-agentic-catalog:publication-replay-fixture` by default. To reuse other local builds, set `PUBLICATION_REPLAY_IMAGE` and `PUBLICATION_REPLAY_FIXTURE_IMAGE`. Point the two capture variables at your private files and run the target:
 
 ```sh
 export DESVELA_CAPTURE="$PWD/output/captures/desvela.json"
 export NEVERMINED_CAPTURE="$PWD/output/captures/nevermined.json"
-export NEVERMINED_TRANSPORT_CAPTURE="$PWD/output/captures/nevermined-2026-11-26.json"
 make test-interoperability-publication-replay
 ```
 
@@ -52,7 +50,7 @@ A missing or changed capture marks its publisher as `blocked` before that Catalo
 | Capture | Pinned ARD CLI | Catalog importer and indexed Search |
 | --- | --- | --- |
 | Desvela | Manifest and five entries pass with zero warnings. | Four MCP entries are searchable, including Preflight. The Registry advertisement is retained as unsupported. |
-| Nevermined | Manifest and 158 entries pass with 157 warnings. The CLI flags media types outside its list on 139 JSON entries and 17 OpenAPI entries. The Registry entry omits the recommended representative queries. | Flylabs is searchable as an A2A Agent. All 158 original entries remain available to an authorized evidence reader. These include pricing declarations on AgentOracle, Quicknode MPP and Tempo RPC. |
+| Nevermined | Manifest and 157 entries pass with 156 warnings. The CLI flags media types outside its list on 138 JSON entries and 17 OpenAPI entries. The Registry entry omits the recommended representative queries. | Flylabs is searchable as an A2A Agent. All 157 original entries remain available to an authorized evidence reader. These include pricing declarations on AgentOracle, Quicknode MPP and Tempo RPC. |
 
 The Quicknode MPP and Tempo RPC entries pass schema validation but fail JSON-LD expansion. Each has a numeric `id` in a nested request example. The ARD context maps that field to `@id`, which requires a string there. Catalog retains the original entry, including its pricing declarations.
 
