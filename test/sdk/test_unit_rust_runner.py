@@ -47,16 +47,24 @@ class RustRunnerUnits(unittest.TestCase):
                 rust.coverage_totals([{"filename":str(sources[1]), "summary":{"lines":{"count":count,"covered":covered}}}], sources)
 
     def test_core_install_refuses_unsupported_hosts_before_writing(self):
-        for system, arch in (("darwin", "arm64"), ("linux", "aarch64")):
+        tools = Path(self.enterContext(tempfile.TemporaryDirectory()))
+        stamp = tools / "installed.json"
+        stamp.write_text("existing installation")
+        for system, arch in (("darwin", "arm64"), ("darwin", "x86_64"), ("linux", "aarch64")):
             with (
                 self.subTest(system=system, arch=arch),
                 patch.object(rust, "sys", SimpleNamespace(platform=system)),
                 patch.object(rust.platform, "machine", return_value=arch),
-                patch.object(rust, "owned_directory") as write,
+                patch.object(rust, "TOOLS", tools),
+                patch.object(
+                    rust, "owned_directory", side_effect=AssertionError("unsupported host reached installer writes"),
+                ) as create_directory,
             ):
                 with self.assertRaisesRegex(RuntimeError, "requires Linux AMD64"):
                     rust.install()
-                write.assert_not_called()
+                create_directory.assert_not_called()
+                self.assertTrue(stamp.is_file(), "installer removed the existing stamp")
+                self.assertEqual(stamp.read_text(), "existing installation")
 
     def test_core_install_never_acquires_or_executes_the_analyzer(self):
         with tempfile.TemporaryDirectory() as directory:
