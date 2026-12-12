@@ -158,10 +158,7 @@ func TestMetadataRecoveryRequiresExistingPrivateEvidence(t *testing.T) {
 			}
 			switch fault {
 			case "public lock":
-				// #nosec G306 -- Deliberately public invocation-owned lock must be refused unchanged.
-				if err := os.WriteFile(statePath+".lock", []byte("keep lock"), 0644); err != nil {
-					t.Fatal(err)
-				}
+				writePublicMetadataFixture(t, statePath+".lock", "keep lock")
 			case "directory lock":
 				if err := os.Mkdir(statePath+".lock", 0700); err != nil {
 					t.Fatal(err)

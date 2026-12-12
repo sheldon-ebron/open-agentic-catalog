@@ -1,10 +1,24 @@
 package main
 
 import (
+	"context"
+	"errors"
 	"io"
 	"strings"
 	"testing"
 )
+
+func TestScannerUnavailableInputDirectoryIsRetryable(t *testing.T) {
+	// An ordinary file cannot host the scanner's temporary input directory.
+	t.Setenv("TMPDIR", writePrivate(t, "not-a-directory", []byte("occupied")))
+	ctx, cancel := context.WithCancel(t.Context())
+	cancel() // Even if input setup regresses, no command can start.
+	raw, err := (&pythonScanner{}).Scan(ctx, captureFixture(), testIdentity)
+	var failureInfo *failure
+	if !errors.As(err, &failureInfo) || failureInfo.code != "scanner_input_failed" || !failureInfo.transient || len(raw) != 0 {
+		t.Fatalf("want retryable input failure with no report, got %v and %d bytes", err, len(raw))
+	}
+}
 
 func TestScannerBufferBoundsWhileCopying(t *testing.T) {
 	buffer := &boundedBuffer{limit: 8}

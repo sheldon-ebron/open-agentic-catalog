@@ -63,6 +63,15 @@ func recordFixture() sdk.CatalogRecord {
 	return sdk.CatalogRecord{Source: "local", Resource: sdk.Resource{Id: rid, TenantId: tid, NamespaceId: nid, Kind: "mcp_server"}, Version: sdk.ResourceVersion{Id: id(6), TenantId: tid, ResourceId: rid}, VersionRevision: sdk.VersionRevision{Id: id(7), TenantId: tid, ResourceVersionId: id(6), ContentSetDigest: "sha256:" + strings.Repeat("d", 64), Representations: []sdk.Representation{{Id: id(8), Data: &d, Role: "primary", MediaType: "application/mcp-server-card+json", ContentDigest: "sha256:" + strings.Repeat("e", 64), ValidationState: "valid"}}}, Listing: sdk.CatalogListing{Id: id(9), TenantId: tid, ResourceId: rid, NamespaceId: nid, CurrentReleaseId: &rel}, ListingRevision: sdk.ListingRevision{Id: id(10), TenantId: tid, ListingId: id(9), VersionRevisionId: id(7), Digest: "sha256:" + strings.Repeat("f", 64)}, Release: sdk.ListingRelease{Id: rel, TenantId: tid, ListingId: id(9), ListingRevisionId: id(10), VersionRevisionId: id(7), State: "published", ActivatedAt: fixed}}
 }
 
+func browseSummary(r sdk.CatalogRecord) sdk.CatalogSummary {
+	return sdk.CatalogSummary{
+		Source:   sdk.CatalogSummarySource(r.Source),
+		Resource: sdk.CatalogResourceSummary{Id: r.Resource.Id, NamespaceId: r.Resource.NamespaceId, TenantId: r.Resource.TenantId, Kind: r.Resource.Kind},
+		Listing:  sdk.CatalogListingSummary{Id: r.Listing.Id, NamespaceId: r.Listing.NamespaceId},
+		Release:  sdk.CatalogReleaseSummary{Id: r.Release.Id},
+	}
+}
+
 func captureFixture() capture {
 	raw := json.RawMessage(`{"tools":[{"name":"sum","description":"Add two integers.","inputSchema":{"type":"object","properties":{}}}]}`)
 	return capture{Document: raw, Digest: sha(raw), Source: testMapping.Endpoint, CapturedAt: fixed, Pages: 1, Complete: true}
@@ -144,6 +153,7 @@ type scriptedCatalog struct {
 	status              int
 	calls, browse, loss int
 	after               func(*scriptedCatalog)
+	browseNamespaces    []string
 	browsePage          func(*sdk.BrowseCatalogParams, *sdk.CatalogRecordPage)
 	lossValue           int64
 }
@@ -158,10 +168,10 @@ func (c *scriptedCatalog) GetCatalogRecordWithResponse(context.Context, sdk.Cata
 }
 func (c *scriptedCatalog) BrowseCatalogWithResponse(_ context.Context, p *sdk.BrowseCatalogParams, _ ...sdk.RequestEditorFn) (*sdk.BrowseCatalogResponse, error) {
 	c.browse++
-	if p.NamespaceId == nil || p.NamespaceId.String() != namespace || p.Kind == nil || *p.Kind != "mcp_server" || p.Limit == nil || *p.Limit != 32 {
+	if p.NamespaceId == nil || !slices.Contains(c.browseNamespaces, p.NamespaceId.String()) || p.Kind == nil || *p.Kind != "mcp_server" || p.Limit == nil || *p.Limit != 32 {
 		return nil, errors.New("wrong_selection")
 	}
-	page := sdk.CatalogRecordPage{Items: []sdk.CatalogSummary{{Source: "local", Resource: sdk.CatalogResourceSummary{Id: c.record.Resource.Id, NamespaceId: c.record.Resource.NamespaceId, TenantId: c.record.Resource.TenantId, Kind: "mcp_server"}, Release: sdk.CatalogReleaseSummary{Id: c.record.Release.Id}}}, Total: 1}
+	page := sdk.CatalogRecordPage{Items: []sdk.CatalogSummary{browseSummary(c.record)}, Total: 1}
 	if c.browsePage != nil {
 		c.browsePage(p, &page)
 	}
@@ -204,7 +214,7 @@ func (s *fakeScanner) Scan(_ context.Context, c capture, i scannerIdentity) (jso
 }
 func fixtureApplication() (*application, *memoryStore, *scriptedCatalog, *fakeCollector, *fakeScanner) {
 	s := &memoryStore{pending: &work{Event: Event{ID: eventID, Source: eventSource + tenant, Action: "listing.release.published", TargetID: release}}}
-	c := &scriptedCatalog{record: recordFixture(), status: 200}
+	c := &scriptedCatalog{record: recordFixture(), status: 200, browseNamespaces: []string{namespace}}
 	collector := &fakeCollector{}
 	scanner := &fakeScanner{identity: testIdentity}
 	a := &application{store: s, catalog: c, collector: collector, scanner: scanner, tenant: tenant, mappings: []mapping{testMapping}, now: func() time.Time { return fixed }, guard: func(context.Context) error { return nil }, slots: make(chan struct{}, 1)}
@@ -227,7 +237,10 @@ func signature(raw []byte, version int, key string) http.Header {
 }
 
 func signatureAt(raw []byte, version int, key string, at time.Time) http.Header {
-	ts := strconv.FormatInt(at.Unix(), 10)
+	return signatureForTimestamp(raw, version, key, strconv.FormatInt(at.Unix(), 10))
+}
+
+func signatureForTimestamp(raw []byte, version int, key, ts string) http.Header {
 	m := hmac.New(sha256.New, []byte(key))
 	_, _ = m.Write([]byte(ts + "."))
 	_, _ = m.Write(raw)
@@ -274,9 +287,7 @@ func TestEventAndSignatureAdmission(t *testing.T) {
 			t.Fatal("invalid signed event accepted")
 		}
 	}
-	h := signature(raw, 1, secret)
-	h.Set("X-Catalog-Timestamp", "0")
-	if post(raw, h) != 401 {
+	if post(raw, signatureAt(raw, 1, secret, time.Unix(0, 0))) != 401 {
 		t.Fatal("old signature accepted")
 	}
 	s.err = errors.New("private-database-cause")

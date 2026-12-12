@@ -66,3 +66,31 @@ func TestAtomicReportFileDoesNotCreateMissingParents(t *testing.T) {
 		t.Fatal("failed creation left report artifacts", entries, err)
 	}
 }
+
+func TestRenderRefusesUnsafeDirectoryBeforeReadingReports(t *testing.T) {
+	root := t.TempDir()
+	private := filepath.Join(root, "private")
+	if err := os.Mkdir(private, 0700); err != nil {
+		t.Fatal(err)
+	}
+	link := filepath.Join(root, "link")
+	if err := os.Symlink(private, link); err != nil {
+		t.Fatal(err)
+	}
+	shared := t.TempDir()
+	// #nosec G302 -- Synthetic directory with deliberate group access.
+	if err := os.Chmod(shared, 0750); err != nil {
+		t.Fatal(err)
+	}
+	file := writePrivate(t, "not-a-directory", []byte("retained"))
+	store := &postgresStore{} // No database access is valid for these destinations.
+	for _, tc := range []struct{ path, code string }{
+		{link, "private_report_directory_required"},
+		{shared, "private_report_directory_required"},
+		{file, "report_directory_unavailable"},
+	} {
+		if err := store.render(t.Context(), []mapping{testMapping}, tc.path); err == nil || err.Error() != tc.code {
+			t.Errorf("destination %s: got %v, want %s", filepath.Base(tc.path), err, tc.code)
+		}
+	}
+}

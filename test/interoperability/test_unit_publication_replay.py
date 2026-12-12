@@ -82,8 +82,10 @@ class PublicationInputsTest(unittest.TestCase):
             ("missing selection", dict(agent, identifier=f"urn:air:{publisher}:service:replacement")),
             ("wrong trust host", dict(agent, trustManifest=dict(trust, identity=f"https://{publisher}.invalid/identity"))),
         ):
-            with self.subTest(case=case), self.assertRaises(AssertionError):
-                inventory(encoded(changed), feed)
+            with self.subTest(case=case):
+                capture = encoded(changed)
+                with self.assertRaises(AssertionError):
+                    inventory(capture, feed)
 
 
 class PublicationRequestTest(unittest.TestCase):

@@ -81,6 +81,28 @@ func TestMetadataStateLifecycle(t *testing.T) {
 	}
 }
 
+// Set permissions after creation so a restrictive umask cannot make this fixture private.
+func writePublicMetadataFixture(t *testing.T, path, content string) {
+	t.Helper()
+	if err := os.WriteFile(path, []byte(content), 0600); err != nil {
+		t.Fatal(err)
+	}
+	// #nosec G302 -- Only this synthetic file in a private test directory is deliberately public.
+	if err := os.Chmod(path, 0644); err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() {
+		info, err := os.Lstat(path)
+		if err != nil || !info.Mode().IsRegular() || info.Mode().Perm() != 0644 {
+			t.Fatal("refusal changed the public fixture or its permissions", err)
+		}
+		data, err := os.ReadFile(path) // #nosec G304 -- Recheck the file created in this test's private directory.
+		if err != nil || string(data) != content {
+			t.Fatal("refusal changed the public fixture contents", err)
+		}
+	})
+}
+
 // TestMetadataStateUnsafeRoles rejects aliases and unsafe permissions without touching their content.
 func TestMetadataStateUnsafeRoles(t *testing.T) {
 	for _, kind := range []string{"same name", "hardlink", "symlink", "lock alias", "public plan", "public state"} {
@@ -110,10 +132,7 @@ func TestMetadataStateUnsafeRoles(t *testing.T) {
 					t.Fatal(err)
 				}
 			case "public state":
-				// #nosec G306 -- Deliberately public file must be refused without chmod.
-				if err := os.WriteFile(path, []byte("unchanged"), 0644); err != nil {
-					t.Fatal(err)
-				}
+				writePublicMetadataFixture(t, path, "unchanged")
 				resume = true
 			}
 			if state, err := openMetadataState(path, plan, resume); err == nil {

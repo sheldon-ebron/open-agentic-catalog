@@ -106,7 +106,9 @@ class Handler(BaseHTTPRequestHandler):
         else:
             self.send_response(200)
             data = b"x" * 33 if self.path in ("/large", "/unknown-large") else b"ok"
-            if self.path == "/unknown-large":
+            # The SDK rejects oversized headers and unsupported encodings before
+            # reading the body. The fixture must not wait for another request.
+            if self.path in ("/unknown-large", "/headers", "/encoding"):
                 self.send_header("Connection", "close")
                 self.close_connection = True
             if self.path == "/cookie":

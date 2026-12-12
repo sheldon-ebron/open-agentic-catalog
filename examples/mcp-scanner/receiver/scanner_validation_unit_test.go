@@ -4,8 +4,38 @@ import (
 	"bytes"
 	"encoding/json"
 	"errors"
+	"maps"
+	"strings"
 	"testing"
 )
+
+func TestScannerIdentityBindsEveryCacheInput(t *testing.T) {
+	if !testIdentity.valid() {
+		t.Fatal("complete identity refused")
+	}
+	for _, tc := range []struct {
+		name             string
+		field            func(*scannerIdentity) *string
+		changed, invalid string
+	}{
+		{"version", func(i *scannerIdentity) *string { return &i.Version }, strings.Repeat("v", 64), strings.Repeat("v", 65)},
+		{"image", func(i *scannerIdentity) *string { return &i.ImageID }, "sha256:" + strings.Repeat("d", 64), strings.Repeat("d", 64)},
+		{"rules", func(i *scannerIdentity) *string { return &i.RulesDigest }, strings.Repeat("e", 64), ""},
+		{"configuration", func(i *scannerIdentity) *string { return &i.ConfigurationDigest }, strings.Repeat("f", 64), strings.Repeat("g", 64)},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			identity := testIdentity
+			*tc.field(&identity) = tc.changed
+			if !identity.valid() || identity.key() == testIdentity.key() {
+				t.Fatal("a valid identity change must invalidate cached results")
+			}
+			*tc.field(&identity) = tc.invalid
+			if identity.valid() {
+				t.Fatal("incomplete or malformed scanner identity accepted")
+			}
+		})
+	}
+}
 
 func scannerUnitFinding() map[string]any {
 	return map[string]any{"analyzer": "YARA", "severity": "HIGH", "summary": "Synthetic finding", "threat_category": "tool_poisoning", "details": map[string]any{"tool_name": "sum", "content_type": "description"}}
@@ -116,6 +146,62 @@ func TestScannerAcceptsAttributedToolOutcomes(t *testing.T) {
 			t.Fatal("supported parameter error attribution refused", err)
 		}
 	})
+}
+
+func TestScannerRequiresExactMultiToolEvidence(t *testing.T) {
+	c := captureFixture()
+	c.Document = json.RawMessage(`{"tools":[
+		{"name":"sum","description":"Add two integers.","inputSchema":{"type":"object"}},
+		{"name":"product","description":"Multiply two integers.","inputSchema":{"type":"object"}}
+	]}`)
+	c.Digest = sha(c.Document)
+	var report map[string]any
+	if err := json.Unmarshal(reportFixture(c, testIdentity), &report); err != nil {
+		t.Fatal(err)
+	}
+	with := func(original map[string]any, key string, value any) map[string]any {
+		changed := maps.Clone(original)
+		changed[key] = value
+		return changed
+	}
+	check := func(name string, input map[string]any, exit int, refusal string) {
+		t.Run(name, func(t *testing.T) {
+			err := validateScan(fixtureJSON(input), c, testIdentity, exit)
+			if refusal != "" {
+				requirePermanentScannerFailure(t, err, refusal)
+			} else if err != nil {
+				t.Fatal("valid two-tool report refused", err)
+			}
+		})
+	}
+
+	sum := scannerUnitOnlyObject(t, report["results"])
+	product := with(sum, "tool_name", "product")
+	report["plannedTools"], report["completedTools"] = 2, 2
+	report["results"] = []any{sum, product}
+	check("both clean", report, 0, "")
+
+	finding := scannerUnitFinding()
+	fixtureObject(finding["details"])["tool_name"] = "product"
+	flagged := with(product, "findings", []any{finding})
+	completed := with(report, "results", []any{sum, flagged})
+	check("finding on second tool", completed, 1, "")
+	check("reverse result order", with(completed, "results", []any{flagged, sum}), 1, "")
+	check("finding requires exit one", completed, 0, "scanner_exit_mismatch")
+	check("wrong planned count", with(completed, "plannedTools", 3), 1, "scanner_identity_mismatch")
+	check("wrong completion count", with(completed, "completedTools", 1), 1, "incomplete_scanner_report")
+	check("duplicate tool", with(completed, "results", []any{product, flagged}), 1, "scanner_tool_mismatch")
+	misattributed := with(product, "findings", []any{scannerUnitFinding()}) // Names sum, another captured tool.
+	check("finding belongs to other tool", with(completed, "results", []any{sum, misattributed}), 1, "invalid_scanner_finding")
+
+	failedSum := with(sum, "status", "failed")
+	failedSum["analyzers"], failedSum["analyzer_errors"] = []any{}, []any{scannerUnitError()}
+	partial := with(completed, "results", []any{failedSum, flagged})
+	partial["status"], partial["completedTools"] = "partial", 1
+	check("one failure and one finding", partial, 2, "")
+	check("partial takes precedence over findings", partial, 1, "scanner_exit_mismatch")
+	// Omitting the failed tool leaves the reported completion count correct.
+	check("missing failed tool", with(partial, "results", []any{flagged}), 2, "incomplete_scanner_report")
 }
 
 func TestScannerRejectsInconsistentToolOutcomes(t *testing.T) {

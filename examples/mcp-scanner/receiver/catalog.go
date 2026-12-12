@@ -120,10 +120,10 @@ func validateRecord(r sdk.CatalogRecord, id, tenant string, configs []mapping, n
 // discover completes the bounded traversal before scheduling or withdrawing work.
 func discover(ctx context.Context, c catalogReader, configs []mapping, tenant string) (map[string]string, error) {
 	spaces := map[string]bool{}
-	wanted := map[string]mapping{}
+	namespaceByResource := make(map[string]string, len(configs))
 	for _, m := range configs {
 		spaces[m.NamespaceID] = true
-		wanted[m.ResourceID] = m
+		namespaceByResource[m.ResourceID] = m.NamespaceID
 	}
 	ordered := make([]string, 0, len(spaces))
 	for s := range spaces {
@@ -167,11 +167,12 @@ func discover(ctx context.Context, c catalogReader, configs []mapping, tenant st
 				return nil, failed("invalid_catalog_page", false)
 			}
 			for _, item := range r.JSON200.Items {
-				if item.Source != "local" || item.Resource.TenantId.String() != tenant || item.Resource.Kind != "mcp_server" || item.Resource.NamespaceId.String() != space {
+				if item.Source != "local" || item.Resource.TenantId.String() != tenant || item.Resource.Kind != "mcp_server" ||
+					item.Resource.NamespaceId != ns || item.Listing.NamespaceId != ns {
 					return nil, failed("invalid_catalog_page", false)
 				}
 				id := item.Resource.Id.String()
-				if _, ok := wanted[id]; !ok {
+				if mapped, ok := namespaceByResource[id]; !ok || mapped != space {
 					continue
 				}
 				if _, ok := out[id]; ok {

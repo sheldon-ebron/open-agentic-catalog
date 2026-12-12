@@ -82,7 +82,7 @@ func projectionServer(service *catalog.Service) *Server {
 
 // requireProjectionProblem checks the handler's public error projection without
 // asserting middleware authentication, request IDs or command replay behavior.
-func requireProjectionProblem(t *testing.T, response *httptest.ResponseRecorder, status int, code catalog.ErrorCode) {
+func requireProjectionProblem(t *testing.T, response *httptest.ResponseRecorder, status int, code catalog.ErrorCode) Problem {
 	t.Helper()
 	var problem Problem
 	if err := json.Unmarshal(response.Body.Bytes(), &problem); err != nil {
@@ -91,6 +91,7 @@ func requireProjectionProblem(t *testing.T, response *httptest.ResponseRecorder,
 	if response.Code != status || problem.Status != status || problem.Code != code || response.Header().Get("Content-Type") != "application/problem+json" || response.Header().Get("Cache-Control") != "no-store" || strings.Contains(response.Body.String(), "private-fixture") {
 		t.Fatalf("problem status=%d headers=%v body=%s", response.Code, response.Header(), response.Body.String())
 	}
+	return problem
 }
 
 // A continuation carries the current policy revision rather than role arrays.
