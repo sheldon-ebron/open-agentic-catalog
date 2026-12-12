@@ -588,11 +588,21 @@ class Journey:
         current_etag = header(current_headers, "ETag")
         assert current["status"] == "active" and current["secretVersion"] == previous["secretVersion"] + 1
         assert current["revision"] == previous["revision"] + 1 and current_etag == f'"rev-{current["revision"]}"'
-        problem, _ = self.api.request("DELETE", endpoint_path, expected=(412,),
-                                      headers={"Idempotency-Key": key("stale-disable"), "If-Match": old_etag})
-        assert problem["code"] == "PRECONDITION_FAILED"
-        retained_endpoint, retained_headers = self.api.request("GET", endpoint_path)
-        assert retained_endpoint == current and header(retained_headers, "ETag") == current_etag
+
+        for method, target, body in (
+            ("POST", endpoint_path + ":rotate-secret", {"revokePrevious": False}),
+            ("DELETE", endpoint_path, None),
+        ):
+            problem, headers = self.api.request(method, target, body, expected=(412,), headers={
+                "Idempotency-Key": key("stale-" + method.lower()), "If-Match": old_etag,
+            })
+            assert problem["status"] == 412 and problem["code"] == "PRECONDITION_FAILED"
+            assert header(headers, "Idempotency-Replayed") is None
+            if "secret" in problem or "whsec_" in json.dumps((problem, headers)):
+                raise Failure("stale-webhook-command-disclosed-secret")
+            # Overlapping signing keys can hide an unintended rotation from the receiver.
+            retained_endpoint, retained_headers = self.api.request("GET", endpoint_path)
+            assert retained_endpoint == current and header(retained_headers, "ETag") == current_etag
         # The worker-loss case below checks a signed production event on this same endpoint.
         self.record("routine-and-emergency-signing-rotation")
 

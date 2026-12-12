@@ -1463,7 +1463,7 @@
       ],
       "reason": "The thirteen-case enabled-webhook profile validates API exchanges by method, route, status and media type. It covers delivery, keys, capacity, retention and the real publication-report receiver.",
       "success": "Prove signed HTTPS delivery, lifecycle, retry classification and bounded evidence. Compare endpoint counts and production delivery states with retained records. Recovery clears the failed endpoint while retaining its dead letter. Failed test sends leave production counts unchanged.",
-      "rejection": "Deny tenant leaks, unsafe destinations, bad keys and invalid transitions; disabled routes stay absent.",
+      "rejection": "Deny tenant leaks, unsafe destinations, bad keys and invalid transitions. Reject stale rotation and disable requests without disclosing a secret or changing the endpoint. Disabled routes stay absent.",
       "recovery": "Qualify duplicate delivery, key replacement, rollout, lease recovery and retention.",
       "gaps": []
     },
@@ -2316,6 +2316,9 @@
       ],
       "evidence": [
         {
+          "path": "test/functional/operators.py"
+        },
+        {
           "path": "test/functional/backup_restore.py"
         },
         {
@@ -2344,13 +2347,17 @@
         },
         {
           "path": "internal/platform/database/personal_integration_test.go",
+          "symbol": "TestPostgresPersonalConcurrentSearchRenames"
+        },
+        {
+          "path": "internal/platform/database/personal_integration_test.go",
           "symbol": "TestPostgresMyWorkExactAttributionAndQueues"
         }
       ],
-      "reason": "Owned HTTP and PostgreSQL fixtures qualify this family. The optional backup profile adds create/get recovery and owner denial, not every personal operation. Browser and issuer qualification remain separate.",
+      "reason": "HTTP and PostgreSQL fixtures cover scope checks, validation, concurrency and audit atomicity. The default-off operator workflow also checks owner isolation on restored searches. The backup profile verifies recovery and read denial. Browser and issuer qualification remain separate.",
       "success": "Persist private exact references and validated criteria; list bounded caller-owned work and saved items.",
-      "rejection": "Reject another owner, stale revisions, malformed criteria and missing personal.write; exclude previously released approvals.",
-      "recovery": "Reopen persisted items through a fresh store; preserve the old item on required audit failure and serialize the owner quota.",
+      "rejection": "Hide other owners' items. Return the same 404 for attempts to edit or delete another owner's search as for an absent item. Reject stale revisions, malformed criteria and missing personal.write. Exclude previously released approvals.",
+      "recovery": "Reopen persisted items through a fresh store. Competing renames at one revision must commit one edit and one matching audit. Preserve the old item on required audit failure and serialize the owner quota.",
       "gaps": []
     },
     {

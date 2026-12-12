@@ -166,6 +166,8 @@ class Operators:
         repeated = invoke("resume", *args)
         assert repeated == restored, "completed personal resume changed acknowledged work"
         assert check_directory(restored_items) == restored_page, "resume changed the restored library"
+        search_id = next(item["id"] for item in restored_items if item["type"] == "search")
+        self.personal_mutations(reader, directory, search_id, decoy["id"], header(decoy_headers, "ETag"))
         for expected, row in zip(items, selected, strict=True):
             path = "/api/v1/personal/items/" + row["id"]
             actual, headers = reader.request("GET", path)
@@ -187,7 +189,53 @@ class Operators:
                 resolution, _ = reader.request("POST", path + "/resolve", {})
                 assert resolution["change"] == "unchanged", "duplicate cleared the acknowledgement"
             mutate(reader, "DELETE", path, None, 200, header(headers, "ETag"))
-        mutate(self.api, "DELETE", directory + "/" + decoy["id"], None, 200, header(decoy_headers, "ETag"))
+
+    def personal_mutations(self, reader, directory, search_id, decoy_id, decoy_etag):
+        """A tenant administrator can only edit or remove their own saved searches."""
+        path = directory + "/" + search_id
+        missing = directory + "/00000000-0000-7000-8000-00000000ffff"
+        original, headers = reader.request("GET", path)
+        etag = header(headers, "ETag")
+        assert original["id"] == search_id != decoy_id and original["type"] == "search"
+        assert original["revision"] == 1 and etag and decoy_etag
+        patch = {"type": "search", "label": "Updated by admin " + self.suffix, "search": {"text": "revised query"}}
+
+        def refused(method, target, body):
+            request_id = key("personal-request")
+            problem, response = self.api.request(method, target, body, expected=(404,), headers={
+                "If-Match": etag, "Idempotency-Key": key("personal"), "X-Request-ID": request_id,
+            })
+            assert problem["status"] == 404 and problem["code"] == "NOT_FOUND"
+            assert problem["requestId"] == header(response, "X-Request-ID") == request_id
+            assert problem.get("instance", target) == target
+            assert header(response, "Cache-Control") == "no-store"
+            fields = ("type", "title", "status", "code", "detail")
+            assert problem.keys() <= {*fields, "requestId", "instance"}, "personal refusal included extra fields"
+            assert all(header(response, name) is None for name in (
+                "ETag", "Last-Modified", "Location", "Idempotency-Replayed",
+            )), "personal refusal exposed a validator or receipt"
+            retained, current = reader.request("GET", path)
+            assert retained == original and header(current, "ETag") == etag, "refusal changed the reader's saved search"
+            return "instance" in problem, {name: problem[name] for name in fields}
+
+        for method, body in (("PATCH", patch), ("DELETE", None)):
+            absent = refused(method, missing, body)
+            hidden = refused(method, path, body)
+            assert hidden == absent, "personal mutation disclosed another owner's search"
+
+        owned = directory + "/" + decoy_id
+        changed, response = mutate(self.api, "PATCH", owned, patch, 200, decoy_etag)
+        new_etag = header(response, "ETag")
+        assert changed == {"id": decoy_id, "revision": 2} and new_etag and new_etag != decoy_etag
+        saved, current = self.api.request("GET", owned)
+        assert all(saved[name] == value for name, value in {**patch, **changed}.items())
+        assert header(current, "ETag") == new_etag
+        removed, response = mutate(self.api, "DELETE", owned, None, 200, new_etag)
+        assert removed == {"id": decoy_id, "revision": changed["revision"] + 1}
+        removed_etag = header(response, "ETag")
+        assert removed_etag and removed_etag != new_etag
+        problem, response = self.api.request("GET", owned, expected=(404,))
+        assert problem["code"] == "NOT_FOUND" and header(response, "ETag") is None
 
     def anonymous_reads(self):
         public = Client(self.env["CATALOG_FUNCTIONAL_BASE_URL"], "")

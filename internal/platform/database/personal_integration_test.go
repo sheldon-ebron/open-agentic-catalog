@@ -15,6 +15,7 @@ import (
 
 	"github.com/jackc/pgx/v5"
 	"github.com/open-agentic-catalog/open-agentic-catalog/internal/adapter"
+	"github.com/open-agentic-catalog/open-agentic-catalog/internal/audit"
 	"github.com/open-agentic-catalog/open-agentic-catalog/internal/catalog"
 	"github.com/open-agentic-catalog/open-agentic-catalog/internal/identity"
 	"github.com/open-agentic-catalog/open-agentic-catalog/internal/personal"
@@ -308,6 +309,123 @@ func qualifyPersonalLabelFilters(t *testing.T, store *PostgresPersonalStore, ctx
 		if _, err := service.Save(ctx, item.ID, item.Revision, personal.Input{}, true); err != nil {
 			t.Fatal("remove owned filter fixture", err)
 		}
+	}
+}
+
+func TestPostgresPersonalConcurrentSearchRenames(t *testing.T) {
+	db := newHousekeepingDatabase(t)
+	repo, err := NewPostgresRepository(db.api)
+	if err != nil {
+		t.Fatal(err)
+	}
+	admin := func(subject string) context.Context {
+		t.Helper()
+		return postgresFixtureContext(t, db, t.Context(), identity.Actor{
+			TenantID: housekeepingTenantA, Subject: subject, ActorType: identity.ActorHuman, Roles: []identity.Role{identity.RoleTenantAdmin},
+		})
+	}
+	owner, other := admin("search-owner"), admin("other-admin")
+	now := clock.NewFake(time.Date(2026, 10, 19, 12, 0, 0, 0, time.UTC))
+	newService := func(store personal.Store) *personal.Service {
+		t.Helper()
+		s, err := personal.New(store, personalTestAuthority{}, now, id.Generator{})
+		if err != nil {
+			t.Fatal(err)
+		}
+		return s
+	}
+	store, err := NewPostgresPersonalStore(repo)
+	if err != nil {
+		t.Fatal(err)
+	}
+	input := personal.Input{Type: "search", Label: "Original", Search: &personal.Criteria{Text: "private query"}}
+	item, err := newService(store).Save(owner, "", 0, input, false)
+	if err != nil {
+		t.Fatal(err)
+	}
+	now.Advance(time.Second)
+
+	// Both calls must pass the service revision check before either transaction
+	// can take its locks. PostgreSQL must reject the losing write.
+	ctx, cancel := context.WithTimeout(owner, 15*time.Second)
+	var wg sync.WaitGroup
+	defer func() {
+		cancel()
+		wg.Wait()
+	}()
+	ready, release := make(chan struct{}, 2), make(chan struct{})
+	service := newService(beforeFollowSave{Store: store, before: func() {
+		ready <- struct{}{}
+		select {
+		case <-release:
+		case <-ctx.Done():
+		}
+	}})
+	type result struct {
+		label, requestID string
+		item             personal.Item
+		err              error
+	}
+	results := make(chan result, 2)
+	for i, label := range []string{"First rename", "Second rename"} {
+		wg.Go(func() {
+			edit := input
+			edit.Label = label
+			requestID := fmt.Sprintf("rename-%d", i)
+			request := audit.WithExecution(ctx, audit.Execution{RequestID: requestID})
+			saved, err := service.Save(request, item.ID, item.Revision, edit, false)
+			results <- result{label, requestID, saved, err}
+		})
+	}
+	for range 2 {
+		select {
+		case <-ready:
+		case early := <-results:
+			t.Fatalf("%s returned before both saves reached the store: %v", early.requestID, early.err)
+		case <-ctx.Done():
+			t.Fatal("waiting for both saves", ctx.Err())
+		}
+	}
+	close(release)
+	var winner result
+	wins := 0
+	for range 2 {
+		select {
+		case r := <-results:
+			if r.err == nil {
+				wins++
+				winner = r
+			} else if catalog.ErrorCodeOf(r.err) != catalog.CodePreconditionFailed {
+				t.Fatal(r.requestID, r.err)
+			}
+		case <-ctx.Done():
+			t.Fatal("waiting for rename results", ctx.Err())
+		}
+	}
+	if wins != 1 || winner.item.ID != item.ID || winner.item.Revision != item.Revision+1 || winner.item.Label != winner.label {
+		t.Fatalf("got %d successful renames, last response %q at revision %d", wins, winner.item.Label, winner.item.Revision)
+	}
+
+	fresh, err := NewPostgresPersonalStore(repo)
+	if err != nil {
+		t.Fatal(err)
+	}
+	reader := newService(fresh)
+	got, err := reader.Get(owner, item.ID)
+	if err != nil || got.ID != item.ID || got.Revision != item.Revision+1 || got.Label != winner.label || got.Search == nil || got.Search.Text != input.Search.Text {
+		t.Fatalf("retained rename %q at revision %d, error %v", got.Label, got.Revision, err)
+	}
+	if _, err := reader.Get(other, item.ID); catalog.ErrorCodeOf(err) != catalog.CodeNotFound {
+		t.Fatal("another administrator could resolve the renamed search", err)
+	}
+	actor, _ := identity.FromContext(owner)
+	var updates, matching int
+	err = db.operator.QueryRow(owner, `SELECT count(*), count(*) FILTER (
+  WHERE actor=$3 AND request_id=$4 AND (details #>> '{facts,revision}')::bigint=$5)
+ FROM audit_events WHERE tenant_id=$1 AND target_type='personal_item' AND target_id=$2 AND action='personal.item.updated'`,
+		actor.TenantID, item.ID, actor.MembershipID, winner.requestID, item.Revision+1).Scan(&updates, &matching)
+	if err != nil || updates != 1 || matching != 1 {
+		t.Fatalf("got %d update audits, %d matching the winning rename, error %v", updates, matching, err)
 	}
 }
 
