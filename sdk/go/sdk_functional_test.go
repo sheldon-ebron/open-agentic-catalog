@@ -276,6 +276,7 @@ func TestFunctionalResponseBodyFramingAndRecovery(t *testing.T) {
 		{name: "fixed-over-limit", bytes: 33, code: "response_over_limit"},
 		{name: "chunked-over-limit", bytes: 33, chunked: true, code: "response_over_limit"},
 		{name: "incomplete-fixed-body", bytes: 32, short: true, code: "response_unreadable"},
+		{name: "cancel-mid-body", bytes: 32, chunked: true, code: "canceled"},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			var calls atomic.Int32
@@ -303,9 +304,13 @@ func TestFunctionalResponseBodyFramingAndRecovery(t *testing.T) {
 						return
 					}
 					if tc.code != "" {
-						// No final chunk: the SDK must stop at limit+1 and close the
-						// connection instead of waiting for the server to finish.
-						<-r.Context().Done()
+						// Withhold the final chunk. Cancellation and overflow must
+						// both release the connection without waiting for EOF.
+						select {
+						case <-r.Context().Done():
+						case <-time.After(10 * time.Second):
+							t.Error("response body remained open")
+						}
 					}
 				}
 			}))
@@ -315,7 +320,29 @@ func TestFunctionalResponseBodyFramingAndRecovery(t *testing.T) {
 				t.Fatal(err)
 			}
 			defer c.Close()
-			result, err := c.GetCapabilitiesWithResponse(context.Background())
+			ctx, cancel := context.WithCancel(t.Context())
+			defer cancel()
+			if tc.code == "canceled" {
+				// Cancel after the SDK reads one byte from the real HTTP stream.
+				// Keep the underlying Read and Close behavior intact.
+				boundary := testBoundary(t, c)
+				transport := boundary.next
+				boundary.next = doerFunc(func(r *http.Request) (*http.Response, error) {
+					resp, err := transport.Do(r)
+					if err == nil && calls.Load() == 1 {
+						body := resp.Body
+						resp.Body = struct {
+							io.Reader
+							io.Closer
+						}{
+							io.MultiReader(io.LimitReader(body, 1), cancelingReader{cancel: cancel, reader: body}),
+							body,
+						}
+					}
+					return resp, err
+				})
+			}
+			result, err := c.GetCapabilitiesWithResponse(ctx)
 			if tc.code == "" {
 				if err != nil || result == nil || result.JSON200 == nil || string(result.Body) != payload || result.HTTPResponse.Header.Get("X-Request-ID") != "body-framing" {
 					t.Fatal("exact body control failed", err)
@@ -326,7 +353,10 @@ func TestFunctionalResponseBodyFramingAndRecovery(t *testing.T) {
 			} else {
 				var diagnostic *Error
 				if result != nil || !errors.As(err, &diagnostic) || diagnostic.Code != tc.code || diagnostic.StatusCode != http.StatusOK || diagnostic.RequestID != "body-framing" {
-					t.Fatal("incomplete or oversized body returned a partial result", err)
+					t.Fatal("body failure lost correlation or returned partial data", err)
+				}
+				if tc.code == "canceled" && !errors.Is(err, context.Canceled) {
+					t.Fatal("caller cancellation was lost", err)
 				}
 			}
 			if calls.Load() != 1 {

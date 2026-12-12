@@ -270,10 +270,10 @@ async function localRegistry(
     foreign = [],
     basic =
       "Basic " +
-      Buffer.from("registry-reader:source-secret").toString("base64"),
-    bearer = "Bearer registry.token";
+      Buffer.from("registry-reader:source-secret").toString("base64");
   const state = {
     token: "valid",
+    issuedToken: "registry.token",
     challenge: "valid",
     blob: "valid",
     repeat: false,
@@ -355,12 +355,16 @@ async function localRegistry(
               ? "contains a space"
               : state.token === "oversize"
                 ? "x".repeat(8193)
-                : "registry.token",
+                : state.issuedToken,
         }),
       );
       return;
     }
-    if (!anonymous && (req.headers.authorization !== bearer || state.repeat)) {
+    if (
+      !anonymous &&
+      (req.headers.authorization !== `Bearer ${state.issuedToken}` ||
+        state.repeat)
+    ) {
       const realm =
         state.challenge === "foreign"
           ? foreignOrigin + "/token"
@@ -503,7 +507,6 @@ async function localRegistry(
     archive,
     origin,
     basic,
-    bearer,
     state,
     seen,
     foreign,
@@ -545,12 +548,10 @@ test("anonymous ORAS pulls the one matching Skill layer and refuses ambiguous or
   assert.equal(f.counts().tokens, 0);
 });
 
-test("real private OCI authentication binds one token exchange to the selected origin and repository", async (t) => {
-  const f = await localRegistry(t);
-  f.expectContent(await f.acquire());
-  assert.deepEqual(f.counts(), { manifests: 2, tokens: 1, blobs: 1 });
+function expectPrivatePull(f, start) {
+  const requests = f.seen.slice(start);
   assert.deepEqual(
-    f.seen.map((request) => request.path),
+    requests.map((request) => request.path),
     [
       f.manifestPath,
       "/token",
@@ -558,21 +559,33 @@ test("real private OCI authentication binds one token exchange to the selected o
       `/v2/skills/owned/blobs/${f.layer.digest}`,
     ],
   );
-  assert.ok(f.seen.every((request) => request.method === "GET"));
-  assert.deepEqual(
-    f.seen.map((request) => request.headers.authorization),
-    [f.basic, f.basic, f.bearer, f.bearer],
+  assert.ok(requests.every((request) => request.method === "GET"));
+  assert.ok(requests.every((request) => !request.headers.cookie));
+  const bearer = `Bearer ${f.state.issuedToken}`;
+  const expected = [f.basic, f.basic, bearer, bearer];
+  assert.ok(
+    requests.every(
+      (request, i) => request.headers.authorization === expected[i],
+    ),
+    "Only the selected credential and the token issued for this pull may be used",
   );
-  assert.deepEqual(f.seen[1].query, {
+  assert.deepEqual(requests[1].query, {
     scope: "repository:skills/owned:pull",
     service: "Owned-Registry",
   });
-  assert.equal(f.seen[1].queryCount, 2);
+  assert.equal(requests[1].queryCount, 2);
   assert.equal(
-    f.seen[0].headers.accept,
+    requests[0].headers.accept,
     "application/vnd.oci.image.manifest.v1+json",
   );
-  assert.equal(f.seen[3].headers.accept, "application/agent-skills+zip");
+  assert.equal(requests[3].headers.accept, "application/agent-skills+zip");
+}
+
+test("real private OCI authentication binds one token exchange to the selected origin and repository", async (t) => {
+  const f = await localRegistry(t);
+  f.expectContent(await f.acquire());
+  assert.deepEqual(f.counts(), { manifests: 2, tokens: 1, blobs: 1 });
+  expectPrivatePull(f, 0);
   for (const [field, value, code, delta] of [
     [
       "challenge",
@@ -724,7 +737,8 @@ test("real private OCI acquisition verifies exact manifest and layer evidence an
     assert.equal(f.counts().blobs, before.blobs + 1);
   }
   f.state.blob = "pending";
-  const controller = new AbortController(),
+  const beforeCancel = f.seen.length,
+    controller = new AbortController(),
     operation = f.acquire(undefined, controller.signal),
     rejected = assert.rejects(operation, { code: "package_cancelled" });
   try {
@@ -739,8 +753,13 @@ test("real private OCI acquisition verifies exact manifest and layer evidence an
       "package operation cleanup",
     );
   }
+  expectPrivatePull(f, beforeCancel);
+  // An old bearer must not authorize recovery, even at the same registry.
+  const beforeRetry = f.seen.length;
+  f.state.issuedToken = "registry.retry";
   f.state.blob = "valid";
   f.expectContent(await f.acquire());
+  expectPrivatePull(f, beforeRetry);
   assert.deepEqual(f.foreign, []);
 });
 
@@ -989,16 +1008,9 @@ test("real HTTPS Plugin download verifies private trust, identity and streaming 
   });
   for (mode of ["redirect", "large", "wrong", "outage"])
     await assert.rejects(acquire());
-  assert.ok(
-    seen.every(
-      (r) =>
-        r.path === "/plugin.zip" &&
-        !r.headers.authorization &&
-        !r.headers.cookie,
-    ),
-  );
   mode = "pending";
-  const cancelled = new AbortController(),
+  const beforeCancel = seen.length,
+    cancelled = new AbortController(),
     operation = acquire(tools, cancelled.signal),
     rejected = assert.rejects(operation, { code: "package_cancelled" });
   try {
@@ -1013,8 +1025,22 @@ test("real HTTPS Plugin download verifies private trust, identity and streaming 
       "package operation cleanup",
     );
   }
+  assert.equal(seen.length, beforeCancel + 1, "Cancellation must not retry");
   mode = "valid";
-  assert.equal((await acquire()).size, 1);
+  const recovered = await acquire();
+  assert.equal(seen.length, beforeCancel + 2, "Recovery requires one new GET");
+  assert.equal(recovered.size, 1);
+  assert.deepEqual(recovered.get("owned.tools/plugin.json")?.bytes, bytes);
+  assert.ok(
+    seen.every(
+      (r) =>
+        r.method === "GET" &&
+        r.path === "/plugin.zip" &&
+        !r.headers.authorization &&
+        !r.headers.cookie,
+    ),
+    "Anonymous Plugin downloads must use the selected path without credentials",
+  );
   const beforeGzip = seen.length;
   const gzipContent = await acquirePackage(
     gzipPlugin.plan,
@@ -1115,6 +1141,11 @@ test("real HTTPS Plugin download verifies private trust, identity and streaming 
     await assert.rejects(download(AbortSignal.abort()), {
       code: "package_cancelled",
     });
+    assert.equal(
+      seen.length,
+      count + 1,
+      "A pre-cancelled download must not send a credential-bearing request",
+    );
     await writer.forget(account, "https", credential.origin);
     await assert.rejects(download(), { code: "package_archive_unavailable" });
     assert.equal(seen.at(-1).headers.authorization, undefined);

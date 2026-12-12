@@ -95,7 +95,8 @@ class Handler(BaseHTTPRequestHandler):
             return
         elif self.path == "/truncate":
             self.send_response(200)
-            self.send_header("Content-Length", "100")
+            self.send_header("Content-Length", "10")
+            self.send_header("X-Request-ID", "truncate")
             self.end_headers()
             self.wfile.write(b"short")
             self.wfile.flush()
@@ -246,16 +247,26 @@ class TransportFunctional(unittest.TestCase):
         self.assertTrue(all("Cookie" not in headers for _, headers, _ in server.calls))
 
     def test_real_body_header_encoding_and_whole_call_deadline(self):
-        _, port = self.server()
+        server, port = self.server()
         c = Client(Config(origin=f"http://127.0.0.1:{port}", allow_loopback_http=True, response_bytes=32, timeout=0.15, phase_timeout=1.0))
-        for path, code in (("/large", "response_too_large"), ("/unknown-large", "response_too_large"), ("/headers", "headers_too_large"), ("/encoding", "encoded_response"), ("/truncate", "transport_failed"), ("/slow", "deadline_exceeded")):
-            with self.subTest(path=path), self.assertRaises(SDKError) as caught:
-                c.raw_sync("GET", path)
-            self.assertEqual(caught.exception.code, code)
-            if path == "/slow":
-                self.assertEqual(caught.exception.request_id, "slow")
-                self.assertEqual(caught.exception.status, 200)
+        cases = (
+            ("/large", "response_too_large"),
+            ("/unknown-large", "response_too_large"),
+            ("/headers", "headers_too_large"),
+            ("/encoding", "encoded_response"),
+            ("/truncate", "transport_failed"),
+            ("/slow", "deadline_exceeded"),
+        )
+        for path, code in cases:
+            with self.subTest(path=path):
+                with self.assertRaises(SDKError) as caught:
+                    c.raw_sync("GET", path)
+                self.assertEqual(caught.exception.code, code)
+                if path in ("/truncate", "/slow"):
+                    self.assertEqual(caught.exception.request_id, path[1:])
+                    self.assertEqual(caught.exception.status, 200)
         self.assertEqual(c.raw_sync("GET", "/").data, b"ok")
+        self.assertEqual([path for path, _, _ in server.calls], [path for path, _ in cases] + ["/"])
 
     def test_chunked_response_over_limit_closes_before_final_chunk(self):
         server, port = self.server()

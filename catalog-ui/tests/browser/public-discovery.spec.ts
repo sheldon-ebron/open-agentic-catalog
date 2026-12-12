@@ -2,7 +2,7 @@ import { test, expect, login, type Catalog } from "./fixtures";
 import { agentDocument, publishFixture } from "./published-fixture";
 import type { components } from "../../src/api/schema";
 import AxeBuilder from "@axe-core/playwright";
-import type { Route } from "@playwright/test";
+import type { Page, Route } from "@playwright/test";
 import { doubleText } from "./text-layout";
 import { tabTo } from "./keyboard";
 import { object } from "./json";
@@ -24,13 +24,17 @@ async function publish(catalog: Catalog) {
 
 test.describe("public discovery", () => {
   test.use({ publicDiscovery: true, curated: true });
-  test("subpath: withdrawing consent during the manifest read keeps search text in the browser", async ({
-    page,
-    context,
-    catalog,
-  }) => {
+  async function withdrawConsent(
+    page: Page,
+    catalog: Catalog,
+    during: "manifest" | "search",
+  ) {
+    const dispatched = during === "search";
     const name = "Orchid inventory agent";
+    const nextName = dispatched ? "Magnolia inventory agent" : name;
     await publishFixture(catalog, 92, "", { displayName: name });
+    if (dispatched)
+      await publishFixture(catalog, 93, "", { displayName: nextName });
     await publish(catalog);
     const host = catalog.origin + catalog.basePath;
     await page.goto(host + "/discover");
@@ -38,16 +42,22 @@ test.describe("public discovery", () => {
     await expect(entry).toBeVisible();
 
     const requests: string[] = [];
-    context.on("request", (request) =>
-      requests.push(request.method() + " " + request.url()),
-    );
+    page
+      .context()
+      .on("request", (request) =>
+        requests.push(request.method() + " " + request.url()),
+      );
     const manifest = host + "/_discovery/manifest";
-    let hold!: (route: Route) => void;
-    const intercepted = new Promise<Route>((resolve) => {
-      hold = resolve;
-    });
-    // Only delay the next manifest. Browsing and the subsequent Search use the real host.
-    await page.route(manifest, hold, { times: 1 });
+    const searchURL = host + "/_discovery/search";
+    // Hold one real reply. A Search that reached the host cannot be recalled.
+    let route!: Route;
+    await page.route(
+      dispatched ? searchURL : manifest,
+      (pending) => {
+        route = pending;
+      },
+      { times: 1 },
+    );
     const text = page.getByRole("searchbox");
     const consent = page.getByRole("checkbox", { name: /embedding provider/ });
     const search = page.getByRole("button", { name: "Search", exact: true });
@@ -55,22 +65,34 @@ test.describe("public discovery", () => {
     await text.fill("orchid");
     await consent.check();
     await search.click();
-    const route = await intercepted;
-    const response = await route.fetch();
-    const cancelled = page.waitForEvent(
-      "requestfailed",
-      (request) => request === route.request(),
-    );
+    await expect.poll(() => route !== undefined).toBe(true);
+    const response = await route.fetch({ timeout: 10000, maxRedirects: 0 });
     try {
       expect(response.status()).toBe(200);
+      if (dispatched) {
+        expect(route.request().method()).toBe("POST");
+        expect(route.request().postDataJSON()).toEqual({
+          text: "orchid",
+          pageSize: 20,
+        });
+        expect(object(await response.json()).results).toEqual([
+          expect.objectContaining({
+            identifier: "urn:air:demo.catalog.example.com:demo:paged-92",
+            displayName: name,
+          }),
+        ]);
+      }
       await expect(page.getByText("Loading public metadata...")).toBeVisible();
       await consent.uncheck();
     } finally {
       await route.fulfill({ response });
     }
-    expect((await cancelled).failure()?.errorText).toBe("net::ERR_ABORTED");
+    await expect
+      .poll(() => route.request().failure()?.errorText)
+      .toBe("net::ERR_ABORTED");
     await expect(text).toHaveValue("orchid");
     await expect(search).toBeDisabled();
+    await expect(browse).toBeEnabled();
     await expect(
       page.getByRole("button", { name: "Refresh publication" }),
     ).toBeDisabled();
@@ -78,7 +100,9 @@ test.describe("public discovery", () => {
       page.getByRole("region", { name: "Published entries" }),
     ).toHaveCount(0);
     await expect(page.getByRole("alert")).toHaveCount(0);
-    expect(requests).toEqual(["GET " + manifest]);
+    const initial = ["GET " + manifest];
+    if (dispatched) initial.push("POST " + searchURL);
+    expect(requests).toEqual(initial);
 
     await browse.click();
     await expect(entry).toBeVisible();
@@ -86,31 +110,45 @@ test.describe("public discovery", () => {
     expect(await entries.count()).toBeGreaterThan(1);
     await expect(text).toHaveValue("");
     const directoryReads = [
-      "GET " + manifest,
+      ...initial,
       "GET " + manifest,
       "GET " + host + "/_discovery/agents?pageSize=20",
     ];
-    await text.fill("orchid");
+    const nextQuery = dispatched ? "magnolia" : "orchid";
+    await text.fill(nextQuery);
     await consent.check();
     expect(requests).toEqual(directoryReads);
-    const searchURL = host + "/_discovery/search";
     const searched = page.waitForResponse(searchURL);
     await search.click();
     const result = await searched;
     expect(result.status()).toBe(200);
     expect(result.request().postDataJSON()).toEqual({
-      text: "orchid",
+      text: nextQuery,
       pageSize: 20,
     });
     await expect(entries).toHaveCount(1);
-    await expect(entry).toBeVisible();
+    await expect(
+      page.getByRole("heading", { name: nextName, exact: true }),
+    ).toBeVisible();
     expect(requests).toEqual([
       ...directoryReads,
       "GET " + manifest,
       "POST " + searchURL,
     ]);
+  }
+  test("subpath: withdrawing consent during the manifest read keeps search text in the browser", async ({
+    page,
+    catalog,
+  }) => {
+    await withdrawConsent(page, catalog, "manifest");
   });
   for (const base of ["root", "subpath"]) {
+    test(`${base}: withdrawing consent after Search dispatch cancels the pending reply without retry`, async ({
+      page,
+      catalog,
+    }) => {
+      await withdrawConsent(page, catalog, "search");
+    });
     test(`${base}: anonymous browsing, explicit Search, pagination and inert metadata`, async ({
       page,
       catalog,

@@ -424,6 +424,7 @@ test("real malformed JSON fails safely without poisoning later exchanges", async
 });
 
 test("real streamed limits, truncation, deadline, cancellation and recovery", async (t) => {
+  const calls = [];
   let started;
   const ready = new Promise((r) => {
     started = r;
@@ -433,6 +434,7 @@ test("real streamed limits, truncation, deadline, cancellation and recovery", as
     closed = r;
   });
   const origin = await serve(t, (req, res) => {
+    calls.push(req.url);
     if (req.url === "/compressed") {
       assert.equal(req.headers["accept-encoding"], "identity");
       res.writeHead(200, {
@@ -448,12 +450,16 @@ test("real streamed limits, truncation, deadline, cancellation and recovery", as
       return;
     }
     if (req.url === "/short") {
-      res.writeHead(200, { "Content-Length": "99", Connection: "close" });
+      res.writeHead(200, {
+        "Content-Length": "99",
+        "X-Request-ID": "short-body",
+        Connection: "close",
+      });
       res.end("x");
       return;
     }
     if (req.url === "/slow" || req.url === "/cancel") {
-      res.writeHead(200);
+      res.writeHead(200, { "X-Request-ID": "pending-body" });
       res.write("x");
       if (req.url === "/cancel") {
         res.on("close", closed);
@@ -479,11 +485,17 @@ test("real streamed limits, truncation, deadline, cancellation and recovery", as
   await assert.rejects(c.raw("/large"), (e) => e.code === "response_too_large");
   await assert.rejects(
     c.raw("/short", { responseBytes: 128 }),
-    (e) => e.code === "request_failed" && e.status === 200,
+    (e) =>
+      e.code === "request_failed" &&
+      e.status === 200 &&
+      e.requestID === "short-body",
   );
   await assert.rejects(
     c.raw("/slow", { timeoutMs: 500 }),
-    (e) => e.code === "deadline_exceeded" && e.status === 200,
+    (e) =>
+      e.code === "deadline_exceeded" &&
+      e.status === 200 &&
+      e.requestID === "pending-body",
   );
   const controller = new AbortController();
   const pending = c.raw("/cancel", { signal: controller.signal });
@@ -501,6 +513,14 @@ test("real streamed limits, truncation, deadline, cancellation and recovery", as
     }),
   ]);
   assert.equal((await c.raw("/ok")).text(), "ok");
+  assert.deepEqual(calls, [
+    "/compressed",
+    "/large",
+    "/short",
+    "/slow",
+    "/cancel",
+    "/ok",
+  ]);
 });
 
 test("cancellation still closes a pending connection after garbage collection", async (t) => {
