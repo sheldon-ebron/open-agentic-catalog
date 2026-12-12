@@ -7,6 +7,22 @@ import http from 'node:http';
 import { once } from 'node:events';
 import { servePreviewLicense } from './preview-download.mjs';
 
+function closeServer(server) {
+  return new Promise((resolve, reject) => server.close(error => error ? reject(error) : resolve()));
+}
+
+async function listenForFetch(server) {
+  // Some hosts allocate ephemeral ports that Fetch blocks. Keep a usable listener bound.
+  for (let attempt = 0; attempt < 32; attempt++) {
+    server.listen(0, '127.0.0.1');
+    await once(server, 'listening');
+    const { port } = server.address();
+    if (port >= 16384) return `http://127.0.0.1:${port}`;
+    await closeServer(server);
+  }
+  throw new Error('Could not allocate a Fetch-compatible preview port');
+}
+
 test('preview serves only the exact built license at either base and retains Astro routing', async () => {
   const directory = fs.mkdtempSync(path.join(os.tmpdir(), 'catalog-docs-preview-'));
   const bytes = Buffer.from('Synthetic license\n');
@@ -19,9 +35,7 @@ test('preview serves only the exact built license at either base and retains Ast
         response.end('Astro fallback');
       });
       servePreviewLicense(server, directory, prefix);
-      server.listen(0, '127.0.0.1');
-      await once(server, 'listening');
-      const origin = `http://127.0.0.1:${server.address().port}`;
+      const origin = await listenForFetch(server);
       try {
         for (const method of ['GET', 'HEAD']) {
           const response = await fetch(origin + prefix + 'generated/LICENSE', { method, signal: AbortSignal.timeout(5000) });
@@ -39,7 +53,7 @@ test('preview serves only the exact built license at either base and retains Ast
         assert.equal(response.status, 404);
       } finally {
         server.closeAllConnections();
-        await new Promise((resolve, reject) => server.close(error => error ? reject(error) : resolve()));
+        await closeServer(server);
       }
     }
   } finally {

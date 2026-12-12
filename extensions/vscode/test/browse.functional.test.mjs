@@ -520,7 +520,9 @@ test("real retained-document reads are lazy, preserve bytes and recheck access b
   let size = bytes.length,
     returned = bytes,
     denyRelease = false,
-    corruptNextMatch = true;
+    nextCursor = "tools+/=",
+    corruptNextMatch = false;
+  const staleCursor = "stale+/=";
   const seen = [];
   const searches = [];
   const toolMatch = {
@@ -551,9 +553,27 @@ test("real retained-document reads are lazy, preserve bytes and recheck access b
       return;
     }
     res.setHeader("content-type", "application/json");
-    if (path === "/api/v1/catalog/search") {
+    if (path === "/api/v1/catalog/search" && req.method === "POST") {
       const query = JSON.parse(await readText(req));
       searches.push(query);
+      if (query.cursor === staleCursor) {
+        const requestId = "owned-search-400";
+        res.writeHead(400, {
+          "content-type": "application/problem+json",
+          "x-request-id": requestId,
+        });
+        res.end(
+          JSON.stringify({
+            type: "https://catalog.example.com/problems/invalid-argument",
+            title: "Invalid request",
+            status: 400,
+            detail: "private continuation detail",
+            code: "INVALID_ARGUMENT",
+            requestId,
+          }),
+        );
+        return;
+      }
       const result = query.cursor
         ? searchResult(secondRelease, "urn:air:owned.example:team:second")
         : searchResult(id, localIdentifier);
@@ -566,9 +586,7 @@ test("real retained-document reads are lazy, preserve bytes and recheck access b
           items: [
             query.includeMcpTools ? { ...result, toolMatch: match } : result,
           ],
-          ...(query.includeMcpTools && !query.cursor
-            ? { nextCursor: "tools+/=" }
-            : {}),
+          ...(query.includeMcpTools && !query.cursor ? { nextCursor } : {}),
           durableTotal: query.includeMcpTools ? 2 : 1,
           liveCount: 0,
           profile: query.includeMcpTools
@@ -744,14 +762,10 @@ test("real retained-document reads are lazy, preserve bytes and recheck access b
     bytes,
     "a fresh explicit read can recover",
   );
-  assert.ok(
-    seen.every(
-      ({ authorization }) => authorization === "Bearer owned-document-token",
-    ),
-  );
   await t.test(
     "a private tool-search continuation keeps all selected filters and drops inconsistent match evidence",
     async () => {
+      corruptNextMatch = true;
       const filters = {
         text: "pdf tables",
         origins: ["local"],
@@ -804,6 +818,80 @@ test("real retained-document reads are lazy, preserve bytes and recheck access b
       assert.deepEqual(panel().items[0].toolMatch, toolMatch);
       assert.equal(panel().next, false);
     },
+  );
+  await t.test(
+    "a rejected private Search cursor clears the selection and requires an explicit restart",
+    async () => {
+      const filters = {
+        text: "pdf tables",
+        origins: ["local"],
+        kinds: ["mcp_server"],
+        tags: ["reports"],
+        includeMcpTools: true,
+        limit: 1,
+      };
+      const panel = () =>
+        projection(browser, "control", 1, session.connectionState());
+      const before = searches.length;
+      nextCursor = staleCursor;
+      const first = await browser.search(structuredClone(filters));
+      await browser.select(first.items[0].key);
+      assert.equal(panel().detail.identifier, localIdentifier);
+      assert.equal(panel().next, true);
+
+      const code = "query_or_continuation_changed";
+      await assert.rejects(browser.search(browser.state.query, true), { code });
+      assert.deepEqual(searches.slice(before), [
+        filters,
+        { ...filters, cursor: staleCursor },
+      ]);
+      assert.deepEqual(session.diagnostics(), {
+        operation: "Catalog read",
+        code,
+        status: 400,
+        requestId: "owned-search-400",
+      });
+      const failed = panel();
+      assert.equal(failed.error, code);
+      assert.deepEqual(failed.guidance.actions, ["restart"]);
+      assert.deepEqual(failed.items, []);
+      assert.equal(failed.detail, undefined);
+      assert.equal(failed.next, false);
+      const projected = JSON.stringify(failed);
+      for (const value of [
+        "private continuation detail",
+        "INVALID_ARGUMENT",
+        "owned-document-token",
+        staleCursor,
+      ])
+        assert.equal(projected.includes(value), false);
+      const calls = seen.length;
+      await assert.rejects(browser.search(browser.state.query, true), {
+        code: "no_next_page",
+      });
+      assert.equal(seen.length, calls);
+
+      nextCursor = "fresh+/=";
+      const restarted = await browser.search();
+      assert.equal(restarted.items[0].identifier, localIdentifier);
+      assert.equal(panel().error, undefined);
+      assert.equal(panel().next, true);
+      const last = await browser.search(browser.state.query, true);
+      assert.equal(
+        last.items[0].identifier,
+        "urn:air:owned.example:team:second",
+      );
+      assert.equal(panel().next, false);
+      assert.deepEqual(searches.slice(before + 2), [
+        filters,
+        { ...filters, cursor: "fresh+/=" },
+      ]);
+    },
+  );
+  assert.ok(
+    seen.every(
+      ({ authorization }) => authorization === "Bearer owned-document-token",
+    ),
   );
 });
 

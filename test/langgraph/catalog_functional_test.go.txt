@@ -3,20 +3,27 @@
 package clientcompat_test
 
 import (
+	"bytes"
 	"context"
 	"encoding/json"
 	"fmt"
+	"io"
+	"maps"
 	"net/http"
 	"net/http/httptest"
 	"os"
 	"os/exec"
+	"reflect"
+	"slices"
 	"strings"
 	"sync"
 	"testing"
 	"time"
 
 	"github.com/open-agentic-catalog/open-agentic-catalog/internal/catalog"
+	"github.com/open-agentic-catalog/open-agentic-catalog/internal/jsondoc"
 	"github.com/open-agentic-catalog/open-agentic-catalog/internal/platform/demodata"
+	"github.com/open-agentic-catalog/open-agentic-catalog/internal/platform/httpserver"
 )
 
 func seedLangGraphResources(t *testing.T, f *fixture, visibility catalog.Visibility) (catalog.Namespace, catalog.Publisher, []string, []map[string]string) {
@@ -71,6 +78,86 @@ func seedLangGraphResources(t *testing.T, f *fixture, visibility catalog.Visibil
 		}
 	}
 	return ns, publisher, releases, entries
+}
+
+// Keep the interrupted graph and its recovery on separate listeners so even
+// a retry with restored credentials cannot count as the fresh graph's Search.
+func observeSkillSearch(t *testing.T, f *fixture, namespaceID string, loseAccess bool) string {
+	t.Helper()
+	name, want := "recovery", []int{200, 200, 200}
+	if loseAccess {
+		name, want = "interrupted", []int{200, 401}
+	}
+	search := map[string]any{
+		"text": "web", "kinds": []any{"skill"}, "origins": []any{"local"},
+		"namespaceId": namespaceID, "limit": json.Number("10"),
+	}
+	var mu sync.Mutex
+	var statuses []int
+	var selected string
+	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		mu.Lock()
+		defer mu.Unlock()
+		call := len(statuses) + 1
+		method, path, auth := http.MethodPost, "/api/v1/catalog/search", "Bearer reader"
+		if call == 2 && loseAccess {
+			auth = "Bearer bad-token"
+		}
+		if call == 3 && !loseAccess {
+			method, path = http.MethodGet, "/api/v1/catalog/resources/"+selected
+		}
+		if call > len(want) || r.Method != method || r.RequestURI != path || r.Header.Get("Authorization") != auth {
+			t.Errorf("%s graph request %d unexpected route, credential or retry", name, call)
+			statuses = append(statuses, http.StatusForbidden)
+			w.WriteHeader(http.StatusForbidden)
+			return
+		}
+		if call <= 2 {
+			// Authentication may reject the continuation before reading its body.
+			body, err := io.ReadAll(http.MaxBytesReader(w, r.Body, responseLimit))
+			var got any
+			if err != nil || jsondoc.DecodeNumbers(body, &got) != nil || !reflect.DeepEqual(got, search) {
+				t.Errorf("%s Search page %d changed the filters or continuation", name, call)
+				statuses = append(statuses, http.StatusBadRequest)
+				w.WriteHeader(http.StatusBadRequest)
+				return
+			}
+			r.Body = io.NopCloser(bytes.NewReader(body))
+		}
+		reply := httptest.NewRecorder()
+		f.server.Config.Handler.ServeHTTP(reply, r)
+		statuses = append(statuses, reply.Code)
+		if reply.Code == http.StatusUnauthorized {
+			var problem httpserver.Problem
+			if json.Unmarshal(reply.Body.Bytes(), &problem) != nil || problem.Status != 401 || problem.Code != catalog.CodeUnauthenticated {
+				t.Errorf("%s Search expected an authentication refusal", name)
+			}
+		} else if call <= 2 && reply.Code == http.StatusOK {
+			var page catalog.CatalogSearchResponse
+			switch {
+			case json.Unmarshal(reply.Body.Bytes(), &page) != nil || page.Partial || page.DurableTotal != 11:
+				t.Errorf("%s Search page %d did not cover the 11 Skills", name, call)
+			case call == 1 && (len(page.Items) != 10 || page.Items[0].Local == nil || page.NextCursor == ""):
+				t.Errorf("%s first Search page missing results or continuation", name)
+			case call == 1:
+				selected = page.Items[0].Local.Release.ID
+				search["cursor"] = page.NextCursor
+			case len(page.Items) != 1 || page.NextCursor != "":
+				t.Errorf("%s second Search page was not the final Skill", name)
+			}
+		}
+		maps.Copy(w.Header(), reply.Header())
+		w.WriteHeader(reply.Code)
+		_, _ = w.Write(reply.Body.Bytes())
+	}))
+	t.Cleanup(func() {
+		server.Close()
+		if !slices.Equal(statuses, want) {
+			t.Errorf("%s graph HTTP statuses %v, want %v", name, statuses, want)
+		}
+		t.Logf("%s graph actual Catalog HTTP statuses %v", name, statuses)
+	})
+	return server.URL
 }
 
 func TestLangGraphSDKExample(t *testing.T) {
@@ -152,7 +239,11 @@ func TestLangGraphSDKExample(t *testing.T) {
 		t.Cleanup(observed.Close)
 		cases = append(cases, map[string]any{"name": name, "origin": observed.URL, "namespaceId": selectedNS, "releaseIds": allowed})
 	}
-	expected, _ := json.Marshal(map[string]any{"namespaceId": ns.ID, "releaseIds": releases, "modelCases": cases})
+	expected, _ := json.Marshal(map[string]any{
+		"namespaceId": ns.ID, "releaseIds": releases, "modelCases": cases,
+		"interruptedOrigin": observeSkillSearch(t, f, ns.ID, true),
+		"recoveryOrigin":    observeSkillSearch(t, f, ns.ID, false),
+	})
 	workflowTimeout := 6 * time.Minute
 	if os.Getenv("CATALOG_LANGGRAPH_MODEL_ORIGIN") != "" {
 		workflowTimeout = 15 * time.Minute

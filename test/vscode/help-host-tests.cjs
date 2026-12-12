@@ -38,10 +38,8 @@ exports.verify = async () => {
   const picker = vscode.commands.executeCommand("openAgenticCatalog.help");
   const native = await require("./webview.cjs").webview(true);
   try {
-    await native.until(
-      "document.querySelector('.quick-input-title')?.textContent==='Catalog Help (offline)'",
-    );
-    await native.key("Enter");
+    const { first } = require("./native-input.cjs").nativeInput(native);
+    await first("Catalog Help (offline)");
     await picker;
   } finally {
     native.close();

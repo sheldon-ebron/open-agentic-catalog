@@ -19,7 +19,7 @@ import urllib.parse
 
 from federation import Client, current_group_contributions, key, observations, snapshot_items, sync, wait_job
 from http_client import fixture_tls_context, ClientFailure
-from journeys import header
+from journeys import directory_items, header
 from runner import (Failure, assert_egress_policy_activated, command, egress_policy_events, http_failure_details,
                     publish_egress_policy, read_document, record_scenario_failure, write_document)
 
@@ -818,6 +818,8 @@ class Peers:
         self.check_interval_inheritance(authenticated)
         self.adopt_next_versions(source, [items[0], fresh[1], fresh[2], fresh[3]], adopted)
         source = self.change_source(source, {"updateMode": "automatic"})
+        # Finish this revision's first automatic fetch before measuring paused traffic.
+        self.wait_automatic(source, source.get("lastCompleteSnapshotId"))
         self.passed("automatic")
         self.phase("pause-resume")
         source = self.pause_resume(source, fresh_ids)
@@ -1442,33 +1444,73 @@ class Peers:
 
     def pause_resume(self, source, fresh_ids):
         path = f"{FEDERATION_SOURCES_PATH}/{source['id']}"
-        source = mutate(self.b, path + ":pause", {"reason": "Owned pause"}, etag='"rev-' + str(source["revision"]) + '"')[0]
-        # Manual sync is an asynchronous command: acceptance is not execution
-        # approval. The worker must refuse a paused revision without fetching
-        # the peer or creating a snapshot. Automatic admission stays suppressed.
+        assert source["status"] == "active"
+        active_etag = f'"rev-{source["revision"]}"'
+        paused, headers = mutate(self.b, path + ":pause", {"reason": "Owned pause"}, etag=active_etag)
+        paused_etag = header(headers, "ETag")
+        assert paused["status"] == "paused" and paused["revision"] == source["revision"] + 1
+        assert paused_etag == f'"rev-{paused["revision"]}"'
+
+        def sync_admissions():
+            return directory_items(self.b, "/api/v1/audit-events", limit=100, action="source.sync.requested",
+                                   targetType="federation_source", targetId=source["id"])
+
+        def snapshot_ids():
+            return {row["id"] for row in directory_items(self.b, path + "/snapshots", limit=100)}
+
+        def peer_reads(stats):
+            # Both well-known manifests and Registry List use GET. Include every status.
+            return {name: count for name, count in stats.items() if name.startswith(PUBLIC_A + ":8443 GET ")}
+
+        def assert_no_execution(before):
+            assert peer_reads(self.stats()) == peer_reads(before), "paused sync fetched the peer"
+            self.assert_contacts(before, PUBLIC_A, 0)
+            assert snapshot_ids() == snapshots, "paused sync changed snapshots"
+            current, headers = self.b.request("GET", path)
+            assert header(headers, "ETag") == paused_etag and current["revision"] == paused["revision"]
+            assert current["status"] == "paused" and current.get("lastCompleteSnapshotId") == paused.get("lastCompleteSnapshotId")
+
         before = self.stats()
-        snapshot_ids = {x["id"] for x in snapshot_items(self.b, source["id"])}
-        rejected = self.b.request("POST", path + ":sync", {}, expected=(202,), headers={"Idempotency-Key": key("paused-sync"), "If-Match": '"rev-' + str(source["revision"]) + '"'})[0]
-        job = wait_job(self.b, rejected["job"]["id"], ("failed",))
+        paused_reads = peer_reads(before)
+        snapshots = snapshot_ids()
+        prior = sync_admissions()
+        problem, headers = mutate(self.b, path + ":sync", {}, 412, active_etag)
+        assert problem["code"] == "PRECONDITION_FAILED", "stale sync lost its precondition refusal"
+        assert {"job", "jobId", "existing"}.isdisjoint(problem) and header(headers, "Location") is None, "stale sync advertised a Job"
+        assert_no_execution(before)
+        assert sync_admissions() == prior, "stale sync admitted a Job"
+
+        # A current validator admits one manual Job. The worker must refuse the paused source.
+        before = self.stats()
+        receipt, headers = mutate(self.b, path + ":sync", {}, 202, paused_etag)
+        job_id = receipt["job"]["id"]
+        assert receipt["existing"] is False and header(headers, "Location") == "/api/v1/jobs/" + job_id
+        job = wait_job(self.b, job_id, ("failed",))
         assert job["failureClass"] == "invalid_input", "paused manual sync did not fail closed"
-        assert {x["id"] for x in snapshot_items(self.b, source["id"])} == snapshot_ids, "paused manual sync created a snapshot"
-        self.assert_contacts(before, PUBLIC_A, 0)
+        assert_no_execution(before)
+        admissions = sync_admissions()
+        assert len(admissions) == len(prior) + 1 and admissions[1:] == prior, "expected one paused sync admission"
+        facts = admissions[0]["details"]["facts"]
+        assert facts["jobId"] == job_id == job["id"] and facts["sourceRevision"] == paused["revision"]
+
         before = self.stats()
         page = self.b_private.request("POST", ARD_SEARCH_PATH, {"query": {"text": "freshpeer"}, "federation": "auto", "pageSize": 20})[0]
         assert page["results"] == [], "paused peer participated in live discovery"
         self.assert_contacts(before, PUBLIC_A, 0)
-        snapshot_ids = {x["id"] for x in snapshot_items(self.b, source["id"])}
-        admission_path = "/api/v1/audit-events?" + urllib.parse.urlencode({"action": "source.sync.requested", "targetType": "federation_source", "targetId": source["id"]})
-        admissions = self.b.request("GET", admission_path)[0]["items"]
         until = time.monotonic() + 80
         def still_paused():
-            assert {x["id"] for x in snapshot_items(self.b, source["id"])} == snapshot_ids, "paused source created snapshot"
-            assert self.b.request("GET", admission_path)[0]["items"] == admissions, "paused source admitted a Job"
+            assert snapshot_ids() == snapshots, "paused source created snapshot"
+            assert sync_admissions() == admissions, "paused source admitted a Job"
             self.compose("exec", "-T", "worker", "/usr/local/bin/catalogctl", "probe", "--url", "http://127.0.0.1:9090/readyz", capture=True)
             return time.monotonic() >= until
         self.wait(still_paused, timeout=100, interval=2)
-        source = mutate(self.b, path + ":resume", {"reason": "Owned resume"}, etag='"rev-' + str(source["revision"]) + '"')[0]
+        # A delayed fetch can land after the manual Job has already failed.
+        assert peer_reads(self.stats()) == paused_reads, "paused source fetched the peer before resume"
+        source = mutate(self.b, path + ":resume", {"reason": "Owned resume"}, etag=paused_etag)[0]
         self.wait_automatic(source, source.get("lastCompleteSnapshotId"))
+        after = peer_reads(self.stats())
+        manifest = PUBLIC_A + ":8443 GET /.well-known/ard.json read "
+        assert any(after.get(manifest + status, 0) > paused_reads.get(manifest + status, 0) for status in ("200", "304")), "resumed sync missed the manifest"
         resumed, _ = self.b.request("GET", path + "?includeSyncInterval=true")
         assert resumed["syncInterval"] == resumed["effectiveSyncInterval"] == "1m5s", "resume lost the stored interval"
         before = self.stats()
