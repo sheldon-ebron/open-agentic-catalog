@@ -340,7 +340,9 @@ def coverage(stamp, kind, *, env=None, fixture=None, source_maps=False):
                 args += ["--test-coverage-exclude=" + str(EXTENSION / "src" / (name + ".ts")) for name in sorted(excluded)]
             else:
                 args += ["--test-coverage-" + name + "=" + str(value) for name, value in zip(("lines", "branches", "functions"), floors, strict=True)]
-            args += ["--test-reporter=spec", "--test-reporter-destination=stdout", "--test-reporter=junit", "--test-reporter-destination=" + str(stage / "tests.xml"), "--test-reporter=lcov", "--test-reporter-destination=" + str(stage / LCOV_REPORT), *tests]
+            args += ["--test-reporter=junit", "--test-reporter-destination=" + str(stage / "tests.xml"),
+                     "--test-reporter=" + (HERE / "coverage-reporter.mjs").as_uri(),
+                     "--test-reporter-destination=" + str(stage / LCOV_REPORT), *tests]
             test_env = cleanup_stack.enter_context(fixture) if fixture is not None else env or environment(stamp)
             run(args, stamp=stamp, env=dict(test_env, CATALOG_VSCODE_LIB=str(compiled / "testlib.mjs")))
             if source_maps:

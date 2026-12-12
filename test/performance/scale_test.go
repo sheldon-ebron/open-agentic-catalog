@@ -326,11 +326,11 @@ func TestScaleFacetOracleChecksOtherCountAndBucketOrder(t *testing.T) {
 	for _, field := range []string{"kind", "tag"} {
 		t.Run(field, func(t *testing.T) {
 			original := page.Facets[field]
+			t.Cleanup(func() { page.Facets[field] = original })
 			delete(page.Facets, field)
 			check(t, 0, "invalid scale facets")
 			page.Facets[field] = catalog.FacetResult{Buckets: original.Buckets[:1], OtherCount: original.OtherCount}
 			check(t, 0, "wrong scale facet counts")
-			page.Facets[field] = original
 		})
 	}
 	check(t, 897, "")

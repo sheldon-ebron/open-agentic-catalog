@@ -184,7 +184,7 @@ class ReleaseTests(unittest.TestCase):
                     p.unpack_cli(artifact, extracted, root / "unpacked")
 
     def test_runtime_receipts_bind_only_the_images_admitted_for_the_suite(self):
-        with tempfile.TemporaryDirectory() as tmp, patch.object(a, "source_identity", return_value=SOURCE):
+        with tempfile.TemporaryDirectory() as tmp, patch.object(a, "source_identity", return_value=SOURCE) as source:
             root = Path(tmp)
             backend, ui = root / "backend/candidate.json", root / "ui/candidate.json"
             backend_id, ui_id = "sha256:" + "1" * 64, "sha256:" + "2" * 64
@@ -195,9 +195,11 @@ class ReleaseTests(unittest.TestCase):
             ):
                 admitted = [{"imageId": backend_id}, {"imageId": ui_id}]
                 with self.subTest(suite=suite), patch.object(c, "admit", side_effect=admitted) as admit:
+                    source.reset_mock()
                     output = root / "evidence" / f"runtime-{suite}.json"
                     r.runtime_result(suite, backend, ui, output)
                     self.assertEqual(admit.call_args_list, admissions)
+                    source.assert_called_once_with(r.ROOT)
                     self.assertEqual(json.loads(output.read_text()), {
                         "suite": suite, "source": SOURCE, "result": "success", "images": images,
                     })
@@ -241,7 +243,9 @@ class ReleaseTests(unittest.TestCase):
 
             def show_chart(command, **kwargs):
                 self.assertEqual(command[:-1], ["fixture-helm", "show", "chart"])
-                return metadata[Path(command[-1]).name]
+                package = Path(command[-1])
+                self.assertEqual(package, (directory / package.name).resolve())
+                return metadata[package.name]
 
             def assert_rejected(reason, filename=None):
                 receipt.unlink(missing_ok=True)

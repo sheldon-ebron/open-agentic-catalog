@@ -327,10 +327,17 @@ it("offers explicit first-page recovery after a stale member continuation", asyn
 
 it("pages readable collections without granting management from list visibility", async () => {
   const w = screenWorkspace();
+  const cursors: (string | undefined)[] = [];
+  let empty = false;
   w.get.mockImplementation(async (path, options) => {
-    if (String(path).includes("namespaces")) return etagReply(namespaceFixture);
+    if (path === "/api/v1/namespaces/{namespaceId}")
+      return etagReply(namespaceFixture);
+    if (path !== "/api/v1/collections")
+      throw new Error("Unexpected collection list request");
     const cursor = (options as { params: { query: { cursor?: string } } })
       .params.query.cursor;
+    cursors.push(cursor);
+    if (empty) return etagReply({ items: [] });
     return etagReply(
       cursor
         ? {
@@ -358,13 +365,20 @@ it("pages readable collections without granting management from list visibility"
   expect(screen.getByText("No description")).toBeTruthy();
   fireEvent.click(screen.getByRole("button", { name: "First page" }));
   await screen.findByRole("link", { name: "Finance tools" });
-  w.get.mockResolvedValueOnce(etagReply({ items: [] }));
+  empty = true;
   fireEvent.click(screen.getByRole("button", { name: "Refresh collections" }));
   await screen.findByText(
     "No collections are available with your current access.",
   );
   expect(screen.queryByRole("link", { name: "Finance tools" })).toBeNull();
   expect(screen.queryByRole("link", { name: "Create collection" })).toBeNull();
+  expect(cursors).toEqual([
+    undefined,
+    "next-collections",
+    undefined,
+    undefined,
+  ]);
+  expect(w.props.onFailure).not.toHaveBeenCalled();
 });
 
 it("validates a manual owner and acknowledges creation before linking to the result", async () => {

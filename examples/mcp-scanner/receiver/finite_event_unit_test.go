@@ -2,10 +2,37 @@ package main
 
 import (
 	"encoding/json"
+	"io"
 	"strings"
 	"testing"
 	"testing/iotest"
 )
+
+func TestFiniteEventDistinguishesEOFAndInterruptedReads(t *testing.T) {
+	const line = "data: " + emptyListReply + "\n"
+	for _, tc := range []struct {
+		name, input string
+		end         error
+		complete    bool
+	}{
+		{"normal EOF after data line", line, io.EOF, true},
+		{"interrupted after data line", line, io.ErrUnexpectedEOF, false},
+		{"interrupted during separator", line + "\r", io.ErrClosedPipe, false},
+		{"interrupted after separator", line + "\n", io.ErrUnexpectedEOF, true},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			reader := io.MultiReader(strings.NewReader(tc.input), iotest.ErrReader(tc.end))
+			wire, data, err := finiteEvent(reader, len(tc.input), json.RawMessage("7"))
+			if tc.complete {
+				if err != nil || string(wire) != tc.input || string(data) != emptyListReply {
+					t.Fatalf("complete response: wire = %q, data = %q, error = %v", wire, data, err)
+				}
+			} else if err == nil || err.Error() != "incomplete_mcp_event" || wire != nil || data != nil {
+				t.Fatalf("interrupted response: wire = %q, data = %q, error = %v", wire, data, err)
+			}
+		})
+	}
+}
 
 func TestFiniteEventPreservesWireAndJoinsData(t *testing.T) {
 	const event = ": heartbeat\r\n\r\nevent: message\r\nid: transport-id\r\n" +

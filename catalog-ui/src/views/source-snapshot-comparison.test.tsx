@@ -293,6 +293,10 @@ it("reads only the explicit immutable pair and renders occurrence links without 
   expect(get).toHaveBeenCalledTimes(2);
   expect(transport).toHaveBeenCalledTimes(4);
   expect(snapshotRead).toHaveBeenCalledTimes(2);
+  expect(
+    screen.getByText("After withdrawal authority").nextElementSibling
+      ?.textContent,
+  ).toBe("No");
   expect(get.mock.calls[0]).toEqual([
     "/api/v1/federation/snapshots/{snapshotId}/comparison",
     expect.objectContaining({

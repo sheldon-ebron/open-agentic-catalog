@@ -80,47 +80,59 @@ type mcpBoundary struct {
 }
 
 func (b *mcpBoundary) RoundTrip(req *http.Request) (*http.Response, error) {
-	if req.URL.String() != b.mapping.Endpoint || req.Method != http.MethodPost && req.Method != http.MethodDelete {
-		return nil, errors.New("mcp_request_refused")
+	// Until dispatch, this transport owns the caller's body on every refusal.
+	refuse := func(code string) (*http.Response, error) {
+		if req.Body != nil {
+			_ = req.Body.Close()
+		}
+		return nil, errors.New(code)
 	}
+	if req.URL.String() != b.mapping.Endpoint || req.Method != http.MethodPost && req.Method != http.MethodDelete {
+		return refuse("mcp_request_refused")
+	}
+	var post []byte
 	var id json.RawMessage
 	method := ""
 	if req.Method == http.MethodPost {
+		if req.Body == nil {
+			return refuse("mcp_request_refused")
+		}
 		raw, err := io.ReadAll(io.LimitReader(req.Body, 64<<10+1))
-		_ = req.Body.Close()
 		if err != nil || len(raw) > 64<<10 || uniqueJSON(raw) != nil {
-			return nil, errors.New("mcp_request_refused")
+			return refuse("mcp_request_refused")
 		}
 		var request struct {
 			ID     json.RawMessage `json:"id"`
 			Method string          `json:"method"`
 		}
 		if json.Unmarshal(raw, &request) != nil {
-			return nil, errors.New("mcp_request_refused")
+			return refuse("mcp_request_refused")
 		}
 		method, id = request.Method, request.ID
 		switch method {
 		case "initialize", "notifications/initialized", "tools/list", "notifications/cancelled":
 		default:
-			return nil, errors.New("mcp_method_refused")
+			return refuse("mcp_method_refused")
 		}
-		req = req.Clone(req.Context())
-		req.Body = io.NopCloser(bytes.NewReader(raw))
-		req.ContentLength = int64(len(raw))
+		post = raw
 	}
 	token, err := readToken(req.Context(), b.mapping.TokenFile)
 	if err != nil {
-		return nil, errors.New("mcp_credential_unavailable")
+		return refuse("mcp_credential_unavailable")
 	}
 	catalogToken, err := readToken(req.Context(), b.catalogTokenFile)
 	if err != nil || token == catalogToken {
-		return nil, errors.New("mcp_credential_refused")
+		return refuse("mcp_credential_refused")
 	}
-	req = req.Clone(req.Context())
-	req.Header = req.Header.Clone()
-	req.Header.Del("Cookie")
-	req.Header.Set("Authorization", "Bearer "+token)
-	resp, err := b.next.RoundTrip(req)
+	out := req.Clone(req.Context())
+	if post != nil {
+		_ = req.Body.Close()
+		out.Body = io.NopCloser(bytes.NewReader(post))
+		out.ContentLength = int64(len(post))
+	}
+	out.Header.Del("Cookie")
+	out.Header.Set("Authorization", "Bearer "+token)
+	resp, err := b.next.RoundTrip(out)
 	if err != nil {
 		var invalid *tls.CertificateVerificationError
 		if errors.As(err, &invalid) {
@@ -227,6 +239,10 @@ func finiteEvent(body io.Reader, limit int, id json.RawMessage) ([]byte, []byte,
 		wire = append(wire, line...)
 		if len(wire) > limit {
 			return nil, nil, errors.New("mcp_byte_limit")
+		}
+		// Only a clean EOF can stand in for the final blank line.
+		if err != nil && !errors.Is(err, io.EOF) {
+			return nil, nil, errors.New("incomplete_mcp_event")
 		}
 		trim := bytes.TrimRight(line, "\r\n")
 		if bytes.HasPrefix(trim, []byte("data:")) {

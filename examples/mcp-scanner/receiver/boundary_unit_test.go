@@ -10,6 +10,7 @@ import (
 	"slices"
 	"strings"
 	"testing"
+	"testing/iotest"
 )
 
 const listRequest = `{"jsonrpc":"2.0","id":7,"method":"tools/list"}`
@@ -51,6 +52,15 @@ func boundaryRequest(t *testing.T, method, body string) *http.Request {
 	if err != nil {
 		t.Fatal(err)
 	}
+	if req.Body != nil {
+		original := &trackedMCPBody{Reader: req.Body}
+		req.Body = original
+		t.Cleanup(func() {
+			if original.closes != 1 {
+				t.Errorf("original request body closed %d times, want exactly once", original.closes)
+			}
+		})
+	}
 	req.Header.Set("Authorization", "Bearer catalog-key")
 	req.Header.Set("Cookie", "session=private")
 	req.Header.Set("Mcp-Session-Id", "owned-session")
@@ -70,12 +80,29 @@ func TestMCPBoundaryRefusesBeforeTransport(t *testing.T) {
 		{"other scheme", listRequest, "mcp_request_refused", func(_ *mcpBoundary, req *http.Request) { req.URL.Scheme = "http" }},
 		{"other path", listRequest, "mcp_request_refused", func(_ *mcpBoundary, req *http.Request) { req.URL.Path += "/other" }},
 		{"wrong verb", listRequest, "mcp_request_refused", func(_ *mcpBoundary, req *http.Request) { req.Method = http.MethodPut }},
+		{"wrong verb without body", "", "mcp_request_refused", func(_ *mcpBoundary, req *http.Request) { req.Method = http.MethodGet }},
+		{"missing POST body", "", "mcp_request_refused", nil},
+		{"interrupted POST after valid JSON", listRequest, "mcp_request_refused", func(_ *mcpBoundary, req *http.Request) {
+			// A parseable prefix must not hide a failed read or transfer body ownership.
+			req.Body = struct {
+				io.Reader
+				io.Closer
+			}{io.MultiReader(req.Body, iotest.ErrReader(io.ErrUnexpectedEOF)), req.Body}
+		}},
 		{"duplicate method", `{"jsonrpc":"2.0","id":7,"method":"tools/list","method":"tools/list"}`, "mcp_request_refused", nil},
 		{"non-string method", `{"jsonrpc":"2.0","id":7,"method":3}`, "mcp_request_refused", nil},
 		{"oversized request", listRequest + strings.Repeat(" ", 65538-len(listRequest)), "mcp_request_refused", nil},
 		{"tool invocation", `{"jsonrpc":"2.0","id":7,"method":"tools/call","params":{"name":"sum"}}`, "mcp_method_refused", nil},
 		{"missing MCP credential", listRequest, "mcp_credential_unavailable", func(b *mcpBoundary, _ *http.Request) { b.mapping.TokenFile += ".missing" }},
 		{"missing Catalog credential", listRequest, "mcp_credential_refused", func(b *mcpBoundary, _ *http.Request) { b.catalogTokenFile += ".missing" }},
+		{"DELETE missing MCP credential", "cleanup", "mcp_credential_unavailable", func(b *mcpBoundary, req *http.Request) {
+			req.Method = http.MethodDelete
+			b.mapping.TokenFile += ".missing"
+		}},
+		{"DELETE missing Catalog credential", "cleanup", "mcp_credential_refused", func(b *mcpBoundary, req *http.Request) {
+			req.Method = http.MethodDelete
+			b.catalogTokenFile += ".missing"
+		}},
 		{"same value in separate files", listRequest, "mcp_credential_refused", func(b *mcpBoundary, _ *http.Request) {
 			b.catalogTokenFile = sameValue
 		}},
@@ -87,7 +114,6 @@ func TestMCPBoundaryRefusesBeforeTransport(t *testing.T) {
 				return nil, errors.New("unexpected call")
 			})
 			req := boundaryRequest(t, http.MethodPost, tc.body)
-			defer func() { _ = req.Body.Close() }()
 			if tc.change != nil {
 				tc.change(b, req)
 			}
@@ -106,16 +132,16 @@ func TestMCPBoundaryRefusesBeforeTransport(t *testing.T) {
 type mcpReply struct {
 	status                int
 	media, encoding, wire string
-	err                   error
+	err, readErr          error
 }
 
 type trackedMCPBody struct {
 	io.Reader
-	closed bool
+	closes int
 }
 
 func (b *trackedMCPBody) Close() error {
-	b.closed = true
+	b.closes++
 	return nil
 }
 
@@ -128,6 +154,9 @@ func exchangeMCP(t *testing.T, b *mcpBoundary, method, body string, reply mcpRep
 		limit = 4096
 	}
 	source := &trackedMCPBody{Reader: checkedMCPReader(t, reply.wire, limit)}
+	if reply.readErr != nil {
+		source.Reader = io.MultiReader(source.Reader, iotest.ErrReader(reply.readErr))
+	}
 	calls := 0
 	b.next = mcpTransportFunc(func(out *http.Request) (*http.Response, error) {
 		calls++
@@ -157,8 +186,8 @@ func exchangeMCP(t *testing.T, b *mcpBoundary, method, body string, reply mcpRep
 		return &http.Response{StatusCode: reply.status, Header: headers, Body: source, ContentLength: -1}, nil
 	})
 	resp, err := b.RoundTrip(req)
-	if calls != 1 || reply.err == nil && !source.closed {
-		t.Fatalf("transport calls %d, response closed %v", calls, source.closed)
+	if calls != 1 || reply.err == nil && source.closes != 1 {
+		t.Fatalf("transport calls %d, response body closes %d", calls, source.closes)
 	}
 	if req.Header.Get("Authorization") != "Bearer catalog-key" || req.Header.Get("Cookie") != "session=private" {
 		t.Fatal("caller headers modified")
@@ -230,6 +259,23 @@ func TestMCPBoundaryRefusesInvalidReplies(t *testing.T) {
 	}
 }
 
+func TestMCPBoundaryInterruptedEventDoesNotAdvanceCollection(t *testing.T) {
+	b := newTestBoundary(t)
+	const first = `{"jsonrpc":"2.0","id":7,"result":{"tools":[],"nextCursor":"next"}}`
+	if _, err := exchangeMCP(t, b, http.MethodPost, listRequest, mcpReply{status: http.StatusOK, media: "application/json", wire: first}); err != nil {
+		t.Fatal(err)
+	}
+	wire, err := exchangeMCP(t, b, http.MethodPost, listRequest, mcpReply{
+		status: http.StatusOK, media: "text/event-stream", wire: "data: " + emptyListReply + "\n", readErr: io.ErrUnexpectedEOF,
+	})
+	if err == nil || err.Error() != "invalid_mcp_response" || wire != "" {
+		t.Fatalf("interrupted event returned %q, error %v", wire, err)
+	}
+	if b.bytes != len(first) || len(b.pages) != 1 || !slices.Equal(b.cursors, []string{"next"}) {
+		t.Fatalf("interrupted event changed collection: bytes %d, pages %d, cursors %v", b.bytes, len(b.pages), b.cursors)
+	}
+}
+
 func TestMCPBoundaryFailureClassification(t *testing.T) {
 	certErr := &tls.CertificateVerificationError{Err: errors.New("private certificate details")}
 	for _, tc := range []struct {
@@ -293,6 +339,7 @@ func TestMCPBoundarySetupAndCleanupBudget(t *testing.T) {
 		{"initialized", http.MethodPost, initialized, http.StatusAccepted, 0, 4096, ""},
 		{"cancelled", http.MethodPost, cancelled, http.StatusAccepted, 0, 4096, ""},
 		{"termination unsupported", http.MethodDelete, "", http.StatusMethodNotAllowed, 4096, 4096, ""},
+		{"delegated cleanup body", http.MethodDelete, "cleanup", http.StatusNoContent, 0, 4096, ""},
 		{"oversized cleanup", http.MethodDelete, "", http.StatusOK, 4098, 8192, "mcp_cleanup_failed"},
 		{"cleanup exceeds total", http.MethodDelete, "", http.StatusOK, 4096, 4095, "mcp_byte_limit"},
 	} {

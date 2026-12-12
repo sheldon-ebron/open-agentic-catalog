@@ -94,19 +94,31 @@ class ToolingFunctionalTests(unittest.TestCase):
             (extension / "dist/test/core.js").write_text("export const checked = 1;\n")
             body = "import {test} from 'node:test';import assert from 'node:assert/strict';import {checked} from '../dist/test/core.js';test('actual positive control',()=>assert.equal(checked,1));\n"
             test = extension / "test/core.unit.test.mjs"
-            actual_run = core.run
+            runs = []
+
             def owned_run(args, **kwargs):
-                # run() binds its normal checkout cwd at definition time. This
-                # calibration owns a different checkout and real Node process.
-                return actual_run(args, **kwargs, cwd=root)
+                result = subprocess.run(args, cwd=root, env=kwargs["env"], text=True, capture_output=True, timeout=120)
+                runs.append(result)
+                self.assertNotIn("MaxListenersExceededWarning", result.stderr)
+                result.check_returncode()
+
             with patch.object(core, "ROOT", root), patch.object(core, "EXTENSION", extension), patch.object(core, "source_hashes", return_value={}), patch.object(core, "inputs", return_value={}), patch.object(core, "run", side_effect=owned_run):
                 test.write_text(body)
                 core.coverage(stamp, "unit")
+                self.assertIn("actual positive control", runs[-1].stdout)
+                self.assertIn("all files", runs[-1].stdout)
                 report = root / "output/vscode/unit-coverage/manifest.json"
                 passed = json.loads(report.read_text())
                 self.assertEqual(passed['status'], 'passed')
                 self.assertEqual(passed['results']['tests'], 1)
                 original = report.with_name('lcov.info').read_bytes()
+                test.write_text(body + "test('reporter failure control',()=>assert.fail());")
+                with self.assertRaises(subprocess.CalledProcessError):
+                    core.coverage(stamp, "unit")
+                self.assertIn("reporter failure control", runs[-1].stdout)
+                self.assertIn("AssertionError", runs[-1].stdout)
+                self.assertEqual(json.loads(report.read_text())["status"], "failed")
+                self.assertEqual(report.with_name("lcov.info").read_bytes(), original)
                 nested = "test('first.outer',async t=>{await t.test('middle',async t=>{await t.test('shared child',()=>assert.equal(checked,1));});});test('first',async t=>{await t.test('outer.middle',async t=>{await t.test('shared child',()=>assert.equal(checked,1));});});"
                 test.write_text(body + nested)
                 core.coverage(stamp, "unit")
