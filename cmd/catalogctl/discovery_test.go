@@ -13,6 +13,7 @@ import (
 	"reflect"
 	"strings"
 	"testing"
+	"testing/iotest"
 	"time"
 
 	"github.com/open-agentic-catalog/open-agentic-catalog/internal/platform/controlclient"
@@ -194,6 +195,70 @@ func TestDiscoveryResponseValidationAndRefusal(t *testing.T) {
 		if _, err := exchangeDiscovery(t.Context(), client, "https://catalog.example", discoveryOptions{path: "/ard/v1/agents", pageSize: 1}); err == nil {
 			t.Fatal("ambiguous metadata accepted", name)
 		}
+	}
+}
+
+// Cancel after the complete document arrives. A clean EOF alone should not
+// allow a cancelled exchange to publish the response or its metadata.
+type discoveryCancelEOF context.CancelFunc
+
+func (cancel discoveryCancelEOF) Read([]byte) (int, error) {
+	cancel()
+	return 0, io.EOF
+}
+
+func TestDiscoveryExchangeStopsOnTransportFailureOrCancellation(t *testing.T) {
+	t.Parallel()
+	const cancelled = "discovery: request cancelled or deadline exceeded"
+	const document = `{"items":[],"total":0}`
+	for _, tc := range []struct {
+		name       string
+		requestErr error
+		bodyErr    error
+		want       string
+	}{
+		{"transport failure", errors.New("private transport detail"), nil, "discovery: request failed; check publication origin, connectivity and TLS trust"},
+		{"deadline before response", context.DeadlineExceeded, nil, cancelled},
+		{"cancelled before response", context.Canceled, nil, cancelled},
+		{"deadline reading body", nil, context.DeadlineExceeded, cancelled},
+		{"cancelled at EOF", nil, nil, cancelled},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			ctx, cancel := context.WithCancel(t.Context())
+			defer cancel()
+			var end io.Reader = discoveryCancelEOF(cancel)
+			if tc.bodyErr != nil {
+				end = iotest.ErrReader(tc.bodyErr)
+			}
+			body := &catalogctlTrackedBody{Reader: io.MultiReader(strings.NewReader(document), end)}
+			calls := 0
+			client := &http.Client{Transport: catalogctlRoundTripFunc(func(r *http.Request) (*http.Response, error) {
+				calls++
+				if r.Method != http.MethodGet || r.URL.Path != "/ard/v1/agents" || r.Header.Get("Authorization") != "" || r.Header.Get("Cookie") != "" {
+					t.Fatal("expected an anonymous List request")
+				}
+				if tc.requestErr != nil {
+					if errors.Is(tc.requestErr, context.Canceled) {
+						cancel()
+					}
+					return nil, tc.requestErr
+				}
+				return &http.Response{StatusCode: http.StatusOK, Header: http.Header{
+					"Content-Type": {"application/json"}, "X-Request-Id": {"request-1"}, "Etag": {`"generation-1"`},
+				}, Body: body}, nil
+			})}
+			got, err := exchangeDiscovery(ctx, client, "https://catalog.example", discoveryOptions{path: "/ard/v1/agents", pageSize: 1})
+			if err == nil || err.Error() != tc.want || !reflect.DeepEqual(got, remoteEnvelope{}) {
+				t.Fatalf("want empty result and %q, got %+v and %v", tc.want, got, err)
+			}
+			wantBytes, wantCloses := len(document), 1
+			if tc.requestErr != nil {
+				wantBytes, wantCloses = 0, 0
+			}
+			if calls != 1 || body.bytesRead != wantBytes || body.closes != wantCloses {
+				t.Fatalf("requests=%d bytes=%d closes=%d", calls, body.bytesRead, body.closes)
+			}
+		})
 	}
 }
 

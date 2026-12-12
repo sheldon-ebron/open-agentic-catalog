@@ -141,7 +141,7 @@ func (fn roundTripFunc) RoundTrip(request *http.Request) (*http.Response, error)
 
 func TestStatusOnlyFetchReturnsHeadersAndClosesUnreadBody(t *testing.T) {
 	const endpoint = "https://peer.example/exact?fixture=one"
-	for _, status := range []int{99, http.StatusSwitchingProtocols, http.StatusFound, 599, 600} {
+	for _, status := range []int{99, http.StatusContinue, http.StatusSwitchingProtocols, http.StatusFound, 599, 600} {
 		f, err := New(Policy{Timeout: time.Second, MaxResponseBytes: 1024, MaxRedirects: 2}, nil)
 		if err != nil {
 			t.Fatal(err)
@@ -407,6 +407,93 @@ func TestAddressPolicy(t *testing.T) {
 	}
 	if !privateFetcher.addressAllowed(netip.MustParseAddr("10.0.0.1")) || privateFetcher.addressAllowed(netip.MustParseAddr("127.0.0.1")) || privateFetcher.addressAllowed(netip.MustParseAddr("192.0.2.1")) {
 		t.Fatal("private-network profile did not preserve the always-denied address boundary")
+	}
+}
+
+func TestFetchRejectsInvalidAndDeniedTargetsBeforeTransport(t *testing.T) {
+	f, err := New(Policy{
+		Timeout: time.Second, MaxResponseBytes: 1024,
+		DeniedOrigins: map[string]struct{}{"https://peer.example:443": {}},
+	}, fixedResolver{})
+	if err != nil {
+		t.Fatal(err)
+	}
+	var sent []string
+	f.client.Transport = roundTripFunc(func(r *http.Request) (*http.Response, error) {
+		sent = append(sent, r.URL.Host)
+		return &http.Response{StatusCode: http.StatusOK, Body: http.NoBody, Request: r}, nil
+	})
+	for _, tc := range []struct {
+		url  string
+		want error
+	}{
+		{"https://user:fixture-private@other.example/catalog", ErrInvalidTarget},
+		// An unsupported scheme is invalid before the address policy applies.
+		{"http://127.0.0.1/catalog", ErrInvalidTarget},
+		{"https://127.0.0.1/catalog", ErrPolicyDenied},
+		{"https://PEER.example/catalog", ErrPolicyDenied},
+		{"https://peer.example:0443/catalog", ErrPolicyDenied},
+	} {
+		result, err := f.Fetch(t.Context(), Request{URL: tc.url})
+		if !errors.Is(err, tc.want) || strings.Contains(err.Error(), "fixture-private") || result.Status != 0 || len(sent) != 0 {
+			t.Fatalf("refusal for %s: status=%d err=%v sent=%v", tc.want, result.Status, err, sent)
+		}
+	}
+	result, err := f.Fetch(t.Context(), Request{URL: "https://peer.example:8443/catalog"})
+	if err != nil || result.Status != http.StatusOK || len(sent) != 1 || sent[0] != "peer.example:8443" {
+		t.Fatalf("distinct allowed origin: status=%d err=%v sent=%v", result.Status, err, sent)
+	}
+}
+
+func TestCredentialBoundFetchFollowsOnlySameOriginRedirects(t *testing.T) {
+	for _, tc := range []struct {
+		name, destination string
+		allowed           bool
+	}{
+		{"same origin", "https://peer.example:443/final", true},
+		{"different port", "https://peer.example:8443/final", false},
+		{"different host", "https://other.example/final", false},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			f, err := New(Policy{Timeout: time.Second, MaxResponseBytes: 1024, MaxRedirects: 2}, fixedResolver{})
+			if err != nil {
+				t.Fatal(err)
+			}
+			const credential = "Bearer synthetic"
+			var calls int
+			f.client.Transport = roundTripFunc(func(r *http.Request) (*http.Response, error) {
+				calls++
+				if r.Header.Get("Authorization") != credential {
+					t.Fatal("same-origin request lost its credential")
+				}
+				res := &http.Response{StatusCode: http.StatusFound, Header: make(http.Header), Body: http.NoBody, Request: r}
+				switch r.URL.Path {
+				case "/start":
+					res.Header.Set("Location", "/next")
+				case "/next":
+					res.Header.Set("Location", tc.destination)
+				case "/final":
+					if !tc.allowed {
+						t.Fatal("transport reached a different origin")
+					}
+					res.StatusCode = http.StatusOK
+				default:
+					t.Fatalf("unexpected path %s", r.URL.Path)
+				}
+				return res, nil
+			})
+			result, err := f.Fetch(t.Context(), Request{
+				URL: "https://peer.example/start", RejectOriginChanges: true,
+				Headers: map[string]string{"Authorization": credential},
+			})
+			if tc.allowed {
+				if err != nil || result.FinalURL != tc.destination || result.Status != http.StatusOK || calls != 3 {
+					t.Fatalf("allowed redirect: URL=%q status=%d calls=%d err=%v", result.FinalURL, result.Status, calls, err)
+				}
+			} else if !errors.Is(err, ErrPolicyDenied) || calls != 2 || result.Status != 0 {
+				t.Fatalf("cross-origin redirect: status=%d calls=%d err=%v", result.Status, calls, err)
+			}
+		})
 	}
 }
 

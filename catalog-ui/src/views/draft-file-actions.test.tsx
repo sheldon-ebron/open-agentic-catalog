@@ -108,10 +108,14 @@ it("previews, cancels, confirms replacement and downloads exact raw text", async
     <DraftFileActions locked={false} dirty read={read} apply={apply} />,
   );
   click("Import draft JSON");
-  await choose();
+  await choose(file({ ...draft(), canonicalIdentifier: "", version: "" }));
   expect(document.activeElement).toBe(
     screen.getByRole("region", { name: "Draft import preview" }),
   );
+  for (const field of ["Canonical identifier", "Version"])
+    expect(screen.getByText(field).nextElementSibling?.textContent).toBe(
+      "Not entered",
+    );
   click("Cancel import");
   expect(apply).not.toHaveBeenCalled();
   await choose(file(value));

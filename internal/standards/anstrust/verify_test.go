@@ -19,9 +19,11 @@ import (
 	"github.com/fxamacker/cbor/v2"
 )
 
+const nativeLogFingerprint = "08759b1452be44ffeff8da887d775a3faa786c7580f43bf3e9860c43c2130027"
+
 var fixtureTime = time.Date(2026, 10, 9, 14, 31, 30, 0, time.UTC)
 
-func native(tb testing.TB, version string) (*Verifier, Bundle) {
+func native(tb testing.TB, version string, extraLogKeys ...[]byte) (*Verifier, Bundle) {
 	tb.Helper()
 	read := func(name string) []byte {
 		tb.Helper()
@@ -31,7 +33,8 @@ func native(tb testing.TB, version string) (*Verifier, Bundle) {
 		}
 		return b
 	}
-	v, e := New(Policy{FutureSkew: time.Minute, Profile: Profile, RegistrationAuthority: "ans-ra-local", LogOrigin: "owned-ans", EvidenceOrigin: "https://tl.ans-qualification.svc.cluster.local", PublisherDomains: []string{"trust-v1.ans.test", "trust-v2.ans.test"}, RegistrationKeys: map[string][]byte{"ans-ra-signer": read("ra.pem")}, LogKeys: [][]byte{read("tl.pem")}})
+	logKeys := append([][]byte{read("tl.pem")}, extraLogKeys...)
+	v, e := New(Policy{FutureSkew: time.Minute, Profile: Profile, RegistrationAuthority: "ans-ra-local", LogOrigin: "owned-ans", EvidenceOrigin: "https://tl.ans-qualification.svc.cluster.local", PublisherDomains: []string{"trust-v1.ans.test", "trust-v2.ans.test"}, RegistrationKeys: map[string][]byte{"ans-ra-signer": read("ra.pem")}, LogKeys: logKeys})
 	if e != nil {
 		tb.Fatal(e)
 	}
@@ -56,7 +59,9 @@ func TestNativeEvidence(t *testing.T) {
 		t.Run(version, func(t *testing.T) {
 			v, b := native(t, version)
 			r := assess(t, v, b, fixtureTime)
-			if !r.CurrentRegistration || r.SchemaVersion != strings.ToUpper(version) || r.EventType != "AGENT_REGISTERED" || r.RegistrationKeyFingerprint != "70db2cf22359c51afbafbab003da91cc5855ebbcc8ee0af1f2f80ac81b5e5995" || r.LogKeyFingerprint != "08759b1452be44ffeff8da887d775a3faa786c7580f43bf3e9860c43c2130027" {
+			if !r.CurrentRegistration || r.SchemaVersion != strings.ToUpper(version) || r.EventType != "AGENT_REGISTERED" ||
+				r.RegistrationKeyFingerprint != "70db2cf22359c51afbafbab003da91cc5855ebbcc8ee0af1f2f80ac81b5e5995" ||
+				r.LogKeyFingerprint != nativeLogFingerprint || r.EnvelopeLogKeyFingerprint != nativeLogFingerprint {
 				t.Fatalf("native evidence: %+v", r)
 			}
 			for _, c := range []Check{r.Receipt, r.Producer, r.Log, r.Checkpoint, r.Inclusion, r.Target, r.Status} {
@@ -85,20 +90,22 @@ func mutateEntry(tb testing.TB, b Bundle, f func(map[string]any)) Bundle {
 	b.Entry = mustJSON(tb, x)
 	return b
 }
-func mutateCOSE(tb testing.TB, raw []byte, f func([]cbor.RawMessage)) []byte {
+func sign1Parts(tb testing.TB, raw []byte) []cbor.RawMessage {
 	tb.Helper()
 	var tag cbor.RawTag
-	if e := cbor.Unmarshal(raw, &tag); e != nil {
-		tb.Fatal(e)
+	mustCBORDecode(tb, raw, &tag)
+	var parts []cbor.RawMessage
+	mustCBORDecode(tb, tag.Content, &parts)
+	if tag.Number != 18 || len(parts) != 4 {
+		tb.Fatal("expected a complete COSE_Sign1 fixture")
 	}
-	var a []cbor.RawMessage
-	if e := cbor.Unmarshal(tag.Content, &a); e != nil {
-		tb.Fatal(e)
-	}
-	f(a)
-	content, _ := cbor.Marshal(a)
-	out, _ := cbor.Marshal(cbor.RawTag{Number: 18, Content: content})
-	return out
+	return parts
+}
+func mutateCOSE(tb testing.TB, raw []byte, f func([]cbor.RawMessage)) []byte {
+	tb.Helper()
+	parts := sign1Parts(tb, raw)
+	f(parts)
+	return encoded(cbor.Tag{Number: 18, Content: parts})
 }
 func encoded(x any) cbor.RawMessage {
 	b, e := cbor.Marshal(x)
@@ -172,6 +179,16 @@ func TestNativeRejections(t *testing.T) {
 		}},
 		{"missing receipt", "receipt", "receipt_missing", func(b Bundle) Bundle { b.Receipt = nil; return b }},
 		{"unsupported profile", "receipt", "profile_unsupported", func(b Bundle) Bundle { b.Profile = "other"; return b }},
+		{"truncated Sign1 array", "receipt", "receipt_signature_or_encoding", func(b Bundle) Bundle {
+			parts := sign1Parts(t, b.Receipt)
+			b.Receipt = encoded(cbor.Tag{Number: 18, Content: parts[:3]})
+			return b
+		}},
+		{"extra Sign1 element", "receipt", "receipt_signature_or_encoding", func(b Bundle) Bundle {
+			parts := sign1Parts(t, b.Receipt)
+			b.Receipt = encoded(cbor.Tag{Number: 18, Content: append(parts, encoded(nil))})
+			return b
+		}},
 		{"detached payload", "receipt", "receipt_signature_or_encoding", func(b Bundle) Bundle {
 			b.Receipt = mutateCOSE(t, b.Receipt, func(a []cbor.RawMessage) { a[2] = encoded(nil) })
 			return b
@@ -232,6 +249,21 @@ func TestNativeRejections(t *testing.T) {
 			return b
 		}},
 		{"entry version", "target", "target_mismatch", func(b Bundle) Bundle { return mutateEntry(t, b, func(x map[string]any) { x["version"] = "2.0" }) }},
+		{"invalid AIR", "target", "entry_identifier", func(b Bundle) Bundle {
+			return mutateEntry(t, b, func(x map[string]any) { x["identifier"] = "invalid-air" })
+		}},
+		{"malformed manifest alias", "target", "entry_encoding", func(b Bundle) Bundle {
+			return mutateEntry(t, b, func(x map[string]any) {
+				delete(x, "trustManifest")
+				x["TrustManifest"] = []any{}
+			})
+		}},
+		{"unrelated attestation", "target", "registration_reference_missing", func(b Bundle) Bundle {
+			return mutateEntry(t, b, func(x map[string]any) {
+				attestations := array(t, object(t, x["trustManifest"])["attestations"])
+				object(t, attestations[0])["type"] = "Other"
+			})
+		}},
 		{"renewed log id", "target", "target_mismatch", func(b Bundle) Bundle {
 			return mutateEntry(t, b, func(x map[string]any) { object(t, x["metadata"])["logId"] = "replacement" })
 		}},
@@ -405,6 +437,84 @@ func syntheticEnvelope(tb testing.TB, changeEvent func(map[string]any), changeSt
 	return v, b
 }
 
+func TestReceiptSignatureCannotReplaceEnvelopeSignature(t *testing.T) {
+	log := newSigner(t)
+	v, b := native(t, "v2", log.public)
+	k, err := parseKey(log.public)
+	if err != nil {
+		t.Fatal(err)
+	}
+	m, _, err := v.verifyCOSE(b.Receipt, false)
+	if err != nil {
+		t.Fatal(err)
+	}
+	protected := map[int64]any{1: -7, 4: k.hint[:], 395: 1, 15: map[int64]any{1: "owned-ans", 6: fixtureTime.Unix()}}
+	sign := func(payload []byte) Result {
+		b.Receipt = log.cose(t, payload, protected, m.unprotected)
+		return assess(t, v, b, fixtureTime)
+	}
+	r := sign(m.payload)
+	if !r.CurrentRegistration || r.LogKeyFingerprint != k.fingerprint || r.EnvelopeLogKeyFingerprint != nativeLogFingerprint {
+		t.Fatal("overlapping log keys must authenticate independent signatures", r)
+	}
+	var envelope map[string]any
+	mustJSONDecode(t, m.payload, &envelope)
+	envelope["extension"] = "added after log signature"
+	r = sign(mustJSON(t, envelope))
+	if r.CurrentRegistration || r.Receipt.State != "valid" || r.Producer.State != "valid" || r.Log != (Check{State: "invalid", Code: "log_signature"}) ||
+		r.Checkpoint.State != "not_assessed" || r.Inclusion.State != "not_assessed" || r.Target.State != "not_assessed" || r.Status.State != "not_assessed" {
+		t.Fatal("tampered envelope", r)
+	}
+	r = sign([]byte("[]"))
+	if r.CurrentRegistration || r.Receipt.State != "valid" || r.Producer.Code != "event_encoding" || r.Log.State != "not_assessed" {
+		t.Fatal("wrong envelope shape", r)
+	}
+}
+
+func TestSignedStatusProfileRefusals(t *testing.T) {
+	log := newSigner(t)
+	v, b := native(t, "v2", log.public)
+	k, err := parseKey(log.public)
+	if err != nil {
+		t.Fatal(err)
+	}
+	m, _, err := v.verifyCOSE(b.StatusToken, true)
+	if err != nil {
+		t.Fatal(err)
+	}
+	const mediaType = "application/ans-status-token+cbor"
+	sign := func(payload []byte, typ string, unprotected map[int64]any) []byte {
+		return log.cose(t, payload, map[int64]any{1: -7, 4: k.hint[:], 3: typ}, unprotected)
+	}
+	empty := map[int64]any{}
+	b.StatusToken = sign(m.payload, mediaType, empty)
+	if r := assess(t, v, b, fixtureTime); !r.CurrentRegistration {
+		t.Fatal("valid status signed by another accepted key", r)
+	}
+	var claims map[int64]cbor.RawMessage
+	mustCBORDecode(t, m.payload, &claims)
+	claims[9] = encoded("extension")
+	for _, tc := range []struct {
+		name  string
+		token []byte
+		want  Check
+	}{
+		{"wrong media type", sign(m.payload, "application/cbor", empty), Check{"invalid", "status_signature_or_encoding"}},
+		{"unprotected header", sign(m.payload, mediaType, map[int64]any{9: 1}), Check{"invalid", "status_signature_or_encoding"}},
+		{"array of claims", sign(encoded([]any{}), mediaType, empty), Check{"invalid", "status_encoding"}},
+		{"unknown claim", sign(encoded(claims), mediaType, empty), Check{"unsupported", "status_claim_unsupported"}},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			changed := b
+			changed.StatusToken = tc.token
+			r := assess(t, v, changed, fixtureTime)
+			if r.CurrentRegistration || r.ValidUntil != nil || r.Status != tc.want || r.Inclusion.State != "valid" || r.Target.State != "valid" {
+				t.Fatal(r)
+			}
+		})
+	}
+}
+
 func TestSignedStatusBoundaries(t *testing.T) {
 	tests := []struct {
 		name, code string
@@ -460,6 +570,28 @@ func TestSignedStatusBoundaries(t *testing.T) {
 	}
 }
 
+func TestSignedStatusExpiresWithMatchedCertificateDuringRotation(t *testing.T) {
+	bound := fixtureTime.Add(10 * time.Second)
+	v, b := synthetic(t, func(e map[string]any) {
+		a := object(t, e["attestations"])
+		certs := array(t, a["identityCerts"])
+		current := object(t, certs[0])
+		current["notAfter"] = bound.Format(time.RFC3339)
+		// The event covers both certificates, but the status token names only the first.
+		a["identityCerts"] = append(certs, map[string]any{
+			"type": current["type"], "fingerprint": "successor", "notAfter": bound.Add(time.Hour).Format(time.RFC3339),
+		})
+	}, nil)
+	r := assess(t, v, b, fixtureTime)
+	if !r.CurrentRegistration || r.ValidUntil == nil || !r.ValidUntil.Equal(bound) {
+		t.Fatal("successor extended the status lifetime", r)
+	}
+	r = assess(t, v, b, bound)
+	if r.CurrentRegistration || r.ValidUntil != nil || r.Status.Code != "status_certificate_mismatch" || r.Target.State != "valid" || r.Inclusion.State != "valid" {
+		t.Fatal("expired match at rotation boundary", r)
+	}
+}
+
 func TestSignedValidityBounds(t *testing.T) {
 	for _, field := range []string{"expiresAt", "identityCerts", "serverCerts"} {
 		t.Run(field, func(t *testing.T) {
@@ -484,20 +616,34 @@ func TestSignedValidityBounds(t *testing.T) {
 	}
 }
 
+func TestSignedSubjectRequiresCanonicalUUIDEvenWhenStatusAgrees(t *testing.T) {
+	for _, id := range []string{"not-a-uuid", "AABBCCDD-0000-7000-8000-000000000001"} {
+		t.Run(id, func(t *testing.T) {
+			v, b := synthetic(t, func(e map[string]any) { e["ansId"] = id }, func(s *statusClaims) { s.ID = id })
+			r := assess(t, v, b, fixtureTime)
+			if r.CurrentRegistration || r.Status.State != "valid" || r.Inclusion.State != "valid" || r.Target != (Check{State: "invalid", Code: "receipt_subject"}) {
+				t.Fatal(r)
+			}
+		})
+	}
+}
+
 func TestNameCollisionAndPublisher(t *testing.T) {
-	v, b := synthetic(t, func(e map[string]any) { object(t, e["agent"])["name"] = "alpha beta" }, nil)
-	b = mutateEntry(t, b, func(e map[string]any) {
-		e["identifier"] = "urn:air:trust-v2.ans.test:agents:alpha-beta"
-		e["displayName"] = "alpha beta"
-	})
-	if r := assess(t, v, b, fixtureTime); !r.CurrentRegistration {
-		t.Fatal(r)
+	for _, name := range []string{"alpha beta", "al\u200bpha be\tta"} {
+		v, b := synthetic(t, func(e map[string]any) { object(t, e["agent"])["name"] = name }, nil)
+		b = mutateEntry(t, b, func(e map[string]any) {
+			e["identifier"] = "urn:air:trust-v2.ans.test:agents:alpha-beta"
+			e["displayName"] = "alpha beta"
+		})
+		if r := assess(t, v, b, fixtureTime); !r.CurrentRegistration {
+			t.Fatalf("signed name %q: %+v", name, r)
+		}
+		b = mutateEntry(t, b, func(e map[string]any) { e["displayName"] = "alpha-beta" })
+		if r := assess(t, v, b, fixtureTime); r.Target.Code != "target_mismatch" {
+			t.Fatalf("signed name %q: %+v", name, r)
+		}
 	}
-	b = mutateEntry(t, b, func(e map[string]any) { e["displayName"] = "alpha-beta" })
-	if r := assess(t, v, b, fixtureTime); r.Target.Code != "target_mismatch" {
-		t.Fatal(r)
-	}
-	v, b = native(t, "v1")
+	v, b := native(t, "v1")
 	v.policy.PublisherDomains = []string{"other.test"}
 	if r := assess(t, v, b, fixtureTime); r.Target.Code != "publisher_not_permitted" {
 		t.Fatal(r)

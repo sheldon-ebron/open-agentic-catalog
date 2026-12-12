@@ -9,7 +9,7 @@ import subprocess
 import tarfile
 import tempfile
 import unittest
-from unittest.mock import patch
+from unittest.mock import call, patch
 
 import admission as a
 import candidate as c
@@ -182,6 +182,105 @@ class ReleaseTests(unittest.TestCase):
                         archive.addfile(member, io.BytesIO(b"secret"))
                 with self.assertRaisesRegex(ValueError, "CLI archive (payload|type|members)"):
                     p.unpack_cli(artifact, extracted, root / "unpacked")
+
+    def test_runtime_receipts_bind_only_the_images_admitted_for_the_suite(self):
+        with tempfile.TemporaryDirectory() as tmp, patch.object(a, "source_identity", return_value=SOURCE) as source:
+            root = Path(tmp)
+            backend, ui = root / "backend/candidate.json", root / "ui/candidate.json"
+            backend_id, ui_id = "sha256:" + "1" * 64, "sha256:" + "2" * 64
+            for suite, images, admissions in (
+                ("api", {"backend": backend_id}, [call(backend, "backend")]),
+                ("ui-compose", {"backend": backend_id, "ui": ui_id}, [call(backend, "backend"), call(ui, "ui")]),
+                ("ui-oidc", {"backend": backend_id, "ui": ui_id}, [call(backend, "backend"), call(ui, "ui")]),
+            ):
+                admitted = [{"imageId": backend_id}, {"imageId": ui_id}]
+                with self.subTest(suite=suite), patch.object(c, "admit", side_effect=admitted) as admit:
+                    source.reset_mock()
+                    output = root / "evidence" / f"runtime-{suite}.json"
+                    r.runtime_result(suite, backend, ui, output)
+                    self.assertEqual(admit.call_args_list, admissions)
+                    source.assert_called_once_with(r.ROOT)
+                    self.assertEqual(json.loads(output.read_text()), {
+                        "suite": suite, "source": SOURCE, "result": "success", "images": images,
+                    })
+
+    def test_runtime_refusals_never_write_a_success_receipt(self):
+        with tempfile.TemporaryDirectory() as tmp, patch.object(a, "source_identity") as source:
+            root = Path(tmp)
+            backend, ui = root / "backend/candidate.json", root / "ui/candidate.json"
+            for suite, selected, admissions, reason in (
+                ("unknown", ui, [], "Invalid runtime selection"),
+                ("api", ui, [ValueError("backend rejected")], "backend rejected"),
+                ("ui-compose", None, [{"imageId": "backend"}], "Missing UI candidate"),
+                ("ui-oidc", ui, [{"imageId": "backend"}, ValueError("UI rejected")], "UI rejected"),
+            ):
+                with self.subTest(suite=suite), patch.object(c, "admit", side_effect=admissions) as admit:
+                    output = root / f"runtime-{suite}.json"
+                    with self.assertRaisesRegex(ValueError, reason):
+                        r.runtime_result(suite, backend, selected, output)
+                    self.assertEqual(admit.call_count, len(admissions))
+                    source.assert_not_called()
+                    self.assertFalse(output.exists())
+
+    def test_chart_receipt_requires_both_packages_to_match_their_source_metadata(self):
+        with tempfile.TemporaryDirectory() as tmp, patch.object(r, "ROOT", Path(tmp)), \
+                patch.object(a, "source_identity", return_value=SOURCE) as source, patch.dict(r.os.environ, HELM="fixture-helm"):
+            (r.ROOT / "VERSION").write_text("1.2.3\n")
+            directory = r.ROOT / "packages"
+            directory.mkdir()
+            receipt = directory / "qualification.json"
+            charts = {"open-agentic-catalog": "0.4.0", "open-agentic-catalog-monitoring": "0.6.1"}
+            annotation = "  org.opencontainers.image.source: https://github.com/open-agentic-catalog/open-agentic-catalog"
+            metadata, hashes = {}, {}
+            for name, version in charts.items():
+                chart = r.ROOT / "deployments/helm" / name / "Chart.yaml"
+                chart.parent.mkdir(parents=True)
+                chart.write_text(f"name: {name}\nversion: {version}\n")
+                filename = f"{name}-{version}.tgz"
+                (directory / filename).write_bytes(name.encode())
+                hashes[filename] = hashlib.sha256(name.encode()).hexdigest()
+                metadata[filename] = f"name: {name}\nversion: {version}\nappVersion: 1.2.3\nannotations:\n{annotation}\n"
+
+            def show_chart(command, **kwargs):
+                self.assertEqual(command[:-1], ["fixture-helm", "show", "chart"])
+                package = Path(command[-1])
+                self.assertEqual(package, (directory / package.name).resolve())
+                return metadata[package.name]
+
+            def assert_rejected(reason, filename=None):
+                receipt.unlink(missing_ok=True)
+                source.reset_mock()
+                with self.assertRaisesRegex(ValueError, reason) as caught:
+                    r.chart_result(directory)
+                if filename is not None:
+                    self.assertIn(filename, str(caught.exception))
+                self.assertFalse(receipt.exists())
+                source.assert_not_called()
+
+            with patch.object(r.subprocess, "check_output", side_effect=show_chart) as helm:
+                r.chart_result(directory)
+                source.assert_called_once_with(r.ROOT)
+                self.assertEqual(json.loads(receipt.read_text()), {"source": SOURCE, "result": "success", "files": hashes})
+                for name, version in charts.items():
+                    filename = f"{name}-{version}.tgz"
+                    for field, replacement, reason in (
+                        (f"name: {name}", "name: other-chart", "must declare"),
+                        (f"version: {version}", "version: 0.0.1", "must declare"),
+                        ("appVersion: 1.2.3", "appVersion: 0.6.1", "must declare"),
+                        ("annotations:", "labels:", "must identify its source repository"),
+                        (annotation, annotation + "-other", "must identify its source repository"),
+                    ):
+                        changed = metadata[filename].replace(field, replacement)
+                        with self.subTest(chart=name, field=field), patch.dict(metadata, {filename: changed}):
+                            assert_rejected(reason, filename)
+
+                helm.reset_mock()
+                chart = r.ROOT / "deployments/helm/open-agentic-catalog-monitoring/Chart.yaml"
+                for versions in ("", "version: 0.6.1\nversion: 0.6.1\n"):
+                    with self.subTest(versions=versions):
+                        chart.write_text("name: open-agentic-catalog-monitoring\n" + versions)
+                        assert_rejected("Missing or duplicate release chart version")
+                        helm.assert_not_called()
 
     def test_chart_handoff_rejects_an_unplanned_chart_even_if_its_digest_matches(self):
         with tempfile.TemporaryDirectory() as tmp, patch.object(a, "source_identity", return_value=SOURCE):

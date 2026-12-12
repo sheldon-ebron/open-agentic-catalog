@@ -238,6 +238,45 @@ func TestDevelopmentChoicePresentationValidation(t *testing.T) {
 	}
 }
 
+func TestProductionHostRequiresUsableMountedInputs(t *testing.T) {
+	c := oidcFixtureConfig(t, "https://api.example.test", "https://issuer.example.test/realm")
+	c.Environment, c.Origin = "production", "https://browse.example.test"
+	newFixture(t, c)
+
+	for _, tc := range []struct {
+		name, contents, want string
+		configure            func(*Config, string)
+	}{
+		{"API trust", "not a certificate", "UI private trust contains no certificates",
+			func(c *Config, file string) { c.APICAFile = file }},
+		{"client secret", " \n", "UI OIDC client secret file is empty or unreadable",
+			func(c *Config, file string) { c.ClientSecretFile = file }},
+		{"short encryption key", `[{"hash":"` + strings.Repeat("ab", 64) + `","block":"` + strings.Repeat("cd", 31) + `"}]`,
+			"UI session keys require 64-byte hash and 32-byte encryption keys in hex",
+			func(c *Config, file string) { c.KeysFile = file }},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			path := filepath.Join(t.TempDir(), "mounted-input")
+			if err := os.WriteFile(path, []byte(tc.contents), 0600); err != nil {
+				t.Fatal(err)
+			}
+			bad := c
+			tc.configure(&bad, path)
+			if err := bad.validate(); err != nil {
+				t.Fatalf("fixture failed before mounted input validation: %v", err)
+			}
+			host, err := New(bad, nil)
+			if host != nil {
+				host.Close()
+				t.Fatal("host started with an unusable input")
+			}
+			if err == nil || err.Error() != tc.want {
+				t.Fatalf("startup error = %v, want %q", err, tc.want)
+			}
+		})
+	}
+}
+
 func TestProductionOIDCRejectsDevelopmentInputs(t *testing.T) {
 	c := oidcFixtureConfig(t, "https://api.example.test", "https://issuer.example.test/realm")
 	c.Environment, c.Origin = "production", "https://browse.example.test"

@@ -19,7 +19,8 @@ func TestTypeScriptSDKCatalogWorkflow(t *testing.T) {
 	must(t, err)
 	ctx, cancel := context.WithTimeout(context.Background(), 45*time.Second)
 	defer cancel()
-	command := exec.CommandContext(ctx, os.Getenv("CATALOG_SDK_NODE"), os.Getenv("CATALOG_SDK_WORKFLOW"), f.server.URL)
+	recovery := namespaceRecoveryOrigin(t, "ts-recovery-update")
+	command := exec.CommandContext(ctx, os.Getenv("CATALOG_SDK_NODE"), os.Getenv("CATALOG_SDK_WORKFLOW"), f.server.URL, recovery)
 	command.Env = append(os.Environ(), "CATALOG_SDK_CORPUS="+sdkReviewedManifest(t), versionAdoptionEnvironment(t))
 	output, err := command.CombinedOutput()
 	if err != nil {

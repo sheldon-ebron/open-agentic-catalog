@@ -397,7 +397,12 @@ function setup({ mode = "control", handler, verify, peerReplay } = {}) {
       };
     calls.push({ url, options });
     const path = new URL(url).pathname;
-    if (verify && ["/api/v1/me", "/api/v1/capabilities"].includes(path))
+    if (
+      verify &&
+      ["/api/v1/me", "/api/v1/capabilities", "/.well-known/ard.json"].includes(
+        path,
+      )
+    )
       return verify(path, request, response, principal);
     if (path === "/api/v1/me") return response(principal);
     if (path === "/api/v1/capabilities")
@@ -1488,6 +1493,141 @@ test("indexed bookmarks reopen the exact absent or empty version and never use a
     ),
   );
 });
+test("manifest inspection in Control mode preserves the verified account and makes no publication request", async (t) => {
+  const f = setup();
+  t.after(() => f.close());
+  await f.start();
+  const account = await f.session.test();
+  const guard = f.session.guard(f.connection);
+  f.calls.length = 0;
+  await assert.rejects(f.browser.manifest(), { code: "wrong_api_mode" });
+  assert.equal(f.browser.state.error, "wrong_api_mode");
+  assert.deepEqual(
+    f.calls.map((call) => call.url),
+    [
+      "https://catalog.example/api/v1/me",
+      "https://catalog.example/api/v1/capabilities",
+    ],
+  );
+  guard();
+  assert.equal(f.session.connectionState(), "verified");
+  assert.deepEqual(f.session.snapshot(), account);
+});
+
+test("Published manifest inspection returns the original bytes and validates every entry after verification", async (t) => {
+  const entry = {
+    identifier: "urn:air:example.com:team:agent",
+    type: "application/a2a-agent-card+json",
+    url: "https://external.example/card",
+  };
+  const second = "urn:air:example.com:team:second";
+  const manifest = { entries: [entry, { ...entry, identifier: second }] };
+  const valid = JSON.stringify(manifest, null, 2) + "\n";
+  for (const content of [
+    valid,
+    valid.replace(second, "invalid"),
+    valid + "{}",
+  ]) {
+    const f = setup({
+      mode: "published",
+      verify: (_path, _request, reply) => {
+        // Connection verification checks the count before inspection reads the bytes.
+        if (f.calls.length === 1) return reply(manifest);
+        return new Response(content, {
+          headers: { "content-type": "application/json" },
+        });
+      },
+    });
+    t.after(() => f.close());
+    await f.start();
+    const guard = f.session.guard(f.connection);
+    if (content === valid) {
+      assert.deepEqual(
+        Buffer.from(await f.browser.manifest()),
+        Buffer.from(valid),
+      );
+      assert.equal(f.browser.state.error, undefined);
+    } else {
+      await assert.rejects(f.browser.manifest(), { code: "invalid_response" });
+      assert.equal(f.browser.state.error, "invalid_response");
+    }
+    assert.equal(f.calls.length, 2);
+    for (const { url, options } of f.calls) {
+      assert.equal(url, "https://catalog.example/.well-known/ard.json");
+      assert.equal(options.headers.has("authorization"), false);
+    }
+    guard();
+    assert.equal(f.session.connectionState(), "anonymous");
+    assert.deepEqual(f.session.snapshot(), {
+      mode: "published",
+      entryCount: 2,
+    });
+  }
+});
+
+test("only an exact same-origin Published digest path permits a lazy artifact read", async (t) => {
+  const path = `/public/v1/artifacts/${digest}`;
+  const artifact = `https://catalog.example${path}`;
+  const list = "https://catalog.example/ard/v1/agents?pageSize=20";
+  for (const url of [
+    artifact,
+    `https://external.example${path}`,
+    `https://catalog.example:8443${path}`,
+    artifact + "?download=1",
+    artifact + "#part",
+    artifact.slice(0, -1),
+  ]) {
+    const entry = {
+      identifier: "urn:air:example.com:team:agent",
+      type: "application/a2a-agent-card+json",
+      url,
+    };
+    let body = bytes;
+    const f = setup({
+      mode: "published",
+      handler: (target, _options, reply) =>
+        target === list
+          ? reply({ items: [entry], total: 1 })
+          : new Response(body),
+    });
+    t.after(() => f.close());
+    await f.start();
+    const guard = f.session.guard(f.connection);
+    const page = await f.browser.search();
+    const detail = await f.browser.select(page.items[0].key);
+    const requests = () =>
+      f.calls
+        .map((call) => call.url)
+        .filter(
+          (target) =>
+            target !== "https://catalog.example/.well-known/ard.json" &&
+            target !== list,
+        );
+    assert.deepEqual(requests(), []);
+    if (entry.url === artifact) {
+      assert.equal(detail.documents[1].path, path);
+      assert.equal(detail.documents[1].digest, `sha256:${digest}`);
+      assert.deepEqual(Buffer.from((await f.browser.document(1)).bytes), bytes);
+      body = Buffer.alloc(bytes.length);
+      await assert.rejects(f.browser.document(1), {
+        code: "document_integrity_failed",
+      });
+      assert.deepEqual(requests(), [artifact, artifact]);
+    } else {
+      const ref = await f.browser.consumer(1)();
+      assert.equal(ref.url, entry.url);
+      assert.equal(ref.bytes, undefined);
+      assert.equal(ref.path, undefined);
+      await assert.rejects(f.browser.document(1), {
+        code: "external_document_needs_confirmation",
+      });
+      assert.deepEqual(requests(), [], entry.url);
+    }
+    guard();
+    assert.equal(f.session.connectionState(), "anonymous");
+  }
+});
+
 test("public mode has no Control calls, default peer disclosure, private bookmarks or inferred artifacts", async (t) => {
   const entry = {
     identifier: "urn:air:example.com:team:agent",

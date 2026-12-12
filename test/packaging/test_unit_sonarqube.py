@@ -298,6 +298,9 @@ class SonarTests(unittest.TestCase):
         for path in included:
             self.assertTrue(sonar.selected(path), path)
         properties = dict(line.split("=", 1) for line in (sonar.CONFIG / "sonar-project.properties").read_text().splitlines())
+        for path in ("examples/rust-catalog-report/src/unit.rs", "examples/rust-catalog-report/src/report/unit.rs"):
+            self.assertTrue(sonar.selected(path), path)
+            self.assertIn(path, properties["sonar.test.inclusions"].split(","))
         for path in ("sdk/typescript/src/schema.d.ts", "catalog-ui/src/api/schema.d.ts", "**/node_modules/**", "**/.git/**"):
             self.assertIn(path, properties["sonar.exclusions"].split(","))
             self.assertIn(path, properties["sonar.test.exclusions"].split(","))

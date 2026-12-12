@@ -398,3 +398,6 @@ fn call_error<E>(operation: &str, error: ApiOpError<E>) -> String {
         other => format!("{operation} failed: {other}"),
     }
 }
+
+#[cfg(test)]
+mod unit;

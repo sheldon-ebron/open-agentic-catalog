@@ -480,11 +480,18 @@ def observation(directory):
     return json.loads(path.read_bytes()) if path.is_file() else None
 
 
-def native_report(directory):
-    saved = observation(directory)
-    raw = (directory / "private/reports" / saved["scanFile"]).read_bytes()
-    assert hashlib.sha256(raw).hexdigest() == saved["scanSha256"]
-    return json.loads(raw)
+def read_scan(directory, saved):
+    resource = owner(directory)["resource"]
+    name = resource + "-scan.json"
+    if not isinstance(saved, dict) or saved.get("resourceId") != resource or saved.get("scanFile") != name:
+        raise ValueError("unexpected receiver scan binding")
+    raw = (directory / "private/reports" / name).read_bytes()
+    if hashlib.sha256(raw).hexdigest() != saved.get("scanSha256"):
+        raise ValueError("receiver scan checksum mismatch")
+    report = json.loads(raw)
+    if not isinstance(report, dict):
+        raise ValueError("invalid receiver scan")
+    return raw, report
 
 
 def retain_report(directory, label):
@@ -495,14 +502,20 @@ def retain_report(directory, label):
     metadata = source / (state["resource"] + ".json")
     if not metadata.is_file():
         return
-    saved = observation(directory)
+    # Validate both files before replacing retained evidence. Copy the exact bytes checked.
+    content = metadata.read_bytes()
+    saved = json.loads(content)
+    if not isinstance(saved, dict) or saved.get("resourceId") != state["resource"]:
+        raise ValueError("invalid receiver observation")
+    scan = None
+    if "scanFile" in saved or "scanSha256" in saved:
+        scan, _ = read_scan(directory, saved)
     target = directory / "evidence" / label
     target.mkdir(mode=0o700, parents=True, exist_ok=True)
     target.parent.chmod(0o700)
-    write(target / metadata.name, metadata.read_bytes())
-    if saved.get("scanFile"):
-        native_report(directory)
-        write(target / saved["scanFile"], (source / saved["scanFile"]).read_bytes())
+    if scan is not None:
+        write(target / saved["scanFile"], scan)
+    write(target / metadata.name, content)
 
 
 def stats(directory):
@@ -595,7 +608,7 @@ def check_publication_scan(directory, release, notification, *, finding):
     wait("signed publication acknowledged", acknowledged, 30)
 
     saved = observation(directory)
-    raw = native_report(directory)
+    _, raw = read_scan(directory, saved)
     trigger = {"source": EVENT_SOURCE, "id": event_id, "action": "listing.release.published", "targetId": release["id"]}
     if "digest" in notification["data"]:
         trigger["transitionDigest"] = notification["data"]["digest"]
@@ -635,10 +648,7 @@ def refresh(directory):
     return observation(directory)
 
 
-def qualify(directory):
-    state = owner(directory)
-    if state["phase"] != "started" or state["source"] != source_digest():
-        raise ValueError("fixture source or phase changed")
+def qualify(directory, state):
     for name in ("api", "worker", "postgres", "mcp"):
         cid = compose(directory, "ps", "-q", name).decode().strip()
         value = json.loads(call(["docker", "inspect", cid]))[0]
@@ -698,7 +708,8 @@ def qualify(directory):
     mark(directory, "worker-delivery-and-restart")
     start_receiver(directory, poll="1m")
     baseline = stats(directory)
-    prior, prior_scan = observation(directory), native_report(directory)
+    prior = observation(directory)
+    _, prior_scan = read_scan(directory, prior)
     finished = publication_receipt(directory, first_event["id"])
     assert finished["completed_at"] is not None and finished["outcome"] == ""
     check_duplicate_receipt(directory, first_event, finished)
@@ -706,7 +717,9 @@ def qualify(directory):
     # Give any accidentally requeued work a chance to run after restart.
     call(receiver_args(directory, "process"), seconds=240)
     assert stats(directory) == baseline
-    assert observation(directory) == prior and native_report(directory) == prior_scan
+    current = observation(directory)
+    _, current_scan = read_scan(directory, current)
+    assert current == prior and current_scan == prior_scan
     mark(directory, "duplicate-receipt")
 
     compose(directory, "stop", "--timeout", "20", "worker")
@@ -908,12 +921,18 @@ def main():
             stage = "start"
             start(directory)
         if args.action in ("test", "run"):
+            stage = "check-phase"
+            state = owner(directory)
+            if state["phase"] != "started":
+                raise ValueError("fixture has not started")
+            stage = "check-source"
+            if state["source"] != source_digest():
+                raise ValueError("fixture source changed")
             stage = "test"
-            try:
-                qualify(directory)
-            finally:
-                if not stop(directory):
-                    raise ValueError("MCP Scanner cleanup failed")
+            qualify(directory, state)
+            stage = "cleanup"
+            if not stop(directory):
+                raise ValueError("MCP Scanner cleanup failed")
         elif args.action == "stop" and not stop(directory):
             return 1
         return 0
@@ -939,11 +958,15 @@ def main():
                     locations.append({"function": trace.tb_frame.f_code.co_name, "line": trace.tb_lineno})
                 trace = trace.tb_next
             state["failureLocation"] = locations
-            if stage == "test" and len(state["completed"]) < len(CASES):
+            state.pop("failedCase", None)
+            if stage == "test" and isinstance(error, AssertionError) and len(state["completed"]) < len(CASES):
                 state["failedCase"] = CASES[len(state["completed"])]
-            write(directory / "report.json", state)
-            if not state.get("cleanup"):
-                stop(directory)
+            # Save the original diagnosis before cleanup records its own failures.
+            try:
+                write(directory / "report.json", state)
+            finally:
+                if stage not in ("cleanup", "stop") and not state.get("cleanup"):
+                    stop(directory)
         print("MCP Scanner campaign failed; inspect its private local report.", file=sys.stderr)
         return 1
 

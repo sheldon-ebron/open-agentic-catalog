@@ -1,9 +1,12 @@
 package main
 
 import (
+	"context"
 	"encoding/json"
+	"errors"
 	"net/netip"
 	"os"
+	"path/filepath"
 	"strings"
 	"testing"
 
@@ -34,8 +37,16 @@ func TestMappingAndCredentialInputs(t *testing.T) {
 		t.Fatal("ambiguous mapping accepted")
 	}
 	token := writePrivate(t, "token", []byte("opaque-value\n"))
-	if _, err = readToken(t.Context(), token); err != nil {
-		t.Fatal("valid private token refused")
+	if got, err := readToken(t.Context(), token); err != nil || got != "opaque-value" {
+		t.Fatal("valid private token changed or refused")
+	}
+	// Keep the target readable so its permissions cannot mask a followed link.
+	link := token + "-link"
+	if err = os.Symlink(filepath.Base(token), link); err != nil {
+		t.Fatal("fixture link", err)
+	}
+	if _, err = privateFile(link, 16384); err == nil {
+		t.Fatal("credential symlink followed")
 	}
 	// #nosec G302 -- Deliberately public fixture verifies credential refusal.
 	if os.Chmod(token, 0644) != nil {
@@ -44,12 +55,31 @@ func TestMappingAndCredentialInputs(t *testing.T) {
 	if _, err = readToken(t.Context(), token); err == nil {
 		t.Fatal("public token file accepted")
 	}
-	link := token + "-link"
-	if os.Symlink(token, link) != nil {
-		t.Fatal("fixture link")
+}
+
+func TestReadTokenBoundsAndCancellation(t *testing.T) {
+	const limit = 16 << 10
+	value := strings.Repeat("x", limit)
+	file := writePrivate(t, "token", []byte(value))
+	if got, err := readToken(t.Context(), file); err != nil || got != value {
+		t.Fatal("credential at byte limit changed or refused")
 	}
-	if _, err = privateFile(link, 16384); err == nil {
-		t.Fatal("credential symlink followed")
+	for _, tc := range []struct{ input, code string }{
+		{value + "\n", "private_input_unavailable"},
+		{"", "private_input_unavailable"},
+		{" \t\n", "invalid_credential"},
+		{"first\nsecond", "invalid_credential"},
+		{"non-ascii-é", "invalid_credential"},
+	} {
+		path := writePrivate(t, "invalid", []byte(tc.input))
+		if got, err := readToken(t.Context(), path); err == nil || err.Error() != tc.code || got != "" {
+			t.Errorf("credential of %d bytes: want %s and no value, got error %v and %d bytes", len(tc.input), tc.code, err, len(got))
+		}
+	}
+	ctx, cancel := context.WithCancel(t.Context())
+	cancel()
+	if got, err := readToken(ctx, file); !errors.Is(err, context.Canceled) || got != "" {
+		t.Fatal("cancelled credential read must return no value and context.Canceled")
 	}
 }
 

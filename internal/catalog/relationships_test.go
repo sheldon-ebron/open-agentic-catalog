@@ -56,9 +56,23 @@ func TestReleaseRelationshipsPreserveDeclarationsAndScope(t *testing.T) {
 			t.Fatal("hidden source or wrong revision", item)
 		}
 	}
-	deps := read(602, ReleaseDependencies, 2)
-	if len(deps.Items) != 2 || deps.Items[0].Declaration != exact || deps.Items[1].Declaration != unversioned {
+	// The second item is lookahead. Resume from the last item on the first page.
+	deps := read(602, ReleaseDependencies, 1)
+	if deps.Generation == "" || len(deps.Items) != 2 || deps.Items[0].Declaration != exact || deps.Items[1].Declaration != unversioned {
 		t.Fatal(deps)
+	}
+	first := deps.Items[0]
+	if first.SourceReleaseID != id(601) || first.Ordinal != 1 {
+		t.Fatal("first dependency position", first)
+	}
+	cursor := RelationshipPageRequest{
+		View: ReleaseDependencies, Limit: 1, Generation: deps.Generation,
+		AfterReleaseID: first.SourceReleaseID, AfterOrdinal: first.Ordinal,
+	}
+	next, err := f.service.ListReleaseRelationships(reader, id(602), cursor)
+	if err != nil || next.Generation != deps.Generation || len(next.Items) != 1 ||
+		next.Items[0].SourceReleaseID != id(601) || next.Items[0].Ordinal != 2 || next.Items[0].Declaration != unversioned {
+		t.Fatal("continued dependencies", next, err)
 	}
 	if _, err := f.service.ListReleaseRelationships(reader, id(600), RelationshipPageRequest{View: IncomingRelationships, Limit: 1}); ErrorCodeOf(err) != CodeNotFound {
 		t.Fatal("hidden subject", err)
@@ -74,7 +88,7 @@ func TestReleaseRelationshipsPreserveDeclarationsAndScope(t *testing.T) {
 	if edges := read(601, OutgoingRelationships, 10).Items; edges[0].Related != nil || edges[1].Related != nil {
 		t.Fatal("withdrawn target linked", edges)
 	}
-	_, err := f.service.ListReleaseRelationships(reader, id(602), RelationshipPageRequest{View: ReleaseDependencies, Limit: 1, Generation: deps.Generation, AfterReleaseID: id(601), AfterOrdinal: 1})
+	_, err = f.service.ListReleaseRelationships(reader, id(602), cursor)
 	if ErrorCodeOf(err) != CodeInvalidArgument {
 		t.Fatal("stale cursor", err)
 	}

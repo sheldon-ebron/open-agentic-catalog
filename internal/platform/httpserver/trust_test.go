@@ -1,6 +1,7 @@
 package httpserver
 
 import (
+	"bytes"
 	"context"
 	"encoding/json"
 	"net/http"
@@ -50,6 +51,96 @@ func TestTrustRequestRejectsIncompleteSelectionAndUnavailableVerification(t *tes
 			if w.Header().Get("Location") != "" || strings.Contains(w.Body.String(), "exactEntryDigest") {
 				t.Fatal("refused assessment exposed selection evidence or a Job receipt")
 			}
+		})
+	}
+}
+
+// An indexed selection needs only retained bytes and a policy. The unbound
+// Assess and Fetch methods fail if the handler attempts external acquisition.
+type indexedTrustPolicy struct{ federation.TrustVerifier }
+
+func (indexedTrustPolicy) Enabled() bool { return true }
+func (indexedTrustPolicy) Policy(name string) (string, string, bool) {
+	return "sha256:" + strings.Repeat("b", 64), "owned", name == "owned"
+}
+func (indexedTrustPolicy) ValidateSource(context.Context, federation.Source) error { return nil }
+
+type indexedTrustStore struct {
+	*artworkReceiptStore
+	observation federation.Observation
+}
+
+func (s indexedTrustStore) GetObservation(_ context.Context, tenant, key string) (federation.Observation, error) {
+	if tenant != s.observation.TenantID || key != s.observation.ID {
+		return federation.Observation{}, catalog.E(catalog.CodeNotFound, "observation not found")
+	}
+	return s.observation, nil
+}
+
+func (s indexedTrustStore) ObservationHasSnapshotEvidence(_ context.Context, tenant, observation, source, snapshot string, revision int64, digest string) (bool, error) {
+	o := s.observation
+	return tenant == o.TenantID && observation == o.ID && source == o.SourceID && snapshot == o.SnapshotID &&
+		revision == s.source.Revision && digest == o.ExactEntryDigest, nil
+}
+
+func TestTrustRequestProjectsOnlyAcceptedJob(t *testing.T) {
+	observation := federationFixtureObservation(t, true)
+	source := federationFixtureSource()
+	source.TrustVerificationPolicy, source.LastCompleteSnapshotID = "owned", observation.SnapshotID
+	store := indexedTrustStore{&artworkReceiptStore{source: source}, observation}
+	manager, err := federation.NewManager(store, publicPolicyFetcher{}, clock.NewFake(projectionTime), id.Generator{}, federation.WithTrustVerifier(indexedTrustPolicy{}))
+	if err != nil {
+		t.Fatal(err)
+	}
+	body := `{"sourceRevision":3,"identifier":"` + observation.Identifier + `","version":"1.0.0","versionPresent":true,` +
+		`"mediaType":"application/a2a-agent-card+json","delivery":"data","exactEntryDigest":"` + observation.ExactEntryDigest +
+		`","observationId":"` + observation.ID + `","reason":"Check registration"}`
+	for _, outcome := range []string{"accepted", "enqueue unavailable"} {
+		t.Run(outcome, func(t *testing.T) {
+			var queued jobs.Job
+			s := jobProjectionServer(t, jobProjectionStore{enqueue: func(_ context.Context, j jobs.Job, evidence ...audit.Record) (jobs.Job, bool, error) {
+				if queued.ID != "" || !identity.ValidTenantID(j.ID) || j.TenantID != projectionTenant || j.Kind != jobs.TrustKind {
+					t.Fatal("expected one assessment Job in the current tenant")
+				}
+				p, err := jobs.DecodeTrustPayload(j)
+				if err != nil || p.SourceID != source.ID || p.SourceRevision != source.Revision || !bytes.Equal(p.Entry, observation.RawEntry) {
+					t.Fatalf("private Job payload lost its exact selection: %v", err)
+				}
+				if len(evidence) != 1 || evidence[0].Action != audit.ActionSourceTrustRequested || evidence[0].Reason != "Check registration" {
+					t.Fatal("missing assessment request evidence")
+				}
+				queued = j
+				if outcome == "enqueue unavailable" {
+					return jobs.Job{}, false, catalog.E(catalog.CodeDependencyUnavailable, "private-fixture queue refusal")
+				}
+				return j, false, nil
+			}})
+			s.federation = manager
+			ctx := identityfixture.WithActor(t.Context(), projectionActor(identity.RoleTenantAdmin))
+			r := httptest.NewRequestWithContext(ctx, http.MethodPost, "/api/v1/federation/sources/"+source.ID+"/trust-assessments", strings.NewReader(body))
+			r.SetPathValue("sourceId", source.ID)
+			r.Header.Set("Content-Type", "application/json")
+			w := httptest.NewRecorder()
+			s.handleTrustRequest(w, r)
+			if queued.ID == "" {
+				t.Fatal("selection did not reach the Job store")
+			}
+			location := w.Result().Header.Get("Location")
+			if outcome == "enqueue unavailable" {
+				requireProjectionProblem(t, w, http.StatusServiceUnavailable, catalog.CodeDependencyUnavailable)
+				if location != "" || strings.Contains(w.Body.String(), queued.ID) {
+					t.Fatal("failed enqueue returned a Job receipt")
+				}
+				return
+			}
+			if location != "/api/v1/jobs/"+queued.ID {
+				t.Fatalf("Location=%q for Job %q", location, queued.ID)
+			}
+			requireFederationJSON(t, w, http.StatusAccepted, map[string]any{
+				"id": queued.ID, "tenantId": projectionTenant, "kind": "source.trust_verify", "state": "queued",
+				"priority": 0, "progress": 0, "notBefore": projectionTime, "attempt": 0, "attemptLimit": queued.AttemptLimit,
+				"cancellationRequested": false, "createdAt": projectionTime, "updatedAt": projectionTime,
+			})
 		})
 	}
 }

@@ -1,11 +1,11 @@
 use crate::report::{self, Options, Report, Row};
-use std::{collections::BTreeSet, ffi::OsString};
+use std::{collections::BTreeSet, ffi::OsString, fs, path::PathBuf};
 
 fn parse(values: &[&str]) -> Result<Option<Options>, String> {
     Options::parse(values.iter().map(OsString::from))
 }
 
-fn options() -> Options {
+pub(crate) fn options() -> Options {
     parse(&[
         "--origin",
         "https://catalog.example",
@@ -14,6 +14,67 @@ fn options() -> Options {
     ])
     .unwrap()
     .unwrap()
+}
+
+struct Inputs(PathBuf);
+
+impl Inputs {
+    fn new(name: &str) -> Self {
+        let path =
+            std::env::temp_dir().join(format!("catalog-rust-report-{name}-{}", std::process::id()));
+        fs::create_dir(&path).unwrap();
+        Self(path)
+    }
+}
+
+impl Drop for Inputs {
+    fn drop(&mut self) {
+        fs::remove_dir_all(&self.0).unwrap();
+    }
+}
+
+#[test]
+fn token_file_accepts_the_maximum_with_crlf_and_rejects_larger_or_nonregular_inputs() {
+    let inputs = Inputs::new("token");
+    let mut options = options();
+    options.token_file = inputs.0.join("synthetic.token");
+    let refusal = "Token file must be a readable, bounded regular file.";
+    assert_eq!(options.client().unwrap_err(), refusal);
+
+    let mut token = vec![b'x'; 32 << 10];
+    token.extend_from_slice(b"\r\n");
+    fs::write(&options.token_file, &token).unwrap();
+    options.client().unwrap();
+
+    token.insert(0, b'x');
+    fs::write(&options.token_file, &token).unwrap();
+    assert_eq!(options.client().unwrap_err(), refusal);
+    options.token_file = inputs.0.clone();
+    assert_eq!(options.client().unwrap_err(), refusal);
+}
+
+#[test]
+fn ca_file_limit_precedes_certificate_parsing_and_hides_the_path() {
+    let inputs = Inputs::new("ca");
+    let mut options = options();
+    options.token_file = inputs.0.join("synthetic.token");
+    fs::write(&options.token_file, b"unit-token\n").unwrap();
+    let ca = inputs.0.join("synthetic.pem");
+    options.ca_file = Some(ca.clone());
+
+    // At the byte limit the SDK sees these deliberately malformed PEM bytes.
+    let mut bytes = vec![b'x'; 1 << 20];
+    fs::write(&ca, &bytes).unwrap();
+    assert_eq!(
+        options.client().unwrap_err(),
+        open_agentic_catalog::Error::InvalidConfig.to_string()
+    );
+    bytes.push(b'x');
+    fs::write(&ca, &bytes).unwrap();
+    assert_eq!(
+        options.client().unwrap_err(),
+        "CA file must be a readable regular file of at most 1 MiB."
+    );
 }
 
 #[test]

@@ -22,9 +22,12 @@ from agent import (
 class ScriptedModel:
     def bind_tools(self, tools):
         self.names = [t.name for t in tools]
+        self.search_tool = next(t for t in tools if t.name == "search_catalog")
+        self.calls = 0
         return self
 
     async def ainvoke(self, messages, **kwargs):
+        self.calls += 1
         tool_messages = [m for m in messages if m.type == "tool"]
         if not tool_messages:
             return AIMessage(
@@ -73,21 +76,64 @@ class ScriptedModel:
         )
 
 
+async def discover_skills(client, expected):
+    api = CatalogDiscoveryApi(client)
+    discovery = DiscoveryTools(api, UUID(expected["namespaceId"]))
+    result = await run_agent(ScriptedModel(), discovery, "Find a Skill for web testing")
+    assert result["search_incomplete"] is False
+    assert len(result["recommendations"]) == 1
+    assert result["recommendations"][0]["release_id"] in expected["releaseIds"]
+    assert result["recommendations"][0]["kind"] == "skill"
+    assert set(discovery.records) == {result["recommendations"][0]["release_id"]}
+    assert (
+        discovery.requests == 3
+    )  # Two unchanged-query Search pages, then exact release read.
+    assert len(discovery.seen) == 11
+    return discovery, result
+
+
+async def check_continuation_access_loss(expected):
+    # Restore the reader after page two so any retry could reach the Catalog.
+    tokens = iter(["reader", "bad-token"])
+    client = Client(
+        Config(
+            origin=expected["interruptedOrigin"],
+            allow_loopback_http=True,
+            token_provider=lambda: next(tokens, "reader"),
+        )
+    )
+    discovery = DiscoveryTools(CatalogDiscoveryApi(client), UUID(expected["namespaceId"]))
+    model = ScriptedModel()
+    try:
+        await run_agent(model, discovery, "Find a Skill for web testing")
+    except DemoError as error:
+        assert str(error) == "catalog_unauthenticated"
+    else:
+        raise AssertionError("graph answered after losing access on page two")
+    assert model.calls == 1  # No model turn to select or recommend a page-one result.
+    assert discovery.requests == 2 and not discovery.records
+    try:
+        await model.search_tool.ainvoke({"query": "web", "kinds": ["skill"]})
+    except DemoError as error:
+        assert str(error) == "catalog_unauthenticated"
+    else:
+        raise AssertionError("failed Search tool accepted another call")
+    assert discovery.requests == 2 and not discovery.records
+
+    fresh = Client(
+        Config(origin=expected["recoveryOrigin"], allow_loopback_http=True, token="reader")
+    )
+    await discover_skills(fresh, expected)
+    print("Page-two authentication refusal, failed tool reuse and fresh authorized graph passed.")
+
+
 async def main():
     origin, expected = sys.argv[1], json.loads(sys.argv[2])
     token = ["reader"]
     client = Client(
         Config(origin=origin, allow_loopback_http=True, token_provider=lambda: token[0])
     )
-    api = CatalogDiscoveryApi(client)
-    discovery = DiscoveryTools(api, UUID(expected["namespaceId"]))
-    result = await run_agent(ScriptedModel(), discovery, "Find a Skill for web testing")
-    assert result["recommendations"][0]["release_id"] in expected["releaseIds"]
-    assert result["recommendations"][0]["kind"] == "skill"
-    assert (
-        discovery.requests == 3
-    )  # Two unchanged-query Search pages, then exact release read.
-    assert len(discovery.seen) == 11
+    discovery, result = await discover_skills(client, expected)
     # Current authentication is checked again; cached selection confers no authority.
     token[0] = "other"
     try:
@@ -114,6 +160,7 @@ async def main():
     print(
         "Scripted graph + real Catalog SDK HTTP: passed; 13 releases, 11 Skills, two pages, exact read, current-identity and authentication refusals."
     )
+    await check_continuation_access_loss(expected)
     # Validate the real HTTP/SDK fixtures independently before a stochastic
     # model can obscure a malformed fixture as an inference failure.
     model_origin = os.environ.get("CATALOG_LANGGRAPH_MODEL_ORIGIN")

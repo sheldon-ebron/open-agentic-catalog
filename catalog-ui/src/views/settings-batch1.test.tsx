@@ -385,29 +385,14 @@ it("shows explicit-equal-default changes and adopts a changed API default only o
   });
 });
 
-it("keeps the draft, reason and old validator after a failed policy reload until the new base is deliberately adopted", async () => {
-  const f = fixture();
-  const failed = deferred<ReturnType<typeof reply>>();
-  f.settings
-    .mockResolvedValueOnce(reply(policy))
-    .mockReturnValueOnce(failed.promise)
-    .mockResolvedValueOnce(
-      reply(
-        {
-          ...policy,
-          revision: 1,
-          overrides: { newJobMaxAttempts: 3 },
-          effective: { ...defaults, newJobMaxAttempts: 3 },
-        },
-        newerTag,
-      ),
-    );
-  const discard = vi.spyOn(window, "confirm");
-  render(<Settings {...f.props} />);
-  await screen.findByLabelText("Reason");
-  expect(
-    screen.getByRole("button", { name: "Use current saved values" }),
-  ).toHaveProperty("disabled", false);
+const updatedPolicy = {
+  ...policy,
+  revision: 1,
+  overrides: { newJobMaxAttempts: 3 },
+  effective: { ...defaults, newJobMaxAttempts: 3 },
+};
+
+function editAttemptsAndReload(reason: string) {
   fireEvent.change(screen.getByLabelText("New Job maximum attempts source"), {
     target: { value: "override" },
   });
@@ -415,11 +400,61 @@ it("keeps the draft, reason and old validator after a failed policy reload until
     target: { value: "7" },
   });
   fireEvent.change(screen.getByLabelText("Reason"), {
-    target: { value: "Keep my draft" },
+    target: { value: reason },
   });
   fireEvent.click(
     screen.getByRole("button", { name: "Reload current policy" }),
   );
+}
+
+it("rejects a policy reload without its validator and blocks sending the old draft", async () => {
+  const f = fixture();
+  f.settings.mockResolvedValueOnce(reply(policy)).mockResolvedValueOnce({
+    data: updatedPolicy,
+    response: new Response(),
+  });
+  render(<Settings {...f.props} />);
+  await screen.findByLabelText("Reason");
+  editAttemptsAndReload("Retry delayed jobs");
+  expect((await screen.findByRole("alert")).textContent).toContain(
+    "could not be loaded",
+  );
+  expect(
+    screen.getByRole("button", { name: "Use current saved values" }),
+  ).toHaveProperty("disabled", true);
+  expect(screen.getByLabelText("New Job maximum attempts")).toHaveProperty(
+    "value",
+    "7",
+  );
+  expect(screen.getByLabelText("Reason")).toHaveProperty(
+    "value",
+    "Retry delayed jobs",
+  );
+  fireEvent.click(screen.getByRole("button", { name: "Save settings" }));
+  const dialog = within(screen.getByRole("dialog"));
+  expect(dialog.getByLabelText("Command summary").textContent).toContain(tag);
+  expect(dialog.getByText(/Access or prerequisites changed/)).toBeTruthy();
+  expect(dialog.getByRole("button", { name: "Confirm" })).toHaveProperty(
+    "disabled",
+    true,
+  );
+  expect(f.post).not.toHaveBeenCalled();
+});
+
+it("keeps the draft, reason and old validator after a failed policy reload until the new base is deliberately adopted", async () => {
+  const f = fixture();
+  const failed = deferred<ReturnType<typeof reply>>();
+  f.settings
+    .mockResolvedValueOnce(reply(policy))
+    .mockReturnValueOnce(failed.promise)
+    .mockResolvedValueOnce(reply(updatedPolicy, newerTag));
+  const discard = vi.spyOn(window, "confirm");
+  render(<Settings {...f.props} />);
+  await screen.findByLabelText("Reason");
+  expect(
+    screen.getByRole("button", { name: "Use current saved values" }),
+  ).toHaveProperty("disabled", false);
+  editAttemptsAndReload("Keep my draft");
   expect(screen.getByRole("button", { name: "Save settings" })).toHaveProperty(
     "disabled",
     true,

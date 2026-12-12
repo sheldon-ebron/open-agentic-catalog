@@ -88,7 +88,10 @@ class CoverageUnits(unittest.TestCase):
                     current = json.loads((destination / 'manifest.json').read_text())
                     self.assertEqual(current['status'], 'running')
                     junit = next(Path(str(args[i+1]).split('=',1)[1]) for i, arg in enumerate(args) if arg == '--test-reporter=junit')
-                    coverage = next(Path(str(args[i+1]).split('=',1)[1]) for i, arg in enumerate(args) if arg == '--test-reporter=lcov')
+                    reporters = [arg for arg in args if str(arg).startswith('--test-reporter=')]
+                    combined = '--test-reporter=' + (core.HERE / 'coverage-reporter.mjs').as_uri()
+                    self.assertCountEqual(reporters, ['--test-reporter=junit', combined])
+                    coverage = Path(args[args.index(combined) + 1].split('=', 1)[1])
                     self.assertNotEqual(junit.parent, destination)
                     self.assertEqual(junit.parent, coverage.parent)
                     if failure == 'process':

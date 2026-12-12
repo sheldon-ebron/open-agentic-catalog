@@ -159,7 +159,7 @@ func TestReceiverPostgresProcessAndRecovery(t *testing.T) {
 			}
 			page := sdk.CatalogRecordPage{Items: []sdk.CatalogSummary{}, Total: 0}
 			if listed {
-				page.Items = append(page.Items, sdk.CatalogSummary{Source: "local", Resource: sdk.CatalogResourceSummary{Id: current.Resource.Id, NamespaceId: current.Resource.NamespaceId, TenantId: current.Resource.TenantId, Kind: "mcp_server"}, Release: sdk.CatalogReleaseSummary{Id: current.Release.Id}})
+				page.Items = append(page.Items, browseSummary(current))
 				page.Total = 1
 			}
 			_ = json.NewEncoder(w).Encode(page)

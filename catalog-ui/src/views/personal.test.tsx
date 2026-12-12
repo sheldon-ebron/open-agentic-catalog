@@ -604,6 +604,41 @@ it("requires the loaded saved identity before offering an editor", async () => {
     screen.queryByRole("button", { name: "Update saved item" }),
   ).toBeNull();
 });
+it("drops the previous saved item validator when a reread omits it", async () => {
+  const w = screenWorkspace();
+  w.get
+    .mockResolvedValueOnce(etagReply(item))
+    .mockResolvedValueOnce(etagReply(item, null));
+  render(<PersonalLibrary {...w.props} id={item.id} />);
+  await screen.findByRole("heading", { name: item.label });
+  const actions = ["Update saved item", "Remove saved item"];
+  for (const name of actions)
+    expect(screen.getByRole("button", { name })).toHaveProperty(
+      "disabled",
+      false,
+    );
+  const reload = screen.getByRole("button", {
+    name: "Read current saved item",
+  });
+  fireEvent.click(reload);
+  await waitFor(() => expect(reload).toHaveProperty("disabled", false));
+  expect(screen.queryByRole("alert")).toBeNull();
+  expect(
+    screen.getByText(/successfully loaded current item validator/),
+  ).toBeTruthy();
+  expect(w.get).toHaveBeenCalledTimes(2);
+  for (const name of actions)
+    expect(screen.getByRole("button", { name })).toHaveProperty(
+      "disabled",
+      true,
+    );
+  expect(screen.getByLabelText("Saved label")).toHaveProperty(
+    "value",
+    item.label,
+  );
+  expect(w.patch).not.toHaveBeenCalled();
+  expect(w.remove).not.toHaveBeenCalled();
+});
 it.each(["update", "remove"])(
   "requires a current ETag before %s",
   async (action) => {

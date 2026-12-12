@@ -5,6 +5,7 @@ import (
 	"encoding/json"
 	"errors"
 	"github.com/open-agentic-catalog/open-agentic-catalog/internal/audit"
+	"reflect"
 	"strings"
 	"testing"
 	"time"
@@ -308,6 +309,70 @@ func TestMemoryRepositoryEnforcesAuthoringIntegrity(t *testing.T) {
 	listing, listingRevision, err := repository.CreateListingRevision(ctx, repositoryListingRevisionParams())
 	if err != nil || listing.Revision != 2 || listing.CandidateRevisionID != listingRevision.ID {
 		t.Fatalf("listing revision = %#v, %#v, %v", listing, listingRevision, err)
+	}
+}
+
+func TestMemoryRepositoryRejectedVersionRevisionLeavesNoWrites(t *testing.T) {
+	now := time.Date(2026, time.August, 31, 12, 0, 0, 0, time.UTC)
+	content := []byte(`{"name":"updated"}`)
+	digest := digestBytes(content)
+	document := DocumentBlob{
+		ID: strings.TrimPrefix(digest, "sha256:"), TenantID: repositoryGuardrailTenant,
+		MediaType: "application/json", Digest: digest, Size: int64(len(content)), Content: content, CreatedAt: now,
+	}
+	params := repositoryVersionRevisionParams()
+	params.Documents = []DocumentBlob{document}
+	params.VersionRevision.Representations = []Representation{{
+		ID: "primary", Role: RepresentationPrimary, MediaType: document.MediaType,
+		ContentDigest: digest, Size: document.Size, ArtifactID: document.ID,
+	}}
+	params.Audit = AuditEvent{ID: "revision-audit", TenantID: repositoryGuardrailTenant}
+	params.Outbox = OutboxEvent{ID: "revision-outbox", TenantID: repositoryGuardrailTenant}
+
+	control := newRepositoryGuardrailFixture()
+	if _, _, _, err := control.CreateVersionRevision(t.Context(), params); err != nil {
+		t.Fatal(err)
+	}
+	if control.versions["version"].CandidateRevisionID != params.VersionRevision.ID || len(control.documents) != 1 || len(control.audit) != 1 || len(control.outbox) != 1 {
+		t.Fatal("valid revision did not commit its candidate, document, audit and outbox together")
+	}
+	if runs := control.validationRuns[params.VersionRevision.ID]; len(runs) != 1 || runs[0] != params.Evidence.ID {
+		t.Fatalf("valid revision validation runs = %v", runs)
+	}
+
+	before := newRepositoryGuardrailFixture()
+	for _, test := range []struct {
+		name   string
+		code   ErrorCode
+		change func(*MemoryRepository, *CreateVersionParams)
+	}{
+		{"deleted resource", CodeNotFound, func(repo *MemoryRepository, _ *CreateVersionParams) {
+			resource := repo.resources["resource"]
+			resource.DeletedAt = &now
+			repo.resources[resource.ID] = resource
+		}},
+		{"missing document", CodeInvalidArgument, func(_ *MemoryRepository, p *CreateVersionParams) {
+			p.Documents = nil
+		}},
+		{"unsupported evidence profile", CodeInvalidArgument, func(_ *MemoryRepository, p *CreateVersionParams) {
+			p.Evidence.ValidationProfile = "unsupported"
+		}},
+	} {
+		t.Run(test.name, func(t *testing.T) {
+			repo := newRepositoryGuardrailFixture()
+			input := params
+			test.change(repo, &input)
+			_, _, _, err := repo.CreateVersionRevision(t.Context(), input)
+			requireCatalogCode(t, err, test.code)
+			if repo.versions["version"] != before.versions["version"] ||
+				!reflect.DeepEqual(repo.versionRevisions, before.versionRevisions) ||
+				!reflect.DeepEqual(repo.evidenceSets, before.evidenceSets) || len(repo.validationRuns) != 0 {
+				t.Fatal("rejected revision changed the candidate, revision history or validation evidence")
+			}
+			if len(repo.documents) != 0 || len(repo.audit) != 0 || len(repo.outbox) != 0 {
+				t.Fatalf("rejected revision wrote documents=%d audit=%d outbox=%d", len(repo.documents), len(repo.audit), len(repo.outbox))
+			}
+		})
 	}
 }
 

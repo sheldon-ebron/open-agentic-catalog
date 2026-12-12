@@ -341,6 +341,25 @@ func TestMalformedPageRefusesAllItemsAndContinuation(t *testing.T) {
 	}
 }
 
+func TestSearchArgumentByteLimitBeforeAPIRead(t *testing.T) {
+	raw := string(page(t, localResult()))
+	requests := 0
+	s := unitService(func(*http.Request) (*http.Response, error) {
+		requests++
+		return response(raw, http.StatusOK), nil
+	})
+	// Whitespace keeps both documents valid under the same closed schema.
+	padding := strings.Repeat(" ", (64<<10)-2)
+	result := call(t, s, "catalog_control_search", "{"+padding+"}")
+	if result.IsError || !strings.Contains(toolText(t, result), "opaque+/=") || requests != 1 {
+		t.Fatal("search at the argument limit", result, requests)
+	}
+	result = call(t, s, "catalog_control_search", "{ "+padding+"}")
+	if !result.IsError || !strings.HasPrefix(toolText(t, result), "invalid_arguments:") || result.StructuredContent != nil || requests != 1 || len(s.slots) != 0 {
+		t.Fatal("one extra argument byte must fail before a request", result, requests)
+	}
+}
+
 func TestToolBoundsAndSafeFailures(t *testing.T) {
 	oversized := `{"resourceKinds":["agent","mcp_server","skill","plugin"],"search":{},"limits":{"padding":"` + strings.Repeat("x", 2048) + `"}}`
 	for _, tc := range []struct {
@@ -367,8 +386,13 @@ func TestToolBoundsAndSafeFailures(t *testing.T) {
 		})
 	}
 	control := unitService(func(*http.Request) (*http.Response, error) { return response(oversized, http.StatusOK), nil })
+	control.limits.ResponseBytes = int64(len(oversized))
 	if result := call(t, control, "catalog_control_capabilities", ""); result.IsError {
-		t.Fatal("valid large response rejected within the configured budget", result)
+		t.Fatal("valid response rejected at its exact byte limit", result)
+	}
+	control.limits.ResponseBytes--
+	if result := call(t, control, "catalog_control_capabilities", ""); !result.IsError || !strings.HasPrefix(toolText(t, result), "api_failure:") || result.StructuredContent != nil || len(control.slots) != 0 {
+		t.Fatal("oversized API response escaped the byte limit", result)
 	}
 	for _, failure := range []error{errors.New("PRIVATE_TOKEN_SENTINEL"), context.DeadlineExceeded} {
 		transportFailure := unitService(func(*http.Request) (*http.Response, error) { return nil, failure })
@@ -517,6 +541,11 @@ func TestMalformedProjectionsAreRefusedWithoutLosingValidControls(t *testing.T) 
 		func(r *catalog.CatalogSearchResult) { r.Tags = nil },
 		func(r *catalog.CatalogSearchResult) { r.Local.Release.VersionRevisionID = testRelease },
 		func(r *catalog.CatalogSearchResult) { r.Local.Resource.NamespaceID = testRelease },
+		func(r *catalog.CatalogSearchResult) { r.ID = "local:" + testID },
+		func(r *catalog.CatalogSearchResult) {
+			// A valid MCP tool explanation cannot belong to a plugin result.
+			r.ToolMatch = &catalog.MCPToolMatch{RepresentationID: testID, ContentDigest: testDigest, MatchedToolCount: 1, Tools: []catalog.MCPToolSnippet{{Name: "extract_tables"}}}
+		},
 		func(r *catalog.CatalogSearchResult) { r.Identifier = "other" },
 		func(r *catalog.CatalogSearchResult) { r.VersionPresent = false },
 		func(r *catalog.CatalogSearchResult) { r.Type = "unknown" },
@@ -640,18 +669,23 @@ func TestExternalToolsOnlyContactConfiguredAPI(t *testing.T) {
 
 func TestToolLimitIncludesSDKWireMetadata(t *testing.T) {
 	s := unitService(nil)
-	envelope := controlclient.Envelope{Data: encoded(t, map[string]string{"description": strings.Repeat("x", 600)})}
+	envelope := controlclient.Envelope{Data: encoded(t, map[string]string{"description": strings.Repeat("é", 600), "nextCursor": "opaque+/="})}
 	encodedEnvelope, err := controlclient.JSON(envelope)
 	if err != nil {
 		t.Fatal(err)
 	}
-	bare := &mcp.CallToolResult{Content: []mcp.Content{&mcp.TextContent{Text: string(encodedEnvelope)}}, StructuredContent: json.RawMessage(encodedEnvelope)}
-	s.limits.ToolBytes = len(encoded(t, bare)) + 1
-	if result := output(envelope, s.version, s.limits.ToolBytes, s.session.Token); !result.IsError || result.StructuredContent != nil {
-		t.Fatal("wire metadata exceeded the result budget unnoticed")
+	complete := encoded(t, map[string]any{
+		"_meta":             map[string]any{mcp.MetaKeyServerInfo: map[string]string{"name": "open-agentic-catalog-control", "version": "unit"}},
+		"content":           []map[string]string{{"type": "text", "text": string(encodedEnvelope)}},
+		"structuredContent": json.RawMessage(encodedEnvelope),
+		"resultType":        "complete",
+	})
+	result := output(envelope, s.version, len(complete), s.session.Token)
+	if result.IsError || toolText(t, result) != string(encodedEnvelope) || !reflect.DeepEqual(result.StructuredContent, json.RawMessage(encodedEnvelope)) {
+		t.Fatal("complete result at the exact wire limit", result)
 	}
-	s.limits.ToolBytes += 512
-	if result := output(envelope, s.version, s.limits.ToolBytes, s.session.Token); result.IsError {
-		t.Fatal("valid bounded control rejected")
+	result = output(envelope, s.version, len(complete)-1, s.session.Token)
+	if !result.IsError || result.StructuredContent != nil || !strings.HasPrefix(toolText(t, result), "output_limit:") || strings.Contains(toolText(t, result), "opaque+/=") {
+		t.Fatal("wire metadata exceeded the result budget unnoticed", result)
 	}
 }

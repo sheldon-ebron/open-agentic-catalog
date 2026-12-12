@@ -355,6 +355,55 @@ test("Plugin filesystem ownership shares Skill atomicity without automatic disco
   await store.remove(f.plan.name);
   assert.deepEqual(await store.list(), []);
 });
+test("a private Plugin download refuses a changed package origin before opening the transport", async (t) => {
+  const { archive, plan, representation } = fixture();
+  const credential = Object.freeze({
+    type: "https",
+    origin: "https://packages.example",
+    scheme: "bearer",
+    token: "synthetic.package",
+  });
+  const fetch = t.mock.fn(
+    async () =>
+      new Response(archive, {
+        headers: { "content-type": "application/zip" },
+      }),
+  );
+  const close = t.mock.fn(async () => {});
+  const network = t.mock.fn(async () => ({ fetch, close }));
+  const download = (selected) =>
+    acquireArchive(
+      selected,
+      selected.sources[0].url,
+      { timeoutMs: 1000 },
+      new AbortController().signal,
+      network,
+      credential,
+    );
+  const content = await download(plan);
+  assert.equal(
+    content.get("owned.tools/plugin.json").bytes.toString(),
+    representation.plugin.documents[0].content,
+  );
+  const [url, options] = fetch.mock.calls[0].arguments;
+  assert.equal(url, "https://packages.example/plugin.zip");
+  assert.equal(options.redirect, "manual");
+  assert.deepEqual(options.headers, {
+    accept: "application/agent-plugins+zip",
+    authorization: "Bearer synthetic.package",
+  });
+
+  const changed = pluginPlan(
+    { ...representation, url: "https://packages.example:8443/plugin.zip" },
+    binding,
+  );
+  await assert.rejects(download(changed), {
+    code: "package_credential_origin_mismatch",
+  });
+  assert.equal(network.mock.callCount(), 1);
+  assert.equal(fetch.mock.callCount(), 1);
+  assert.equal(close.mock.callCount(), 1);
+});
 test("anonymous archive acquisition closes responses, bounds bytes and rejects redirects, digest mismatch and cancellation", async () => {
   const f = fixture(),
     tools = { timeoutMs: 1000 },

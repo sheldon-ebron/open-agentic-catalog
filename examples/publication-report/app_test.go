@@ -136,6 +136,52 @@ func activePage(generation int) string {
 	return `{"items":[{"id":"` + testTarget + `","tenantId":"` + testTenant + `","host":"` + testHost + `","state":"active","generation":` + strconv.Itoa(generation) + `,"audience":"anonymous","ardProfile":"fixture-ard","aiCatalogProfile":"fixture-ai-catalog","etag":"\"` + strings.Repeat("b", 64) + `\"","createdAt":"2026-10-25T10:00:00Z"}]}`
 }
 
+func TestEventJSONEncodingAndDepth(t *testing.T) {
+	// Eight containers put the innermost scalar at the last accepted depth.
+	atLimit := strings.Repeat(`{"value":[`, 4) + `true` + strings.Repeat(`]}`, 4)
+	if err := uniqueJSON([]byte(atLimit)); err != nil {
+		t.Fatal("rejected JSON at the depth limit", err)
+	}
+	if err := uniqueJSON([]byte("[" + atLimit + "]")); err == nil || err.Error() != "JSON nesting limit" {
+		t.Fatal("extra level accepted or misclassified", err)
+	}
+	invalid := bytes.Replace(eventBytes("publication.activated"), []byte(testHost), []byte("example\xff.test"), 1)
+	if err := uniqueJSON(invalid); err == nil || err.Error() != "invalid JSON" {
+		t.Fatal("invalid UTF-8 inside a JSON string", err)
+	}
+	if event, err := parseEvent(invalid, testTenant, "example\ufffd.test"); err == nil || event != (Event{}) {
+		t.Fatal("invalid UTF-8 was silently replaced in the signed host", event, err)
+	}
+}
+
+func TestEventRequiresObjectDataAndStringDiscriminators(t *testing.T) {
+	for name, change := range map[string]func(map[string]any, map[string]any){
+		"array data":          func(root, _ map[string]any) { root["data"] = []any{} },
+		"null data":           func(root, _ map[string]any) { root["data"] = nil },
+		"boolean action":      func(_, data map[string]any) { data["action"] = false },
+		"numeric target type": func(_, data map[string]any) { data["targetType"] = 1 },
+	} {
+		t.Run(name, func(t *testing.T) {
+			var root map[string]any
+			if err := json.Unmarshal(eventBytes("publication.activated"), &root); err != nil {
+				t.Fatal(err)
+			}
+			data, ok := root["data"].(map[string]any)
+			if !ok {
+				t.Fatal("expected object data in the control")
+			}
+			change(root, data)
+			raw, err := json.Marshal(root)
+			if err != nil {
+				t.Fatal(err)
+			}
+			if event, err := parseEvent(raw, testTenant, testHost); err == nil || err.Error() != "invalid notification" || event != (Event{}) {
+				t.Fatal("invalid event data", event, err)
+			}
+		})
+	}
+}
+
 func TestEnvelopeAndSignedBytes(t *testing.T) {
 	for _, action := range []string{"publication.activated", "publication.unpublished", "webhook.test"} {
 		e, err := parseEvent(eventBytes(action), testTenant, testHost)

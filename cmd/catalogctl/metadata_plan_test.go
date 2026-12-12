@@ -6,6 +6,7 @@ import (
 	"crypto/sha256"
 	"encoding/json"
 	"fmt"
+	"os"
 	"reflect"
 	"strings"
 	"testing"
@@ -289,6 +290,51 @@ func TestMetadataPlanStructuralRejectionsWithValidChecksum(t *testing.T) {
 			}
 			if _, err := decodeMetadataPlan(metadataTestRechecksum(t, changed)); err == nil {
 				t.Fatal("structurally invalid plan accepted with a valid checksum")
+			}
+		})
+	}
+}
+
+// A valid checksum and a schema-valid Listing request do not authorize apply.
+func TestMetadataApplyRejectsInvalidChecksummedPlan(t *testing.T) {
+	t.Setenv("CATALOG_REMOTE_TOKEN", "")
+	t.Setenv("CATALOG_REMOTE_TOKEN_FILE", "")
+	for _, tc := range []struct {
+		name   string
+		change func(*metadataPlan)
+	}{
+		{"unknown mode", func(p *metadataPlan) { p.Operation.Mode = "replace" }},
+		{"reserved artwork", func(p *metadataPlan) {
+			p.Items[1].ProposedRequest.Extensions[artwork.IRI] = map[string]any{"schemaVersion": 1}
+		}},
+		// The second item changes only categories. There is no tag diff to
+		// independently reject either change to the proposed tags.
+		{"unsorted proposed tags", func(p *metadataPlan) {
+			p.Items[1].ProposedRequest.Tags = []string{"tooling", "orders"}
+		}},
+		{"proposed tags omit required addition", func(p *metadataPlan) {
+			p.Items[1].ProposedRequest.Tags = []string{"tooling"}
+		}},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			file, path, statePath := metadataTestWorkflow(t)
+			tc.change(&file.Plan)
+			request := file.Plan.Items[1].ProposedRequest
+			if !metadataRequestValid(importTestJSON(t, request)) || catalog.ValidateListingRevisionText(*request) != nil {
+				t.Fatal("fixture would fail ordinary Listing request validation")
+			}
+			changed := metadataTestRechecksum(t, importTestJSON(t, file))
+			if err := os.WriteFile(path, changed, 0600); err != nil {
+				t.Fatal(err)
+			}
+			args := []string{"apply", "--plan-file", path, "--state-file", statePath, "--base-url", "not-an-origin"}
+			var output bytes.Buffer
+			err := runMetadataExecution(t.Context(), args, &output)
+			if err == nil || err.Error() != "metadata: invalid or inconsistent format-1 plan" || output.Len() != 0 {
+				t.Fatalf("expected rejection before execution, got error=%v output=%q", err, output.String())
+			}
+			if _, err := os.Lstat(statePath); !os.IsNotExist(err) {
+				t.Fatalf("apply must leave the receipt absent, got %v", err)
 			}
 		})
 	}

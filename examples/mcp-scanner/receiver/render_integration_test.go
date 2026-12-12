@@ -166,28 +166,26 @@ func requireRenderIndex(t *testing.T, dir *os.Root, scans ...savedRenderScan) []
 	return raw
 }
 
-func TestReceiverRenderRecoversReportsForTwoResources(t *testing.T) {
+func reportCommand(t *testing.T, dsn, path string, resources ...mapping) func(string, int) {
+	t.Helper()
 	binary := os.Getenv("MCP_SCANNER_RECEIVER_BINARY")
 	if binary == "" {
 		t.Fatal("select make test-mcp-scanner-receiver with the built receiver")
 	}
-	pool, dsn := newReceiverDatabase(t, t.Context())
-	s := &postgresStore{pool: pool, capacity: 10, retention: time.Hour}
-	path := filepath.Join(t.TempDir(), "reports")
-	a := testMapping
-	a.TokenFile = filepath.Join(t.TempDir(), "unused-token")
-	b := a
-	b.ResourceID = "00000000-0000-4000-8000-000000000020"
-	b.Endpoint = "https://127.0.0.1:9445/second"
-	config := writePrivate(t, "mapping.json", fixtureJSON(configuration{Resources: []mapping{b, a}}))
+	config := writePrivate(t, "mapping.json", fixtureJSON(configuration{Resources: resources}))
+	if _, _, err := loadConfiguration(config); err != nil {
+		t.Fatal("invalid receiver test mapping", err)
+	}
 	db := writePrivate(t, "receiver.dsn", []byte(dsn))
-	run := func(action string, wantCode int) {
+	return func(action string, wantCode int) {
 		t.Helper()
 		ctx, cancel := context.WithTimeout(t.Context(), 20*time.Second)
 		defer cancel()
 		// #nosec G204 G702 -- Make selects the built receiver. All flags are local test inputs.
 		cmd := exec.CommandContext(ctx, binary, action, "--origin", "https://127.0.0.1", "--tenant", tenant,
 			"--config-file", config, "--database-file", db, "--reports-dir", path)
+		var stdout, stderr bytes.Buffer
+		cmd.Stdout, cmd.Stderr = &stdout, &stderr
 		err := cmd.Run()
 		var exitErr *exec.ExitError
 		if err != nil && !errors.As(err, &exitErr) {
@@ -196,7 +194,79 @@ func TestReceiverRenderRecoversReportsForTwoResources(t *testing.T) {
 		if ctx.Err() != nil || cmd.ProcessState.ExitCode() != wantCode {
 			t.Fatalf("%s exited %d, want %d (context: %v)", action, cmd.ProcessState.ExitCode(), wantCode, ctx.Err())
 		}
+		if wantCode == 1 && (stdout.Len() != 0 || stderr.String() != "MCP receiver command failed.\n") {
+			t.Fatalf("%s did not limit diagnostics to the public failure message", action)
+		}
 	}
+}
+
+func TestReceiverInitRefusesCatalogDatabase(t *testing.T) {
+	ctx := t.Context()
+	pool, dsn := newReceiverDatabase(t, ctx)
+	// This empty, dedicated fixture has only the marker that identifies a Catalog database.
+	if _, err := pool.Exec(ctx, "CREATE TABLE catalog_schema_migrations (version integer PRIMARY KEY)"); err != nil {
+		t.Fatal(err)
+	}
+	run := reportCommand(t, dsn, t.TempDir(), testMapping)
+	run("init", 1)
+	var marker, receiver bool
+	if err := pool.QueryRow(ctx, `SELECT to_regclass('public.catalog_schema_migrations') IS NOT NULL,
+		EXISTS (SELECT 1 FROM pg_class WHERE starts_with(relname, 'mcp_receiver_'))`).Scan(&marker, &receiver); err != nil {
+		t.Fatal(err)
+	}
+	if !marker || receiver {
+		t.Fatal("refused init changed the Catalog marker or created receiver objects")
+	}
+}
+
+func TestReceiverRefusesMappingChangeWithoutReplacingReports(t *testing.T) {
+	ctx := t.Context()
+	pool, dsn := newReceiverDatabase(t, ctx)
+	s := &postgresStore{pool: pool, capacity: 10, retention: time.Hour}
+	path := filepath.Join(t.TempDir(), "reports")
+	original := reportCommand(t, dsn, path, testMapping)
+	original("init", 0)
+	first := saveRenderScan(t, s, testMapping, release, fixed)
+	original("render", 0)
+	dir, err := os.OpenRoot(path)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer func() { _ = dir.Close() }()
+	index := requireRenderIndex(t, dir, first)
+
+	// Only the original binding may project the newer observation to disk.
+	next := saveRenderScan(t, s, testMapping, uuid.NewString(), fixed.Add(time.Second), scannerUnitFinding())
+	changed := testMapping
+	changed.NamespaceID = uuid.NewString()
+	mismatch := reportCommand(t, dsn, path, changed)
+	for _, action := range []string{"init", "render"} {
+		mismatch(action, 1)
+		digest := sha(fixtureJSON(configuration{Resources: []mapping{testMapping}}))
+		if err := bindSettings(ctx, pool, tenant, "https://127.0.0.1", digest); err != nil {
+			t.Fatalf("%s changed the receiver binding: %v", action, err)
+		}
+		requireStoredRenderScans(t, s, next)
+		if !bytes.Equal(index, requireRenderIndex(t, dir, first)) {
+			t.Fatalf("%s with a different namespace replaced the report index", action)
+		}
+	}
+	original("init", 0)
+	original("render", 0)
+	requireRenderIndex(t, dir, next)
+	requireStoredRenderScans(t, s, next)
+}
+
+func TestReceiverRenderRecoversReportsForTwoResources(t *testing.T) {
+	pool, dsn := newReceiverDatabase(t, t.Context())
+	s := &postgresStore{pool: pool, capacity: 10, retention: time.Hour}
+	path := filepath.Join(t.TempDir(), "reports")
+	a := testMapping
+	a.TokenFile = filepath.Join(t.TempDir(), "unused-token")
+	b := a
+	b.ResourceID = "00000000-0000-4000-8000-000000000020"
+	b.Endpoint = "https://127.0.0.1:9445/second"
+	run := reportCommand(t, dsn, path, b, a)
 	run("init", 0)
 	first := saveRenderScan(t, s, a, release, fixed)
 	run("render", 0)

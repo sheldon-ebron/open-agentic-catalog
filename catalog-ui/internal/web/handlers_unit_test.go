@@ -140,6 +140,36 @@ func TestDirectHostRoutingAndRuntimeConfiguration(t *testing.T) {
 	}
 }
 
+func TestDirectHostLogoutExpiresOnlyTheLocalSession(t *testing.T) {
+	c := oidcFixtureConfig(t, "https://api.example.test", "https://issuer.example.test/realm")
+	c.Environment, c.Origin, c.BasePath = "production", "https://browse.example.test", "/nested"
+	s := directHost(t, c)
+	session := directHostSession(t, s)
+
+	r := httptest.NewRequestWithContext(t.Context(), http.MethodPost, c.Origin+c.BasePath+"/auth/logout", nil)
+	r.AddCookie(session)
+	r.Header.Set("X-Catalog-Request", "1")
+	r.Header.Set("Origin", "https://other.example.test")
+	denied := httptest.NewRecorder()
+	s.ServeHTTP(denied, r)
+	assertUIProblem(t, denied, http.StatusForbidden, "same_origin_required")
+	if len(denied.Header().Values("Set-Cookie")) != 0 {
+		t.Fatal("cross-origin logout changed a cookie")
+	}
+
+	w := uiRequest(s, http.MethodPost, "/auth/logout", "", session)
+	cookies := w.Result().Cookies()
+	if w.Code != http.StatusNoContent || w.Body.Len() != 0 || len(cookies) != 1 || w.Header().Get("Location") != "" {
+		t.Fatalf("logout status=%d body bytes=%d cookies=%d", w.Code, w.Body.Len(), len(cookies))
+	}
+	cleared := cookies[0]
+	if cleared.Name != c.CookieName || cleared.Path != "/nested/" || cleared.Domain != "" ||
+		!cleared.Secure || !cleared.HttpOnly || cleared.SameSite != http.SameSiteLaxMode ||
+		cleared.Value != "" || cleared.MaxAge >= 0 || cleared.Expires.IsZero() || !cleared.Expires.Before(s.now()) {
+		t.Fatal("logout did not expire the deployment-scoped session cookie")
+	}
+}
+
 func TestDirectHostCallbackAdmission(t *testing.T) {
 	t.Parallel()
 	for _, mode := range []string{"busy", "draining", "admitted"} {

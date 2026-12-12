@@ -206,7 +206,15 @@ it("updates an idle preview deadline without clearing prepared settings or makin
     const w = await changeSetup();
     await confirmCommand("Preview source change");
     change("Reason", "Preserve reason");
-    vi.spyOn(Date, "now").mockReturnValue(Date.parse(preview.expiresAt));
+    const deadline = Date.parse(preview.expiresAt);
+    const clock = vi.spyOn(Date, "now").mockReturnValue(deadline - 1000);
+    await act(async () => {
+      vi.advanceTimersByTime(1000);
+    });
+    expect(
+      screen.getByRole("button", { name: "Apply source change" }),
+    ).toHaveProperty("disabled", false);
+    clock.mockReturnValue(deadline);
     await act(async () => {
       vi.advanceTimersByTime(1000);
     });

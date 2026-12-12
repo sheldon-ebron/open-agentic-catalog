@@ -111,7 +111,7 @@ func TestJWSHeaderAndSignatureRejection(t *testing.T) {
 	if verifyJWS(good, payload, key, "key", "ra") != nil {
 		t.Fatal("valid test signature rejected")
 	}
-	for _, bad := range []string{strings.Repeat("a", 4097), "not-jws", strings.Replace(good, "..", ".payload.", 1), good + "=", good[:len(good)-1] + "!"} {
+	for _, bad := range []string{strings.Repeat("a", 4097), "not-jws", strings.Replace(good, "..", ".payload.", 1), "!" + good, good + "=", good[:len(good)-1] + "!"} {
 		if verifyJWS(bad, payload, key, "key", "ra") == nil {
 			t.Fatal("accepted invalid JWS")
 		}
@@ -138,7 +138,8 @@ func TestJWSHeaderAndSignatureRejection(t *testing.T) {
 }
 
 func TestCheckpointHistoryAuthentication(t *testing.T) {
-	v, b := native(t, "v1")
+	log := newSigner(t)
+	v, b := native(t, "v1", log.public)
 	m, _, e := v.verifyCOSE(b.Receipt, false)
 	if e != nil {
 		t.Fatal(e)
@@ -169,15 +170,47 @@ func TestCheckpointHistoryAuthentication(t *testing.T) {
 		}
 		cp[field] = save
 	}
-	log := newSigner(t)
 	k, _ := parseKey(log.public)
-	v.log = append(v.log, k)
 	body := "owned-ans\n3\n" + base64.StdEncoding.EncodeToString(make([]byte, 32)) + "\n"
 	hash := sha256.Sum256([]byte(body))
 	sig, _ := ecdsa.SignASN1(rand.Reader, log.private, hash[:])
 	b.Checkpoint = []byte(body + "\n— owned-ans " + base64.StdEncoding.EncodeToString(append(k.hint[:], sig...)) + "\n")
 	if !v.verifyCheckpoint(b, p) {
 		t.Fatal("advanced checkpoint lost authenticated same-size history")
+	}
+	if r := assess(t, v, b, fixtureTime); !r.CurrentRegistration {
+		t.Fatal("valid matching history", r)
+	}
+	signature := object(t, array(t, cp["signatures"])[0])
+	if signature["signatureType"] != "c2sp" {
+		t.Fatal("expected a signed note")
+	}
+	withSignatureField := func(field, value string) []byte {
+		original := signature[field]
+		signature[field] = value
+		changed := mustJSON(t, history)
+		signature[field] = original
+		return changed
+	}
+	invalid := Check{State: "invalid", Code: "checkpoint_binding"}
+	for _, tc := range []struct {
+		name    string
+		history []byte
+		want    Check
+	}{
+		{"wrong signer", withSignatureField("signerName", "other"), invalid},
+		{"malformed signature", withSignatureField("rawSignature", "!"), invalid},
+		{"wrong page shape", []byte(`[]`), invalid},
+		{"empty page", []byte(`{"checkpoints":[]}`), Check{State: "unavailable", Code: "checkpoint_history_missing"}},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			changed := b
+			changed.CheckpointHistory = tc.history
+			r := assess(t, v, changed, fixtureTime)
+			if r.CurrentRegistration || r.Receipt.State != "valid" || r.Log.State != "valid" || r.Checkpoint != tc.want || r.Inclusion.State != "not_assessed" {
+				t.Fatal(r)
+			}
+		})
 	}
 	b.CheckpointHistory = nil
 	if v.verifyCheckpoint(b, p) {

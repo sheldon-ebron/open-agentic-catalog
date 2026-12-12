@@ -2,8 +2,9 @@ import assert from "node:assert/strict";
 import { pathToFileURL } from "node:url";
 import { dirname, resolve } from "node:path";
 import { readFile } from "node:fs/promises";
+import { isDeepStrictEqual } from "node:util";
 import { qualifyCatalogBrowser } from "./browser.functional.mjs";
-const { createCatalogClient } = await import(
+const { createCatalogClient, SDKError } = await import(
   pathToFileURL(process.env.CATALOG_SDK_CONSUMER)
 );
 const origin = process.argv[2];
@@ -1030,3 +1031,66 @@ const maintenanceBad = await admin.api.GET("/api/v1/validation-maintenance", {
 });
 assert.equal(maintenanceBad.response.status, 400);
 assert.equal(maintenanceBad.error.code, "INVALID_ARGUMENT");
+
+await qualifyCommittedPatch(process.argv[3]);
+
+async function qualifyCommittedPatch(origin) {
+  const client = createCatalogClient({ ...options, origin, token: "admin" });
+  const route = "/api/v1/namespaces/{namespaceId}";
+  const created = await client.api.POST("/api/v1/namespaces", {
+    params: { header: { "Idempotency-Key": "ts-recovery-create" } },
+    body: { slug: "ts-recovery", displayName: "Before recovery" },
+  });
+  assert.equal(created.response.status, 201);
+  assert.equal(created.data.displayName, "Before recovery");
+  assert.equal(created.data.revision, 1);
+  const initialETag = created.response.headers.get("ETag");
+  assert.ok(initialETag);
+  const path = { namespaceId: created.data.id };
+  const command = {
+    params: {
+      path,
+      header: {
+        "Idempotency-Key": "ts-recovery-update",
+        "If-Match": initialETag,
+      },
+    },
+    body: { displayName: "Committed once", reason: "SDK recovery" },
+  };
+  await assert.rejects(client.api.PATCH(route, command), (error) => {
+    assert.ok(
+      error instanceof SDKError &&
+        error.code === "request_failed" &&
+        error.message === "Catalog SDK: request_failed" &&
+        error.cause === undefined &&
+        error.response === undefined &&
+        error.body === undefined &&
+        error.status === undefined &&
+        error.requestID === undefined,
+      "expected a safe transport failure before response headers",
+    );
+    return true;
+  });
+
+  const readback = await client.api.GET(route, { params: { path } });
+  assert.equal(readback.response.status, 200);
+  assert.equal(readback.data.id, created.data.id);
+  assert.equal(readback.data.slug, "ts-recovery");
+  assert.equal(readback.data.displayName, "Committed once");
+  assert.equal(readback.data.revision, created.data.revision + 1);
+  const committedETag = readback.response.headers.get("ETag");
+  assert.ok(committedETag && committedETag !== initialETag);
+
+  const replay = await client.api.PATCH(route, command);
+  assert.equal(replay.response.status, 200);
+  assert.equal(replay.response.headers.get("Idempotency-Replayed"), "true");
+  assert.equal(replay.response.headers.get("ETag"), committedETag);
+  assert.ok(isDeepStrictEqual(replay.data, readback.data));
+  const after = await client.api.GET(route, { params: { path } });
+  assert.equal(after.response.status, 200);
+  assert.equal(after.response.headers.get("ETag"), committedETag);
+  assert.ok(isDeepStrictEqual(after.data, readback.data));
+  console.log(
+    "Installed JavaScript SDK recovered one committed namespace PATCH after response loss",
+  );
+}

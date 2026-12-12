@@ -1019,7 +1019,7 @@ test-unit: ## Run isolated Go units, including Minikube helpers without a cluste
 
 # Keep each owner's imports in its own interpreter. Helm has only functional
 # tests and retains its existing explicit selection.
-PYTHON_UNIT_DIRS := ci clientcompat compatibility demo embeddings formal functional hooks interoperability mcp-scanner minikube monitoring packaging performance pgbouncer sdk search-relevance upgrade vscode
+PYTHON_UNIT_DIRS := ci clientcompat compatibility demo dependencies embeddings formal functional hooks interoperability mcp-scanner minikube monitoring packaging performance pgbouncer sdk search-relevance upgrade vscode
 test-tooling-unit: ## Run isolated Python helper tests in their owning directories
 	@set -eu; test -n "$(PYTHON_UNIT_DIRS)" || { echo "No Python unit owners selected" >&2; exit 1; }; \
 		unit_coverage=$(call shell-quote,$(TOOLING_PYTHON_COVERAGE_DIR)); \

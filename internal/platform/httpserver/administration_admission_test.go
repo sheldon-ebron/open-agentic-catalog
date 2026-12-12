@@ -2,7 +2,6 @@
 package httpserver
 
 import (
-	"github.com/open-agentic-catalog/open-agentic-catalog/test/identityfixture"
 	"net/http"
 	"net/http/httptest"
 	"slices"
@@ -11,6 +10,7 @@ import (
 
 	"github.com/open-agentic-catalog/open-agentic-catalog/internal/catalog"
 	"github.com/open-agentic-catalog/open-agentic-catalog/internal/identity"
+	"github.com/open-agentic-catalog/open-agentic-catalog/test/identityfixture"
 )
 
 func TestAdministrationPaginationAdmission(t *testing.T) {
@@ -23,17 +23,31 @@ func TestAdministrationPaginationAdmission(t *testing.T) {
 		handler                      http.HandlerFunc
 		badPositions                 [][]string
 	}{
-		{"feedback-own", "/api/v1/feedback", "", "id", map[string]string{"resourceId": "", "category": "", "state": ""}, s.handleFeedbackList, [][]string{{projectionItem, projectionNext}}},
+		{"feedback-own", "/api/v1/feedback", "", "id",
+			map[string]string{"resourceId": "", "category": "", "state": "", "order": "id"},
+			s.handleFeedbackList, [][]string{{projectionItem, projectionNext}}},
 		{"role-assignments", "/api/v1/role-assignments", "", "subject,namespaceId,role,id", map[string]string{}, s.handleRoleAssignmentsList, [][]string{{"member", projectionItem}}},
 		{"jobs", "/api/v1/jobs", "", "createdAt desc,id desc", map[string]string{}, s.handleJobsList, [][]string{{projectionItem}, {"not-a-time", projectionItem}}},
-		{"webhooks", "/api/v1/webhooks", "", "name,id", map[string]string{}, s.handleWebhooksList, [][]string{{projectionItem}}},
-		{"webhook-deliveries", "/api/v1/webhooks/" + projectionItem + "/deliveries", projectionItem, "updatedAt desc,id desc", map[string]string{}, s.handleWebhookDeliveries, [][]string{{projectionItem}, {"not-a-time", projectionItem}}},
+		{"webhooks", "/api/v1/webhooks", "", "name,id",
+			map[string]string{"name": "", "status": ""},
+			s.handleWebhooksList, [][]string{{projectionItem}}},
+		{"webhook-deliveries", "/api/v1/webhooks/" + projectionItem + "/deliveries", projectionItem, "updatedAt desc,id desc",
+			map[string]string{"deliveryId": "", "eventId": "", "state": ""},
+			s.handleWebhookDeliveries, [][]string{{projectionItem}, {"not-a-time", projectionItem}}},
 	} {
 		t.Run(tc.purpose, func(t *testing.T) {
-			queries := make([]string, 0, 2+len(tc.badPositions))
-			queries = append(queries, "?limit=0", "?limit=1&cursor=invalid")
+			reject := func(query string) string {
+				t.Helper()
+				r := httptest.NewRequestWithContext(identityfixture.WithActor(t.Context(), actor), http.MethodGet, tc.path+query, nil)
+				r.SetPathValue("webhookId", tc.parent)
+				w := httptest.NewRecorder()
+				tc.handler(w, r)
+				return requireProjectionProblem(t, w, http.StatusBadRequest, catalog.CodeInvalidArgument).Detail
+			}
+			reject("?limit=0")
+			reject("?limit=1&cursor=invalid")
+			binding := adminCursorBinding{Purpose: tc.purpose, Parent: tc.parent, Order: tc.order, Filters: tc.filters, AuthorizationDigest: fixtureDecisionDigest(t, t.Context(), actor), Limit: 1}
 			for _, position := range tc.badPositions {
-				binding := adminCursorBinding{Purpose: tc.purpose, Parent: tc.parent, Order: tc.order, Filters: tc.filters, AuthorizationDigest: fixtureDecisionDigest(t, t.Context(), actor), Limit: 1}
 				token, err := s.encodeAdminCursor(adminPageRequest{Limit: 1, binding: binding}, position)
 				if err != nil {
 					t.Fatal(err)
@@ -44,14 +58,14 @@ func TestAdministrationPaginationAdmission(t *testing.T) {
 				if err != nil || !slices.Equal(page.Position, position) {
 					t.Fatalf("position rejected before handler: %+v %v", page, err)
 				}
-				queries = append(queries, query)
-			}
-			for _, query := range queries {
-				r := httptest.NewRequestWithContext(identityfixture.WithActor(t.Context(), actor), http.MethodGet, tc.path+query, nil)
-				r.SetPathValue("webhookId", tc.parent)
-				w := httptest.NewRecorder()
-				tc.handler(w, r)
-				requireProjectionProblem(t, w, 400, catalog.CodeInvalidArgument)
+				// A mismatched binding and a malformed position both return 400.
+				// Only the matching request should reach the handler's position check.
+				if got := reject("?limit=2&cursor=" + token); got != "cursor is invalid for this request" {
+					t.Fatalf("changed limit did not invalidate the binding: %q", got)
+				}
+				if got := reject(query); got != "cursor is invalid" {
+					t.Errorf("signed position %q reached the wrong guard: %q", position, got)
+				}
 			}
 		})
 	}

@@ -5,6 +5,16 @@ from make_test_helpers import ROOT
 
 
 class MakeScopeTests(helpers.MakeScopeTestsFixture, unittest.TestCase):
+    def test_default_python_selection_includes_each_tooling_owner_once(self):
+        # LangGraph units require their own interpreter. SDK client units live
+        # deeper than the SDK tooling tests and have a separate selector too.
+        owners = {path.parent.name for path in (ROOT / "test").glob("*/test_unit_*.py")}
+        owners.discard("langgraph")
+        lines = (ROOT / "Makefile").read_text().splitlines()
+        defaults = [line.partition(":=")[2] for line in lines if line.startswith("PYTHON_UNIT_DIRS :=")]
+        self.assertEqual(len(defaults), 1)
+        self.assertCountEqual(defaults[0].split(), owners)
+
     def test_ui_node_selection_matches_the_frontend_image(self):
         """Keep local Node selection aligned without executing a container."""
         selected = (ROOT / "catalog-ui/.nvmrc").read_text().strip()

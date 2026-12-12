@@ -107,6 +107,35 @@ async function stageSkill(
   });
 }
 
+it.each(["unavailable", "below the minimum"])(
+  "enforces the UI host limit when the API limit is %s",
+  async (scenario) => {
+    const { props, get, post } = await newItem();
+    if (scenario === "unavailable")
+      get.mockRejectedValueOnce(new Error("Capability read failed"));
+    else
+      get.mockResolvedValueOnce(
+        etagReply({ limits: { requestBodyBytes: 1023 } }),
+      );
+    const limit = 1024;
+    vi.spyOn(props.client, "runtimeSettings").mockResolvedValueOnce({
+      ...props.runtime,
+      requestBytes: limit,
+    });
+    await stageSkill(new Uint8Array(900));
+    expect(get).toHaveBeenLastCalledWith(
+      "/api/v1/capabilities",
+      expect.anything(),
+    );
+    prepareStagedSkill();
+    expect(screen.getByRole("alert").textContent).toContain(
+      `The UI host limit is ${limit.toLocaleString()} bytes.`,
+    );
+    expect(screen.queryByRole("dialog")).toBeNull();
+    expect(post).not.toHaveBeenCalled();
+  },
+);
+
 it.each(["UI host", "Catalog API"] as const)(
   "checks the exact encoded Skill command against the %s before either write",
   async (boundary) => {
@@ -296,22 +325,64 @@ it("checks Version labels in code points and clears field errors without changin
   expect(workspace.post).not.toHaveBeenCalled();
 });
 
+it("keeps Content open and focuses a blank Version label before proceeding to Listing", async () => {
+  const workspace = await newItem();
+  readReplies(workspace.get, {
+    "/api/v1/publishers": { items: [] },
+  });
+  enterContent();
+  const label = screen.getByLabelText("Version label");
+  await waitFor(() => expect(document.activeElement).toBe(label));
+  change("Version label", "   ");
+  fireEvent.click(screen.getByLabelText("Include Listing details"));
+  const next = screen.getByRole("button", { name: "Next: Listing details" });
+  next.focus();
+  fireEvent.click(next);
+
+  expect(document.activeElement).toBe(label);
+  expect(label.getAttribute("aria-invalid")).toBe("true");
+  expect(
+    screen.getByRole("textbox", {
+      name: "Version label",
+      description: /Enter a version label/,
+    }),
+  ).toBe(label);
+  expect(screen.queryByRole("button", { name: "Back: Content" })).toBeNull();
+  expect(workspace.post).not.toHaveBeenCalled();
+
+  change("Version label", version.version);
+  expect(label.hasAttribute("aria-invalid")).toBe(false);
+  expect(screen.getByLabelText("Standards document (JSON)")).toHaveProperty(
+    "value",
+    source,
+  );
+  click("Next: Listing details");
+  expect(screen.getByRole("button", { name: "Back: Content" })).toBeTruthy();
+  expect(workspace.post).not.toHaveBeenCalled();
+});
+
 it("keeps malformed advanced JSON visible before Listing and preserves backend validation for valid JSON", async () => {
   const workspace = await newItem();
+  readReplies(workspace.get, {
+    "/api/v1/publishers": { items: [] },
+  });
   enterContent("{broken");
+  await waitFor(() =>
+    expect(screen.getByLabelText("Version label")).toBe(document.activeElement),
+  );
   fireEvent.click(screen.getByLabelText("Include Listing details"));
   click("Next: Listing details");
-  const document = screen.getByLabelText("Standards document (JSON)");
-  await waitFor(() =>
-    expect(document.getAttribute("aria-invalid")).toBe("true"),
-  );
-  expect(screen.getByRole("alert").textContent).toContain("Enter valid JSON");
+  const editor = screen.getByLabelText("Standards document (JSON)");
+  await waitFor(() => expect(editor.getAttribute("aria-invalid")).toBe("true"));
+  const alert = screen.getByRole("alert");
+  expect(alert.textContent).toContain("Enter valid JSON");
+  expect(alert).toBe(document.activeElement);
   expect(
     screen.getByLabelText("Version label").closest("fieldset")?.hidden,
   ).toBe(false);
   expect(workspace.post).not.toHaveBeenCalled();
   change("Standards document (JSON)", source);
-  expect(document.hasAttribute("aria-invalid")).toBe(false);
+  expect(editor.hasAttribute("aria-invalid")).toBe(false);
   click("Next: Listing details");
   expect(screen.getByRole("button", { name: "Back: Content" })).toBeTruthy();
   expect(workspace.post).not.toHaveBeenCalled();
@@ -1396,7 +1467,7 @@ it.each(["mcp_server", "skill", "plugin"] as const)(
     );
     expect(screen.getByLabelText("Version label")).toHaveProperty("value", "");
     expect(
-      screen.getByLabelText(
+      await screen.findByLabelText(
         {
           mcp_server: "Standards document (JSON)",
           skill: "Text content",

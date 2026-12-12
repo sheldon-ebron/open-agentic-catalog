@@ -31,7 +31,7 @@ export PATH="$(go env GOROOT)/bin:$PATH"
 
 The receiver fuzz calibrations use the Go executable on PATH with `GOTOOLCHAIN=local` and network access disabled. The host launcher alone can select an older local compiler in those temporary modules.
 
-The third selection verifies real benign, description-only and parameter-only outcomes. It also tests pagination, empty work, invalid rules and timeout cleanup. A test-only injected YARA exception verifies the upstream static analyzer's failure and partial-result evidence. No upstream source or rule is patched.
+The third selection verifies real benign, description-only and parameter-only outcomes. It also tests pagination, empty work, invalid rules and timeout cleanup. The scanner command must reject the entire capture if the second tool has an invalid schema or an unsupported dialect. Test-only YARA failures exercise the worker's serialized output. A partial scan must retain findings from the successful check and identify the failed check. Both partial and failed reports map to exit status 2.
 
 Ordinary `make test-tooling-unit PYTHON_UNIT_DIRS=mcp-scanner` runs only isolated tests. It uses the shared development environment's existing JSON Schema validator. These units do not import MCP Scanner, start subprocesses, access Docker or require a database.
 
@@ -51,6 +51,8 @@ The first target checks the independent Go module, copied signature verifier, SD
 Local process tests run a Python child at the receiver's exact stdout and stderr limits and one byte over. They check the child exit status, the receiver's error code and the worker's retry decision.
 
 The second target starts one owned PostgreSQL container. It creates a dedicated receiver database/account and builds the receiver binary. Tests use controlled HTTPS Catalog responses, a real MCP SDK peer and an explicit Python scanner executable double. They verify durable acceptance, bounded storage, reconciliation, report bindings, failure handling and restart recovery. Cleanup removes only the owned fixture.
+
+The receiver must refuse initialization in a disposable database with the Catalog migration marker. In a separate receiver database, a changed namespace mapping must leave the original settings, stored scans and rendered reports intact.
 
 The process test also checks what happens when the scanner exceeds its output limit. It reads back the receipt and the previous scan from PostgreSQL and checks that the receiver omits private scanner diagnostics from its command output.
 
@@ -80,11 +82,13 @@ The campaign takes the scanner runner offline after the receiver starts. The rec
 
 Persistent reports and selected private scan evidence stay under ignored `output/review/mcp-scanner/`. Tests do not acquire a missing scanner or substitute an executable double for native qualification.
 
-Cleanup stops the receiver before it copies final reports. It stops the owned relay before removing the project network. Thread and process creation register ownership before delivering a deferred stop signal. The single-threaded coordinator restores the child's original signal mask before execution. A failed process record stops and reaps the new child.
+Cleanup stops the receiver before it copies final reports. It checks the resource ID and any referenced scan file and checksum before replacing evidence. Invalid evidence records a `report-evidence` failure and leaves private inputs available for repair. Cleanup still stops the owned relay and removes the project network. Thread and process creation register ownership before delivering a deferred stop signal. The single-threaded coordinator restores the child's original signal mask before execution. A failed process record stops and reaps the new child.
 
-Cleanup removes only the owned project, processes, unique image tag and private inputs. It verifies that retained containers remain present. An unavailable container inventory fails cleanup and preserves private inputs. A successful cleanup retry clears resolved cleanup-failure fields. SIGTERM or Ctrl+C marks the run as interrupted and starts scoped cleanup.
+Cleanup removes only the owned project, processes, unique image tag and private inputs. It verifies that retained containers remain present. An unavailable container inventory fails cleanup and preserves private inputs. SIGTERM or Ctrl+C marks the run as interrupted and starts scoped cleanup.
 
-The isolated campaign units run through the scanner's existing unit selection. Ordinary functional tests render Compose and execute the first-party HTTPS/MCP fixture and loopback relay. They check byte preservation, half-close, stream cancellation, process ownership and actual SIGTERM during thread/process registration. They require cached Go modules and Docker Compose, but do not install or execute MCP Scanner. The full campaign remains a separate explicit selection. Startup failures record `failureStage`; `failedCase` identifies only an assertion reached during qualification.
+Check `failureStage` in `report.json`. If it is `check-phase`, verify the command order. If it is `check-source`, prepare a fresh run from the current source. Only a scenario assertion sets `failedCase`. If cleanup also fails, `cleanupFailures` records those errors separately. Correct the cause and retry `stop` with the same run directory. Successful cleanup clears those errors and preserves the original failure.
+
+The isolated campaign units run through the scanner's existing unit selection. Ordinary functional tests render Compose and execute the first-party HTTPS/MCP fixture and loopback relay. They check byte preservation, half-close, stream cancellation, process ownership and actual SIGTERM during thread/process registration. Separate CLI tests simulate Docker responses for failed cleanup and recovery. The functional tests require cached Go modules and Docker Compose, but do not install or execute MCP Scanner. The full campaign remains a separate explicit selection.
 
 ## Pins and lock maintenance
 

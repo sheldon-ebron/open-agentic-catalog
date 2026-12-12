@@ -2477,29 +2477,125 @@ export async function packagedJourneys({
   });
 
   phase("compose-source-change");
-  for (const action of ["pause", "resume"]) {
-    await page.goto(sourceURL);
-    await field("Source action").selectOption(action);
-    await field("Reason").fill("Browser source lifecycle");
-    await command(action === "pause" ? "Pause source" : "Resume source");
-    await expect(
-      page.getByText(
-        /This view has not been reread since the command acknowledgement/,
-      ),
-    ).toBeVisible();
-    await button("Reload source").click();
-    await expect(
-      page
-        .locator("dt")
-        .filter({ hasText: /^Configured state$/ })
-        .locator("+ dd"),
-    ).toHaveText(action === "pause" ? "Paused" : "Active");
-    await expect(
-      page
-        .locator("dt")
-        .filter({ hasText: /^Search mode$/ })
-        .locator("+ dd"),
-    ).toHaveText("Indexed copy and live requests");
+  const sourcePath = `/api/v1/federation/sources/${sourceID}`;
+  const sourceAPI = origin + "/_catalog" + sourcePath;
+  const waitSourceRead = () =>
+    page.waitForResponse(
+      (r) => r.request().method() === "GET" && r.url() === sourceAPI,
+    );
+  const [loadedSource] = await Promise.all([
+    waitSourceRead(),
+    page.goto(sourceURL),
+  ]);
+  expect(loadedSource.status()).toBe(200);
+  const original = await loadedSource.json();
+  const staleETag = loadedSource.headers().etag;
+  expect(original).toMatchObject({ id: sourceID, status: "active" });
+  expect(staleETag).toBe(`"rev-${original.revision}"`);
+  const configuredState = page
+    .getByText("Configured state", { exact: true })
+    .locator("+ dd");
+  await expect(configuredState).toHaveText("Active");
+
+  // Change the revision through a separate authenticated client without
+  // refreshing React. Returning to active isolates the stale If-Match.
+  const control = browserControlRequest(page, origin);
+  const advance = async (action, etag, status, revision) => {
+    const reply = await control(
+      "POST",
+      sourcePath + ":" + action,
+      { reason: "Concurrent source change" },
+      etag,
+    );
+    expect(reply.status).toBe(200);
+    expect(reply.data).toMatchObject({ id: sourceID, status, revision });
+    expect(reply.etag).toBe(`"rev-${revision}"`);
+    return reply.etag;
+  };
+  const pausedETag = await advance(
+    "pause",
+    staleETag,
+    "paused",
+    original.revision + 1,
+  );
+  const revision = original.revision + 2;
+  const activeETag = await advance("resume", pausedETag, "active", revision);
+  const activeSource = { id: sourceID, status: "active", revision };
+  const pauseAttempts = [];
+  const isPause = (request) =>
+    request.method() === "POST" && request.url() === sourceAPI + ":pause";
+  const observePause = (request) => {
+    if (isPause(request)) pauseAttempts.push(request.headers()["if-match"]);
+  };
+  const reason = "Browser source lifecycle";
+  const acknowledgement = page.getByText(
+    /This view has not been reread since the command acknowledgement/,
+  );
+  page.on("request", observePause);
+  try {
+    await field("Source action").selectOption("pause");
+    await field("Reason").fill(reason);
+    await button("Pause source").click();
+    const dialog = page.getByRole("dialog");
+    await expect(dialog.getByText(staleETag, { exact: true })).toBeVisible();
+    expect(pauseAttempts).toEqual([]);
+    network.expectFailure("POST", "/_catalog" + sourcePath + ":pause", 412);
+    const [rejected] = await Promise.all([
+      page.waitForResponse((response) => isPause(response.request())),
+      dialog.getByRole("button", { name: "Confirm", exact: true }).click(),
+    ]);
+    expect(rejected.status()).toBe(412);
+    expect(rejected.request().postDataJSON()).toEqual({ reason });
+    expect((await rejected.json()).code).toBe("PRECONDITION_FAILED");
+    await expect(dialog.getByRole("alert")).toContainText(
+      "reload and compare the current revision",
+    );
+    await expect(button("Retry same command")).toHaveCount(0);
+    await button("Back to form").click();
+    await expect(field("Reason")).toHaveValue(reason);
+    await expect(acknowledgement).toHaveCount(0);
+    await expect(page.getByText(/Source paused\./)).toHaveCount(0);
+    const retained = await control("GET", sourcePath);
+    expect(retained.status).toBe(200);
+    expect(retained.etag).toBe(activeETag);
+    expect(retained.data).toMatchObject(activeSource);
+    expect(pauseAttempts).toEqual([staleETag]);
+
+    const [reloaded] = await Promise.all([
+      waitSourceRead(),
+      page.waitForEvent("dialog").then(async (prompt) => {
+        await prompt.accept();
+        expect(prompt.type()).toBe("confirm");
+        expect(prompt.message()).toContain("Discard unsaved input");
+      }),
+      button("Reload source").click(),
+    ]);
+    expect(reloaded.status()).toBe(200);
+    expect(reloaded.headers().etag).toBe(activeETag);
+    expect(await reloaded.json()).toMatchObject(activeSource);
+    await expect(field("Source action")).toHaveValue("test");
+    expect(pauseAttempts).toEqual([staleETag]);
+
+    for (const action of ["pause", "resume"]) {
+      if (action === "resume") await page.goto(sourceURL);
+      await field("Source action").selectOption(action);
+      await field("Reason").fill(reason);
+      await command(action === "pause" ? "Pause source" : "Resume source");
+      await expect(acknowledgement).toBeVisible();
+      await button("Reload source").click();
+      await expect(configuredState).toHaveText(
+        action === "pause" ? "Paused" : "Active",
+      );
+      await expect(
+        page
+          .locator("dt")
+          .filter({ hasText: /^Search mode$/ })
+          .locator("+ dd"),
+      ).toHaveText("Indexed copy and live requests");
+    }
+    expect(pauseAttempts).toEqual([staleETag, activeETag]);
+  } finally {
+    page.off("request", observePause);
   }
   // Reinspect the same owned endpoint with its real configured network policy.
   // This exercises binding replacement without inventing a credential provider.

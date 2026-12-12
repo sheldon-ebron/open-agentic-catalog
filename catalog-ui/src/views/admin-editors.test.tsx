@@ -154,24 +154,34 @@ it.each([
   "pages %s lists, reloads and preserves read-only access",
   async (_name, View, item, path) => {
     const { props, get } = screenWorkspace();
-    const stored =
+    const refreshed =
       path === "publishers"
-        ? { ...item, approvedPublicationDomains: [] }
+        ? { ...publisher, approvedPublicationDomains: ["example.com"] }
         : item;
     get
-      .mockResolvedValueOnce(etagReply({ items: [stored], nextCursor: "next" }))
+      .mockResolvedValueOnce(etagReply({ items: [item], nextCursor: "next" }))
       .mockResolvedValueOnce(etagReply({ items: [] }))
-      .mockResolvedValue(etagReply({ items: [item] }));
+      .mockResolvedValue(etagReply({ items: [refreshed] }));
     render(<View {...props} />);
     expect(
       (
         await screen.findByRole("link", { name: item.displayName })
       ).getAttribute("href"),
     ).toBe(`/unit/${path}/${item.id}`);
+    if (path === "publishers") {
+      const approval = within(screen.getAllByRole("cell")[2]!);
+      expect(approval.getByText("0 domains")).toBeTruthy();
+      expect(approval.getByText("None")).toBeTruthy();
+    }
     click("Next page");
     await screen.findByText(`No ${path} on this page.`);
     click("First page");
     await screen.findByRole("link", { name: item.displayName });
+    if (path === "publishers") {
+      const approval = within(screen.getAllByRole("cell")[2]!);
+      expect(approval.getByText("1 domain")).toBeTruthy();
+      expect(approval.getByText("example.com")).toBeTruthy();
+    }
     click("Refresh");
     await waitFor(() => expect(get).toHaveBeenCalledTimes(4));
     expect(get.mock.calls[1]?.[1]).toMatchObject({
@@ -1250,6 +1260,74 @@ it("keeps a Publisher creation draft and safe explanation after an unrecognized 
   expect(w.get).not.toHaveBeenCalled();
   expect(w.post).not.toHaveBeenCalled();
 });
+
+it.each([
+  [
+    "namespace",
+    Namespaces,
+    namespace,
+    "Reason",
+    "catalog.read",
+    "tenant.admin",
+  ],
+  [
+    "publisher",
+    Publishers,
+    publisher,
+    "Metadata change reason",
+    "publishers.read",
+    "publishers.manage",
+  ],
+] as const)(
+  "locks a pending %s metadata confirmation if the write scope is withdrawn",
+  async (_kind, View, item, reason, readScope, writeScope) => {
+    const w = screenWorkspace();
+    w.get.mockResolvedValue(etagReply(item));
+    const access = {
+      ...administrator,
+      scopeEnforcement: true,
+      scopes: [readScope, writeScope],
+    };
+    const view = render(<View {...w.props} id={item.id} access={access} />);
+    await screen.findByLabelText("Display name");
+    change("Display name", "Reviewed metadata");
+    change(reason, "Align the public name");
+    click("Review changes");
+    const dialog = within(screen.getByRole("dialog"));
+    expect(dialog.getByLabelText("Command summary").textContent).toContain(
+      "Reviewed metadata",
+    );
+    expect(dialog.getByRole("button", { name: "Confirm" })).toHaveProperty(
+      "disabled",
+      false,
+    );
+
+    view.rerender(
+      <View
+        {...w.props}
+        id={item.id}
+        access={{ ...access, scopes: [readScope] }}
+      />,
+    );
+    expect(dialog.getByText(/Access or prerequisites changed/)).toBeTruthy();
+    expect(dialog.getByRole("button", { name: "Confirm" })).toHaveProperty(
+      "disabled",
+      true,
+    );
+    click("Cancel");
+    expect(screen.getByLabelText("Display name")).toHaveProperty(
+      "value",
+      "Reviewed metadata",
+    );
+    expect(screen.getByLabelText(reason)).toHaveProperty(
+      "value",
+      "Align the public name",
+    );
+    expect(screen.queryByRole("button", { name: "Review changes" })).toBeNull();
+    expect(w.patch).not.toHaveBeenCalled();
+    expect(w.post).not.toHaveBeenCalled();
+  },
+);
 
 it.each([
   ["namespace", Namespaces, namespace, "Reason"],

@@ -146,9 +146,13 @@ class ReportTests(unittest.TestCase):
                 self.result(raw)
 
     def test_truncated_malformed_or_oversized_output_is_refused(self):
-        for content in (b'', b'{', b'null', core.encoded(native())[:-1], b' ' * (core.REPORT_LIMIT + 1)):
+        value = document()
+        expected = base(value)
+        valid = core.encoded(native(value))
+        self.assertEqual(core.normalize(valid, value, expected)["status"], "completed")
+        for content in (b'', b'{', b'null', valid[:-1], b' ' * (core.REPORT_LIMIT + 1)):
             with self.subTest(size=len(content)), self.assertRaises(ValueError):
-                core.normalize(content, document(), base())
+                core.normalize(content, value, expected)
 
 
 if __name__ == "__main__":

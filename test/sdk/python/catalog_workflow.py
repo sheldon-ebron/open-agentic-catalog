@@ -399,8 +399,52 @@ async def qualify_published_discovery(origin, admin, namespace_id, resource, ver
     assert audit_next.data.items[0].id != event.id
 
 
-async def main(origin):
+async def qualify_committed_update_recovery(origin):
+    """Reconcile a lost PATCH response using only the installed async API."""
+    async with Client(Config(origin=origin, allow_loopback_http=True, token="admin")) as client:
+        identity = IdentityApi(client)
+        created = await identity.create_namespace_with_http_info(
+            idempotency_key="python-recovery-create",
+            create_namespace=CreateNamespace(slug="python-recovery", displayName="Before"),
+        )
+        assert created.status_code == 201 and created.headers["ETag"]
+        assert created.data.display_name == "Before" and created.data.revision == 1
+        command = dict(
+            namespace_id=created.data.id,
+            idempotency_key="python-recovery-update",
+            if_match=created.headers["ETag"],
+            patch_namespace=PatchNamespace(displayName="Committed once", reason="Recover lost reply"),
+        )
+        try:
+            await identity.update_namespace_with_http_info(**command)
+        except SDKError as error:
+            if not (
+                error.code == "transport_failed" and error.status is None and error.request_id is None
+                and str(error) == "Catalog SDK: transport_failed"
+                and repr(error) == "SDKError('Catalog SDK: transport_failed')"
+            ):
+                raise AssertionError("Expected a safe transport failure before response headers") from None
+        else:
+            raise AssertionError("The lost PATCH response did not surface as a transport failure")
+
+        retained = await identity.get_namespace_with_http_info(created.data.id)
+        assert retained.status_code == 200 and retained.data.id == created.data.id
+        assert retained.data.slug == "python-recovery"
+        assert retained.data.revision == created.data.revision + 1 and retained.data.display_name == "Committed once"
+        assert retained.headers["ETag"] and retained.headers["ETag"] != created.headers["ETag"]
+        # Deliberately replay with the original precondition, even after reading the new ETag.
+        replay = await identity.update_namespace_with_http_info(**command)
+        assert replay.status_code == 200 and replay.headers["Idempotency-Replayed"] == "true"
+        assert replay.data == retained.data and replay.headers["ETag"] == retained.headers["ETag"]
+        final = await identity.get_namespace_with_http_info(created.data.id)
+        assert final.status_code == 200 and final.data.revision == retained.data.revision
+        assert final.data == retained.data and final.headers["ETag"] == retained.headers["ETag"]
+    print("Python installed SDK recovered a committed namespace PATCH after transport_failed with one explicit replay")
+
+
+async def main(origin, recovery_origin):
     await qualify_version_adoption()
+    await qualify_committed_update_recovery(recovery_origin)
     admin = Client(Config(origin=origin, allow_loopback_http=True, token="admin"))
     federation = FederationApi(admin)
     selected = UUID("00000000-0000-7000-8000-000000000001")
@@ -486,4 +530,4 @@ async def main(origin):
 
 
 if __name__ == "__main__":
-    asyncio.run(main(sys.argv[1]))
+    asyncio.run(main(sys.argv[1], sys.argv[2]))

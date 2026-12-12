@@ -213,6 +213,11 @@ func (f *fixture) result(response *http.Response, err error, status int) []byte 
 		}
 	} else if status >= 200 && status < 300 {
 		must(f.t, expectedJSON(response, data, status))
+	} else if status >= http.StatusBadRequest {
+		problem := decode[client.Problem](f.t, data)
+		if problem.Status != status || problem.RequestId != response.Header.Get("X-Request-ID") {
+			f.t.Fatal("Control problem status or request ID does not match the HTTP response")
+		}
 	}
 	return data
 }

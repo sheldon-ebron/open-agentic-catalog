@@ -1,5 +1,6 @@
 """Real first-party fixture processes and Compose rendering; no native scanner."""
 
+import hashlib
 import importlib.util
 from concurrent.futures import ThreadPoolExecutor
 import json
@@ -19,6 +20,153 @@ from unittest import mock
 spec = importlib.util.spec_from_file_location("scanner_compose_campaign", Path(__file__).with_name("campaign.py"))
 campaign = importlib.util.module_from_spec(spec)
 spec.loader.exec_module(campaign)
+
+
+class CampaignReports(unittest.TestCase):
+    """Run the campaign CLI without exposing the host Docker engine to fault injection."""
+
+    def setUp(self):
+        commands = tempfile.TemporaryDirectory(prefix="scanner-commands-")
+        self.addCleanup(commands.cleanup)
+        self.bin = Path(commands.name)
+        self.calls = self.bin / "calls"
+        self.directory = campaign.OUTPUT / ("catalog-mcp-scan-" + secrets.token_hex(6))
+        self.directory.mkdir(mode=0o700, parents=True)
+        self.addCleanup(shutil.rmtree, self.directory)
+        self.reports = self.directory / "private/reports"
+        self.reports.mkdir(parents=True)
+        self.env_file = self.directory / "compose.env"
+        self.env_file.write_text("PRIVATE=synthetic-private-marker\n")
+        self.state = {"directory": str(self.directory.resolve()), "project": self.directory.name,
+                      "phase": "started", "completed": [], "success": False, "cleanup": False,
+                      "source": hashlib.sha256(b"{}").hexdigest(), "retained": ["123456789abc"]}
+        # An empty file list gives a stable source digest. Only these two commands are on PATH.
+        self.command("git", 'test "$1" = ls-files')
+        self.command("docker", '''cd "${0%/*}"
+echo "$*" >> calls
+case "$1 $2" in
+    "compose --env-file") case " $* " in
+        *" ps -q api ") echo api-fixture ;;
+        *" down --volumes --remove-orphans "*) ;;
+        *) exit 11 ;;
+    esac ;;
+    "inspect api-fixture") echo '[{"NetworkSettings":{"Networks":{"wrong-network":{}}}}]' ;;
+    "container ls"|"network ls") ;;
+    "volume ls") if test -f leftover; then echo leftover; fi ;;
+    "ps -aq") if ! test -f missing; then echo 123456789abc; fi ;;
+    *) exit 12 ;;
+esac''')
+
+    def command(self, name, script):
+        path = self.bin / name
+        path.write_text("#!/bin/sh\nset -eu\n" + script + "\n")
+        path.chmod(0o700)
+
+    def invoke(self, action, code):
+        result = subprocess.run([sys.executable, "-I", "-B", str(campaign.HERE / "campaign.py"), action,
+                                 "--directory", str(self.directory)], capture_output=True, timeout=15,
+                                env=campaign.environment() | {"PATH": str(self.bin)})
+        self.assertNotIn(b"synthetic-private-marker", result.stdout + result.stderr)
+        self.assertEqual(result.returncode, code, result.stderr)
+        saved = campaign.owner(self.directory)
+        self.assertFalse(saved["success"])
+        self.assertNotIn("synthetic-private-marker", json.dumps(saved))
+        return saved
+
+    def retry_stop(self):
+        saved = self.invoke("stop", 0)
+        self.assertTrue(saved["cleanup"])
+        self.assertNotIn("cleanupFailures", saved)
+        self.assertFalse((self.directory / "private").exists())
+        self.assertFalse(self.env_file.exists())
+        calls = self.calls.read_bytes()
+        self.assertEqual(self.invoke("stop", 0), saved)
+        self.assertEqual(self.calls.read_bytes(), calls)
+        return saved
+
+    def test_refuses_unstarted_or_changed_inputs_before_network_check(self):
+        for stage, change in (("check-phase", {"phase": "prepared"}), ("check-source", {"source": "0" * 64})):
+            with self.subTest(stage=stage):
+                campaign.write(self.directory / "report.json", self.state | change)
+                saved = self.invoke("test", 1)
+                self.assertNotIn("failedCase", saved)
+                self.assertEqual(saved["failureStage"], stage)
+                self.assertEqual(saved["failureType"], "ValueError")
+                self.assertEqual(saved["completed"], [])
+                self.assertTrue(saved["cleanup"])
+                self.assertNotIn("inspect api-fixture", self.calls.read_text())
+
+    def test_missing_retained_container_does_not_replace_the_network_assertion(self):
+        campaign.write(self.directory / "report.json", self.state)
+        missing = self.bin / "missing"
+        missing.touch()
+        failed = self.invoke("test", 1)
+        self.assertIn("inspect api-fixture", self.calls.read_text())
+        self.assertEqual(failed["failureStage"], "test")
+        self.assertEqual(failed["failureType"], "AssertionError")
+        self.assertEqual(failed["failedCase"], "network-isolation")
+        self.assertEqual(failed["failureLocation"][-1]["function"], "qualify")
+        self.assertFalse(failed["cleanup"])
+        self.assertEqual(failed["cleanupFailures"], ["retained-containers"])
+        self.assertTrue(self.reports.is_dir() and self.env_file.is_file())
+        missing.unlink()
+        recovered = self.retry_stop()
+        for key in ("failureStage", "failedCase", "failureType", "failureLocation"):
+            self.assertEqual(recovered[key], failed[key])
+
+    def test_stop_retries_evidence_and_volume_failures_without_passing_the_run(self):
+        original = b'{"synthetic":true}'
+        metadata = {"resourceId": "sample", "scanFile": "sample-scan.json", "scanSha256": hashlib.sha256(original).hexdigest()}
+        campaign.write(self.reports / "sample.json", metadata)
+        scan = self.reports / metadata["scanFile"]
+        scan.write_bytes(b"{}")
+        campaign.write(self.directory / "report.json", self.state | {"resource": "sample", "success": True, "phase": "passed"})
+        leftover = self.bin / "leftover"
+        leftover.touch()
+        failed = self.invoke("stop", 1)
+        self.assertFalse(failed["cleanup"])
+        self.assertCountEqual(failed["cleanupFailures"], ["report-evidence", "volume"])
+        self.assertTrue(self.env_file.is_file())
+        self.assertEqual(scan.read_bytes(), b"{}")
+        target = self.directory / "evidence/last"
+        self.assertFalse((target / "sample.json").exists())
+        self.assertFalse((target / metadata["scanFile"]).exists())
+        scan.write_bytes(original)
+        failed = self.invoke("stop", 1)
+        self.assertEqual(failed["cleanupFailures"], ["volume"])
+        self.assertTrue(self.env_file.is_file() and scan.is_file())
+        self.assertIn("label=com.docker.compose.project=" + self.directory.name, self.calls.read_text())
+        leftover.unlink()
+        self.retry_stop()
+        self.assertEqual(json.loads((target / "sample.json").read_bytes()), metadata)
+        self.assertEqual((target / metadata["scanFile"]).read_bytes(), original)
+
+    def test_bad_metadata_preserves_previous_evidence_and_still_stops_the_project(self):
+        campaign.write(self.directory / "report.json", self.state | {"resource": "sample"})
+        target = self.directory / "evidence/last/sample.json"
+        target.parent.mkdir(parents=True)
+        previous = {"resourceId": "sample", "state": "historical"}
+        campaign.write(target, previous)
+        # A matching checksum cannot transfer another resource's report or turn a list into a report.
+        (self.reports / "other-scan.json").write_bytes(b"{}")
+        (self.reports / "sample-scan.json").write_bytes(b"[]")
+        for invalid in ([], {"resourceId": "other"}, {"resourceId": "sample", "scanFile": []},
+                        {"resourceId": "sample", "scanSha256": "0" * 64},
+                        {"resourceId": "sample", "scanFile": "other-scan.json", "scanSha256": hashlib.sha256(b"{}").hexdigest()},
+                        {"resourceId": "sample", "scanFile": "sample-scan.json", "scanSha256": hashlib.sha256(b"[]").hexdigest()}):
+            with self.subTest(metadata=invalid):
+                self.calls.write_text("")
+                campaign.write(self.reports / "sample.json", invalid)
+                failed = self.invoke("stop", 1)
+                self.assertEqual(failed["cleanupFailures"], ["report-evidence"])
+                self.assertIn(" down --volumes ", self.calls.read_text())
+                self.assertTrue(self.env_file.is_file())
+                self.assertEqual(json.loads(target.read_bytes()), previous)
+                self.assertEqual(list(target.parent.iterdir()), [target])
+        corrected = {"resourceId": "sample", "state": "pending"}
+        campaign.write(self.reports / "sample.json", corrected)
+        self.retry_stop()
+        self.assertEqual(json.loads(target.read_bytes()), corrected)
 
 
 class CampaignProcesses(unittest.TestCase):

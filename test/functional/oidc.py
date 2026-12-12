@@ -802,10 +802,25 @@ class OIDCJourney:
         if set(issued.values()) != {"tenant_admin", "publisher", "reader"} or not issued.items() <= original.items():
             raise Failure("oidc-membership-provisioned-grants")
         human_before, service_before, grants_before = membership_totals(api)
+        lifecycle_body = {"reason": "Owned identity lifecycle"}
+
+        def expect_subject_access(member, status):
+            """Check the same service token across lifecycle transitions."""
+            subject.request("GET", "/api/v1/capabilities", expected=(status,))
+            caller, _ = subject.request("GET", "/api/v1/me", expected=(status,))
+            access, _ = subject.request("GET", member_path + "/access", expected=(status,))
+            if status == 200:
+                if caller["membershipId"] != member["id"] or access["membership"] != member:
+                    raise Failure("oidc-membership-subject")
+                own, _ = subject.request("GET", "/api/v1/access/self?limit=100")
+                if own.get("nextCursor") or sorted(item["assignment"]["id"] for item in own["items"]) != sorted(original):
+                    raise Failure("oidc-membership-subject-grants")
+
         for action, expected_state in (("suspend", "suspended"), ("reactivate", "active"), ("offboard", "offboarded")):
             self.phase = "membership-lifecycle-" + action
-            result, _ = api.request("POST", member_path + ":" + action, {"reason": "Owned identity lifecycle"},
-                                    headers={"Idempotency-Key": key(action), "If-Match": header(h, "ETag")})
+            previous_etag = header(h, "ETag")
+            result, _ = api.request("POST", member_path + ":" + action, lifecycle_body,
+                                    headers={"Idempotency-Key": key(action), "If-Match": previous_etag})
             expected_revocations = len(original) if action == "offboard" else 0
             if result["membership"]["state"] != expected_state or result["revokedRoleAssignments"] != expected_revocations:
                 raise Failure("oidc-membership-state")
@@ -820,10 +835,22 @@ class OIDCJourney:
             if human != human_before or service != expected_service or active_grants != grants_before - expected_revocations:
                 raise Failure("oidc-membership-overview-transition")
             self.phase = "membership-lifecycle-" + action + "-access"
-            expected = (200,) if action == "reactivate" else (401,)
-            subject.request("GET", "/api/v1/capabilities", expected=expected)
-            subject.request("GET", "/api/v1/me", expected=expected)
-            subject.request("GET", member_path + "/access", expected=expected)
+            expect_subject_access(current, 200 if action == "reactivate" else 401)
+            if action == "reactivate":
+                # The suspended ETag just accepted for reactivation must now be stale.
+                active_etag = header(h, "ETag")
+                if not active_etag or active_etag == previous_etag:
+                    raise Failure("oidc-membership-reactivation-etag")
+                self.phase = "membership-lifecycle-offboard"
+                problem, _ = api.request("POST", member_path + ":offboard", lifecycle_body, (412,),
+                                         {"Idempotency-Key": key("stale-offboard"), "If-Match": previous_etag})
+                if problem["code"] != "PRECONDITION_FAILED":
+                    raise Failure("oidc-offboarding-precondition")
+                retained, headers = api.request("GET", member_path)
+                if (retained != current or header(headers, "ETag") != active_etag or
+                        direct_grants(api, retained) != original or membership_totals(api) != (human, service, active_grants)):
+                    raise Failure("oidc-stale-offboarding-readback")
+                expect_subject_access(retained, 200)
         self.phase = "membership-lifecycle-terminal"
         problem, _ = api.request("POST", member_path + ":reactivate", {"reason": "Check terminal offboarding"},
                                  (409,), {"Idempotency-Key": key("reactivate-offboarded"), "If-Match": header(h, "ETag")})
