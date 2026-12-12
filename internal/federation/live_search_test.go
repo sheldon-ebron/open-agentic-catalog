@@ -292,6 +292,39 @@ func TestLivePagingPrioritizesDirectPeersAndReferralsBeforeFairContinuation(t *t
 	}
 }
 
+func TestLivePagingVisitsRepeatedReferralOnce(t *testing.T) {
+	manager, store, outbound, sources := newLivePagingFixture(t, 2, "origin", "target")
+	// Leave room for another peer so the fan-out cap cannot hide a duplicate.
+	if err := WithExecutionLimits(3, 1)(manager); err != nil {
+		t.Fatal(err)
+	}
+	origin, target := sources[0], sources[1]
+	origin.Referrals = ReferralPolicy{Enabled: true, MaxHops: 1, ApprovedSourceIDs: []string{target.ID}}
+	target.Live.ReferralOnly = true
+	store.sources[origin.ID], store.sources[target.ID] = origin, target
+	outbound.respond = func(_ context.Context, request fetcher.Request) (fetcher.Result, error) {
+		if request.URL == target.RegistrySearchURL {
+			return livePagingPage(t, "", livePagingEntry("referred", 90)), nil
+		}
+		body := fmt.Sprintf(`{"results":[],"referrals":[{"identifier":"urn:air:target.example:registry:main","displayName":"Target","type":"application/ai-registry+json","url":%q}]`, target.RegistrySearchURL)
+		if livePagingToken(t, request) == "" {
+			body += `,"pageToken":"more"`
+		}
+		return fetcher.Result{Status: http.StatusOK, MediaType: "application/json", Body: []byte(body + "}")}, nil
+	}
+	response, err := manager.LiveSearch(livePagingContext(t), LiveSearchRequest{Text: "agent", PageSize: 2, Administrative: true, Reason: "Check repeated peer referrals"})
+	if err != nil || response.Partial || len(response.Results) != 1 || response.Results[0].SourceID != target.ID {
+		t.Fatalf("response=%+v error=%v", response, err)
+	}
+	if len(outbound.requests) != 3 || outbound.requests[0].URL != origin.RegistrySearchURL || outbound.requests[1].URL != target.RegistrySearchURL ||
+		outbound.requests[2].URL != origin.RegistrySearchURL || livePagingToken(t, outbound.requests[2]) != "more" {
+		t.Fatal("expected one referral fetch between the two origin pages")
+	}
+	if slices.ContainsFunc(response.Diagnostics, func(d LiveDiagnostic) bool { return d.Status == "fanout_limited" }) {
+		t.Fatal("repeated approved referral reported as a fan-out limit", response.Diagnostics)
+	}
+}
+
 func TestLivePagingCancellationStopsQueuedPeersAndReferralReads(t *testing.T) {
 	manager, store, outbound, sources := newLivePagingFixture(t, 3, "a", "b", "c", "d")
 	sources[0].Referrals = ReferralPolicy{Enabled: true, MaxHops: 1, ApprovedSourceIDs: []string{sources[2].ID, sources[3].ID}}
@@ -329,27 +362,46 @@ func TestLivePagingEnforcesDerivedRequestAndRemainingByteBounds(t *testing.T) {
 			}
 		})
 	}
-	for _, remaining := range []int{0, 512, 1024} {
-		t.Run(fmt.Sprintf("remaining %d", remaining), func(t *testing.T) {
-			manager, _, outbound, _ := newLivePagingFixture(t, 3, "a")
+	for _, tc := range []struct {
+		name           string
+		remaining      int
+		nextErr        error
+		calls, results int
+	}{
+		{"remaining 0", 0, nil, 1, 1},
+		{"remaining 512", 512, nil, 1, 1},
+		{"remaining 1024", 1024, nil, 2, 2},
+		{"oversized continuation", 1024, fetcher.ErrResponseTooLarge, 2, 1},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			manager, _, outbound, sources := newLivePagingFixture(t, 3, "a")
 			outbound.respond = func(_ context.Context, request fetcher.Request) (fetcher.Result, error) {
 				if livePagingToken(t, request) != "" {
-					if request.MaxResponseBytes != int64(remaining) {
-						t.Fatalf("remaining byte override=%d want=%d", request.MaxResponseBytes, remaining)
+					if request.MaxResponseBytes != int64(tc.remaining) {
+						t.Fatalf("remaining byte override=%d want=%d", request.MaxResponseBytes, tc.remaining)
+					}
+					if tc.nextErr != nil {
+						return fetcher.Result{}, tc.nextErr
 					}
 					return livePagingPage(t, "", livePagingEntry("beta", 80)), nil
 				}
 				result := livePagingPage(t, "next", livePagingEntry("alpha", 90))
-				result.Body = append([]byte(strings.Repeat(" ", MaxLiveResponseBytes-remaining-len(result.Body))), result.Body...)
+				result.Body = append([]byte(strings.Repeat(" ", MaxLiveResponseBytes-tc.remaining-len(result.Body))), result.Body...)
 				return result, nil
 			}
 			response, err := manager.LiveSearch(livePagingContext(t), LiveSearchRequest{Text: "agent", PageSize: 2, Administrative: true, Reason: "Investigate remaining byte bound"})
-			calls := 1
-			if remaining >= 1024 {
-				calls = 2
-			}
-			if err != nil || len(outbound.requests) != calls || response.Partial != (calls == 1) || len(response.Results) != calls {
+			if err != nil || len(outbound.requests) != tc.calls || response.Partial != (tc.results == 1) || len(response.Results) != tc.results {
 				t.Fatalf("response=%+v calls=%d error=%v", response, len(outbound.requests), err)
+			}
+			if response.Results[0].Identifier != "urn:air:remote.example:agent:alpha" || response.Results[0].SourceID != sources[0].ID {
+				t.Fatal("first page lost its accepted result or origin")
+			}
+			if tc.nextErr != nil {
+				for _, status := range []string{"failed", "continuation_unavailable"} {
+					if !slices.ContainsFunc(response.Diagnostics, func(d LiveDiagnostic) bool { return d.SourceID == sources[0].ID && d.Status == status }) {
+						t.Fatalf("missing %s diagnostic: %+v", status, response.Diagnostics)
+					}
+				}
 			}
 		})
 	}

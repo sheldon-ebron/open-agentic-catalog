@@ -127,6 +127,7 @@ it.each([
   "https://mcp.test/{id}",
   "https://mcp.test/${TOKEN:-default}",
   "https://mcp.test/?x=%zz",
+  "https://192.0.2.256/mcp",
   "https://mcp.test:0",
   "https://mcp.test:/",
   "https://mcp.test/\ud800",

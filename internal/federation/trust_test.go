@@ -90,6 +90,42 @@ func TestTrustSelectionPreservesExactBytesAndDirectTopology(t *testing.T) {
 		t.Fatal("live assessment persisted discovery state")
 	}
 }
+
+func TestTrustSelectionChecksRequiredPermissionsBeforeLookup(t *testing.T) {
+	for _, tc := range []struct {
+		name string
+		deny identity.Permission
+	}{
+		{name: "all required grants"},
+		{name: "missing evidence read", deny: "source.read_evidence"},
+		{name: "missing manage", deny: "source.manage"},
+		{name: "missing discover", deny: "federation.discover"},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			manager, store, outbound, source, input, raw := trustSelectionFixture(t)
+			spy := &decisionSourceStore{Store: store}
+			manager.store = spy
+			grants := []identity.Permission{identity.PermissionSourceRead, "source.inspect"}
+			for _, permission := range []identity.Permission{"source.read_evidence", "source.manage", "federation.discover"} {
+				if permission != tc.deny {
+					grants = append(grants, permission)
+				}
+			}
+			ctx := sourcePermissionContext(t, source.TenantID, grants...)
+			got, err := manager.PrepareTrustAssessment(ctx, source.ID, input)
+			if tc.deny == "" {
+				if err != nil || !bytes.Equal(got.Entry, raw) || len(spy.reads) == 0 || len(outbound.requests) != 1 {
+					t.Fatalf("authorized selection failed: reads=%d calls=%d error=%v", len(spy.reads), len(outbound.requests), err)
+				}
+				return
+			}
+			if catalog.ErrorCodeOf(err) != catalog.CodeForbidden || got.SourceID != "" || len(got.Entry) != 0 || len(spy.reads) != 0 || len(outbound.requests) != 0 {
+				t.Fatalf("selection without %s: reads=%d calls=%d error=%v", tc.deny, len(spy.reads), len(outbound.requests), err)
+			}
+		})
+	}
+}
+
 func TestTrustSelectionRejectsChangedAndUnauthorizedTargets(t *testing.T) {
 	for _, name := range []string{"disabled", "missing verifier", "policy", "revision", "paused", "removed", "digest", "media", "delivery", "version presence", "bad identifier", "missing text", "missing reason", "invalid observation", "mixed selection", "missing observation", "source scope", "source race", "other tenant", "reader"} {
 		t.Run(name, func(t *testing.T) {

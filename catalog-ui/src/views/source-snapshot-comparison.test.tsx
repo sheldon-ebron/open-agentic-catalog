@@ -1,9 +1,8 @@
 // @vitest-environment jsdom
-// Isolated comparison controls substitute only transport, not the view or its response checks.
-import { afterEach, expect, it, vi } from "vitest";
+// Exercise the comparison view and response checks with fake transport and jsdom controls.
+import { expect, it, vi } from "vitest";
 import {
   act,
-  cleanup,
   fireEvent,
   render,
   screen,
@@ -17,6 +16,9 @@ import { SourceSnapshot, SourceSnapshots } from "./SourceSnapshots";
 import { testAccess } from "../../tests/unit/access-fixtures";
 import { FederationSnapshotComparison } from "./responses";
 import { deferred, reply, workspace } from "../../tests/unit/fixtures";
+import { screenLifecycle } from "../../tests/unit/screens";
+
+screenLifecycle("/");
 
 type Schema = components["schemas"];
 const beforeID = "00000000-0000-7000-8000-000000000101";
@@ -105,10 +107,7 @@ const page = (
     ],
   };
 };
-afterEach(() => {
-  cleanup();
-  history.replaceState(null, "", "/");
-});
+
 /** Keep selected-header reads separate from explicitly controlled comparison replies. */
 function comparisonWorkspace() {
   const fixture = workspace();
@@ -169,6 +168,52 @@ it("refuses an unselected before snapshot and recovers only through an exact rer
       params: { path: { snapshotId: canonical } },
     });
 });
+
+it.each([
+  ["#snapshot-comparison", true],
+  ["#other", false],
+] as const)(
+  "focuses and scrolls only the requested comparison after the snapshot loads (%s)",
+  async (fragment, targetsComparison) => {
+    const { props, get, snapshotRead } = comparisonWorkspace();
+    const pending = deferred<ReturnType<typeof reply>>();
+    snapshotRead.mockReturnValueOnce(pending.promise);
+    get.mockResolvedValue(reply(page()));
+    history.replaceState(
+      null,
+      "",
+      `/unit/source-snapshots/${beforeID}?compare=${afterID}${fragment}`,
+    );
+    render(
+      <>
+        <a href="/unit/sources">Sources</a>
+        <SourceSnapshot
+          {...props}
+          id={beforeID}
+          access={{ ...props.access, ...testAccess(["source_admin"]) }}
+        />
+      </>,
+    );
+    const sources = screen.getByRole("link", { name: "Sources" });
+    sources.focus();
+    const scroll = vi.mocked(HTMLElement.prototype.scrollIntoView);
+    expect(screen.queryByText("Compare saved entries")).toBeNull();
+    expect(scroll).not.toHaveBeenCalled();
+
+    await act(async () => pending.resolve(reply(snapshot)));
+    await screen.findByRole("heading", { name: /Changed:/ });
+    const panel = document.getElementById("snapshot-comparison");
+    expect(panel).toBeTruthy();
+    if (targetsComparison) {
+      expect(document.activeElement).toBe(panel);
+      expect(scroll).toHaveBeenCalledExactlyOnceWith({ block: "start" });
+      expect(scroll.mock.contexts[0]).toBe(panel);
+    } else {
+      expect(document.activeElement).toBe(sources);
+      expect(scroll).not.toHaveBeenCalled();
+    }
+  },
+);
 
 it("clears a loaded comparison on permission loss and aborts its pending refresh", async () => {
   const { props, get, snapshotRead } = comparisonWorkspace();

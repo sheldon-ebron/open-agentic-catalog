@@ -1101,6 +1101,36 @@ it("stages MCP declarations with local scope, rejects blank applied text, and al
   );
 });
 
+it("blocks Agent streaming with MCP Servers and keeps the declaration for correction", () => {
+  const apply = vi.fn();
+  render(
+    <SearchFilters value={{}} tags={[]} publishers={[]} onApply={apply} />,
+  );
+  fireEvent.click(screen.getByRole("button", { name: /^Filters/ }));
+  fireEvent.click(screen.getByText("Agent declarations", { exact: true }));
+  fireEvent.change(screen.getByLabelText("Agent streaming declaration"), {
+    target: { value: "false" },
+  });
+  const mcp = screen.getByRole("checkbox", { name: "MCP Servers" });
+  fireEvent.click(mcp);
+  fireEvent.click(screen.getByRole("button", { name: "Apply filters" }));
+  expect(screen.getByRole("alert").textContent).toContain(
+    "Declared capabilities conflict with the selected kind",
+  );
+  expect(apply).not.toHaveBeenCalled();
+
+  fireEvent.click(mcp);
+  fireEvent.click(screen.getByRole("checkbox", { name: "Agents" }));
+  fireEvent.click(screen.getByRole("button", { name: "Apply filters" }));
+  expect(apply).toHaveBeenCalledExactlyOnceWith(
+    expect.objectContaining({
+      kinds: ["agent"],
+      nativeCapabilities: { agentStreaming: false },
+      origins: ["local"],
+    }),
+  );
+});
+
 it("stages declared false, locks origins, refuses mixed families and clears without submitting", () => {
   const apply = vi.fn();
   const view = render(
