@@ -7,6 +7,7 @@ import (
 	"context"
 	"encoding/json"
 	"net/http"
+	"slices"
 	"strings"
 	"sync/atomic"
 	"testing"
@@ -24,6 +25,70 @@ import (
 type ardMCPHostTransport struct {
 	base http.RoundTripper
 	host string
+}
+
+// Global Control CORS must not answer preflights for either MCP endpoint or its metadata.
+func TestMCPHTTPPreflightOriginIsolation(t *testing.T) {
+	const controlOrigin = "https://control.example.com"
+	const mcpOrigin = "https://tools.example.com"
+	projection := publicProjectionServer(t, DiscoveryAuthenticated, func(context.Context, string) (publication.Snapshot, error) {
+		t.Error("browser probe read the active publication")
+		return publication.Snapshot{}, nil
+	})
+	binding := projection.discovery[publicFixtureHost]
+	binding.MCPEnabled = true
+	server := newConfiguredHTTPServer(t, func(d *Dependencies) {
+		d.CORSOrigins = []string{controlOrigin}
+		d.MCP = config.Defaults().MCP
+		d.MCP.Enabled = true
+		d.MCP.AllowedOrigins = []string{mcpOrigin}
+		d.PublicBaseURL, d.AuthIssuer = publicFixtureOrigin, "https://issuer.example.com"
+		d.DiscoveryHosts = []DiscoveryHost{binding}
+		d.Authenticator = mcpAuthenticator(func(context.Context, string) (identity.Actor, error) {
+			t.Error("browser probe invoked authentication")
+			return identity.Actor{}, nil
+		})
+	})
+	defer server.Close()
+	client := server.Client()
+	client.Transport = ardMCPHostTransport{client.Transport, publicFixtureHost}
+	client.Timeout = 5 * time.Second
+	client.CheckRedirect = func(*http.Request, []*http.Request) error { return http.ErrUseLastResponse }
+
+	control := mcpBrowserProbe(t, server, "/api/v1/me", controlOrigin, http.MethodGet, http.StatusNoContent)
+	if control.Get("Access-Control-Allow-Origin") != controlOrigin {
+		t.Fatal("Control preflight did not admit its configured origin")
+	}
+	for _, route := range []struct{ path, method string }{
+		{"/mcp", http.MethodPost},
+		{mcpMetadataPath, http.MethodHead},
+		{ardMCPPath, http.MethodPost},
+		{ardMCPMetadataPath, http.MethodHead},
+	} {
+		t.Run(strings.TrimPrefix(route.path, "/"), func(t *testing.T) {
+			denied := mcpBrowserProbe(t, server, route.path, controlOrigin, route.method, http.StatusForbidden)
+			if len(denied.Values("Access-Control-Allow-Origin")) != 0 || len(denied.Values("Access-Control-Allow-Methods")) != 0 {
+				t.Fatal("MCP inherited Control CORS")
+			}
+			allowed := mcpBrowserProbe(t, server, route.path, mcpOrigin, route.method, http.StatusNoContent)
+			if !slices.Equal(allowed.Values("Access-Control-Allow-Origin"), []string{mcpOrigin}) ||
+				!slices.Equal(allowed.Values("Access-Control-Allow-Methods"), []string{route.method}) ||
+				len(allowed.Values("Access-Control-Allow-Credentials")) != 0 {
+				t.Fatal("MCP preflight did not grant just the requested origin and method")
+			}
+			if !slices.ContainsFunc(strings.Split(allowed.Get("Access-Control-Allow-Headers"), ","), func(header string) bool {
+				return strings.EqualFold(strings.TrimSpace(header), "Authorization")
+			}) {
+				t.Fatal("MCP preflight did not allow the requested authorization header")
+			}
+			if route.method == http.MethodHead {
+				head := mcpBrowserProbe(t, server, route.path, mcpOrigin, "", http.StatusOK)
+				if head.Get("Content-Type") != "application/json" || head.Get("Cache-Control") != "no-store" || head.Get("Access-Control-Allow-Origin") != mcpOrigin {
+					t.Fatal("metadata HEAD lost JSON, cache or origin headers")
+				}
+			}
+		})
+	}
 }
 
 func TestARDMCPHTTPCurrentHostAuthorityAndMetadata(t *testing.T) {

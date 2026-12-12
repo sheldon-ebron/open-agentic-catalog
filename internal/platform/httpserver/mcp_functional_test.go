@@ -70,6 +70,34 @@ func mcpRequest(t *testing.T, client *http.Client, target, token, version, metho
 	return response.StatusCode, response.Header, body
 }
 
+// A preflight names the requested method. Without one, probe the metadata with HEAD.
+func mcpBrowserProbe(t *testing.T, server *httptest.Server, path, origin, preflight string, want int) http.Header {
+	t.Helper()
+	method := http.MethodHead
+	if preflight != "" {
+		method = http.MethodOptions
+	}
+	req, err := http.NewRequestWithContext(t.Context(), method, server.URL+path, nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	req.Header.Set("Origin", origin)
+	if preflight != "" {
+		req.Header.Set("Access-Control-Request-Method", preflight)
+		req.Header.Set("Access-Control-Request-Headers", "authorization")
+	}
+	resp, err := server.Client().Do(req)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer func() { _ = resp.Body.Close() }()
+	body, err := io.ReadAll(resp.Body)
+	if err != nil || resp.StatusCode != want || (want != http.StatusForbidden && len(body) != 0) {
+		t.Fatalf("%s %s from %s: got %d (%d bytes, %v), want %d", method, path, origin, resp.StatusCode, len(body), err, want)
+	}
+	return resp.Header
+}
+
 func TestMCPHTTPActualCatalogBothProtocolsAndOAuthScopes(t *testing.T) {
 	t.Setenv("MCPGODEBUG", "")
 	server := newConfiguredHTTPServer(t, func(d *Dependencies) {
@@ -125,7 +153,6 @@ func TestMCPHTTPActualCatalogBothProtocolsAndOAuthScopes(t *testing.T) {
 	if status != 202 || len(body) != 0 {
 		t.Fatalf("notification: %d %s", status, body)
 	}
-	// Global Control CORS must not bypass MCP's exact, separate preflight policy.
 	for _, token := range []string{"", "invalid"} {
 		status, header, _ := mcpRequest(t, server.Client(), server.URL+"/mcp", token, "2025-11-25", "tools/list", "", mcpWire(t, "2025-11-25", "tools/list", "", nil), nil)
 		if status != 401 || !strings.Contains(header.Get("WWW-Authenticate"), "resource_metadata=\"https://catalog.example.com/") {

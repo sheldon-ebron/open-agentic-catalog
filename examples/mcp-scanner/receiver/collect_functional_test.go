@@ -5,8 +5,11 @@ package main
 import (
 	"bytes"
 	"context"
+	"crypto/sha256"
+	"encoding/hex"
 	"encoding/json"
 	"encoding/pem"
+	"errors"
 	"io"
 	"net/http"
 	"net/http/httptest"
@@ -92,9 +95,12 @@ func TestNativeMCPMetadataOnlyCollection(t *testing.T) {
 }
 
 func TestMCPWireValidationAndPaging(t *testing.T) {
-	for _, mode := range []string{"two-pages", "repeat", "too-many-pages", "duplicate-tool", "duplicate-json", "null-cursor", "bad-tool", "too-many-tools", "large", "redirect", "wrong-credential", "same-credential", "wrong-trust", "no-session-termination", "large-cleanup"} {
+	for _, mode := range []string{"two-pages", "sse-paging", "repeat", "too-many-pages", "duplicate-tool", "duplicate-json", "null-cursor", "bad-tool", "too-many-tools", "large", "redirect", "wrong-credential", "same-credential", "wrong-trust", "no-session-termination", "large-cleanup"} {
 		t.Run(mode, func(t *testing.T) {
-			var pages, forbidden atomic.Int32
+			var pages, forbidden, sessions, deletes atomic.Int32
+			var interrupt atomic.Bool
+			sse := mode == "sse-paging"
+			sessionID := func() string { return "owned-session-" + strconv.Itoa(int(sessions.Load())) }
 			redirect := httptest.NewTLSServer(http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
 				forbidden.Add(1)
 				w.WriteHeader(http.StatusInternalServerError)
@@ -110,6 +116,12 @@ func TestMCPWireValidationAndPaging(t *testing.T) {
 					return
 				}
 				if r.Method == http.MethodDelete {
+					if sse {
+						deletes.Add(1)
+						if r.Header.Get("Mcp-Session-Id") != sessionID() {
+							t.Error("terminated the wrong SSE session")
+						}
+					}
 					if mode == "no-session-termination" {
 						w.WriteHeader(http.StatusMethodNotAllowed)
 						return
@@ -141,9 +153,13 @@ func TestMCPWireValidationAndPaging(t *testing.T) {
 				var result any
 				switch req.Method {
 				case "initialize":
-					w.Header().Set("Mcp-Session-Id", "owned-session")
+					sessions.Add(1)
+					w.Header().Set("Mcp-Session-Id", sessionID())
 					result = map[string]any{"protocolVersion": protocolVersion, "capabilities": map[string]any{"tools": map[string]any{}}, "serverInfo": map[string]any{"name": "owned", "version": "1"}}
 				case "tools/list":
+					if sse && r.Header.Get("Mcp-Session-Id") != sessionID() {
+						t.Error("tools/list used the wrong SSE session")
+					}
 					p := int(pages.Add(1))
 					name := "tool_" + strconv.Itoa(p)
 					if mode == "duplicate-tool" {
@@ -158,8 +174,11 @@ func TestMCPWireValidationAndPaging(t *testing.T) {
 					if mode == "null-cursor" {
 						page["nextCursor"] = nil
 					}
-					if mode == "two-pages" && p == 1 || mode == "duplicate-tool" && p == 1 || mode == "repeat" {
+					if (mode == "two-pages" || sse || mode == "duplicate-tool") && p == 1 || mode == "repeat" {
 						page["nextCursor"] = "second"
+					}
+					if sse && (p == 1 && req.Params.Cursor != "" || p == 2 && req.Params.Cursor != "second") {
+						t.Error("unexpected SSE pagination cursor")
 					}
 					if mode == "too-many-pages" {
 						page["nextCursor"] = "next-" + name
@@ -180,6 +199,10 @@ func TestMCPWireValidationAndPaging(t *testing.T) {
 					return
 				}
 				out, _ := json.Marshal(map[string]any{"jsonrpc": "2.0", "id": req.ID, "result": result})
+				if sse && req.Method == "tools/list" {
+					writeSSEPage(t, w, out, req.Params.Cursor == "", interrupt.Load())
+					return
+				}
 				if mode == "duplicate-json" && req.Method == "tools/list" {
 					out = bytes.Replace(out, []byte(`"tools":`), []byte(`"tools":[],"tools":`), 1)
 				}
@@ -203,6 +226,32 @@ func TestMCPWireValidationAndPaging(t *testing.T) {
 			col := &mcpCollector{catalogTokenFile: apiToken, now: func() time.Time { return fixed }}
 			ctx, cancel := context.WithTimeout(t.Context(), 10*time.Second)
 			defer cancel()
+			if sse {
+				for _, step := range []string{"clean-eof", "short-body", "recovery"} {
+					t.Run(step, func(t *testing.T) {
+						before := sessions.Load()
+						pages.Store(0)
+						deletes.Store(0)
+						interrupt.Store(step == "short-body")
+						out, err := col.Collect(ctx, mapping)
+						if ctx.Err() != nil || sessions.Load() != before+1 || deletes.Load() != 1 || forbidden.Load() != 0 {
+							t.Fatalf("SSE session: context=%v starts=%d deletes=%d forbidden=%d", ctx.Err(), sessions.Load()-before, deletes.Load(), forbidden.Load())
+						}
+						if step == "short-body" {
+							var cause *failure
+							if !errors.As(err, &cause) || cause.code != "mcp_tools_read_failed" || cause.transient {
+								t.Fatalf("expected a non-transient tools/list read failure, got %v", err)
+							}
+							if pages.Load() != 1 || out.Complete || out.Pages != 0 || len(out.Document) != 0 || out.Digest != "" {
+								t.Fatalf("interrupted SSE advanced collection: requests=%d captured=%d complete=%t", pages.Load(), out.Pages, out.Complete)
+							}
+							return
+						}
+						checkTwoPageCapture(t, out, err, pages.Load())
+					})
+				}
+				return
+			}
 			out, err := col.Collect(ctx, mapping)
 			switch mode {
 			case "no-session-termination":
@@ -210,9 +259,7 @@ func TestMCPWireValidationAndPaging(t *testing.T) {
 					t.Fatalf("optional session termination refused: %v", err)
 				}
 			case "two-pages":
-				if err != nil || !out.Complete || out.Pages != 2 || !bytes.Contains(out.Document, []byte("9007199254740993")) {
-					t.Fatalf("exact paged capture failed: %v", err)
-				}
+				checkTwoPageCapture(t, out, err, pages.Load())
 			case "repeat", "too-many-pages":
 				if err != nil || out.Complete || out.Reason == "" || !bytes.Contains(out.Document, []byte("nextCursor")) {
 					t.Fatalf("partial traversal not retained: %v", err)
@@ -226,5 +273,56 @@ func TestMCPWireValidationAndPaging(t *testing.T) {
 				t.Fatal("forbidden destination or method contacted")
 			}
 		})
+	}
+}
+
+func checkTwoPageCapture(t *testing.T, out capture, err error, requests int32) {
+	t.Helper()
+	if err != nil || requests != 2 || !out.Complete || out.Pages != 2 || out.Reason != "" {
+		t.Fatalf("paged collection: error=%v requests=%d captured=%d complete=%t", err, requests, out.Pages, out.Complete)
+	}
+	var document struct {
+		Tools []struct {
+			Name     string `json:"name"`
+			Evidence struct {
+				ExactNumber json.RawMessage `json:"exactNumber"`
+			} `json:"unknownEvidence"`
+		} `json:"tools"`
+		NextCursor json.RawMessage `json:"nextCursor"`
+	}
+	if json.Unmarshal(out.Document, &document) != nil || len(document.Tools) != 2 || document.NextCursor != nil {
+		t.Fatal("expected exactly two captured tools and no continuation")
+	}
+	sum := sha256.Sum256(out.Document)
+	if out.Digest != hex.EncodeToString(sum[:]) {
+		t.Fatal("capture digest does not match the collected document")
+	}
+	for i, name := range []string{"tool_1", "tool_2"} {
+		tool := document.Tools[i]
+		if tool.Name != name || string(tool.Evidence.ExactNumber) != "9007199254740993" {
+			t.Fatalf("page %d lost tool identity or exact numeric metadata", i+1)
+		}
+	}
+}
+
+func writeSSEPage(t *testing.T, w http.ResponseWriter, reply []byte, first, interrupt bool) {
+	t.Helper()
+	// Page one ends with the data line. Only a clean EOF can replace the blank separator.
+	event := "data: " + string(reply) + "\n"
+	if !first {
+		event += "\n"
+	}
+	length := len(event)
+	if first && interrupt {
+		length++
+	}
+	w.Header().Set("Content-Type", "text/event-stream")
+	w.Header().Set("Content-Length", strconv.Itoa(length))
+	if err := http.NewResponseController(w).Flush(); err != nil {
+		t.Error(err)
+		return
+	}
+	if _, err := io.WriteString(w, event); err != nil {
+		t.Error(err)
 	}
 }

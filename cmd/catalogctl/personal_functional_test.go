@@ -110,14 +110,18 @@ func TestPersonalCLIRealAPIAndLostAcknowledgement(t *testing.T) {
 	}))
 	defer server.Close()
 	root := canonicalTempDir(t)
-	run := func(success bool, token string, args ...string) []byte {
+	start := func(token string, args ...string) *processCommand {
 		t.Helper()
 		env := append(catalogctlProcessEnvironment(t), "CATALOG_REMOTE_BASE_URL="+server.URL, "CATALOG_REMOTE_TOKEN="+token, "CATALOG_CONFIG_FILE=/missing/PRIVATE_SENTINEL")
+		return startCatalogctlProcess(t, ctx, binary, env, append([]string{"personal"}, args...)...)
+	}
+	run := func(success bool, token string, args ...string) []byte {
+		t.Helper()
 		exitCode := 1
 		if success {
 			exitCode = 0
 		}
-		stdout, stderr := startCatalogctlProcess(t, ctx, binary, env, append([]string{"personal"}, args...)...).wait(t, exitCode)
+		stdout, stderr := start(token, args...).wait(t, exitCode)
 		if success && len(stderr) != 0 || !success && len(stderr) == 0 || bytes.Contains(stderr, []byte("PRIVATE_SENTINEL")) {
 			t.Fatalf("personal CLI: stdout=%s stderr=%s", stdout, stderr)
 		}
@@ -206,10 +210,23 @@ func TestPersonalCLIRealAPIAndLostAcknowledgement(t *testing.T) {
 		t.Fatal("export leaked owner data or changed intent", err)
 	}
 	before := mutations.Load()
-	run(true, "unused-preview-token", "preview", "--file", filename, "--tenant-id", file.TenantID, "--all")
-	if mutations.Load() != before || targets.Load() != 0 {
-		t.Fatal("preview resolved or saved a target")
+	checkPreview := func() {
+		t.Helper()
+		var preview struct {
+			Items []struct {
+				Action string         `json:"action"`
+				Item   personal.Input `json:"item"`
+			} `json:"items"`
+		}
+		output := run(true, "unused-preview-token", "preview", "--file", filename, "--tenant-id", file.TenantID, "--all")
+		if json.Unmarshal(output, &preview) != nil || len(preview.Items) != 1 || preview.Items[0].Action != "create" || !reflect.DeepEqual(preview.Items[0].Item, item) {
+			t.Fatal("preview did not select the original saved search")
+		}
+		if mutations.Load() != before || targets.Load() != 0 {
+			t.Fatal("preview resolved or saved a target")
+		}
 	}
+	checkPreview()
 	// A shared API origin cannot make another authenticated tenant a valid destination.
 	refused := readReport(run(false, "other-tenant-admin", "apply", "--file", filename,
 		"--state-file", filepath.Join(root, "other-tenant", "state.json"), "--all", "--confirm"))
@@ -217,6 +234,21 @@ func TestPersonalCLIRealAPIAndLostAcknowledgement(t *testing.T) {
 		t.Fatal("fresh cross-tenant restore disclosed progress or sent a save")
 	}
 	request("local-reader", "DELETE", personalSavePath+"/"+saved.ID, "personal-fixture-remove", nil, 200)
+	// The current library is empty. A second export must leave the backup usable for restore.
+	stdout, stderr := start("local-reader", "export", "--output-dir", directory).wait(t, 1)
+	assertProcessTerminalFailure(t, stdout, stderr, "remote", "local-reader", "PRIVATE_SENTINEL", directory, item.Label, item.Search.Text)
+	if !bytes.Contains(stderr, []byte("output must be a new directory")) {
+		t.Fatal("export did not report the new-directory requirement")
+	}
+	if retained, _, err := readPersonalFile(filename); err != nil || !bytes.Equal(retained, raw) {
+		t.Fatal("refused export changed the previous backup", err)
+	}
+	checkPreview()
+	fresh := filepath.Join(root, "empty-backup")
+	run(true, "local-reader", "export", "--output-dir", fresh)
+	if _, empty, err := readPersonalFile(filepath.Join(fresh, "library.json")); err != nil || empty.Origin != file.Origin || empty.TenantID != file.TenantID || len(empty.Items) != 0 {
+		t.Fatal("fresh export did not reflect the empty library", err)
+	}
 	state := filepath.Join(root, "progress", "state.json")
 	args := []string{"--file", filename, "--state-file", state, "--all", "--confirm"}
 	loseReplyAfter.Store(1)
