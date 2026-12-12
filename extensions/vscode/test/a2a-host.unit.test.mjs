@@ -257,6 +257,40 @@ test("A2A host refuses untrusted/workspace configuration, changed Cards and stal
     a2a.dispose();
   }
 });
+test("A2A header conflicts remain inspect-only before either target credential is requested", async (t) => {
+  const { a2a } = setup();
+  t.after(() => a2a.dispose());
+  const window = globalThis.a2aHostFixture.vscode.window;
+  const choose = t.mock.method(window, "showQuickPick");
+  const prompt = t.mock.method(window, "showInputBox");
+  const consent = t.mock.method(window, "showWarningMessage");
+  const header = (name) => ({
+    apiKeySecurityScheme: { location: "header", name },
+  });
+  const agent = {
+    ...card,
+    capabilities: { extendedAgentCard: true },
+    securitySchemes: { first: header("X-First"), second: header("X-Second") },
+    securityRequirements: [{ schemes: { first: {}, second: {} } }],
+  };
+  state.bytes = bytes(agent);
+  await a2a.select(0);
+  assert.equal(prompt.mock.callCount(), 2);
+  assert.equal(consent.mock.callCount(), 1);
+  assert.match(consent.mock.calls[0].arguments[1].detail, /retained base Card/);
+  const previous = a2a.conversation;
+  assert.ok(previous);
+
+  agent.securitySchemes.second = header("x-first");
+  state.bytes = bytes(agent);
+  await assert.rejects(a2a.select(0), { code: "a2a_auth_unavailable" });
+  const [option] = choose.mock.calls.at(-1).arguments[0];
+  assert.match(option.description, /Conflicting target credential headers/);
+  assert.equal(prompt.mock.callCount(), 2);
+  assert.equal(consent.mock.callCount(), 1);
+  assert.equal(a2a.conversation, previous);
+  assert.deepEqual(state.requests, []);
+});
 test("A2A credentials from a stale native prompt cannot reach another session or target", async () => {
   const { a2a } = setup();
   const window = globalThis.a2aHostFixture.vscode.window,

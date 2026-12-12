@@ -712,6 +712,97 @@ func TestImportDraftPreflightAndBoundResumeRefusals(t *testing.T) {
 	}
 }
 
+func TestImportDraftFinalReadFailureKeepsVersionAcknowledgement(t *testing.T) {
+	const mode = "version-content"
+	plan := importDraftTestPlan(t, mode)
+	api := newImportDraftUnitAPI(t, plan, mode)
+	state, err := openImportState(filepath.Join(canonicalTempDir(t), "private", "state.json"), false)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer state.close()
+	var created struct {
+		Version  catalog.ResourceVersion `json:"version"`
+		Revision catalog.VersionRevision `json:"revision"`
+		Evidence catalog.EvidenceSet     `json:"evidence"`
+	}
+	if err := json.Unmarshal(api.replies[1].Data, &created); err != nil {
+		t.Fatal(err)
+	}
+	want := importAcknowledgement{
+		ID: created.Version.ID, RevisionID: created.Revision.ID, EvidenceID: created.Evidence.ID,
+		Digest: created.Revision.ContentSetDigest, ETag: api.replies[1].Meta.ETag,
+	}
+	createPath := "/api/v1/resources/" + plan.Draft.ResourceID + "/versions"
+	versionPath := "/api/v1/resource-versions/" + want.ID
+	var key string
+	var beforeRead []byte
+	session := api.session()
+	session.client.Transport = catalogctlRoundTripFunc(func(r *http.Request) (*http.Response, error) {
+		if api.calls == 0 {
+			if r.Method == http.MethodPost && r.URL.Path == createPath {
+				key = r.Header.Get("Idempotency-Key")
+			} else if r.Method != http.MethodGet {
+				t.Fatalf("unexpected command %s %s", r.Method, r.URL.Path)
+			}
+			return api.roundTrip(r)
+		}
+		if beforeRead != nil || r.Method != http.MethodGet || r.URL.Path != versionPath {
+			t.Fatalf("unexpected request after acknowledgement: %s %s", r.Method, r.URL.Path)
+		}
+		// The receipt must already contain the acknowledgement before readback.
+		raw, err := state.root.ReadFile(state.name)
+		if err != nil {
+			t.Fatal(err)
+		}
+		beforeRead = raw
+		return nil, errors.New("synthetic Version read outage")
+	})
+	outcome, err := applyPreparedImport(t.Context(), plan, remoteOptions{}, state, false, session)
+	if err == nil || err.Error() != "import: exact retained draft reads failed or disagree; preserve the receipt and investigate" ||
+		outcome.Disposition != "uncertain" || len(outcome.Items) != 1 || outcome.Items[0].Disposition != "uncertain" {
+		t.Fatalf("failed final Version read: error=%v outcome=%+v", err, outcome)
+	}
+	saved, err := decodeImportReceipt(beforeRead)
+	if err != nil || saved.Format != 3 || len(saved.Steps) != 1 {
+		t.Fatalf("invalid receipt at final read: %v", err)
+	}
+	step := saved.Steps[0]
+	if step.State != "acknowledged" || step.Path != createPath || step.Key != key || !reflect.DeepEqual(step.Ack, want) ||
+		!reflect.DeepEqual(outcome.Items[0].Steps, saved.Steps) {
+		t.Fatalf("lost Version acknowledgement: saved=%+v reported=%+v", step, outcome.Items[0].Steps)
+	}
+	retained, err := state.root.ReadFile(state.name)
+	if err != nil || !bytes.Equal(retained, beforeRead) || !bytes.Equal(state.previous, beforeRead) {
+		t.Fatalf("failed final read changed the original receipt: %v", err)
+	}
+	// The receipt proves the write was acknowledged, but resume must still
+	// read the exact Version and VersionRevision before reporting success.
+	revisionPath := "/api/v1/version-revisions/" + want.RevisionID
+	var readVersion, readRevision bool
+	resume := api.session()
+	resume.client.Transport = catalogctlRoundTripFunc(func(r *http.Request) (*http.Response, error) {
+		if r.Method != http.MethodGet {
+			t.Fatalf("resume attempted %s %s after acknowledgement", r.Method, r.URL.Path)
+		}
+		switch r.URL.Path {
+		case versionPath:
+			readVersion = true
+		case revisionPath:
+			readRevision = true
+		}
+		return api.roundTrip(r)
+	})
+	recovered, err := applyPreparedImport(t.Context(), plan, remoteOptions{}, state, true, resume)
+	if !readVersion || !readRevision {
+		t.Fatalf("resume did not verify both retained records: Version=%t VersionRevision=%t, err=%v", readVersion, readRevision, err)
+	}
+	if err != nil || recovered.Disposition != "complete" || api.calls != 1 || api.commits != 1 ||
+		len(recovered.Items) != 1 || !reflect.DeepEqual(recovered.Items[0].Steps, saved.Steps) {
+		t.Fatalf("restored reads did not recover the original Version: error=%v outcome=%+v calls=%d", err, recovered, api.calls)
+	}
+}
+
 func TestImportDraftResumeKeepsListingIntentWhenAcknowledgedVersionCannotBeRead(t *testing.T) {
 	const mode = "version-exact"
 	plan := importDraftTestPlan(t, mode)

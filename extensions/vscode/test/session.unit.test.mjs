@@ -1412,8 +1412,7 @@ test("concurrent reads share one renewal even if its first reader cancels, and u
   assert.equal(signal.aborted, false);
 });
 
-test("a renewal refuses the pending Catalog read and preserves a credential replaced during the exchange", async (t) => {
-  const signer = await sessionSigner(t);
+function renewalCredentials(now) {
   const selected = {
     ...sessionOIDC,
     oidc: { ...sessionOIDC.oidc, refresh: true },
@@ -1425,14 +1424,22 @@ test("a renewal refuses the pending Catalog read and preserves a credential repl
     refreshToken: "old:refresh",
     subject: me.subject,
     nonce: "original-nonce",
-    expiresAt: signer.now + 30000,
+    expiresAt: now + 30000,
   };
   const replacement = JSON.stringify({
     ...original,
     accessToken: "replacement-access",
     refreshToken: "replacement:refresh",
-    expiresAt: signer.now + 3600000,
+    expiresAt: now + 3600000,
   });
+  return { selected, key, original, replacement };
+}
+
+test("a renewal refuses the pending Catalog read and preserves a credential replaced during the exchange", async (t) => {
+  const signer = await sessionSigner(t);
+  const { selected, key, original, replacement } = renewalCredentials(
+    signer.now,
+  );
   const renewed = await signer.sign("catalog");
   let exchanges = 0;
   const catalogRequests = [];
@@ -1464,6 +1471,43 @@ test("a renewal refuses the pending Catalog read and preserves a credential repl
   assert.deepEqual(catalogRequests, []);
   assert.equal(f.saved.get(key), replacement);
   assert.equal(f.session.connectionState(), "signed_out");
+});
+
+test("a refused refresh signs out the reader and clears only the credential used for that exchange", async (t) => {
+  const now = 1800000000000;
+  t.mock.timers.enable({ apis: ["Date"], now });
+  const { selected, key, original, replacement } = renewalCredentials(now);
+  const discovery = sessionIssuer + "/.well-known/openid-configuration";
+  for (const replaced of [false, true]) {
+    const requests = [];
+    let submitted;
+    const f = fixture((url, init) => {
+      requests.push(url);
+      if (url === discovery) return json(sessionMetadata);
+      if (url === sessionMetadata.token_endpoint) {
+        submitted = new URLSearchParams(init.body).get("refresh_token");
+        if (replaced) f.saved.set(key, replacement);
+        return Response.json({ error: "invalid_grant" }, { status: 400 });
+      }
+      return json(me);
+    });
+    t.after(() => f.session.dispose());
+    f.saved.set(key, JSON.stringify(original));
+    await f.session.select(selected);
+    const remove = t.mock.method(f.secrets, "delete");
+    const store = t.mock.method(f.secrets, "store");
+    const previous = f.session.cancellation();
+    await assert.rejects(f.session.read("/api/v1/me"), {
+      code: "sign_in_required",
+    });
+    assert.equal(previous.aborted, true);
+    assert.equal(f.session.connectionState(), "signed_out");
+    assert.deepEqual(requests, [discovery, sessionMetadata.token_endpoint]);
+    assert.equal(submitted, original.refreshToken);
+    assert.equal(store.mock.callCount(), 0);
+    assert.equal(remove.mock.callCount(), replaced ? 0 : 1);
+    assert.equal(f.saved.get(key), replaced ? replacement : undefined);
+  }
 });
 
 for (const paused of ["secret read", "generation write"]) {

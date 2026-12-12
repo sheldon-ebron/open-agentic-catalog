@@ -122,6 +122,46 @@ func TestOverviewSelectsCurrentAuthorityWithoutJoinMultiplication(t *testing.T) 
 	}
 }
 
+func TestOverviewCountsOnlyCurrentTenantNamespacesAndReleases(t *testing.T) {
+	f := newGuardrailFixture(t)
+	other := f.reader
+	other.TenantID = "00000000-0000-7000-8000-000000000098"
+	addListing := func(key, tenant string, state ReleaseState) {
+		listing := CatalogListing{ID: key, TenantID: tenant, NamespaceID: "namespace-" + key, ResourceID: "resource-" + key}
+		f.repo.namespaces[listing.NamespaceID] = Namespace{ID: listing.NamespaceID, TenantID: tenant}
+		f.repo.resources[listing.ResourceID] = Resource{ID: listing.ResourceID, TenantID: tenant, NamespaceID: listing.NamespaceID}
+		if state != "" {
+			listing.CurrentReleaseID = "release-" + key
+			f.repo.releases[listing.CurrentReleaseID] = ListingRelease{ID: listing.CurrentReleaseID, TenantID: tenant, ListingID: key, State: state}
+		}
+		f.repo.listings[key] = listing
+	}
+	addListing("published", guardrailTenantID, ReleasePublished)
+	addListing("draft", guardrailTenantID, "")
+	addListing("deprecated", other.TenantID, ReleaseDeprecated)
+
+	check := func(actor identity.Actor, namespaces, published, deprecated int) {
+		t.Helper()
+		ctx := identityfixture.WithActor(t.Context(), actor)
+		directory, err := f.service.DirectoryOverview(ctx, InventoryNamespaces)
+		if err != nil || directory.TenantID != actor.TenantID || directory.Count != (BoundedCount{Value: namespaces}) {
+			t.Fatalf("tenant %s namespaces = %+v, %v", actor.TenantID, directory, err)
+		}
+		releases, err := f.service.ReleaseOverview(ctx)
+		if err != nil || releases.TenantID != actor.TenantID || releases.Published != (BoundedCount{Value: published}) || releases.Deprecated != (BoundedCount{Value: deprecated}) {
+			t.Fatalf("tenant %s releases = %+v, %v", actor.TenantID, releases, err)
+		}
+	}
+	check(f.reader, 2, 1, 0)
+	check(other, 1, 0, 1)
+
+	// A same-tenant listing cannot make another tenant's release count.
+	release := f.repo.releases["release-published"]
+	release.TenantID = other.TenantID
+	f.repo.releases[release.ID] = release
+	check(f.reader, 2, 0, 0)
+}
+
 func TestOverviewEmptyTenantAndIndependentCeilings(t *testing.T) {
 	f := newGuardrailFixture(t)
 	empty, err := f.service.ResourceOverview(f.readerContext())

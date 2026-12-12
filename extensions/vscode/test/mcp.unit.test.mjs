@@ -10,6 +10,8 @@ const card = {
   version: "1.0.0",
   remotes: [{ type: "streamable-http", url: "https://owned.example/mcp" }],
 };
+const registrySchema =
+  "https://static.modelcontextprotocol.io/schemas/2025-12-11/server.schema.json";
 const registry = {
   name: "io.example/owned",
   description: "Owned MCP fixture",
@@ -172,6 +174,7 @@ test("unsafe, ambiguous and unsupported package declarations remain inspect-only
     { transport: { type: "sse" } },
     { packageArguments: [{ type: "positional", valueHint: "path" }] },
     { packageArguments: [{ type: "positional", value: "{path}" }] },
+    { packageArguments: [{ type: "named", name: "--key=value", value: "x" }] },
     {
       packageArguments: [
         { type: "positional", value: "secret", isSecret: true },
@@ -329,6 +332,96 @@ function setup() {
     );
   return { state, ports, selections, read, guard, add, secrets, calls };
 }
+test("inspect-only MCP declarations leave the previous selection intact without prompting or reading secrets", async (t) => {
+  const f = setup();
+  const remote = card.remotes[0];
+  const pkg = registry.packages[0];
+  f.state.ref = bytes({
+    ...registry,
+    $schema: registrySchema,
+    remotes: [remote, { ...remote, variables: { tenant: {} } }, null],
+    packages: [pkg, { ...pkg, transport: null }],
+  });
+  const secret = t.mock.method(f.ports.secrets, "get");
+  const select = (index, reason) =>
+    f.selections.add(
+      f.read,
+      f.guard,
+      async (options) => {
+        assert.equal(options[0].recipe.url, remote.url);
+        if (reason) {
+          assert.match(options[index].reason, reason);
+          assert.equal(options[index].recipe, undefined);
+        }
+        return index;
+      },
+      false,
+      "account",
+    );
+  const selected = await select(3);
+  assert.equal(selected.recipe.command, "npx");
+  assert.deepEqual(f.calls, ["read", "acquire", "confirm", "changed"]);
+  for (const [index, reason] of [
+    [1, /Inspect-only: templated remote variables/],
+    [2, /Inspect-only: the remote declaration is incomplete/],
+    [4, /Inspect-only: the package declaration is incomplete/],
+  ]) {
+    f.calls.length = 0;
+    await assert.rejects(select(index, reason), {
+      code: "unsupported_mcp_recipe",
+    });
+    assert.deepEqual(f.calls, ["read", "acquire"]);
+    assert.deepEqual([...f.selections.selections.values()], [selected]);
+    assert.equal(secret.mock.callCount(), 0);
+    assert.equal(f.secrets.size, 0);
+  }
+});
+
+test("MCP package defaults are checked against the declared input before prompting", async (t) => {
+  const f = setup();
+  const input = {
+    name: "WORKERS",
+    format: "number",
+    default: "2",
+    choices: ["1", "2"],
+    isRequired: true,
+  };
+  const declaration = (change) => ({
+    ...registry,
+    $schema: registrySchema,
+    packages: [
+      {
+        ...registry.packages[0],
+        environmentVariables: [{ ...input, ...change }],
+      },
+    ],
+  });
+  f.state.ref = bytes(declaration());
+  const get = t.mock.method(f.ports.secrets, "get");
+  f.ports.input = async (target, previous) => {
+    assert.equal(target.name, "WORKERS");
+    assert.equal(previous, "2");
+    return "1";
+  };
+  const selected = await f.add();
+  const result = await f.selections.resolve(selected.id);
+  assert.deepEqual({ ...result.values }, { WORKERS: "1" });
+  assert.equal(get.mock.callCount(), 0);
+  assert.equal(f.secrets.size, 0);
+  for (const change of [
+    { default: "3" },
+    { choices: "2" },
+    { format: "boolean" },
+    { isSecret: true },
+    { isRequired: "true" },
+    { variables: { count: {} } },
+  ]) {
+    const [option] = alternatives(declaration(change));
+    assert.equal(option.recipe, undefined, JSON.stringify(change));
+    assert.match(option.reason, /Inspect-only: .*environment inputs/);
+  }
+});
+
 test("explicit selection and every resolution recheck evidence, keeping secrets target-bound", async () => {
   const f = setup(),
     selected = await f.add();

@@ -118,6 +118,65 @@ func TestMemoryAuditInvestigationFiltersBeforeLimitAndExportsAtomically(t *testi
 	}
 }
 
+func TestMemoryAuditTiedPagesAndExportRowLimit(t *testing.T) {
+	const limit = 1000
+	ctx := t.Context()
+	repository := NewMemoryRepository()
+	at := time.Date(2026, time.September, 3, 9, 0, 0, 0, time.UTC)
+	cutoff := at.Add(time.Minute)
+	id := func(n int) string { return fmt.Sprintf("00000000-0000-7000-8000-%012d", n) }
+	appendRecord := func(n int) {
+		t.Helper()
+		record := newAuditInvestigationRecord(t, id(n), "writer", "resource.created", "resource", id(2000+n), "seed", at)
+		if err := repository.AppendAuditEvent(ctx, record); err != nil {
+			t.Fatal(err)
+		}
+	}
+	// All rows share a timestamp. Insert in neither list nor export order.
+	for n := 2; n <= limit; n++ {
+		appendRecord(n)
+	}
+	appendRecord(1)
+	filters := audit.Query{OccurredFrom: &at, OccurredBefore: &cutoff}
+	page, err := repository.AuditEvents(ctx, auditInvestigationTenantID, AuditEventListRequest{Filters: filters, Limit: 2})
+	if err != nil || len(page) != 2 || page[0].ID != id(limit) || page[1].ID != id(limit-1) {
+		t.Fatalf("newest tied page = %#v, %v", page, err)
+	}
+	next, err := repository.AuditEvents(ctx, auditInvestigationTenantID, AuditEventListRequest{Filters: filters, Limit: 2, AfterOccurredAt: &page[1].At, AfterID: page[1].ID})
+	if err != nil || len(next) != 2 || next[0].ID != id(limit-2) || next[1].ID != id(limit-3) {
+		t.Fatalf("continued tied page = %#v, %v", next, err)
+	}
+
+	request := AuditExportRequest{
+		Filters: filters, Cutoff: cutoff, GeneratedAt: cutoff,
+		Access: newAuditInvestigationRecord(t, id(4001), "reviewer", audit.ActionAuditExported, "audit_range", auditInvestigationTenantID, "exact", cutoff),
+	}
+	exported, err := repository.ExportAuditEvents(ctx, auditInvestigationTenantID, request)
+	if err != nil || exported.Manifest.RowCount != limit {
+		t.Fatalf("exact-limit export = %#v, %v", exported.Manifest, err)
+	}
+	var rows []AuditEvent
+	if err := json.Unmarshal(exported.RawEvents, &rows); err != nil || len(rows) != limit {
+		t.Fatalf("exported %d events, want %d: %v", len(rows), limit, err)
+	}
+	for i, row := range rows {
+		if row.ID != id(i+1) {
+			t.Fatalf("exported event %d = %s, want %s", i, row.ID, id(i+1))
+		}
+	}
+
+	appendRecord(limit + 1)
+	request.Access = newAuditInvestigationRecord(t, id(4002), "reviewer", audit.ActionAuditExported, "audit_range", auditInvestigationTenantID, "overflow", cutoff)
+	overflow, err := repository.ExportAuditEvents(ctx, auditInvestigationTenantID, request)
+	if ErrorCodeOf(err) != CodeAuditExportRangeTooLarge || len(overflow.RawEvents) != 0 {
+		t.Fatalf("oversized export returned %d bytes, %v", len(overflow.RawEvents), err)
+	}
+	access, err := repository.AuditEvents(ctx, auditInvestigationTenantID, AuditEventListRequest{Filters: audit.Query{Action: audit.ActionAuditExported}, Limit: 2})
+	if err != nil || len(access) != 1 || access[0].ID != id(4001) {
+		t.Fatalf("expected only the successful export's access record, got %#v, %v", access, err)
+	}
+}
+
 func TestAuditServiceAttributesReadsAndFailsClosed(t *testing.T) {
 	base := time.Date(2026, time.September, 3, 10, 0, 0, 0, time.UTC)
 	repository := NewMemoryRepository()

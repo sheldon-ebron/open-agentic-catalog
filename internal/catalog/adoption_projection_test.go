@@ -29,6 +29,10 @@ func TestAdoptionProjectionSelectsOnlyReadableRetainedImports(t *testing.T) {
 	if err != nil || len(candidates) != 1 || candidates[0].ResourceID != "readable" || candidates[0].Provenance.SourceRevision != 2 {
 		t.Fatal(candidates, err)
 	}
+	candidates, err = repository.FindAdoptions(ctx, tenant, []AdoptionLookup{{SourceID: "different-source", Identifier: air, Kind: KindAgent}})
+	if err != nil || len(candidates) != 0 {
+		t.Fatal("same identifier from a different source inherited the adoption", candidates, err)
+	}
 	now := time.Date(2026, 10, 8, 0, 0, 0, 0, time.UTC)
 	r := repository.resources["readable"]
 	r.DeletedAt = &now
