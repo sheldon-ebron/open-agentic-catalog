@@ -4,6 +4,7 @@ import (
 	"context"
 	"encoding/json"
 	"errors"
+	"reflect"
 	"slices"
 	"testing"
 
@@ -53,6 +54,55 @@ func TestWithdrawalPreviewMatchesBothProfilesWithoutChangingPublication(t *testi
 	if changed, err := manager.WithdrawRelease(t.Context(), "tenant-1", second.Release.ID, WithdrawalCause{Cause: "release_retired", OriginatingAction: "listing_release.retired", OriginatingTargetID: second.Release.ID}); err != nil || !changed {
 		t.Fatal("actual command disagrees with AI-only preview", changed, err)
 	}
+}
+
+type cancelAfterPreviewRead struct {
+	*MemoryStore
+	cancel context.CancelFunc
+}
+
+func (s cancelAfterPreviewRead) ActiveForWithdrawalPreview(ctx context.Context, tenant string, maxBytes int) (Snapshot, int, error) {
+	snapshot, size, err := s.MemoryStore.ActiveForWithdrawalPreview(ctx, tenant, maxBytes)
+	if err == nil {
+		s.cancel()
+	}
+	return snapshot, size, err
+}
+
+func TestWithdrawalPreviewRequiresCompletedBoundedRead(t *testing.T) {
+	manager, store, _ := newPublicationManager(t, []catalog.CatalogRecord{eligiblePublicationRecord()})
+	snapshot := activatePublicationSnapshot(t, manager)
+	preview, matched, err := manager.PreviewReleaseWithdrawal(t.Context(), "tenant-1", "release-1", &WithdrawalPreviewBudget{})
+	if err != nil || !matched || preview.SnapshotID != snapshot.ID {
+		t.Fatal("expected a matching active snapshot", preview, err)
+	}
+	assertUnchanged := func(t *testing.T) {
+		t.Helper()
+		active, err := store.Active(t.Context(), "tenant-1")
+		if err != nil || !reflect.DeepEqual(active, snapshot) {
+			t.Fatal("failed preview changed active publication", active.ID, err)
+		}
+	}
+
+	t.Run("bounded reader unavailable", func(t *testing.T) {
+		// Keep the ordinary Active read available to catch an unbounded fallback.
+		manager.store = struct{ Store }{store}
+		preview, matched, err := manager.PreviewReleaseWithdrawal(t.Context(), "tenant-1", "release-1", &WithdrawalPreviewBudget{})
+		if catalog.ErrorCodeOf(err) != catalog.CodeDependencyUnavailable || matched || preview != (catalog.ReleaseWithdrawalSnapshot{}) {
+			t.Fatal("preview without a bounded reader", preview, matched, err)
+		}
+		assertUnchanged(t)
+	})
+	t.Run("cancel after bounded read", func(t *testing.T) {
+		ctx, cancel := context.WithCancel(t.Context())
+		defer cancel()
+		manager.store = cancelAfterPreviewRead{MemoryStore: store, cancel: cancel}
+		preview, matched, err := manager.PreviewReleaseWithdrawal(ctx, "tenant-1", "release-1", &WithdrawalPreviewBudget{})
+		if !errors.Is(ctx.Err(), context.Canceled) || !errors.Is(err, context.Canceled) || matched || preview != (catalog.ReleaseWithdrawalSnapshot{}) {
+			t.Fatal("preview after cancellation", preview, matched, err)
+		}
+		assertUnchanged(t)
+	})
 }
 
 func TestWithdrawalPreviewRefusesCorruptEvidenceAndAggregateWork(t *testing.T) {

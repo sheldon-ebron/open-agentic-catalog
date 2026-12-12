@@ -347,8 +347,10 @@ func TestRestoreReportAndCompositePositionsStayBounded(t *testing.T) {
 	if err != nil || source != restoreTestTenant || revision != 42 {
 		t.Fatalf("source revision key = %q, %d, %v", source, revision, err)
 	}
-	if _, _, err := decodeSourceRevisionKey("invalid"); err == nil {
-		t.Fatal("invalid source revision key was accepted")
+	for _, invalid := range []string{"invalid", restoreTestTenant + "/0", restoreTestTenant + "/-1", restoreTestTenant + "/9223372036854775808"} {
+		if source, revision, err := decodeSourceRevisionKey(invalid); err == nil || source != "" || revision != 0 {
+			t.Fatalf("invalid source revision key %q returned %q, %d, %v", invalid, source, revision, err)
+		}
 	}
 	retrievalKey := encodeRetrievalStateKey(restoreTestTenant, 7, "sha256:"+strings.Repeat("b", 64))
 	retrievalSource, retrievalRevision, retrievalRequest, err := decodeRetrievalStateKey(retrievalKey)
@@ -366,8 +368,10 @@ func TestRestoreReportAndCompositePositionsStayBounded(t *testing.T) {
 	if err != nil || decodedAt == nil || !decodedAt.Equal(at) || decodedID != restoreTestTenant {
 		t.Fatalf("decoded time position = %v, %q, %v", decodedAt, decodedID, err)
 	}
-	if _, _, err := decodeTimeUUIDKey("invalid"); err == nil {
-		t.Fatal("invalid time position was accepted")
+	for _, invalid := range []string{"invalid", "2026-02-30T00:00:00Z/" + restoreTestTenant, "2026-09-04T12:30:00/" + restoreTestTenant} {
+		if at, id, err := decodeTimeUUIDKey(invalid); err == nil || at != nil || id != "" {
+			t.Fatalf("invalid time position %q returned %v, %q, %v", invalid, at, id, err)
+		}
 	}
 	occurrenceKey := encodeOccurrenceKey(restoreTestTenant, "sha256:"+strings.Repeat("a", 64), "/entries/42")
 	snapshotID, retrievalDigest, entryLocation, err := decodeOccurrenceKey(occurrenceKey)

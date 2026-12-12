@@ -10,6 +10,7 @@ import (
 	"github.com/open-agentic-catalog/open-agentic-catalog/internal/platform/clock"
 	"github.com/open-agentic-catalog/open-agentic-catalog/internal/platform/id"
 	"github.com/open-agentic-catalog/open-agentic-catalog/test/identityfixture"
+	"maps"
 	"strings"
 	"sync"
 	"testing"
@@ -345,6 +346,21 @@ func TestRatingPersistenceRejectsIdentityLifecycleAndAuditChanges(t *testing.T) 
 	if err := ValidateSave(old, current, old.Revision, valid); err != nil {
 		t.Fatal(err)
 	}
+	t.Run("valid audit for the previous revision", func(t *testing.T) {
+		facts, ok := valid.Details["facts"].(map[string]any)
+		if !ok {
+			t.Fatal("missing rating facts")
+		}
+		changed := valid
+		changed.Details = maps.Clone(valid.Details)
+		facts = maps.Clone(facts)
+		facts["revision"] = old.Revision
+		changed.Details["facts"] = facts
+		if err := audit.ValidateNewRecord(changed); err != nil {
+			t.Fatal("the stale revision must still be a valid audit fact", err)
+		}
+		code(t, ValidateSave(old, current, old.Revision, changed), catalog.CodeInvalidArgument)
+	})
 	for name, mutate := range map[string]func(*Record, *audit.Record){
 		"identity":           func(v *Record, _ *audit.Record) { v.ID = member },
 		"principal":          func(v *Record, _ *audit.Record) { v.PrincipalKey = "bad" },

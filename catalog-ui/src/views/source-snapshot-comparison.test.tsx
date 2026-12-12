@@ -246,6 +246,36 @@ it("clears a loaded comparison on permission loss and aborts its pending refresh
   expect(props.onFailure).not.toHaveBeenCalled();
 });
 
+it("reuses the selected snapshot header for a self-comparison and reports its withdrawal authority", async () => {
+  const { props, get, snapshotRead } = comparisonWorkspace();
+  const same = { ...page().before, withdrawalAuthority: true };
+  get.mockResolvedValue(
+    reply({ ...page(), before: same, after: same, items: [] }),
+  );
+  render(
+    <SourceSnapshotComparison
+      {...props}
+      snapshot={{ ...snapshot, withdrawalAuthority: true }}
+    />,
+  );
+  select(beforeID);
+  await screen.findByText("No entry differences between these snapshots.");
+  expect(
+    screen.getByText("After withdrawal authority").nextElementSibling
+      ?.textContent,
+  ).toBe("Yes");
+  expect(snapshotRead).not.toHaveBeenCalled();
+  expect(get).toHaveBeenCalledExactlyOnceWith(
+    "/api/v1/federation/snapshots/{snapshotId}/comparison",
+    expect.objectContaining({
+      params: {
+        path: { snapshotId: beforeID },
+        query: { otherSnapshotId: beforeID, view: "changes", limit: 25 },
+      },
+    }),
+  );
+});
+
 it("reads only the explicit immutable pair and renders occurrence links without fetching raw evidence", async () => {
   const { props, get, transport, snapshotRead } = comparisonWorkspace();
   get
@@ -550,6 +580,24 @@ it.each(["incomplete", "failed", "running"] as const)(
     expect(get).not.toHaveBeenCalled();
   },
 );
+
+it("requires real duplicates on at least one side before accepting an unpaired occurrence", () => {
+  const response = page();
+  response.after.memberCount = 2;
+  response.items = [
+    {
+      position: 1,
+      sourceKey: "duplicate",
+      change: "multiple",
+      beforeCount: 1,
+      afterCount: 1,
+      after: member(afterID),
+    },
+  ];
+  expect(FederationSnapshotComparison(response)).toBe(false);
+  response.items[0]!.afterCount = 2;
+  expect(FederationSnapshotComparison(response)).toBe(true);
+});
 
 it("renders multiple occurrences without claiming a unique correspondence", async () => {
   const { props, get } = comparisonWorkspace();

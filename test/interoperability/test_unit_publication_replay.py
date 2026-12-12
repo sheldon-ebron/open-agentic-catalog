@@ -66,6 +66,25 @@ class PublicationInputsTest(unittest.TestCase):
             with self.subTest(change=change), self.assertRaises(AssertionError):
                 inventory(encoded(dict(registry, **change)), feed)
 
+    def test_nevermined_inventory_requires_the_selected_agent_and_exact_trust_host(self):
+        publisher = "api.live.nevermined.app"
+        selected = f"urn:air:{publisher}:service:flylabs"
+        feed = {"publisher": publisher, "selected": selected, "types": {A2A: 1, REGISTRY: 1}}
+        trust = {"identityType": "https", "identity": f"https://{publisher}/identity"}
+        agent = {"identifier": selected, "type": A2A, "trustManifest": trust}
+        registry = {"identifier": f"urn:air:{publisher}:registry:self", "type": REGISTRY}
+
+        def encoded(entry):
+            return json.dumps({"entries": [entry, registry]}).encode()
+
+        self.assertEqual(inventory(encoded(agent), feed), [agent, registry])
+        for case, changed in (
+            ("missing selection", dict(agent, identifier=f"urn:air:{publisher}:service:replacement")),
+            ("wrong trust host", dict(agent, trustManifest=dict(trust, identity=f"https://{publisher}.invalid/identity"))),
+        ):
+            with self.subTest(case=case), self.assertRaises(AssertionError):
+                inventory(encoded(changed), feed)
+
 
 class PublicationRequestTest(unittest.TestCase):
     def test_only_anonymous_requests_can_read_the_manifest_or_count_as_a_fallback(self):

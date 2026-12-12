@@ -4,6 +4,7 @@ import (
 	"context"
 	"encoding/json"
 	"errors"
+	"fmt"
 	"reflect"
 	"strconv"
 	"strings"
@@ -83,6 +84,81 @@ func TestSearchHydrationFaultsCloseRows(t *testing.T) {
 				}
 			})
 		}
+	}
+}
+
+func TestMCPToolHydrationBoundsAndInvalidRows(t *testing.T) {
+	const tenant = "00000000-0000-7000-8000-000000000001"
+	const representation = "00000000-0000-7000-8000-000000000002"
+	digest := "sha256:" + strings.Repeat("a", 64)
+	const maxIDs = catalog.MaxCatalogPageSize + 2
+	oversized := make([]string, maxIDs+1)
+	for i := range oversized {
+		oversized[i] = fmt.Sprintf("00000000-0000-7000-8000-%012d", i+10)
+	}
+	tx := &identityScriptedTx{}
+	if got, err := readMCPToolMatches(t.Context(), tx, tenant, nil, "lookup"); err != nil || len(got) != 0 {
+		t.Fatal("empty page", got, err)
+	}
+	if got, err := readMCPToolMatches(t.Context(), tx, tenant, oversized, "lookup"); catalog.ErrorCodeOf(err) != catalog.CodeInvalidArgument || got != nil {
+		t.Fatal("oversized page", got, err)
+	}
+	if len(tx.queryStatements) != 0 {
+		t.Fatal("empty or oversized page reached the database")
+	}
+	ids := oversized[:maxIDs]
+	tx.queryResults = []identityQueryResult{{err: errors.New("query failed")}}
+	if got, err := readMCPToolMatches(t.Context(), tx, tenant, ids, "lookup"); catalog.ErrorCodeOf(err) != catalog.CodeDependencyUnavailable || got != nil || len(tx.queryResults) != 0 {
+		t.Fatal("failed tool query", got, err)
+	}
+
+	tools := make([]catalog.MCPTool, catalog.MaxMCPTools+1)
+	for i := range tools {
+		tools[i].Name = "other" + strconv.Itoa(i)
+	}
+	tools[catalog.MaxMCPTools-1].Name = "lookup"
+	row := func(id string, count int) []any {
+		t.Helper()
+		raw, err := json.Marshal(tools[:count])
+		if err != nil {
+			t.Fatal(err)
+		}
+		return []any{id, representation, digest, raw}
+	}
+	valid := row(ids[0], catalog.MaxMCPTools)
+	for _, tc := range []struct {
+		name string
+		next []any
+		code catalog.ErrorCode
+	}{
+		{"at both limits", nil, ""},
+		{"oversized declaration", row(ids[1], catalog.MaxMCPTools+1), catalog.CodeInternal},
+		{"malformed declaration", []any{ids[1], representation, digest, []byte(`[{`)}, catalog.CodeInternal},
+		{"incomplete row", []any{ids[1]}, catalog.CodeDependencyUnavailable},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			rows := &identityScriptedRows{values: [][]any{valid}}
+			if tc.next != nil {
+				rows.values = append(rows.values, tc.next)
+			}
+			tx := &identityScriptedTx{queryResults: []identityQueryResult{{rows: rows}}}
+			got, err := readMCPToolMatches(t.Context(), tx, tenant, ids, "lookup")
+			if !rows.closed || !reflect.DeepEqual(tx.queryArguments, [][]any{{tenant, ids}}) {
+				t.Fatal("expected one scoped hydration read with closed rows")
+			}
+			if tc.code != "" {
+				var domainErr *catalog.DomainError
+				if got != nil || !errors.As(err, &domainErr) || domainErr.Code != tc.code {
+					t.Fatal("invalid later row must withhold the valid prefix", got, err)
+				}
+				return
+			}
+			match := got[ids[0]]
+			if err != nil || len(got) != 1 || match == nil || match.RepresentationID != representation ||
+				match.ContentDigest != digest || match.MatchedToolCount != 1 || len(match.Tools) != 1 || match.Tools[0].Name != "lookup" {
+				t.Fatal("missing or misbound last tool", match, err)
+			}
+		})
 	}
 }
 

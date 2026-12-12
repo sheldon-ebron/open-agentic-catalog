@@ -549,15 +549,19 @@ class TransportUnits(unittest.IsolatedAsyncioTestCase):
     async def test_interrupted_command_response_keeps_status_and_request_id(self):
         namespace_id = "00000000-0000-7000-8000-000000000101"
         collection_id = UUID("00000000-0000-7000-8000-000000000102")
-        def receipt(complete):
+        def receipt(error):
             yield b'{"id":'
-            if not complete:
-                raise httpx.RemoteProtocolError("response ended before completion")
+            if error is not None:
+                raise error
             yield f'"{collection_id}","revision":1}}'.encode()
 
-        for complete in (True, False):
-            with self.subTest(complete=complete):
-                stream = Stream(receipt(complete))
+        for error, expected in (
+            (None, None),
+            (httpx.RemoteProtocolError("SECRET_STREAM"), "transport_failed"),
+            (TimeoutError("SECRET_STREAM"), "deadline_exceeded"),
+        ):
+            with self.subTest(expected=expected):
+                stream = Stream(receipt(error))
                 handler = Mock(return_value=httpx.Response(
                     201, headers={"Content-Type": "application/json", "X-Request-ID": "command-created"}, stream=stream
                 ))
@@ -566,15 +570,18 @@ class TransportUnits(unittest.IsolatedAsyncioTestCase):
                         create_collection=CreateCollection(namespace_id=UUID(namespace_id), name="Weather"),
                         idempotency_key="single-command",
                     )
-                    if complete:
+                    if error is None:
                         result = await command
                         self.assertEqual((result.status_code, result.data.id, result.data.revision), (201, collection_id, 1))
                     else:
                         with self.assertRaises(SDKError) as caught:
                             await command
-                        self.assertEqual(caught.exception.code, "transport_failed")
+                        self.assertEqual(caught.exception.code, expected)
                         self.assertEqual(caught.exception.status, 201)
                         self.assertEqual(caught.exception.request_id, "command-created")
+                        for diagnostic in (str(caught.exception), repr(caught.exception)):
+                            self.assertNotIn("SECRET_STREAM", diagnostic)
+                            self.assertNotIn("command-created", diagnostic)
                 handler.assert_called_once()
                 request = handler.call_args.args[0]
                 self.assertEqual((request.method, str(request.url)), ("POST", "https://catalog.example.com/api/v1/collections"))

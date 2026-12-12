@@ -1386,6 +1386,42 @@ test("provider failures are safe and elapsed provider time cannot trigger a late
   }
 });
 
+for (const expected of ["deadline_exceeded", "cancelled"]) {
+  test(`${expected} aborts pending Fetch and clears its timer`, async (t) => {
+    t.mock.method(performance, "now", () => 0);
+    const timer = {};
+    const schedule = t.mock.method(globalThis, "setTimeout", () => timer);
+    const clear = t.mock.method(globalThis, "clearTimeout", () => {});
+    const caller = new AbortController();
+    const started = Promise.withResolvers();
+    const fetcher = t.mock.fn(({ signal }) => {
+      started.resolve(signal);
+      return new Promise((_, reject) => {
+        signal.addEventListener("abort", () => reject(signal.reason), {
+          once: true,
+        });
+      });
+    });
+    const client = make(fetcher, { timeoutMs: 100 });
+    const pending = client.raw("/x", { signal: caller.signal, timeoutMs: 50 });
+    const signal = await started.promise;
+    assert.equal(signal.aborted, false);
+    assert.equal(schedule.mock.callCount(), 1);
+    assert.equal(clear.mock.callCount(), 0);
+    const [expire, delay] = schedule.mock.calls[0].arguments;
+    assert.equal(delay, 50);
+    if (expected === "deadline_exceeded") expire();
+    else caller.abort();
+
+    await assert.rejects(pending, code(expected));
+    assert.equal(signal.aborted, true);
+    assert.equal(caller.signal.aborted, expected === "cancelled");
+    assert.equal(fetcher.mock.callCount(), 1);
+    assert.equal(clear.mock.callCount(), 1);
+    assert.equal(clear.mock.calls[0].arguments[0], timer);
+  });
+}
+
 test("late headers and body completion cannot bypass the total deadline", async () => {
   let now = 0;
   const clock = mock.method(performance, "now", () => now);

@@ -91,3 +91,28 @@ func TestPressureCancellationIncludesClientReturnInDeadline(t *testing.T) {
 		})
 	}
 }
+
+// Model the interval between a deadline and delivery of its timer. A real
+// timeout may wake either arm of the select when both observations are ready.
+type pressurePendingDeadline struct{ deadline time.Time }
+
+func (c pressurePendingDeadline) Deadline() (time.Time, bool) { return c.deadline, true }
+func (pressurePendingDeadline) Done() <-chan struct{}         { return nil }
+func (pressurePendingDeadline) Err() error                    { return nil }
+func (pressurePendingDeadline) Value(any) any                 { return nil }
+
+func TestPressureCancellationChecksDeadlineBeforeTimerDelivery(t *testing.T) {
+	synctest.Test(t, func(t *testing.T) {
+		ctx := pressurePendingDeadline{deadline: time.Now().Add(time.Second)}
+		result := make(chan error, 1)
+		cancelRequest := func() { result <- context.Canceled }
+		time.Sleep(time.Second - time.Nanosecond)
+		if err := cancelPressureRequest(ctx, cancelRequest, result); err != nil {
+			t.Fatalf("rejected cancellation before deadline: %v", err)
+		}
+		time.Sleep(time.Nanosecond)
+		if err := cancelPressureRequest(ctx, cancelRequest, result); !errors.Is(err, context.DeadlineExceeded) {
+			t.Fatalf("accepted cancellation at deadline: %v", err)
+		}
+	})
+}

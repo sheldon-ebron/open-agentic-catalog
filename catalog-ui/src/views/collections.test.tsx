@@ -1,5 +1,6 @@
 // @vitest-environment jsdom
 import {
+  act,
   fireEvent,
   render,
   screen,
@@ -122,7 +123,9 @@ it("does not offer curation commands to a collection reader", async () => {
   const w = screenWorkspace();
   w.get.mockImplementation(async (path) =>
     etagReply(
-      String(path).endsWith("/members") ? { items: [] } : collection,
+      String(path).endsWith("/members")
+        ? { items: [] }
+        : { ...collection, description: "" },
       '"rev-3"',
     ),
   );
@@ -139,6 +142,7 @@ it("does not offer curation commands to a collection reader", async () => {
     />,
   );
   await screen.findByRole("heading", { name: "Finance tools" });
+  expect(screen.getByText("No description")).toBeTruthy();
   expect(
     screen.queryByRole("button", { name: "Delete collection" }),
   ).toBeNull();
@@ -331,7 +335,12 @@ it("pages readable collections without granting management from list visibility"
       cursor
         ? {
             items: [
-              { ...collection, id: "collection-2", name: "Second collection" },
+              {
+                ...collection,
+                id: "collection-2",
+                name: "Second collection",
+                description: "",
+              },
             ],
           }
         : { items: [collection], nextCursor: "next-collections" },
@@ -346,10 +355,16 @@ it("pages readable collections without granting management from list visibility"
   expect(screen.queryByRole("link", { name: "Create collection" })).toBeNull();
   fireEvent.click(screen.getByRole("button", { name: "Next page" }));
   await screen.findByRole("link", { name: "Second collection" });
+  expect(screen.getByText("No description")).toBeTruthy();
   fireEvent.click(screen.getByRole("button", { name: "First page" }));
   await screen.findByRole("link", { name: "Finance tools" });
+  w.get.mockResolvedValueOnce(etagReply({ items: [] }));
   fireEvent.click(screen.getByRole("button", { name: "Refresh collections" }));
-  await screen.findByRole("link", { name: "Finance tools" });
+  await screen.findByText(
+    "No collections are available with your current access.",
+  );
+  expect(screen.queryByRole("link", { name: "Finance tools" })).toBeNull();
+  expect(screen.queryByRole("link", { name: "Create collection" })).toBeNull();
 });
 
 it("validates a manual owner and acknowledges creation before linking to the result", async () => {
@@ -505,6 +520,80 @@ it("retains exact-key recovery when collection management hints disappear", asyn
   );
   await waitFor(() => expect(w.post).toHaveBeenCalledTimes(2));
   expect(w.post.mock.calls[1]).toEqual(w.post.mock.calls[0]);
+});
+
+it("blocks a pending addition to a later-page collection if the new read lacks its validator", async () => {
+  const w = screenWorkspace();
+  w.get
+    .mockResolvedValueOnce(
+      etagReply({
+        items: [{ ...collection, id: "collection-2", name: "Accounting" }],
+        nextCursor: "more-collections",
+      }),
+    )
+    .mockResolvedValueOnce(etagReply({ items: [collection] }))
+    .mockResolvedValueOnce(etagReply(collection, '"rev-3"'))
+    .mockResolvedValueOnce(etagReply(collection, null));
+  const props = {
+    ...w.props,
+    access: administrator,
+    basePath: "/unit",
+    listingId: "listing-1",
+  };
+  const view = render(<AddToCollection {...props} />);
+  fireEvent.click(screen.getByRole("button", { name: "Add to collection" }));
+  await screen.findByRole("option", { name: /Accounting/ });
+  fireEvent.click(screen.getByRole("button", { name: "Next page" }));
+  await screen.findByRole("option", { name: /Finance tools/ });
+  expect(w.get.mock.calls[1]).toMatchObject([
+    "/api/v1/collections",
+    { params: { query: { limit: 20, cursor: "more-collections" } } },
+  ]);
+  const selector = screen.getByRole("combobox", {
+    name: "Destination collection",
+  });
+  fireEvent.change(selector, { target: { value: collection.id } });
+  const review = screen.getByRole("button", { name: "Review addition" });
+  await waitFor(() => expect(review).toHaveProperty("disabled", false));
+  fireEvent.click(review);
+  const dialog = within(screen.getByRole("dialog"));
+  const summary = dialog.getByLabelText("Command summary");
+  expect(summary.textContent).toContain(collection.id);
+  expect(summary.textContent).toContain(props.listingId);
+  expect(dialog.getByRole("button", { name: "Confirm" })).toHaveProperty(
+    "disabled",
+    false,
+  );
+  await act(async () =>
+    view.rerender(
+      <AddToCollection
+        {...props}
+        access={{
+          ...administrator,
+          authorizationRevision: administrator.authorizationRevision + 1,
+        }}
+      />,
+    ),
+  );
+  expect(w.get).toHaveBeenCalledTimes(4);
+  expect(w.get).toHaveBeenLastCalledWith(
+    "/api/v1/collections/{collectionId}",
+    expect.objectContaining({
+      params: { path: { collectionId: collection.id } },
+    }),
+  );
+  expect(dialog.getByText(/Access or prerequisites changed/)).toBeTruthy();
+  expect(dialog.getByRole("button", { name: "Confirm" })).toHaveProperty(
+    "disabled",
+    true,
+  );
+  fireEvent.click(dialog.getByRole("button", { name: "Cancel" }));
+  expect(selector).toHaveProperty("value", collection.id);
+  expect(screen.queryByText("Loading...")).toBeNull();
+  expect(screen.queryByRole("alert")).toBeNull();
+  expect(w.props.onFailure).not.toHaveBeenCalled();
+  expect(review).toHaveProperty("disabled", true);
+  expect(w.post).not.toHaveBeenCalled();
 });
 
 it("does not load collection destinations without management and cancels a prepared addition", async () => {

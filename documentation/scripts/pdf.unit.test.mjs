@@ -97,6 +97,31 @@ test('print chapters label downloads, retain external links and load local image
   assert.match(result.html,/loading="eager"/);
 });
 
+test('print chapters resolve every responsive image and preserve its descriptor', () => {
+  const picture = '<picture><source srcset="../diagram.svg 320w, ../wide.svg 640w">' +
+    '<img src="../diagram.svg" srcset="../diagram.svg, ../dense.svg 2x"></picture>';
+  const assets = new Set([...files, 'wide.svg', 'dense.svg']);
+  function render() {
+    const values = pages(picture);
+    return printChapter(values[0], values, {...options, files:assets}).html;
+  }
+  const images = elements(parse(render()), node => node.tagName === 'source' || node.tagName === 'img');
+  assert.deepEqual(images.map(node => node.attrs.find(a => a.name === 'srcset')?.value), [
+    '/book/diagram.svg 320w, /book/wide.svg 640w',
+    '/book/diagram.svg, /book/dense.svg 2x',
+  ]);
+  assets.delete('dense.svg');
+  assert.throws(render, /Missing local responsive image/);
+});
+
+test('print chapters remove controls without IDs and preserve anchor targets', () => {
+  const values = pages('<p>Before<button>Copy</button><input value="Search"><select><option>Choose</option></select>' +
+    '<script>ignored</script><button id="options">Options</button>After</p><a href="#options">Settings</a>');
+  const result = printChapter(values[0], values, options).html;
+  assert.match(result, /<p>Before<span id="pdf-chapter-0--options"><\/span>After<\/p>/);
+  assert.match(result, /href="#pdf-chapter-0--options"/);
+});
+
 test('missing anchors, external images and absent local images are refused before rendering', () => {
   for(const [content,pattern] of [['<a href="#absent">Missing</a>',/Unresolved/],['<img src="https://example.invalid/image.png">',/External print asset/],['<img src="/book/absent.png">',/Missing local print asset/]]) {
     const values=pages(content);assert.throws(()=>printChapter(values[0],values,options),pattern);

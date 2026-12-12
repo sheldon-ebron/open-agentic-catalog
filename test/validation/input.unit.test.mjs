@@ -54,6 +54,19 @@ test("every maintained reference position rejects external resolution", () => {
     assert.throws(() => preflight(bytes(spec({ components: { schemas: { A: { $ref: ref } } } }))));
 });
 
+test("preflight checks later parameter references while preserving identical example data", () => {
+  const external = { $ref: "https://example.invalid/parameters.yaml" };
+  const parameters = [
+    { name: "filter", in: "query", schema: { type: "object" }, example: external },
+    { name: "limit", in: "query", schema: { type: "integer" } },
+  ];
+  const value = spec({ paths: { "/items": { parameters } } });
+  assert.deepEqual(preflight(bytes(value)), value);
+
+  parameters[1] = external;
+  assert.throws(() => preflight(bytes(value)), /only local JSON Pointer references/);
+});
+
 test("file reads are bounded, regular and checked for changes", async () => {
   const dir = await mkdtemp(path.join(tmpdir(), "catalog-api-input-test-"));
   try {

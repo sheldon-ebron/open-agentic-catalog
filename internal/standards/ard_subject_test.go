@@ -2,6 +2,7 @@ package standards
 
 import (
 	"encoding/json"
+	"errors"
 	"reflect"
 	"testing"
 )
@@ -56,6 +57,8 @@ func TestARDSubjectValuesUsesEntryContextAndLiteralShapes(t *testing.T) {
 		{"empty array", `{"http://purl.org/dc/terms/subject":[]}`, nil, true, false},
 		{"object", `{"http://purl.org/dc/terms/subject":{"name":"finance"}}`, nil, true, true},
 		{"number", `{"http://purl.org/dc/terms/subject":1}`, nil, true, true},
+		{"context number out of range", `{"@context":1e999,"http://purl.org/dc/terms/subject":"finance"}`, nil, false, true},
+		{"subject number out of range", `{"http://purl.org/dc/terms/subject":["finance",1e999]}`, nil, true, true},
 		{"null element", `{"http://purl.org/dc/terms/subject":[null]}`, nil, true, true},
 		{"reverse subject", `{"@context":{"topic":{"@reverse":"http://purl.org/dc/terms/subject"}},"topic":"finance"}`, nil, true, true},
 		{"IRI subject", `{"@context":{"topic":{"@id":"http://purl.org/dc/terms/subject","@type":"@id"}},"topic":"https://example.com/finance"}`, nil, true, true},
@@ -85,6 +88,36 @@ func TestARDSubjectValuesUsesEntryContextAndLiteralShapes(t *testing.T) {
 				t.Fatal("source fields changed")
 			}
 		})
+	}
+}
+
+func TestARDSubjectAliasesValidateOriginalValuesBeforeDeduplication(t *testing.T) {
+	fields := map[string]json.RawMessage{
+		"@context":    json.RawMessage(`{"topic":"http://purl.org/dc/terms/subject"}`),
+		"topic":       json.RawMessage(`"finance"`),
+		ARDSubjectIRI: json.RawMessage(`["finance","finance"]`),
+	}
+	seen := map[string]int{}
+	values, present, err := ARDSubjectValuesWithValidation(fields, func(raw json.RawMessage) error {
+		seen[string(raw)]++
+		return nil
+	})
+	if err != nil || !present || !reflect.DeepEqual(values, []string{"finance"}) || !reflect.DeepEqual(seen, map[string]int{`"finance"`: 1, `["finance","finance"]`: 1}) {
+		t.Fatal(values, present, seen, err)
+	}
+	limit := errors.New("too many submitted subjects")
+	// Either alias may be visited first. Refuse only after the other one
+	// has contributed a subject that must be discarded on failure.
+	calls := 0
+	values, present, err = ARDSubjectValuesWithValidation(fields, func(json.RawMessage) error {
+		calls++
+		if calls == 2 {
+			return limit
+		}
+		return nil
+	})
+	if calls != 2 || !errors.Is(err, limit) || !present || values != nil {
+		t.Fatal("validator refusal exposed partial subjects", values, present, calls, err)
 	}
 }
 

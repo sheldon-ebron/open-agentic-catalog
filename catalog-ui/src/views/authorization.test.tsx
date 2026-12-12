@@ -11,6 +11,7 @@ import {
   waitFor,
 } from "@testing-library/react";
 import Authorization from "./Authorization";
+import type { Access } from "../api/client";
 import {
   role,
   group,
@@ -1733,6 +1734,51 @@ it.each(["membership", "assignment"] as const)(
           : "Selected access assignment editor",
       }),
     ).toBeNull();
+    expect(w.post).not.toHaveBeenCalled();
+  },
+);
+
+it.each(["role", "group"] as const)(
+  "blocks an open %s update after the tenant administration scope is lost",
+  async (kind) => {
+    const w = setup(`access-${kind}s`, kind === "role" ? role.id : group.id);
+    const title = kind === "role" ? "Update role" : "Update group";
+    const label = kind === "role" ? "Role name" : "Group name";
+    const access: Access = {
+      ...w.props.access,
+      scopeEnforcement: true,
+      scopes: ["catalog.read", "tenant.admin"],
+    };
+    const view = render(<Authorization {...w.props} access={access} />);
+    await screen.findByLabelText(kind === "role" ? "resource.read" : label);
+    change(label, "Retained draft name");
+    fillReason(title);
+    click(title);
+    const dialog = within(screen.getByRole("dialog"));
+    expect(dialog.getByRole("button", { name: "Confirm" })).toHaveProperty(
+      "disabled",
+      false,
+    );
+    view.rerender(
+      <Authorization
+        {...w.props}
+        access={{ ...access, scopes: ["catalog.read"] }}
+      />,
+    );
+    expect(dialog.getByText(/Access or prerequisites changed/)).toBeTruthy();
+    expect(dialog.getByRole("button", { name: "Confirm" })).toHaveProperty(
+      "disabled",
+      true,
+    );
+    click("Cancel");
+    expect(
+      screen.getByText(/You do not have access to access administration/),
+    ).toBeTruthy();
+    expect(screen.getByLabelText(label)).toHaveProperty(
+      "value",
+      "Retained draft name",
+    );
+    expect(w.patch).not.toHaveBeenCalled();
     expect(w.post).not.toHaveBeenCalled();
   },
 );

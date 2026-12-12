@@ -236,6 +236,24 @@ it("shows host modes, recorded metadata and known mismatches without a health cl
   expect(screen.getByText("Published: Public")).toBeTruthy();
 });
 
+it("distinguishes a newly public host from its still authenticated publication", async () => {
+  const f = workspace();
+  const value = publicationFixture();
+  const host = value.hosts[2]!;
+  host.mode = "anonymous";
+  host.active!.audience = "authenticated";
+  f.get.mockResolvedValue(reply(value));
+  render(<PublicationOverview {...f.props} />);
+  const row = within(
+    await screen.findByRole("row", { name: /catalog\.example/ }),
+  );
+  expect(row.getByRole("cell", { name: "Public" })).toBeTruthy();
+  expect(row.getByText("Published: Authenticated")).toBeTruthy();
+  expect(row.getByRole("link", { name: host.host }).getAttribute("href")).toBe(
+    "/unit/publication?host=catalog.example&audience=anonymous",
+  );
+});
+
 it("handles empty host inventories, absent activation times and failed reads", async () => {
   const f = workspace(),
     value = publicationFixture();

@@ -8,15 +8,19 @@ import (
 	"testing"
 
 	"github.com/open-agentic-catalog/open-agentic-catalog/internal/catalog"
+	"github.com/open-agentic-catalog/open-agentic-catalog/internal/identity"
+	"github.com/open-agentic-catalog/open-agentic-catalog/test/identityfixture"
 )
 
 type followTargets struct {
 	authority
 	values  map[string]catalog.ReleaseObservation
 	readErr error
+	reads   int
 }
 
 func (f *followTargets) CurrentListingRelease(_ context.Context, id string) (catalog.ReleaseObservation, error) {
+	f.reads++
 	if f.readErr != nil {
 		return catalog.ReleaseObservation{}, f.readErr
 	}
@@ -25,6 +29,56 @@ func (f *followTargets) CurrentListingRelease(_ context.Context, id string) (cat
 		return catalog.ReleaseObservation{}, catalog.E(catalog.CodeForbidden, "private target")
 	}
 	return o, nil
+}
+
+func TestFollowReadsRequireCurrentOwnerBeforeTargetLookup(t *testing.T) {
+	s, store, audit, _, ctx := fixture(t)
+	target := &followTargets{values: map[string]catalog.ReleaseObservation{member: {ReleaseID: tenant, Revision: 1}}}
+	s.authority = target
+	follow := Input{Type: "follow", ListingID: member, Label: "private follow"}
+	item, err := s.Save(ctx, "", 0, follow, false)
+	if err != nil {
+		t.Fatal(err)
+	}
+	search, err := s.Save(ctx, "", 0, searchInput(), false)
+	if err != nil {
+		t.Fatal(err)
+	}
+	q := ListRequest{Type: "follow", Limit: 1}
+	if page, err := s.List(identity.WithPermissionContext(ctx), q); err != nil || len(page) != 1 || page[0].ID != item.ID {
+		t.Fatal("owner page", page, err)
+	}
+	resolved, err := s.ResolveFollow(ctx, item.ID)
+	if err != nil || resolved.Status != "available" || resolved.Current == nil || *resolved.Current != target.values[member] {
+		t.Fatal("owner resolution", resolved, err)
+	}
+	reads := target.reads
+	owner, _ := identity.FromContext(ctx)
+	other := owner
+	other.RealmID = member
+	otherCtx := identity.WithPermissionContext(identityfixture.WithActor(t.Context(), other))
+	if page, err := s.List(otherCtx, q); err != nil || len(page) != 0 {
+		t.Fatal("another realm saw a private follow", page, err)
+	}
+	if page, err := store.List(otherCtx, owner, q); catalog.ErrorCodeOf(err) != catalog.CodeForbidden || len(page) != 0 {
+		t.Fatal("store accepted a caller-selected owner", page, err)
+	}
+	if r, err := s.ResolveFollow(otherCtx, item.ID); catalog.ErrorCodeOf(err) != catalog.CodeNotFound || r != (FollowResolution{}) {
+		t.Fatal("another realm resolved a private follow", r, err)
+	}
+	if r, err := s.ResolveFollow(ctx, search.ID); catalog.ErrorCodeOf(err) != catalog.CodeInvalidArgument || r != (FollowResolution{}) {
+		t.Fatal("resolved saved search as follow", r, err)
+	}
+	if _, err := s.SaveObserved(otherCtx, item.ID, item.Revision, follow, false, resolved.Current); catalog.ErrorCodeOf(err) != catalog.CodeNotFound {
+		t.Fatal("another realm selected a private follow for update", err)
+	}
+	if target.reads != reads || len(audit.records) != 2 {
+		t.Fatalf("refusal looked up a target or emitted audit evidence, reads=%d records=%d", target.reads, len(audit.records))
+	}
+	updated, err := s.SaveObserved(ctx, item.ID, item.Revision, follow, false, resolved.Current)
+	if err != nil || updated.Acknowledged == nil || *updated.Acknowledged != *resolved.Current || target.reads != reads+1 || len(audit.records) != 3 {
+		t.Fatal("owner acknowledgement must check the current release and commit once", updated, target.reads, len(audit.records), err)
+	}
 }
 
 func TestFollowObservationOwnershipAndTransitions(t *testing.T) {

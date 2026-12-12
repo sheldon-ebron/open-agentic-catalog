@@ -874,6 +874,82 @@ func TestAdministrationEvidencePreservesExecutionAttributionAndRejectsInvalidRea
 	}
 }
 
+func TestAuthorizationEditsHideOtherTenantsAndRealms(t *testing.T) {
+	const otherTenant = "00000000-0000-7000-8000-000000000002"
+	const missing = "00000000-0000-7000-8000-000000000999"
+	sink := &recordingIdentityEvidenceSink{}
+	store, err := NewMemoryStore([]Seed{
+		{TenantID: administrationTenant, Issuer: "issuer", Subject: "admin", ActorType: ActorHuman, Roles: []Role{RoleTenantAdmin}},
+		{TenantID: otherTenant, Issuer: "issuer", Subject: "admin", ActorType: ActorHuman, Roles: []Role{RoleTenantAdmin}},
+		{TenantID: administrationTenant, Issuer: "second-issuer", Subject: "admin", ActorType: ActorHuman, Roles: []Role{RoleTenantAdmin}},
+	}, sink)
+	if err != nil {
+		t.Fatal(err)
+	}
+	service, err := NewService(ServiceOptions{
+		Store: store, Clock: identityTestClock{at: time.Date(2026, 10, 5, 12, 0, 0, 0, time.UTC)},
+		IDs: &identityTestIDs{next: 1000}, CursorKey: identityTestCursorKey,
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	admin := func(tenant, issuer string) context.Context {
+		t.Helper()
+		actor, err := store.ResolvePrincipal(t.Context(), Principal{TenantID: tenant, Issuer: issuer, Subject: "admin"})
+		if err != nil {
+			t.Fatal(err)
+		}
+		return WithActor(t.Context(), actor)
+	}
+	ctx := admin(administrationTenant, "issuer")
+	roleOwner := admin(otherTenant, "issuer")
+	groupOwner := admin(administrationTenant, "second-issuer")
+	createGroup := func(ctx context.Context) AccessGroup {
+		t.Helper()
+		group, err := service.SaveAccessGroup(ctx, "", 0, GroupInput{Name: "Authors", Reason: "Create group"}, "", "create-group")
+		if err != nil {
+			t.Fatal(err)
+		}
+		return group
+	}
+
+	localRole := administrationRole(t, service, ctx, "resource.read")
+	foreignRole := administrationRole(t, service, roleOwner, "resource.read")
+	localGroup, foreignGroup := createGroup(ctx), createGroup(groupOwner)
+	editRole := RoleDefinitionInput{Name: "Directory readers", Permissions: []Permission{"namespace.read"}, Reason: "Replace permissions"}
+	editGroup := GroupInput{Name: "Editors", Reason: "Rename team"}
+	if updated, err := service.SaveRoleDefinition(ctx, localRole.ID, localRole.Revision, editRole, false, "local-role"); err != nil || !slices.Equal(updated.Permissions, editRole.Permissions) {
+		t.Fatal("local role edit", updated, err)
+	}
+	if updated, err := service.SaveAccessGroup(ctx, localGroup.ID, localGroup.Revision, editGroup, "", "local-group"); err != nil || updated.Name != editGroup.Name {
+		t.Fatal("local group edit", updated, err)
+	}
+	revisions, evidence := maps.Clone(store.revisions), len(sink.records)
+	t.Run("role in another tenant", func(t *testing.T) {
+		_, absent := service.SaveRoleDefinition(ctx, missing, foreignRole.Revision, editRole, false, "missing-role")
+		got, err := service.SaveRoleDefinition(ctx, foreignRole.ID, foreignRole.Revision, editRole, false, "foreign-role")
+		if ErrorCodeOf(err) != CodeNotFound || ErrorCodeOf(absent) != CodeNotFound || err.Error() != absent.Error() || !reflect.DeepEqual(got, RoleDefinition{}) {
+			t.Fatal("foreign role was distinguishable from a missing role", got, err, absent)
+		}
+		if retained, err := service.GetRoleDefinition(roleOwner, foreignRole.ID); err != nil || !reflect.DeepEqual(retained, foreignRole) {
+			t.Fatal("foreign role changed", retained, err)
+		}
+	})
+	t.Run("group in another realm of the same tenant", func(t *testing.T) {
+		_, absent := service.SaveAccessGroup(ctx, missing, foreignGroup.Revision, editGroup, "", "missing-group")
+		got, err := service.SaveAccessGroup(ctx, foreignGroup.ID, foreignGroup.Revision, editGroup, "", "foreign-group")
+		if ErrorCodeOf(err) != CodeNotFound || ErrorCodeOf(absent) != CodeNotFound || err.Error() != absent.Error() || got != (AccessGroup{}) {
+			t.Fatal("foreign group was distinguishable from a missing group", got, err, absent)
+		}
+		if retained, err := service.GetAccessGroup(groupOwner, foreignGroup.ID); err != nil || retained != foreignGroup {
+			t.Fatal("foreign group changed", retained, err)
+		}
+	})
+	if !maps.Equal(store.revisions, revisions) || len(sink.records) != evidence || len(store.audit) != evidence {
+		t.Fatal("rejected edits changed tenant policy revisions or audit evidence")
+	}
+}
+
 func TestAuthorizationMissingTargetsAndStaleRevisionsPreserveState(t *testing.T) {
 	for _, name := range []string{
 		"missing role read", "missing group read", "missing role update", "missing group update",

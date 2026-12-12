@@ -58,6 +58,23 @@ it("loads public metadata without private bootstrap and renders locations as ine
     screen.getByRole("link", { name: "Sign in" }).getAttribute("href"),
   ).toBe("/catalog");
 });
+it("keeps a declared version without inferring a name or media type from a public identifier", async () => {
+  const fetch = replies({
+    items: [{ identifier: entry.identifier, version: "2.4.0", url: entry.url }],
+  });
+  render(<PublicDiscovery runtime={runtime} />);
+  await screen.findByRole("heading", { name: entry.identifier });
+  expect(screen.getByText("Other metadata")).toBeTruthy();
+  fireEvent.click(screen.getByText("Inspect returned metadata"));
+  expect(screen.getByText("Version").nextElementSibling?.textContent).toBe(
+    "2.4.0",
+  );
+  expect(screen.getByText("Media type").nextElementSibling?.textContent).toBe(
+    "Not declared",
+  );
+  expect(screen.getByText(entry.url).closest("a")).toBeNull();
+  expect(fetch).toHaveBeenCalledTimes(2);
+});
 it("requires query disclosure consent and submits only on explicit Search", async () => {
   const fetch = replies();
   render(<PublicDiscovery runtime={runtime} />);

@@ -503,31 +503,42 @@ class ARDUnits(unittest.IsolatedAsyncioTestCase):
 
     async def test_only_a_complete_valid_page_contributes_results_and_referrals(self):
         class PageStream(httpx.AsyncByteStream):
-            def __init__(self, page, interrupted):
+            def __init__(self, page, failure):
                 self.raw = json.dumps(page).encode()
-                self.interrupted = interrupted
+                self.failure = failure
                 self.closed = False
 
             async def __aiter__(self):
                 yield self.raw
-                if self.interrupted:
-                    raise httpx.ReadError("interrupted before EOF")
+                if self.failure:
+                    raise self.failure("interrupted before EOF")
 
             async def aclose(self):
                 self.closed = True
 
         first = row()
         second = row(identifier="urn:air:fixture.test:skills:second")
-        for outcome, issue in [
-            ("terminal", None),
-            ("cycle", "repeated_page_token"),
-            ("interrupted", "service_unavailable"),
+        terminal = {"results": [second], "referrals": [referral()]}
+        full = {
+            "results": [
+                row(identifier=f"urn:air:fixture.test:skills:item-{index}")
+                for index in range(ard.PAGE_SIZE)
+            ],
+            "referrals": [referral() for _ in range(32)],
+        }
+        extra_result = {**full, "results": [*full["results"], second]}
+        extra_referral = {**full, "referrals": [*full["referrals"], referral()]}
+        for outcome, page, failure, issue in [
+            ("terminal", terminal, None, None),
+            ("cycle", {**terminal, "pageToken": "next"}, None, "repeated_page_token"),
+            ("interrupted", terminal, httpx.ReadError, "service_unavailable"),
+            ("read timeout", terminal, httpx.ReadTimeout, "deadline_exceeded"),
+            ("at both limits", full, None, None),
+            ("extra result", extra_result, None, "invalid_response"),
+            ("extra referral", extra_referral, None, "invalid_response"),
         ]:
             with self.subTest(outcome=outcome):
-                page = {"results": [second], "referrals": [referral()]}
-                if outcome == "cycle":
-                    page["pageToken"] = "next"
-                stream = PageStream(page, interrupted=outcome == "interrupted")
+                stream = PageStream(page, failure)
                 requests = []
 
                 def handle(request):
@@ -557,7 +568,10 @@ class ARDUnits(unittest.IsolatedAsyncioTestCase):
                 expected_rows = [{**first, **origin, "rank": 1}]
                 if issue is None:
                     expected_requests.append((PEER, None))
-                    expected_rows.append({**second, **origin, "rank": 2})
+                    expected_rows.extend(
+                        {**item, **origin, "rank": rank}
+                        for rank, item in enumerate(page["results"], 2)
+                    )
                 self.assertEqual(requests, expected_requests)
                 self.assertEqual(result["results"], expected_rows)
                 self.assertEqual(result["omitted_referrals"], [])

@@ -199,7 +199,8 @@ func TestOpenMetadataLiteralKeys(t *testing.T) {
 	}
 }
 
-func (f doerFunc) Do(r *http.Request) (*http.Response, error) { return f(r) }
+func (f doerFunc) Do(r *http.Request) (*http.Response, error)        { return f(r) }
+func (f doerFunc) RoundTrip(r *http.Request) (*http.Response, error) { return f(r) }
 
 func unitClient(t *testing.T, config Config, doer HttpRequestDoer) *SDK {
 	t.Helper()
@@ -261,6 +262,48 @@ func TestConfiguration(t *testing.T) {
 		boundary := testBoundary(t, c)
 		if boundary.config.Timeout != DefaultTimeout || boundary.config.ResponseBytes != DefaultResponseBytes || boundary.config.RequestBytes != DefaultRequestBytes || c.transport.MaxResponseHeaderBytes != DefaultHeaderBytes || c.transport.Proxy != nil || c.transport.DisableKeepAlives || c.transport.TLSClientConfig.InsecureSkipVerify || c.transport.TLSClientConfig.RootCAs == roots {
 			t.Fatal("unsafe or inconsistent defaults")
+		}
+	}
+}
+
+func TestClientRefusesRedirects(t *testing.T) {
+	const origin = "https://catalog.example"
+	c, err := New(Config{Origin: origin})
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer c.Close()
+	boundary := testBoundary(t, c)
+	client, ok := boundary.next.(*http.Client)
+	if !ok {
+		t.Fatal("expected the configured HTTP client")
+	}
+	original, err := http.NewRequestWithContext(t.Context(), http.MethodGet, origin+"/api/v1/me", nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, target := range []string{origin + "/other", "https://other.example/other"} {
+		// Keep the SDK's redirect policy in the request path. Replace only
+		// the network transport so even an unexpected second hop stays local.
+		calls := 0
+		client.Transport = doerFunc(func(r *http.Request) (*http.Response, error) {
+			calls++
+			if calls != 1 || r.URL.String() != original.URL.String() {
+				t.Fatalf("unexpected request to %s", r.URL)
+			}
+			redirect := response("", http.StatusTemporaryRedirect, "text/plain")
+			redirect.Header.Set("Location", target)
+			return redirect, nil
+		})
+		got, err := boundary.Do(original)
+		if err != nil {
+			t.Fatal(err)
+		}
+		if err := got.Body.Close(); err != nil {
+			t.Fatal(err)
+		}
+		if calls != 1 || got.StatusCode != http.StatusTemporaryRedirect || got.Header.Get("Location") != target {
+			t.Fatalf("expected the original redirect to %s after one request, got %d after %d", target, got.StatusCode, calls)
 		}
 	}
 }

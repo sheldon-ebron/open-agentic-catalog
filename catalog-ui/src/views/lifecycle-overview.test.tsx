@@ -1,7 +1,13 @@
 // @vitest-environment jsdom
 // Lifecycle reads selected exact contexts; one loaded page cannot prove absence.
 import { afterEach, expect, it, vi } from "vitest";
-import { cleanup, fireEvent, render, screen } from "@testing-library/react";
+import {
+  cleanup,
+  fireEvent,
+  render,
+  screen,
+  within,
+} from "@testing-library/react";
 import { LifecycleOverview } from "./LifecycleOverview";
 import { workspace, reply } from "../../tests/unit/fixtures";
 import {
@@ -187,14 +193,118 @@ it("starts without reads and inspects only the chosen Version and Listing revisi
   );
   choose("Lifecycle discovery host", "CATALOG.EXAMPLE");
   choose("Lifecycle discovery audience", "authenticated");
+  f.get.mockResolvedValueOnce(
+    reply({
+      items: [
+        {
+          ...snapshot,
+          id: "public-only",
+          host: "catalog.example",
+          generation: 5,
+        },
+      ],
+      nextCursor: "older-snapshots",
+    }),
+  );
   click("Inspect chosen discovery host");
+  const discovery = within(
+    screen.getByRole("region", { name: "Discovery observation" }),
+  );
+  await discovery.findByText(/Observed host/);
+  expect(discovery.queryByRole("link", { name: /^Snapshot / })).toBeNull();
+  fireEvent.click(discovery.getByRole("button", { name: "Next page" }));
   await screen.findByRole("link", { name: "Snapshot snapshot-b" });
+  expect(f.get).toHaveBeenLastCalledWith(
+    "/api/v1/publication/snapshots",
+    expect.objectContaining({
+      params: {
+        query: {
+          host: "catalog.example",
+          limit: 25,
+          cursor: "older-snapshots",
+        },
+      },
+    }),
+  );
   expect(
     screen.queryByRole("link", { name: "Snapshot snapshot-a" }),
   ).toBeNull();
   expect(screen.getByText(/Observed host/)).toBeTruthy();
   expect(screen.getByText(/does not by itself prove inclusion/)).toBeTruthy();
 });
+it("pages Version and revision choices independently without granting host inspection", async () => {
+  const f = fixture();
+  const original = f.get.getMockImplementation()!;
+  const versions = "/api/v1/resources/{resourceId}/versions";
+  const revisions = "/api/v1/catalog-listings/{listingId}/revisions";
+  f.get.mockImplementation(async (path, options) => {
+    const cursor = (options as { params: { query?: { cursor?: string } } })
+      .params.query?.cursor;
+    if (path === versions && !cursor)
+      return reply({
+        items: [{ ...version, id: "version-3", version: "3.0.0" }],
+        nextCursor: "older-versions",
+      });
+    if (path === revisions && !cursor)
+      return reply({
+        items: [{ id: "revision-2", revisionNumber: 2, createdBy: "author" }],
+        nextCursor: "older-revisions",
+      });
+    return original(path, options);
+  });
+  render(
+    <LifecycleOverview
+      {...f.props}
+      listing={listing}
+      access={{ ...administrator, ...testAccess(["reader"]) }}
+    />,
+  );
+  click("Choose lifecycle context");
+  await screen.findByRole("option", { name: "3.0.0 / version-3" });
+  await screen.findByRole("option", { name: "Revision 2 / revision-2" });
+  for (const label of ["Lifecycle Version", "Lifecycle Listing revision"]) {
+    fireEvent.click(
+      within(screen.getByLabelText(`${label} choices pagination`)).getByRole(
+        "button",
+        { name: "Next page" },
+      ),
+    );
+  }
+  await screen.findByRole("option", { name: "1.0.0 / version-1" });
+  await screen.findByRole("option", {
+    name: `Revision 1 / ${listingRevision.id}`,
+  });
+  expect(f.get).toHaveBeenCalledWith(
+    versions,
+    expect.objectContaining({
+      params: {
+        path: { resourceId: resource.id },
+        query: { limit: 25, cursor: "older-versions" },
+      },
+    }),
+  );
+  expect(f.get).toHaveBeenCalledWith(
+    revisions,
+    expect.objectContaining({
+      params: {
+        path: { listingId: listing.id },
+        query: { limit: 25, cursor: "older-revisions" },
+      },
+    }),
+  );
+  choose("Lifecycle Version", version.id);
+  choose("Lifecycle Listing revision", listingRevision.id);
+  click("Inspect selected lifecycle");
+  await screen.findByRole("heading", { name: "Selected Version 1.0.0" });
+  expect(
+    screen.getByText(/Host inspection requires tenant-wide publication.read/),
+  ).toBeTruthy();
+  expect(screen.queryByLabelText("Lifecycle discovery host")).toBeNull();
+  expect(
+    f.get.mock.calls.some(([path]) => path === "/api/v1/publication/snapshots"),
+  ).toBe(false);
+});
+
 it("uses a known Listing, distinguishes sealed Versions and current candidates", async () => {
   const f = fixture();
   const original = f.get.getMockImplementation()!;

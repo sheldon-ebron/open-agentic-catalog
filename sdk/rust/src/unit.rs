@@ -64,6 +64,9 @@ fn settings_validate_without_contact_or_secret_diagnostics() {
         "https://example.com/path",
         "https://example.com?q=secret",
         "https://example.com#private",
+        "https://example.com:bad-port",
+        // URL parsing treats a backslash after the host as a path separator.
+        r"https://example.com\secret",
         "ftp://example.com",
         "http://example.com",
         "http://localhost",
@@ -117,6 +120,54 @@ fn settings_validate_without_contact_or_secret_diagnostics() {
     assert_eq!(Client::new(config).unwrap_err(), Error::InvalidConfig);
 }
 
+#[tokio::test]
+async fn empty_static_token_sends_an_anonymous_manifest_request() {
+    let mut config = Config::new("https://catalog.example.com");
+    config.token = Some(String::new());
+    let transport = Scripted::new(vec![reply(304, b"")]);
+    let client = Client::with_transport(config, transport.clone()).unwrap();
+
+    let response = client
+        .get_ard_manifest(Some("\"current\""), None::<&str>)
+        .await
+        .unwrap();
+    assert_eq!(response.status, 304);
+    let requests = transport.requests.lock().unwrap();
+    assert_eq!(requests.len(), 1);
+    assert_eq!(requests[0].url().path(), "/.well-known/ard.json");
+    assert_eq!(requests[0].headers()["if-none-match"], "\"current\"");
+    assert!(!requests[0].headers().contains_key("authorization"));
+}
+
+#[tokio::test]
+async fn an_empty_provider_result_does_not_reuse_the_previous_credential() {
+    let mut config = Config::new("https://catalog.example.com");
+    let calls = Arc::new(AtomicUsize::new(0));
+    let observed = calls.clone();
+    config.token_provider = Some(Arc::new(move || {
+        let token = match observed.fetch_add(1, Ordering::SeqCst) {
+            0 => "first",
+            1 => "",
+            _ => panic!("unexpected credential acquisition"),
+        };
+        Box::pin(async move { Ok(token.to_owned()) })
+    }));
+    let transport = Scripted::new(vec![reply(304, b""), reply(304, b"")]);
+    let client = Client::with_transport(config, transport.clone()).unwrap();
+    for _ in 0..2 {
+        let response = client
+            .get_ard_manifest(Some("\"current\""), None::<&str>)
+            .await
+            .unwrap();
+        assert_eq!(response.status, 304);
+    }
+    assert_eq!(calls.load(Ordering::SeqCst), 2);
+    let requests = transport.requests.lock().unwrap();
+    assert_eq!(requests.len(), 2);
+    assert_eq!(requests[0].headers()["authorization"], "Bearer first");
+    assert!(!requests[1].headers().contains_key("authorization"));
+}
+
 #[test]
 fn finite_limits_and_immutable_call_overrides() {
     let client = client(Scripted::new(vec![]));
@@ -156,6 +207,41 @@ fn finite_limits_and_immutable_call_overrides() {
     assert!(format!("{changed:?}").contains("1073741824"));
     assert!(format!("{client:?}").contains("8388608"));
     assert!(!format!("{client:?}").contains("synthetic-unit-token"));
+}
+
+#[tokio::test]
+async fn prepared_requests_must_keep_the_configured_origin_and_have_no_fragment() {
+    let mut config = Config::new("https://catalog.example.com");
+    let calls = Arc::new(AtomicUsize::new(0));
+    let observed = calls.clone();
+    config.token_provider = Some(Arc::new(move || {
+        observed.fetch_add(1, Ordering::SeqCst);
+        Box::pin(async { Ok("bound".to_owned()) })
+    }));
+    let transport = Scripted::new(vec![reply(200, b"ok")]);
+    let client = Client::with_transport(config, transport.clone()).unwrap();
+
+    // Generated methods submit prepared requests to this boundary.
+    for url in [
+        "https://other.example.com/api/v1/me",
+        "http://catalog.example.com/api/v1/me",
+        "https://catalog.example.com:8443/api/v1/me",
+        "https://catalog.example.com/api/v1/me#private",
+    ] {
+        let result = client.send(client.http_client.get(url)).await;
+        assert!(matches!(result, Err(Error::InvalidRequest)), "{url}");
+    }
+    assert_eq!(calls.load(Ordering::SeqCst), 0);
+    assert!(transport.requests.lock().unwrap().is_empty());
+
+    let url = "https://catalog.example.com:443/api/v1/namespaces?cursor=a%23b";
+    let response = client.send(client.http_client.get(url)).await.unwrap();
+    assert_eq!(response.body, b"ok");
+    assert_eq!(calls.load(Ordering::SeqCst), 1);
+    let requests = transport.requests.lock().unwrap();
+    assert_eq!(requests.len(), 1);
+    assert_eq!(requests[0].url().query(), Some("cursor=a%23b"));
+    assert_eq!(requests[0].headers()["authorization"], "Bearer bound");
 }
 
 #[tokio::test]

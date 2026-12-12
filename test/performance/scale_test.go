@@ -123,6 +123,7 @@ func TestScalePopulationOracle(t *testing.T) {
 	}{
 		{name: "local", total: 897, count: 20},
 		{name: "indexed", total: 97, count: 20, indexed: true},
+		{name: "publisher", total: 897, count: 20},
 		{name: "exact-local", total: 1, count: 1},
 		{name: "exact-indexed", total: 1, count: 1, indexed: true},
 		{name: "later", total: 897, count: 20, offset: 40, cursor: true},
@@ -191,24 +192,52 @@ func TestScalePopulationOracle(t *testing.T) {
 				setPopulation(&item, indexed, i)
 				page.Items = append(page.Items, item)
 			}
-			if strings.HasPrefix(tc.name, "publisher-") {
+			if tc.name == "publisher" || strings.HasPrefix(tc.name, "publisher-") {
 				for i := range page.Items {
 					page.Items[i].Publisher = s.Publisher
 					page.Items[i].Local.Display = &catalog.CatalogPresentation{PublisherName: fixture.Publisher}
 				}
 			}
-			check := func(wantError bool) {
+			validate := func() (int, error) {
 				t.Helper()
 				raw, err := json.Marshal(page)
 				if err != nil {
 					t.Fatal(err)
 				}
-				count, err := validateScale(raw, s)
-				if (err != nil) != wantError || !wantError && count != tc.count {
+				return validateScale(raw, s)
+			}
+			check := func(wantError bool) {
+				t.Helper()
+				count, err := validate()
+				if (err != nil) != wantError || !wantError && count != tc.count || wantError && count != 0 {
 					t.Fatalf("count=%d err=%v wantError=%v", count, err, wantError)
 				}
 			}
 			check(false)
+			// Keep the population, page shape and ordering intact while one
+			// result contradicts the selected filter.
+			original := page.Items[0]
+			want := ""
+			switch tc.name {
+			case "kind":
+				page.Items[0].Kind, want = catalog.KindAgent, "wrong scale filter match"
+			case "tag":
+				page.Items[0].Tags, want = []string{"scale", "group-10"}, "wrong scale filter match"
+			case "common", "rare":
+				page.Items[0].Description, want = "unrelated description", "wrong scale filter match"
+			case "plugin", "plugin-local", "plugin-indexed":
+				page.Items[0].Kind, want = catalog.KindSkill, "wrong scale Plugin match"
+			case "publisher":
+				page.Items[0].Publisher, want = "00000000-0000-7000-8000-000000000011", "wrong scale publisher match"
+			case "exact-local", "exact-indexed":
+				page.Items[0].Identifier, want = fixture.Identifier(1, tc.indexed), "wrong exact identity"
+			}
+			if want != "" {
+				if count, err := validate(); count != 0 || err == nil || err.Error() != want {
+					t.Fatalf("filter mismatch returned %d/%v, want 0/%s", count, err, want)
+				}
+				page.Items[0] = original
+			}
 			if strings.HasPrefix(tc.name, "publisher-") {
 				page.Items[0].Publisher = "other"
 				check(true)
@@ -275,23 +304,42 @@ func TestScaleFacetOracleChecksOtherCountAndBucketOrder(t *testing.T) {
 		"kind": {Buckets: []catalog.FacetBucket{{Value: "agent", Count: 225}, {Value: "mcp_server", Count: 224}}, OtherCount: 448},
 		"tag":  {Buckets: []catalog.FacetBucket{{Value: "scale", Count: 897}, {Value: "group-0", Count: 180}}, OtherCount: 724},
 	}}
-	check := func(wantError bool) {
+	check := func(t *testing.T, wantCount int, wantError string) {
+		t.Helper()
 		raw, err := json.Marshal(page)
 		if err != nil {
 			t.Fatal(err)
 		}
-		_, err = validateScale(raw, s)
-		if (err != nil) != wantError {
-			t.Fatalf("error=%v wantError=%v", err, wantError)
+		count, err := validateScale(raw, s)
+		gotError := ""
+		if err != nil {
+			gotError = err.Error()
+		}
+		if count != wantCount || gotError != wantError {
+			t.Fatalf("count=%d error=%v want %d/%q", count, err, wantCount, wantError)
 		}
 	}
-	check(false)
+	check(t, 897, "")
+	page.Matched--
+	check(t, 0, "invalid scale facets")
+	page.Matched++
+	for _, field := range []string{"kind", "tag"} {
+		t.Run(field, func(t *testing.T) {
+			original := page.Facets[field]
+			delete(page.Facets, field)
+			check(t, 0, "invalid scale facets")
+			page.Facets[field] = catalog.FacetResult{Buckets: original.Buckets[:1], OtherCount: original.OtherCount}
+			check(t, 0, "wrong scale facet counts")
+			page.Facets[field] = original
+		})
+	}
+	check(t, 897, "")
 	wrong := page.Facets["tag"]
 	wrong.OtherCount++
 	page.Facets["tag"] = wrong
-	check(true)
+	check(t, 0, "wrong scale facet counts")
 	wrong.OtherCount--
 	wrong.Buckets[0], wrong.Buckets[1] = wrong.Buckets[1], wrong.Buckets[0]
 	page.Facets["tag"] = wrong
-	check(true)
+	check(t, 0, "wrong scale facet counts")
 }

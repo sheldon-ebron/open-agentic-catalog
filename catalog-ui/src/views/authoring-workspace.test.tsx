@@ -107,6 +107,35 @@ async function stageSkill(
   });
 }
 
+it.each(["unavailable", "below the minimum"])(
+  "enforces the UI host limit when the API limit is %s",
+  async (scenario) => {
+    const { props, get, post } = await newItem();
+    if (scenario === "unavailable")
+      get.mockRejectedValueOnce(new Error("Capability read failed"));
+    else
+      get.mockResolvedValueOnce(
+        etagReply({ limits: { requestBodyBytes: 1023 } }),
+      );
+    const limit = 1024;
+    vi.spyOn(props.client, "runtimeSettings").mockResolvedValueOnce({
+      ...props.runtime,
+      requestBytes: limit,
+    });
+    await stageSkill(new Uint8Array(900));
+    expect(get).toHaveBeenLastCalledWith(
+      "/api/v1/capabilities",
+      expect.anything(),
+    );
+    prepareStagedSkill();
+    expect(screen.getByRole("alert").textContent).toContain(
+      `The UI host limit is ${limit.toLocaleString()} bytes.`,
+    );
+    expect(screen.queryByRole("dialog")).toBeNull();
+    expect(post).not.toHaveBeenCalled();
+  },
+);
+
 it.each(["UI host", "Catalog API"] as const)(
   "checks the exact encoded Skill command against the %s before either write",
   async (boundary) => {

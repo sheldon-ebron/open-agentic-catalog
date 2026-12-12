@@ -73,8 +73,20 @@ func TestCurrentHumanWithoutLibraryPermissionDoesNoLibraryWork(t *testing.T) {
 	if _, err := s.Get(allowed, item.ID); err != nil {
 		t.Fatal("library permission permits reads", err)
 	}
-	if page, err := s.List(allowed, ListRequest{Limit: 1}); err != nil || len(page) != 1 {
+	checked := identity.WithPermissionContext(allowed)
+	if page, err := s.List(checked, ListRequest{Limit: 1}); err != nil || len(page) != 1 || page[0].ID != item.ID {
 		t.Fatal("library permission permits listing", page, err)
+	}
+	// Keep the recorded check and the identical owner, but bind the new policy
+	// before the store admits the read.
+	owner, _ := identity.FromContext(allowed)
+	current, _ := identity.FromContext(denied)
+	rebound := identity.WithActor(checked, current)
+	if err := BoundOwner(rebound, owner); err != nil {
+		t.Fatal("expected the same human after permission loss", err)
+	}
+	if page, err := memory.List(rebound, owner, ListRequest{Limit: 1}); identity.ErrorCodeOf(err) != identity.CodeForbidden || len(page) != 0 {
+		t.Fatal("store disclosed a page after permission loss", page, err)
 	}
 	store.reads, store.lists, store.writes, ids.calls = 0, 0, 0, 0
 	for name, operation := range map[string]func() error{
