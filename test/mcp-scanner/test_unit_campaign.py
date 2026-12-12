@@ -186,9 +186,10 @@ class CampaignUnits(unittest.TestCase):
             campaign.write(self.directory / "report.json", dict(state, cleanup=True))
             return True
         for stage, completed in (("start", []), ("test", [campaign.CASES[0]])):
-            campaign.write(self.directory / "report.json", dict(self.state, completed=completed))
+            campaign.write(self.directory / "report.json", dict(self.state, completed=completed, phase="started", source="current"))
             with self.subTest(stage=stage), mock.patch.object(campaign.signal, "signal"), \
                     mock.patch.object(campaign.sys, "argv", ["campaign.py", stage, "--directory", str(self.directory)]), \
+                    mock.patch.object(campaign, "source_digest", return_value="current"), \
                     mock.patch.object(campaign, "start", side_effect=ValueError("synthetic startup failure")), \
                     mock.patch.object(campaign, "qualify", side_effect=AssertionError("synthetic assertion failure")), \
                     mock.patch.object(campaign, "stop", side_effect=cleanup):
@@ -200,6 +201,26 @@ class CampaignUnits(unittest.TestCase):
             else:
                 self.assertEqual(saved["failedCase"], campaign.CASES[1])
             self.assertTrue(saved["cleanup"])
+
+    def test_cleanup_failure_alone_fails_completed_run_without_retrying(self):
+        state = dict(self.state, phase="started", source="current", retained=["previous"])
+        campaign.write(self.directory / "report.json", state)
+        def finish(directory, selected):
+            campaign.write(directory / "report.json", dict(selected, completed=list(campaign.CASES), phase="passed", success=True))
+        with mock.patch.object(campaign.signal, "signal"), \
+                mock.patch.object(campaign.sys, "argv", ["campaign.py", "test", "--directory", str(self.directory)]), \
+                mock.patch.object(campaign, "source_digest", return_value="current"), \
+                mock.patch.object(campaign, "qualify", side_effect=finish), \
+                mock.patch.object(campaign, "call", return_value=b"") as inventory:
+            self.assertEqual(campaign.main(), 1)
+        inventory.assert_called_once_with(["docker", "ps", "-aq"])
+        saved = campaign.owner(self.directory)
+        self.assertEqual(saved["completed"], list(campaign.CASES))
+        self.assertEqual(saved["failureStage"], "cleanup")
+        self.assertNotIn("failedCase", saved)
+        self.assertEqual(saved["cleanupFailures"], ["retained-containers"])
+        self.assertFalse(saved["success"])
+        self.assertFalse(saved["cleanup"])
 
     def test_compose_uses_the_selected_project_and_private_env_file(self):
         with mock.patch.object(campaign, "call", return_value=b"ok") as child:
