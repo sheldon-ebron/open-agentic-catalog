@@ -1,6 +1,6 @@
 module github.com/open-agentic-catalog/open-agentic-catalog/test/validation/tools
 
-go 1.27.4
+go 1.27.5
 
 tool github.com/oasdiff/oasdiff
 

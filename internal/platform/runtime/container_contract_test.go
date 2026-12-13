@@ -62,7 +62,7 @@ func TestContainerBuildContract(t *testing.T) {
 	content := string(containerfile)
 	requireTextFragments(t, content, []string{
 		"# syntax=docker/dockerfile:1.28.0@sha256:",
-		"FROM --platform=$BUILDPLATFORM docker.io/library/golang:1.27.4-alpine3.24@sha256:",
+		"FROM --platform=$BUILDPLATFORM docker.io/library/golang:1.27.5-alpine3.24@sha256:",
 		"FROM scratch AS runtime",
 		"ENV GOTOOLCHAIN=local",
 		"ARG TARGETOS",

@@ -1,12 +1,12 @@
 module github.com/open-agentic-catalog/open-agentic-catalog/examples/mcp-scanner/receiver
 
-go 1.27.4
+go 1.27.5
 
 require (
 	github.com/google/uuid v1.6.0
 	github.com/jackc/pgx/v5 v5.13.0
 	github.com/modelcontextprotocol/go-sdk v1.8.0
-	github.com/open-agentic-catalog/open-agentic-catalog/sdk/go v0.1.2
+	github.com/open-agentic-catalog/open-agentic-catalog/sdk/go v0.2.0
 )
 
 require (

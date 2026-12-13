@@ -317,7 +317,7 @@ Follow the [shared Python update procedure](../reference/dependencies.md#update-
 
 ## Application version and release checks
 
-Root `VERSION` supplies the application release version. All three binaries, OpenAPI `info.version`, SDK packages and the VS Code package share this release base. UI/docs npm toolchain versions, the OpenAPI format version, standards profiles and chart package versions remain independent. The `/api/v1` route prefix identifies the API family and does not change with the application release version.
+Root `VERSION` supplies the application release version. All three binaries, backend and UI image metadata, OpenAPI `info.version`, SDK packages and the VS Code package share this release base. The private UI and documentation npm projects, OpenAPI format version and standards profiles have their own versions. The `/api/v1` route prefix identifies the API family and does not change with the application release version.
 
 ```sh
 make version
@@ -339,7 +339,7 @@ The derived metadata includes these files:
 
 | Consumer | Files changed by a version bump |
 | --- | --- |
-| Helm | The application and monitoring charts update `appVersion`. Each chart keeps its independent package version. |
+| Helm | The bump updates `appVersion` on both charts. Set each chart's package version in its `Chart.yaml` during release preparation. |
 | Go SDK consumers | The publication report and MCP scanner receiver update the Catalog Go SDK requirement in their `go.mod` files. Both examples build against the SDK in this checkout. |
 | Control API | `api/openapi/control-v1.yaml`, changing only `info.version`. |
 | Python SDK and example | `sdk/python/pyproject.toml` and the SDK entries in `test/sdk/python/uv.lock` and `examples/langgraph/uv.lock`. |

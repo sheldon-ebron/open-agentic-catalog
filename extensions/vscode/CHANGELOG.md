@@ -1,5 +1,12 @@
 # Changelog
 
+## 0.2.0
+
+- Report partial published discovery results when a federated source exceeds its search budget.
+- Preserve completed Agent conversations when cancelling a request and use the inspected archive format for Plugin downloads.
+- Validate rating and feedback receipts before accepting a change. Keep recovery available when a receipt conflicts with the selected item or revision.
+- Save an MCP reference before registering its selection. Cancel pending reselection when the account changes and allow local removal of unreadable references.
+
 ## 0.1.2
 
 - Add combined Control origins, kinds, tags and categories with per-request live disclosure consent.
