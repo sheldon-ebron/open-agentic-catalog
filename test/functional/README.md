@@ -560,7 +560,9 @@ The core profile runs `feedback.py` through the packaged API: exact release cont
 
 ## Generated API profile
 
-`make test-api-generated` reuses this supervisor's build, smoke seeding, identity, operation accounting and cleanup with a separate `generated-api` profile. Install its isolated tools first through `make schemathesis-tools-install`. See [the pilot](../apigenerated/README.md) for eight selected operations, schema-based generation, nine calibration controls, native JUnit evidence and seed replay. The report compares both fixed selections and their omitted IDs against the independent Go/OpenAPI inventory. The loader cannot replace that inventory. The authoring section requires nine retained-state projections, 100 snapshots, four event checks and four SQL calibrations. See the pilot guide for exact limits and injected-write controls. The standard `test-functional` aggregate retains its existing default-off, webhook and OIDC profiles.
+`make test-api-generated` reuses this supervisor's build, smoke seeding, identity, operation accounting and cleanup with a separate `generated-api` profile. Install its isolated tools first through `make schemathesis-tools-install`. See [the pilot](../apigenerated/README.md) for the selected operations, seeded Search and Browse checks, calibrations, native JUnit evidence and seed replay.
+
+The report compares both fixed selections and their omitted IDs against the independent Go/OpenAPI inventory. The loader cannot replace that inventory. The authoring section requires nine retained-state projections, 100 snapshots, four event checks and four SQL calibrations. The standard `test-functional` aggregate retains its existing default-off, webhook and OIDC profiles.
 
 ## Security scanner profiles
 

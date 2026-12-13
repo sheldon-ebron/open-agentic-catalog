@@ -16,7 +16,13 @@ The existing packaged harness builds current-source images, seeds three governed
 
 Schemathesis 4.33.1 reads the original `api/openapi/control-v1.yaml`. Local references are required before loading it; no flattened or relaxed schema is generated. Successful controls exercise `listNamespaces`, `createNamespace`, `getNamespace`, `updateNamespace`, `searchCatalog`, `browseCatalog`, `listResources` and `listResourceVersions`, including create/read/update, nonempty browse/search continuation and selected reader/other-tenant denials.
 
-Search and Browse traverse one item per page and match the exact Resource and Listing identities from the smoke seed. Both controls reject duplicate items, repeated cursors and incomplete traversal. The smoke seed supplies the expected identity set without relying on search ranking.
+Search and Browse use the smoke seed as an independent inventory. It contains one Agent, one MCP Server and one Skill. Controls select each kind, require an empty Plugin result and exercise pages with more matches than the requested limit. The unfiltered controls follow one item per page and require every seeded Resource, Listing and release exactly once. They reject repeated cursors and incomplete traversal.
+
+For generated first pages, the pilot reads the serialized Browse query or Search JSON body. An absent or empty cursor selects the first page. The pilot checks selections with an optional `limit` and optional Browse `kind` or Search `kinds`. Search can omit `origins` or select only `local`. Other filters retain the response schema, media type and status checks.
+
+Each checked page must have the expected size, unique matching identities and a continuation only when more results remain. The pilot checks membership without predicting rank. A complete result must contain the exact matching set. Browse `total` and Search `durableTotal` must count all matches before pagination.
+
+Each Resource must belong to the fixture tenant. Search must report zero `liveCount` and return local items whose kinds and identifiers agree with their Resource records. The local Search result ID must equal `local:` followed by the seeded release UUID.
 
 Resource List and parent-bound Version List add complete fixture identity, exact canonical-identifier and intersected kind filtering (including an empty Plugin selection), nonempty continuation and exact timestamp/UUID ordering controls. Both reads succeed for global Reader; a valid fixture-only member with only the inert Service client template receives an empty Resource List and 403 for the exact parent-bound Version List. Other-tenant Resource List is empty and foreign-parent Version List receives 404.
 
@@ -34,13 +40,15 @@ Negative query cases must remain invalid after Requests serializes them: `None` 
 
 Every selected generator must still complete 20 examples. All four GET-query generators check their serialized negativity; admitted Resource/version replies are compared against independent seeded inventories using the actual serialized query, never Catalog validation as an oracle.
 
-Response schema, media type and exact operation status checks run through Schemathesis (201 for namespace creation, 200 for the other positive operations). A custom check requires `400`/`INVALID_ARGUMENT` for invalid inputs; authentication, lookup and precondition failures cannot substitute for validation. Positive generated inputs have narrow domain dispositions: bound cursors, whitespace-only display names, control-bearing audit reasons, unchanged updates and existing namespace slugs.
+Response schema, media type and exact operation status checks run through Schemathesis (201 for namespace creation, 200 for the other positive operations). A custom check requires `400`/`INVALID_ARGUMENT` for invalid inputs. Authentication, lookup and precondition failures cannot substitute for validation. For `listResources`, a supplied `canonicalIdentifier` that trims to empty or contains NUL must receive that validation error even when the generator classifies it as positive. Other domain checks cover bound cursors, whitespace-only display names, control-bearing audit reasons, unchanged updates and existing namespace slugs.
 
 The documented strict integer literal rule rejects JSON Schema's mathematical integer spelling `1.0`; that representational limitation is explicit, not a general allowance for positive 4xx responses. Namespace conflicts require finding the exact generated slug. Rejected namespace mutations must preserve the readback state.
 
 Successful controls must finish before generated traffic begins.
 
-Nine real-tool calibrations exercise valid HTTP, deliberately accepted invalid input, a response-schema defect plus an incorrectly successful Problem status, authentication loss, transport budgets, 2020-12 keywords/UUID format query serialization and command-sequence oracles, plus schema-valid wrong filter/parent/order/continuation pages. The tool must detect the injected defects through the intended checks; parser failures do not count as catches.
+Ten pilot calibrations run with the installed tool. They check valid HTTP, invalid input acceptance, response schemas and statuses, authentication loss, transport budgets, schema keywords, query serialization and Namespace sequences. List controls detect incorrect filters, parent selection, order and continuation.
+
+The Catalog calibration first accepts valid Browse and Search responses from a loopback listener. It then returns deliberately incorrect pages that still satisfy the response schema and HTTP status. Each case must fail the intended result check. A parser or schema failure cannot satisfy that requirement.
 
 ## Bounds, evidence and replay
 
@@ -58,7 +66,7 @@ Seeded examples are bounded evidence, not exhaustive validation or a security ce
 
 ## Resource and Version authoring
 
-The same command runs a second selection after the original pilot. It generates 20 positive and 20 negative examples for each of `createResource` and `createResourceVersion`. The original eight operations, 280 examples, nine calibrations and twenty Namespace histories remain unchanged.
+The same command runs a second selection after the pilot. It generates 20 positive and 20 negative examples for each of `createResource` and `createResourceVersion`. These 80 examples are separate from the pilot's 280 examples and 20 Namespace histories.
 
 Authoring controls create a Namespace, Resources, an Agent Version and a Skill Version before generated traffic. Successful responses require 201 and the original response schema. Exact GETs verify the bound tenant, Resource identity and kind, Version parent and label, immutable revision pointers and evidence references. They also verify retained native content digests. The readbacks are controls, not generated operations.
 
@@ -116,4 +124,6 @@ Every action has an exact expected status/problem code, followed by an administr
 
 Only response-side schema checks run, so Schemathesis cannot create unbudgeted authentication probes outside the owned Session.
 
-`sequences.completed` and per-action `sequences.steps` supplement the 280 generated request counts (14 cases times 20 examples). All setup and shrinking requests count against the same 1,000-request/100-creation/time limits. A failed sequence retains bounded synthetic action order and label in `generated-sequence-reproducer.json`; rerun its recorded seed with unchanged generators. Nine calibration cases include deliberately wrong replay, stale/key-reuse acceptance and mutation after rejection. These are harness-oracle calibrations; the real PostgreSQL profile exercises the application. Missing sequences or step kinds fail report reconciliation.
+`sequences.completed` and per-action `sequences.steps` supplement the 280 generated requests (14 cases times 20 examples). All setup and shrinking requests count against the same request, creation and time limits. A failed sequence retains bounded synthetic action order and label in `generated-sequence-reproducer.json`. Rerun its recorded seed with unchanged generators.
+
+The sequence calibration injects incorrect replay, acceptance of stale revisions or reused keys, and mutation after rejection. The PostgreSQL profile exercises the application. Missing sequences or step kinds fail report reconciliation.

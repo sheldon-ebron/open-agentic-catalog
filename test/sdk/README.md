@@ -179,7 +179,7 @@ Installation alone acquires the locked npm closure, runtime package metadata, Ch
 
 The check generates twice, compares checked-in declarations without rewriting them, builds, lints and tests. It reports handwritten compiled JavaScript line, branch and function coverage from isolated units only. Generated declarations contain no executable statements and are excluded. This is separate from Python SDK statements, Go application coverage and UI/browser coverage.
 
-Every selected Node runtime is recorded with its actual executable hash and its independently built package hashes. The retained artifact is the final qualified build; separate archive builds may differ in metadata without implying source drift.
+Every selected Node runtime is recorded with its actual executable hash and its independently built package hashes. The retained artifact is the final qualified build. The packager sets regular files in its private staging directory to `0644` before `npm pack` so a restrictive shell umask does not change the tarball integrity recorded in the VS Code lockfile. Source permissions stay unchanged.
 
 Successful checks retain the qualified npm tarball and its hash manifest under `output/artifacts/sdk/typescript/`. Temporary consumers and listeners are cleaned. Failed checks retain their invocation directory under `output/sdk/typescript-*`. `make clean` removes SDK npm dependencies, owned tools and ordinary packages; it preserves checked-in sources, locks and retained reports. Neither checks nor installation restart retained services or contact external Catalogs. The combined selection and packaging-only workflow use the same installed tools and build paths.
 

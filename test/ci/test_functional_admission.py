@@ -154,9 +154,13 @@ class AdmissionFunctionalTests(unittest.TestCase):
             directory = Path(temporary)
             source = {"commit": "a" * 40, "sourceSha256": "b" * 64}
             (directory / "image.tar").write_bytes(b"fixture archive")
-            (directory / "inventory.spdx.json").write_text("{}")
             image_id = "sha256:" + "c" * 64
-            (directory / "scan-summary.json").write_text(json.dumps({"outcome": "passed", "imageId": image_id, "platform": "linux/amd64"}))
+            (directory / "inventory.spdx.json").write_text(json.dumps({"name": image_id}))
+            (directory / "scan-summary.json").write_text(json.dumps({
+                "outcome": "passed", "imageId": image_id, "platform": "linux/amd64",
+                "toolVersion": json.loads((a.ROOT / "test/packaging/trivy.json").read_bytes())["version"],
+                "findings": {"image": {"vulnerabilities": 0, "secrets": 0}},
+            }))
             value = {"schemaVersion": 1, "product": "backend", "platform": "linux/amd64", "imageId": image_id,
                      "build": {"version": "0.1.0", "commit": source["commit"], "sourceState": "clean"}, "source": source,
                      "checks": {"inspection": "success", "sbom": "success", "scan": "success"}, "files": c.inventory(directory)}

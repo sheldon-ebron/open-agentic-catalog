@@ -541,9 +541,9 @@ it("keeps the captured case cursor when an unchanged Resource filter is applied 
   await screen.findByText(feedback.comment, { selector: "p" });
   change("Resource ID filter (optional)", resourceId);
   click("Apply resource filter");
-  await waitFor(() => expect(w.get).toHaveBeenCalledTimes(2));
-  click("Next page");
-  await waitFor(() => expect(w.get).toHaveBeenCalledTimes(3));
+  fireEvent.click(await screen.findByRole("button", { name: "Next page" }));
+  await screen.findByRole("link", { name: "Open feedback case" });
+  expect(w.get).toHaveBeenCalledTimes(3);
   click("Apply resource filter");
   expect(w.get).toHaveBeenCalledTimes(3);
   fireEvent.click(screen.getByRole("link", { name: "Open feedback case" }));
@@ -823,14 +823,18 @@ it.each(["rating", "feedback"] as const)(
     const Screen = isRating ? Ratings : Feedback;
     const view = render(<Screen {...w.props} access={access} />);
     await screen.findByRole("link", { name: `Open ${kind} case` });
-    change(
-      isRating ? "Rating state" : "Feedback state",
-      isRating ? "active" : "open",
-    );
-    await waitFor(() => expect(w.get).toHaveBeenCalledTimes(2));
-    click("Next page");
-    await waitFor(() => expect(w.get).toHaveBeenCalledTimes(3));
-    fireEvent.click(screen.getByRole("link", { name: `Open ${kind} case` }));
+    const state = isRating ? "active" : "open";
+    change(isRating ? "Rating state" : "Feedback state", state);
+    fireEvent.click(await screen.findByRole("button", { name: "Next page" }));
+    const openCase = await screen.findByRole("link", {
+      name: `Open ${kind} case`,
+    });
+    expect(w.get).toHaveBeenCalledTimes(3);
+    expect(w.get.mock.calls.at(-1)).toMatchObject([
+      `${base}/inbox`,
+      { params: { query: { state, cursor: "private-case-page" } } },
+    ]);
+    fireEvent.click(openCase);
     await screen.findByRole("link", { name: `Return to ${kind} list` });
     view.rerender(<Screen {...w.props} access={access} id={row.id} />);
     view.rerender(

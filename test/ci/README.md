@@ -179,7 +179,9 @@ candidates=$(mktemp -d output/release/local-XXXXXXXX)
 )
 ```
 
-Each `seal` command checks the inspection, scan and SPDX inventory against the selected image. It writes `candidate.json` and `image.tar` in that product's directory. You can rehearse on modified source. For release builds, use the clean matching tag.
+Each `seal` command checks that the inspection and scan match the selected image ID and platform. The [pinned scanner](../packaging/trivy.json) must report zero High or Critical vulnerabilities and secrets for the image. UI candidates also require zero counts for the frontend inventory. Each SPDX inventory must name that image ID and fit within 64 MiB. The command checks the source, image, inspection and scan summary again after saving `image.tar`.
+
+Use the candidate only after `seal` succeeds and writes `candidate.json`. A failed check can leave an archive and other files. Retry in a fresh directory. You can rehearse on modified source. For release builds, use the clean matching tag.
 
 To rehearse the three Linux AMD64 runtime jobs, use the checkout that produced the candidates and install the packaged UI prerequisites, including Chromium. In the same shell, run the commands below. For a downloaded workflow handoff, set `candidates=output/release` after unpacking the backend and UI candidates there. Admission checks each candidate's commit and source digest before loading its archive.
 

@@ -230,6 +230,57 @@ class OperationCoverageTests(unittest.TestCase):
                     "rows": [{"step": "startup-contract", "operationId": "getVersion", "status": 200,
                               "contract": "passed", "outcome": "positive", "count": 3}]}}
 
+    def test_summary_rejects_malformed_evidence_in_a_single_run(self):
+        with tempfile.TemporaryDirectory() as temporary:
+            path = Path(temporary) / "report.json"
+            report = self.report()
+            runner.write_document(path, report)
+            summary = coverage.summarize([path])
+            self.assertTrue(summary["runs"][0]["eligible"])
+            readiness = next(row for row in summary["operations"] if row["operationId"] == "getReadiness")
+            self.assertFalse(readiness["observed"])
+
+            # Removing an unobserved ID preserves sort order and all observed row references.
+            cases = (
+                ("denominator", lambda r: r["operationCoverage"]["denominator"].remove("getReadiness"), "operation inventory mismatch"),
+                ("worker", lambda r: r["images"]["worker"].update(configurationDigest="sha256:" + "f" * 64), "missing or invalid build identity"),
+                ("runId", lambda r: r.update(runId="functional-" + "a" * 11 + "g"), "invalid run identity"),
+                ("status", lambda r: r.update(status="not-run"), "invalid run result"),
+                ("cleanup", lambda r: r.update(cleanup="incomplete"), "invalid run result"),
+            )
+            for field, mutate, reason in cases:
+                with self.subTest(field=field):
+                    changed = copy.deepcopy(report)
+                    mutate(changed)
+                    runner.write_document(path, changed)
+                    with self.assertRaisesRegex(ClientFailure, f"^{reason}$"):
+                        coverage.summarize([path])
+
+    def test_failed_run_preserves_observations_without_positive_or_negative_credit(self):
+        with tempfile.TemporaryDirectory() as temporary:
+            path = Path(temporary) / "report.json"
+            report = self.report()
+            rows = report["operationCoverage"]["rows"]
+            rows.append(dict(rows[0], operationId="getCapabilities", status=401, outcome="negative"))
+            runner.write_document(path, report)
+            summary = coverage.summarize([path])
+            by_id = {row["operationId"]: row for row in summary["operations"]}
+            self.assertTrue(by_id["getVersion"]["expectedPositive"])
+            self.assertTrue(by_id["getCapabilities"]["expectedNegative"])
+
+            report.update(status="failed", failureCode="missing-required-step")
+            report["steps"][-1]["status"] = "not-run"
+            runner.write_document(path, report)
+            failed = coverage.summarize([path])
+            self.assertEqual(failed["status"], "failed")
+            self.assertFalse(failed["runs"][0]["eligible"])
+            self.assertEqual(failed["observedOperations"], 2)
+            self.assertEqual({row["operationId"] for row in failed["operations"] if row["observed"]},
+                             {"getVersion", "getCapabilities"})
+            self.assertEqual(failed["expectedPositiveOperations"], 0)
+            self.assertFalse(any(row["expectedPositive"] or row["expectedNegative"] for row in failed["operations"]))
+            self.assertIn("getVersion", failed["packagedGaps"])
+
     def test_candidate_report_requires_matching_served_build_and_container(self):
         report = self.report()
         commit = report["source"]["commit"]

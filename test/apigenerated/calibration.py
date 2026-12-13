@@ -14,6 +14,7 @@ def fixture():
     class Handler(BaseHTTPRequestHandler):
         mode = "valid"
         page = None
+        search = None
         redirects = 0
 
         def do_GET(self):
@@ -27,11 +28,21 @@ def fixture():
             body = {"items": []} if self.mode != "response" else {"items": "wrong"}
             if self.page is not None:
                 body = self.page
-            raw = json.dumps(body).encode()
             status = {"authentication": 401, "status": 201}.get(self.mode, 200)
             if self.mode in {"authentication", "status"}:
                 body = {"type": "about:blank", "title": "Owned calibration", "status": 400 if self.mode == "status" else status, "code": "UNAUTHENTICATED", "detail": "Owned negative", "instance": "/api/v1/namespaces", "requestId": "calibration"}
-                raw = json.dumps(body).encode()
+            self.reply(status, body)
+
+        def do_POST(self):
+            length = int(self.headers.get("Content-Length", "0"))
+            if (self.path != "/api/v1/catalog/search" or not 0 < length <= 1024
+                    or json.loads(self.rfile.read(length)) != self.search):
+                self.send_error(400)
+                return
+            self.reply(200, self.page)
+
+        def reply(self, status, body):
+            raw = json.dumps(body).encode()
             self.send_response(status)
             self.send_header("Content-Type", "application/problem+json" if self.mode in {"authentication", "status"} else "application/json")
             self.send_header("Content-Length", str(len(raw)))
@@ -240,3 +251,90 @@ def test_list_oracles(fixture):
                 check_page(name, response.json(), inventory, **kwargs)
         else:
             check_page(name, response.json(), inventory, **kwargs)
+
+
+def catalog_item(name, seed, *, tenant_id="00000000-0000-7000-8000-000000000001"):
+    """Build the two different local projections from one synthetic release."""
+    identifier = "00000000-0000-7000-8000-000000000001"
+    digest = "sha256:" + "a" * 64
+    local = {
+        "resource": {"id": seed["resourceId"], "tenantId": tenant_id, "namespaceId": identifier,
+                     "canonicalIdentifier": seed["identifier"], "kind": seed["kind"]},
+        "version": {"id": identifier, "version": "1.0.0"},
+        "versionRevision": {"id": identifier, "contentSetDigest": digest, "evidenceSetId": identifier},
+        "listing": {"id": seed["listingId"], "namespaceId": identifier},
+        "listingRevision": {"id": identifier, "visibility": "tenant"},
+        "release": {"id": seed["releaseId"], "versionRevisionId": identifier, "listingRevisionId": identifier,
+                    "state": "published", "activatedAt": "2026-01-01T00:00:00Z"},
+        "evidence": {"id": identifier, "digest": digest, "state": "complete",
+                     "trust": {"state": "not_assessed"}, "legalRights": {"state": "not_assessed"}},
+    }
+    if name == "browseCatalog":
+        local["listingRevision"].update(displayName="Owned", description="Calibration", tags=[], publisherId=identifier)
+        return {**local, "source": "local"}
+    return {"id": "local:" + seed["releaseId"], "type": "local", "identifier": seed["identifier"], "versionPresent": True,
+            "version": "1.0.0", "kind": seed["kind"], "displayName": "Owned", "tags": [], "score": 0, "local": local}
+
+
+def test_catalog_oracles(fixture):
+    from resource_lists import check_catalog_page
+    handler, base = fixture
+    agent = {"resourceId": "00000000-0000-7000-8000-000000000010", "listingId": "00000000-0000-7000-8000-000000000011",
+             "releaseId": "00000000-0000-7000-8000-000000000012",
+             "kind": "agent", "identifier": "urn:air:example.com:generated:agent"}
+    skill = {"resourceId": "00000000-0000-7000-8000-000000000020", "listingId": "00000000-0000-7000-8000-000000000021",
+             "releaseId": "00000000-0000-7000-8000-000000000022",
+             "kind": "skill", "identifier": "urn:air:example.com:generated:skill"}
+    api = schema()
+    for name in ("browseCatalog", "searchCatalog"):
+        operation = api.find_operation_by_id(name)
+        search = name == "searchCatalog"
+        selected = {"kinds": ["agent"], "origins": ["local"]} if search else {"kind": "agent"}
+        plugin = {"kinds": ["plugin"]} if search else {"kind": "plugin"}
+        total = "durableTotal" if search else "total"
+        item = catalog_item(name, agent)
+        page = {"items": [item], total: 1}
+        if search:
+            page.update(liveCount=0, profile="core-lexical-v1", generation="sha256:" + "a" * 64, tier="core", partial=False)
+        paged = {**page, total: 2}
+        empty = {**page, total: 0, "items": []}
+        wrong_listing = catalog_item(name, {**agent, "listingId": skill["listingId"]})
+        wrong_resource = catalog_item(name, {**agent, "resourceId": skill["resourceId"]})
+        wrong_release = catalog_item(name, {**agent, "releaseId": skill["releaseId"]})
+        wrong_tenant = catalog_item(name, agent, tenant_id="00000000-0000-7000-8000-000000000002")
+        cases = [
+            (selected, page, None),
+            ({**selected, "cursor": ""}, page, None),
+            ({"limit": 1}, {**paged, "nextCursor": "opaque"}, None),
+            (plugin, empty, None),
+            (selected, {**page, "items": [wrong_listing]}, "incorrect catalog item identities"),
+            (selected, {**page, "items": [wrong_release]}, "incorrect catalog item identities"),
+            (selected, {**page, "items": [wrong_tenant]}, "seed Resource tenant mismatch"),
+            ({"limit": 1}, {**paged, "nextCursor": "opaque", "items": [wrong_resource]}, "incorrect catalog item identities"),
+            ({"limit": 2}, {**paged, "items": [item, item]}, "incorrect catalog item identities"),
+            (selected, {**page, "items": [catalog_item(name, skill)]}, "incorrect catalog item identities"),
+            (selected, {**page, total: 2}, "incorrect catalog total"),
+            ({"limit": 1}, paged, "incorrect catalog continuation"),
+            (selected, {**page, "nextCursor": "opaque"}, "incorrect catalog continuation"),
+            (plugin, {**empty, "items": [item]}, "incorrect catalog page size"),
+        ]
+        if search:
+            cases.extend([
+                (selected, {**page, "liveCount": 1}, "unexpected catalog live count"),
+                (selected, {**page, "items": [{**item, "id": "local:" + skill["releaseId"]}]}, "incorrect search projection"),
+                (selected, {**page, "items": [{**item, "kind": "skill"}]}, "incorrect search projection"),
+            ])
+        with Session(base) as session:
+            for parameters, reply, error in cases:
+                handler.page = reply
+                handler.search = parameters
+                case = operation.Case(body=parameters, media_type="application/json") if search else operation.Case(query=parameters)
+                response = case.call(base_url=base, session=session)
+                # Require a schema-valid 200 before exercising the independent assertion.
+                validate(case, response, "positive")
+                wire = {"url": response.request.url, "body": response.request.body}
+                if error:
+                    with pytest.raises(AssertionError, match=f"^{error}$"):
+                        check_catalog_page(name, response.json(), [agent, skill], **wire)
+                else:
+                    assert check_catalog_page(name, response.json(), [agent, skill], **wire)

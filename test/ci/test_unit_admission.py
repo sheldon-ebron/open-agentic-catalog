@@ -253,8 +253,14 @@ class AdmissionTests(unittest.TestCase):
                 image_id = "sha256:" + str(len(images) + 1) * 64
                 images[name] = image_id
                 (target / "image.tar").write_bytes(b"archive")
-                (target / "inventory.spdx.json").write_text("{}")
-                (target / "scan-summary.json").write_text(json.dumps({"outcome": "passed", "imageId": image_id, "platform": "linux/" + arch}))
+                (target / "inventory.spdx.json").write_text(json.dumps({"name": image_id}))
+                findings = {"image": {"vulnerabilities": 0, "secrets": 0}}
+                if product == "ui":
+                    findings["frontend"] = {"vulnerabilities": 0, "secrets": 0}
+                (target / "scan-summary.json").write_text(json.dumps({
+                    "outcome": "passed", "imageId": image_id, "platform": "linux/" + arch,
+                    "toolVersion": json.loads((a.ROOT / "test/packaging/trivy.json").read_bytes())["version"], "findings": findings,
+                }))
                 if product == "backend":
                     notice = target / "licenses/fixture/project/LICENSE"
                     notice.parent.mkdir(parents=True)
