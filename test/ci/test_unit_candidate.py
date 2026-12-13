@@ -151,6 +151,91 @@ class CandidateSealTests(unittest.TestCase):
     def test_scan_must_have_passed(self):
         self.assert_scan_rejected(outcome="error")
 
+    def test_private_scan_cannot_be_sealed_inside_the_candidate(self):
+        private = self.directory / "licenses/fixture/scans"
+        private.mkdir(parents=True)
+        self.scan.rename(private / "run.json")
+        with self.assertRaisesRegex(ValueError, "Private scan"):
+            candidate.seal(self.directory, IMAGE, self.product, PLATFORM, private)
+        self.assertFalse(self.archive.exists())
+        self.assertFalse(self.descriptor.exists())
+
+    def test_duplicate_json_members_cannot_hide_conflicting_evidence(self):
+        for field, key in (("scan", "vulnerabilities"), ("inspection", "imageId"), ("sbom", "name")):
+            with self.subTest(field=field):
+                self.prepare_evidence()
+                path = getattr(self, field)
+                marker = json.dumps(key) + ":"
+                raw = path.read_text()
+                self.assertIn(marker, raw)
+                path.write_text(raw.replace(marker, marker + "1," + marker, 1))
+                with self.assertRaisesRegex(ValueError, "Duplicate release evidence key"):
+                    self.seal()
+                self.assertFalse(self.descriptor.exists())
+
+    def test_readback_requires_the_matching_inspection_even_with_updated_hashes(self):
+        for change in (None, {"imageId": OTHER_ID}, {"platform": "linux/arm64"}):
+            with self.subTest(change=change):
+                self.prepare_evidence("ui")
+                sealed = self.seal()
+                if change is None:
+                    self.inspection.unlink()
+                else:
+                    inspection = json.loads(self.inspection.read_bytes())
+                    self.inspection.write_text(json.dumps({**inspection, **change}))
+                sealed["files"] = candidate.inventory(self.directory)
+                self.descriptor.write_text(json.dumps(sealed))
+                with self.assertRaisesRegex(ValueError, "Missing exact-image inspection"):
+                    candidate.read_candidate(self.descriptor)
+
+    def test_readback_rejects_ambiguous_descriptor_and_scan_summary(self):
+        sealed = self.seal()
+        original = self.descriptor.read_text()
+        self.descriptor.write_text('{"schemaVersion": 0,' + original[1:])
+        with self.assertRaisesRegex(ValueError, "Duplicate release evidence key"):
+            candidate.read_candidate(self.descriptor)
+        self.descriptor.write_text(json.dumps({**sealed, "schemaVersion": True}))
+        with self.assertRaisesRegex(ValueError, "Invalid candidate descriptor"):
+            candidate.read_candidate(self.descriptor)
+        summary = self.directory / "scan-summary.json"
+        summary.write_text('{"outcome": "failed",' + summary.read_text()[1:])
+        sealed["files"]["scan-summary.json"] = candidate.digest(summary)
+        self.descriptor.write_text(json.dumps(sealed))
+        with self.assertRaisesRegex(ValueError, "Duplicate release evidence key"):
+            candidate.read_candidate(self.descriptor)
+
+    def test_readback_rejects_unexpected_files(self):
+        sealed = self.seal()
+        for evidence in (
+            "run.json", "sbom/image.json", "scan-private/run.json",
+            "licenses/fixture/private.spdx.json", "licenses/fixture/scans/run.json",
+            "licenses/fixture/project/extra.spdx.json", "licenses/fixture/project/run.json",
+            "licenses/fixture/go/image.json", "licenses/fixture/samples/frontend.json",
+            "licenses/fixture/upstream/config.yaml", "licenses/fixture/dependencies/scan-test/secret.yaml",
+            "licenses/fixture/go/ignore",
+        ):
+            with self.subTest(evidence=evidence):
+                path = self.directory / evidence
+                path.parent.mkdir(parents=True, exist_ok=True)
+                path.write_text("{}")
+                sealed["files"] = candidate.inventory(self.directory)
+                self.descriptor.write_text(json.dumps(sealed))
+                with self.assertRaisesRegex(ValueError, "Unexpected candidate evidence"):
+                    candidate.read_candidate(self.descriptor)
+                path.unlink()
+
+    def test_backend_keeps_runtime_notices_only(self):
+        for notice in (
+            "project/LICENSE", "go/PATENTS", "dependencies/example.org/module/NOTICE",
+            "upstream/checksums.txt", "upstream/spec/LICENSES/Apache-2.0.txt",
+            "samples/artwork/README.md", "samples/packages/example/LICENSE.txt",
+        ):
+            path = self.directory / "licenses/fixture" / notice
+            path.parent.mkdir(parents=True, exist_ok=True)
+            path.write_text("notice")
+        sealed = self.seal()
+        self.assertEqual(candidate.read_candidate(self.descriptor), sealed)
+
     def test_scan_must_match_product(self):
         self.assert_scan_rejected(profile="ui")
 

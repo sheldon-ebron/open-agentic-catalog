@@ -549,16 +549,26 @@ class GeneratedTests(unittest.TestCase):
             with self.subTest(change=change), self.assertRaisesRegex(AssertionError, error):
                 check_catalog_page("searchCatalog", {**page, **change}, seeds, **wire)
 
+    def test_generated_success_cannot_use_an_unbound_catalog_cursor(self):
+        from resource_lists import check_catalog_page
+        for name, url, body in (
+            ("browseCatalog", "/api/v1/catalog/resources?cursor=%20", None),
+            ("searchCatalog", "/api/v1/catalog/search", b'{"limit":2,"cursor":"next"}'),
+        ):
+            seeds, items = catalog_fixture(name)
+            with self.subTest(name=name), self.assertRaisesRegex(AssertionError, "unbound generated catalog cursor"):
+                check_catalog_page(name, {"items": items}, seeds, url=url, body=body)
+
     def test_catalog_first_page_leaves_other_filters_to_schema_and_status_checks(self):
         from resource_lists import check_catalog_page
         seeds, items = catalog_fixture("browseCatalog")
         page = {"items": items, "total": len(items)}
-        for query in ("?kind=agent&agentProtocol=", "?cursor=next", "?visibility=public"):
+        for query in ("?kind=agent&agentProtocol=", "?visibility=public"):
             with self.subTest(query=query):
                 self.assertFalse(check_catalog_page("browseCatalog", page, seeds, url="/api/v1/catalog/resources" + query, body=None))
         seeds, items = catalog_fixture("searchCatalog")
         page = {"items": items, "durableTotal": len(items), "liveCount": 0}
-        for body in (b'{"text":"other"}', b'{"limit":2,"cursor":"next"}', b'{"origins":["local","live"]}', b'{"origins":["indexed"]}'):
+        for body in (b'{"text":"other"}', b'{"origins":["local","live"]}', b'{"origins":["indexed"]}'):
             with self.subTest(body=body):
                 self.assertFalse(check_catalog_page("searchCatalog", page, seeds, url="/api/v1/catalog/search", body=body))
 

@@ -22,8 +22,20 @@ class LargeRegistryChecks(unittest.TestCase):
             })
         snapshot = {"state": "complete", "enumerationComplete": True, "memberCount": 12_800,
                     "reconcileCurrentView": True, "withdrawalAuthority": False, "retrievals": retrievals[:32]}
-        history = {"retrievals": retrievals[:32]}
+        fingerprint = hashlib.sha256(b"registry-list-snapshot-v1")
+        for item in retrievals:
+            fingerprint.update(b"\0" + item["representationDigest"].encode())
+        snapshot["bodyDigest"] = "sha256:" + fingerprint.hexdigest()
+        history = {"retrievals": retrievals[:32], "bodyDigest": snapshot["bodyDigest"]}
         large_registry.check_completed_snapshot(snapshot, history, retrievals)
+        for page in (large_registry.BARRIER, 65):
+            with self.subTest(page=page), mock.patch.dict(retrievals[page], representationDigest=retrievals[page - 1]["representationDigest"]):
+                with self.assertRaisesRegex(AssertionError, "Registry body digest"):
+                    large_registry.check_completed_snapshot(snapshot, history, retrievals)
+        for record in (snapshot, history):
+            with mock.patch.dict(record, bodyDigest="sha256:" + "f" * 64):
+                with self.assertRaisesRegex(AssertionError, "Registry body digest"):
+                    large_registry.check_completed_snapshot(snapshot, history, retrievals)
         with self.subTest(enumerationComplete=False), self.assertRaises(AssertionError):
             large_registry.check_completed_snapshot(dict(snapshot, enumerationComplete=False), history, retrievals)
 

@@ -84,7 +84,10 @@ def catalog_controls(inventory):
         # Generated traffic can select unrelated filters. Always exercise the
         # bounded first-page checks, including the absent kind and continuation.
         for kind in ("agent", "mcp_server", "skill", "plugin"):
-            options = {"query": {"kind": kind}} if name == "browseCatalog" else {"body": {"kinds": [kind]}}
+            # Exercise an explicitly empty cursor as well as an omitted one.
+            cursor_arg = {"cursor": ""} if kind == "agent" else {}
+            options = ({"query": {"kind": kind, **cursor_arg}} if name == "browseCatalog"
+                       else {"body": {"kinds": [kind], **cursor_arg}})
             assert check_catalog_response(name, checked(name, **options), inventory)
     assert check_catalog_response("browseCatalog", checked("browseCatalog", query={"limit": 2}), inventory)
     selected = {"kinds": ["agent", "skill"], "origins": ["local"], "limit": 1}
@@ -216,7 +219,7 @@ def test_generated(name, mode, seed_resources):
         response = case.call(base_url=SESSION.base, session=SESSION)
         try:
             query = case.query or {}
-            if name in {"listResources", "listResourceVersions"}:
+            if name in {"browseCatalog", "listResources", "listResourceVersions"}:
                 query = {key: values[0] for key, values in parse_qs(urlsplit(response.request.url).query, keep_blank_values=True).items()}
             if name == "listResources" and invalid_identifier_filter(query):
                 # The string schema permits these inputs. Require rejection even
@@ -226,7 +229,15 @@ def test_generated(name, mode, seed_resources):
                 # Schema syntax cannot express signed cursor binding or Unicode
                 # whitespace normalization. Keep this narrow and explicit.
                 data = case.body if isinstance(case.body, dict) else {}
-                cursor = bool(data.get("cursor")) or "cursor" in query
+                # Empty Catalog cursors select page one. Administrative lists
+                # require a nonempty token whenever the parameter is present.
+                if name == "searchCatalog":
+                    data = json.loads(response.request.body)
+                    cursor = bool(data.get("cursor"))
+                elif name == "browseCatalog":
+                    cursor = bool(query.get("cursor"))
+                else:
+                    cursor = "cursor" in query
                 # The documented strict integer representation is narrower than
                 # JSON Schema's mathematical integer (which includes 1.0).
                 number = data.get("limit", query.get("limit"))

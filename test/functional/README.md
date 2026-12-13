@@ -93,7 +93,7 @@ The Minikube topology launcher reuses the federation client and builds the same 
 
 Run `make test-functional-large-registry` to qualify live HTTPS acquisition from an owned synthetic Registry in an isolated Compose stack. The fixture pauses progress at a saved boundary while the harness replaces the worker. The test checks the previous view during the pause, then verifies complete retained membership, one retrieval per accepted page and over-limit refusal. `make test-minikube-large-registry` runs the same workflow with Helm and replaces the worker Pods. The full topology suite also includes this case.
 
-At the restart boundary the failed attempt and its retry share a URL. The test checks that each retained record identifies the successful response and its body digest. The fixture counts Registry requests separately from page progress. Reading snapshot evidence after worker recovery and again after source removal must make no new Registry requests, including capability probes and rejected calls.
+At the restart boundary the failed attempt and its retry share a URL. The test checks each successful response and combines the 128 retained page digests in order. The result must match the body digest in both snapshot detail and history. The fixture counts Registry requests separately from page progress. Reading snapshot evidence after worker recovery and again after source removal must make no new Registry requests, including capability probes and rejected calls.
 
 ## API operation reports
 

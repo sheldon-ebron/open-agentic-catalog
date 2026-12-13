@@ -197,8 +197,22 @@ def regular(root, relative):
     return current
 
 
+def evidence_object(raw):
+    """Reject duplicate keys at every level before trusting workflow evidence."""
+    def unique(pairs):
+        value = dict(pairs)
+        if len(value) != len(pairs):
+            raise ValueError("Duplicate release evidence key")
+        return value
+
+    value = json.loads(raw, object_pairs_hook=unique)
+    if not isinstance(value, dict):
+        raise ValueError("Invalid release evidence")
+    return value
+
+
 def sdk_manifest(root, language):
-    value = json.loads(regular(root, f"output/artifacts/sdk/{language}/manifest.json").read_text())
+    value = evidence_object(regular(root, f"output/artifacts/sdk/{language}/manifest.json").read_bytes())
     if value["language"] != language or value["releaseBase"] != (root / "VERSION").read_text().strip() or value["openapiSha256"] != digest(root / "api/openapi/control-v1.yaml"):
         raise ValueError("SDK input identity mismatch")
     artifacts = value["artifacts"]
@@ -230,10 +244,11 @@ def stage_sdk(root, language, run_id, destination):
         raise ValueError("Invalid SDK handoff")
     value = sdk_manifest(root, language)
     source = root / "output/artifacts/sdk" / language
-    receipt = json.loads(regular(root, f"output/artifacts/sdk/{language}/qualification.json").read_text())
+    receipt_bytes = regular(root, f"output/artifacts/sdk/{language}/qualification.json").read_bytes()
+    receipt = evidence_object(receipt_bytes)
     expected = {"schemaVersion": 1, "language": language, "run": run_id, **source_identity(root),
                 "manifestSha256": digest(source / "manifest.json"), "result": "success"}
-    if receipt != expected:
+    if type(receipt.get("schemaVersion")) is not int or receipt != expected:
         raise ValueError("No successful current SDK qualification")
     relative = destination.relative_to(root)
     if relative.parts[:3] != ("output", "artifacts", "qualified-sdk"):
@@ -250,7 +265,7 @@ def stage_sdk(root, language, run_id, destination):
         for name in ["manifest.json", "qualification.json", *value["artifacts"]]:
             shutil.copyfile(regular(root, f"output/artifacts/sdk/{language}/{name}"), destination / name)
         if (digest(destination / "manifest.json") != receipt["manifestSha256"]
-                or json.loads((destination / "qualification.json").read_text()) != receipt
+                or (destination / "qualification.json").read_bytes() != receipt_bytes
                 or any(digest(destination / name) != checksum for name, checksum in value["artifacts"].items())
                 or source_identity(root) != {key: receipt[key] for key in ("commit", "sourceSha256")}):
             raise ValueError("SDK handoff changed during staging")
@@ -299,7 +314,8 @@ def main():
     elif args.command == "languages":
         print(json.dumps(languages(args.value), separators=(",", ":")))
     elif args.command == "outcomes":
-        print(json.dumps(outcomes(json.loads(args.plan or "null"), json.loads(args.results)), sort_keys=True))
+        plan = evidence_object(args.plan) if args.plan else None
+        print(json.dumps(outcomes(plan, evidence_object(args.results)), sort_keys=True))
     elif args.command == "release-inputs":
         names = release_inputs(args.key)
         if args.directory is None:

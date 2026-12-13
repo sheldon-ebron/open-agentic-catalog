@@ -18,7 +18,9 @@ Schemathesis 4.33.1 reads the original `api/openapi/control-v1.yaml`. Local refe
 
 Search and Browse use the smoke seed as an independent inventory. It contains one Agent, one MCP Server and one Skill. Controls select each kind, require an empty Plugin result and exercise pages with more matches than the requested limit. The unfiltered controls follow one item per page and require every seeded Resource, Listing and release exactly once. They reject repeated cursors and incomplete traversal.
 
-For generated first pages, the pilot reads the serialized Browse query or Search JSON body. An absent or empty cursor selects the first page. The pilot checks selections with an optional `limit` and optional Browse `kind` or Search `kinds`. Search can omit `origins` or select only `local`. Other filters retain the response schema, media type and status checks.
+For generated first pages, the pilot reads the serialized Browse query or Search JSON body. An absent or empty cursor selects the first page. Only the traversal controls reuse cursors issued by the server. A generated nonempty cursor must return `400` with `INVALID_ARGUMENT`.
+
+The pilot checks selections with an optional `limit` and optional Browse `kind` or Search `kinds`. Search can omit `origins` or select only `local`. Other filters retain the response schema, media type and status checks.
 
 Each checked page must have the expected size, unique matching identities and a continuation only when more results remain. The pilot checks membership without predicting rank. A complete result must contain the exact matching set. Browse `total` and Search `durableTotal` must count all matches before pagination.
 

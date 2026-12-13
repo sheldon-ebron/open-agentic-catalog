@@ -95,6 +95,40 @@ class ReleaseTests(unittest.TestCase):
             with self.assertRaisesRegex(ValueError, "collision"):
                 r.public_assets(directory, changed)
 
+    def test_assembly_rejects_conflicting_evidence_before_copying(self):
+        for path, key in (("typescript/qualification.json", "result"), ("typescript/manifest.json", "releaseBase"),
+                          ("editor/editor.json", "cleanup"), ("charts/qualification.json", "result"),
+                          ("cli-amd64/cli.json", "result"), ("runtime-api.json", "result"),
+                          ("native-linux-amd64.json", "platform"), ("cli-amd64/standalone.json", "imageId")):
+            with self.subTest(path=path), tempfile.TemporaryDirectory() as tmp, patch.object(a, "source_identity", return_value=SOURCE):
+                root = Path(tmp)
+                inputs = root / "inputs"
+                inputs.mkdir()
+                fixtures.AdmissionTests().release_fixture(inputs)
+                target = inputs / path
+                self.assertIn(key, json.loads(target.read_text()))
+                target.write_text('{"' + key + '":"failed",' + target.read_text()[1:])
+                if target.name == "manifest.json":
+                    receipt = target.with_name("qualification.json")
+                    receipt.write_text(json.dumps({**json.loads(receipt.read_text()), "manifestSha256": c.digest(target)}))
+                results = dict.fromkeys(("source", "security", "clients", "charts", "candidates", "runtime", "native"), "success")
+                with self.assertRaisesRegex(ValueError, "Duplicate release evidence key"):
+                    r.assemble(inputs, results, root / "output")
+                self.assertFalse((root / "output").exists())
+
+    def test_assembly_requires_integer_sdk_schema_version(self):
+        with tempfile.TemporaryDirectory() as tmp, patch.object(a, "source_identity", return_value=SOURCE):
+            root = Path(tmp)
+            inputs, _, _ = self.fixture(root)
+            target = inputs / "typescript/qualification.json"
+            receipt = json.loads(target.read_bytes())
+            results = dict.fromkeys(("source", "security", "clients", "charts", "candidates", "runtime", "native"), "success")
+            for version in (True, 1.0, 2):
+                with self.subTest(version=version), self.assertRaisesRegex(ValueError, "Invalid SDK qualification"):
+                    target.write_text(json.dumps({**receipt, "schemaVersion": version}))
+                    r.assemble(inputs, results, root / "output")
+                self.assertFalse((root / "output").exists())
+
     def test_assembly_rejects_changed_editor_cli_and_source_without_creating_output(self):
         for field in ("editor-sdk", "editor-cleanup", "editor-version", "editor-bytes", "cli-platform", "cli-image", "cli-bytes", "missing-cli"):
             with self.subTest(field=field), tempfile.TemporaryDirectory() as tmp, patch.object(a, "source_identity", return_value=SOURCE):
@@ -299,6 +333,24 @@ class ReleaseTests(unittest.TestCase):
             with self.assertRaisesRegex(ValueError, "chart qualification"):
                 r.assemble(inputs, results, root / "other")
 
+    def test_release_refuses_private_scan_files_even_with_matching_hashes(self):
+        with tempfile.TemporaryDirectory() as tmp, patch.object(a, "source_identity", return_value=SOURCE):
+            root = Path(tmp)
+            inputs = root / "inputs"
+            inputs.mkdir()
+            fixtures.AdmissionTests().release_fixture(inputs)
+            receipt = inputs / "ui-amd64/candidate.json"
+            private = receipt.parent / "scan-private/run.json"
+            private.parent.mkdir()
+            private.write_text("{}")
+            descriptor = json.loads(receipt.read_text())
+            descriptor["files"]["scan-private/run.json"] = c.digest(private)
+            receipt.write_text(json.dumps(descriptor))
+            results = dict.fromkeys(("clients", "security", "source", "runtime", "candidates", "native", "charts"), "success")
+            with self.assertRaisesRegex(ValueError, "Unexpected candidate evidence"):
+                r.assemble(inputs, results, root / "assembled")
+            self.assertFalse((root / "assembled").exists())
+
     def test_new_downloads_require_exact_native_results_image_bytes_and_skill(self):
         for fault in ("missing-host", "stale-run", "foreign-archive", "changed-image-bytes", "extra-skill", "missing-arch"):
             with self.subTest(fault=fault), tempfile.TemporaryDirectory() as tmp, patch.object(a, "source_identity", return_value=SOURCE):
@@ -398,6 +450,16 @@ class ReleaseTests(unittest.TestCase):
                 p.stage_editor(output, SOURCE)
                 self.assertEqual({f.name for f in output.iterdir()}, {name, "editor.json"})
                 self.assertNotIn("privateToolPaths", (output / "editor.json").read_text())
+                for path, key in ((report_path, "status"), (target / "manifest.json", "sha256")):
+                    with self.subTest(path=path):
+                        clean = path.read_text()
+                        self.assertIn(key, json.loads(clean))
+                        path.write_text('{"' + key + '":"failed",' + clean[1:])
+                        refused = root / "output" / ("fail-" + key)
+                        with self.assertRaisesRegex(ValueError, "Duplicate release evidence key"):
+                            p.stage_editor(refused, SOURCE)
+                        self.assertFalse(refused.exists())
+                        path.write_text(clean)
                 for change in ("status", "cleanup", "sdk", "source"):
                     changed = copy.deepcopy(report)
                     if change == "status":

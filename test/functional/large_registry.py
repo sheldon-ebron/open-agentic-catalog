@@ -140,6 +140,11 @@ def check_completed_snapshot(snapshot, history, retrievals):
             "expected the accepted Registry response", page
         )
         assert item.get("representationDigest"), ("missing Registry page digest", page)
+    pages = [item["representationDigest"] for item in retrievals]
+    fingerprint = hashlib.sha256("\0".join(["registry-list-snapshot-v1", *pages]).encode())
+    assert snapshot["bodyDigest"] == history["bodyDigest"] == "sha256:" + fingerprint.hexdigest(), (
+        "Registry body digest does not match the ordered page digests"
+    )
 
 
 def finish(api, fixture, state):

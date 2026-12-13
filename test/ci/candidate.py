@@ -67,10 +67,21 @@ def inventory(directory):
     return files
 
 
+def checked_inspection(directory, value):
+    path = directory / "inspection.json"
+    if not path.is_file() or path.is_symlink():
+        raise ValueError("Missing exact-image inspection")
+    raw = path.read_bytes()
+    inspection = admission.evidence_object(raw)
+    if inspection.get("imageId") != value["imageId"] or inspection.get("platform") != value["platform"]:
+        raise ValueError("Missing exact-image inspection")
+    return raw
+
+
 def read_candidate(filename, *, identity=None, product=None, platform=None):
     if filename.is_symlink() or not filename.is_file() or filename.stat().st_size > MAX_DESCRIPTOR_BYTES:
         raise ValueError("Missing candidate descriptor")
-    return validate_candidate(filename.parent, json.loads(filename.read_bytes()), identity, product, platform)
+    return validate_candidate(filename.parent, admission.evidence_object(filename.read_bytes()), identity, product, platform)
 
 
 def validate_scan_result(report, product):
@@ -88,9 +99,22 @@ def validate_scan_result(report, product):
             raise ValueError("Invalid candidate scan findings")
 
 
+def backend_notice(path):
+    """Recognize the public notice tree emitted by deployments/container/licenses.sh."""
+    if len(path.parts) < 4 or path.parts[0] != "licenses":
+        return False
+    relative = Path(*path.parts[2:])
+    if relative.as_posix() in {"project/LICENSE", "go/LICENSE", "go/PATENTS", "upstream/checksums.txt", "samples/artwork/README.md"}:
+        return True
+    if relative.parts[0] not in {"dependencies", "upstream", "samples"} or relative.suffix.lower() not in {"", ".txt", ".md"}:
+        return False
+    return "LICENSES" in relative.parts[:-1] or relative.name.lower().startswith(("license", "notice", "copying"))
+
+
 def validate_candidate(directory, value, identity, product, platform):
     """Apply the same checks before publishing a descriptor and when consuming it."""
-    if value.get("schemaVersion") != 1 or value.get("product") not in PRODUCTS or value.get("platform") not in PLATFORMS:
+    if (type(value.get("schemaVersion")) is not int or value["schemaVersion"] != 1
+            or value.get("product") not in PRODUCTS or value.get("platform") not in PLATFORMS):
         raise ValueError("Invalid candidate descriptor")
     if (product and value["product"] != product) or (platform and value["platform"] != platform):
         raise ValueError("Wrong candidate selection")
@@ -102,18 +126,27 @@ def validate_candidate(directory, value, identity, product, platform):
         raise ValueError("Candidate build identity mismatch")
     if inventory(directory) != value["files"] or "image.tar" not in value["files"]:
         raise ValueError("Candidate archive or evidence changed")
-    inventories = [name for name in value["files"] if name.endswith(".spdx.json")]
+    checked_inspection(directory, value)
+    inventories = []
+    for name in value["files"]:
+        if name in {"inspection.json", "image.tar", "scan-summary.json"}:
+            continue
+        path = Path(name)
+        if name.endswith(".spdx.json") and path.parent in (Path("."), Path("sbom")):
+            inventories.append(name)
+        elif value["product"] != "backend" or not backend_notice(path):
+            raise ValueError("Unexpected candidate evidence")
     if not inventories:
         raise ValueError("Missing candidate SPDX evidence")
     for name in inventories:
         path = admission.regular(directory, name)
         if path.stat().st_size > MAX_SPDX_BYTES:
             raise ValueError("Candidate SPDX evidence exceeds bounds")
-        document = json.loads(path.read_bytes())
-        if not isinstance(document, dict) or document.get("name") != value["imageId"]:
+        document = admission.evidence_object(path.read_bytes())
+        if document.get("name") != value["imageId"]:
             raise ValueError("Candidate SPDX image mismatch")
-    summary = json.loads(admission.regular(directory, "scan-summary.json").read_text())
-    if (not isinstance(summary, dict) or set(summary) != {"outcome", "imageId", "platform", "toolVersion", "findings"}
+    summary = admission.evidence_object(admission.regular(directory, "scan-summary.json").read_bytes())
+    if (set(summary) != {"outcome", "imageId", "platform", "toolVersion", "findings"}
             or summary["outcome"] != "passed" or summary["imageId"] != value["imageId"] or summary["platform"] != value["platform"]):
         raise ValueError("Missing exact-image scan summary")
     validate_scan_result(summary, value["product"])
@@ -135,14 +168,13 @@ def seal(directory, image, product, platform, scan_directory):
              "imageId": raw["Id"], "source": before, "build": build,
              "checks": {"inspection": "success", "sbom": "success", "scan": "success"}}
     image_identity(raw, value)
-    inspection_bytes = admission.regular(directory, "inspection.json").read_bytes()
-    inspection = json.loads(inspection_bytes)
-    if inspection["imageId"] != value["imageId"] or inspection["platform"] != platform:
-        raise ValueError("Missing exact-image inspection")
+    inspection_bytes = checked_inspection(directory, value)
     scans = list(scan_directory.rglob("run.json"))
     if len(scans) != 1:
         raise ValueError("Missing exact-image scan")
-    scan = json.loads(scans[0].read_text())
+    if scans[0].resolve().is_relative_to(directory.resolve()):
+        raise ValueError("Private scan must be outside the candidate directory")
+    scan = admission.evidence_object(scans[0].read_bytes())
     scanned = scan.get("image")
     if (scan.get("outcome") != "passed" or scan.get("profile") != product or not isinstance(scanned, dict)
             or scanned.get("imageId") != value["imageId"] or scanned.get("platform") != platform):
@@ -228,7 +260,8 @@ def main():
                 raise ValueError("Candidate builds differ")
         print(json.dumps(value, sort_keys=True))
     else:
-        value = release_results(admission.source_identity(ROOT), json.loads(args.results))
+        results = admission.evidence_object(args.results)
+        value = release_results(admission.source_identity(ROOT), results)
         args.output.parent.mkdir(parents=True, exist_ok=True)
         args.output.write_text(json.dumps(value, sort_keys=True) + "\n")
 

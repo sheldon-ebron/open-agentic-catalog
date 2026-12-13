@@ -147,6 +147,8 @@ python3 -B test/ci/admission.py stage-sdk --language python --run review-python-
 
 A stale receipt, changed package, incomplete package set or changed source fails admission. Do not run `sdk-package` between qualification and staging. Preserve the existing language/runtime matrices and TypeScript extension-lock checks.
 
+SDK staging verifies the copied qualification report byte for byte. Contribution plans, job results, package evidence and the final release manifest must have unique JSON keys at every level. A later success cannot override an earlier failure in the same report.
+
 To prepare both Linux AMD64 candidates, install the image tools and a current [Trivy database](../../documentation/src/content/docs/contributing/build-and-release.md#scan-local-images). Start a shell at the repository root. Keep the `candidates` directory for the runtime and standalone checks below.
 
 ```sh
@@ -180,6 +182,8 @@ candidates=$(mktemp -d output/release/local-XXXXXXXX)
 ```
 
 Each `seal` command checks that the inspection and scan match the selected image ID and platform. The [pinned scanner](../packaging/trivy.json) must report zero High or Critical vulnerabilities and secrets for the image. UI candidates also require zero counts for the frontend inventory. Each SPDX inventory must name that image ID and fit within 64 MiB. The command checks the source, image, inspection and scan summary again after saving `image.tar`.
+
+Keep the private scan directory outside the candidate. Only the image archive, inspection, scan summary, SPDX inventories and backend license bundle belong in the candidate. Sealing and readback reject duplicate JSON keys in evidence, unexpected files and mismatched inspection results.
 
 Use the candidate only after `seal` succeeds and writes `candidate.json`. A failed check can leave an archive and other files. Retry in a fresh directory. You can rehearse on modified source. For release builds, use the clean matching tag.
 

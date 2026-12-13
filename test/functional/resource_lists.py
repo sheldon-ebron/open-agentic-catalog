@@ -86,10 +86,11 @@ def _check_catalog_slice(name, page, expected, limit, offset=0):
 
 
 def check_catalog_page(name, page, inventory, *, url, body):
-    """Check first pages whose serialized filters can be answered from the smoke seed alone."""
+    """Generated requests have no issued cursor. Check first pages supported by the seed."""
     if name == "browseCatalog":
         query = parse_qs(urlsplit(url).query, keep_blank_values=True)
-        if query.keys() - {"limit", "kind", "cursor"} or query.get("cursor", [""]) != [""]:
+        assert not any(query.get("cursor", [])), "unbound generated catalog cursor"
+        if query.keys() - {"limit", "kind", "cursor"}:
             return False
         assert all(len(values) == 1 for values in query.values()), "repeated catalog query parameter"
         kinds = query.get("kind", [])
@@ -97,7 +98,8 @@ def check_catalog_page(name, page, inventory, *, url, body):
     else:
         assert name == "searchCatalog"
         query = json.loads(body)
-        if query.keys() - {"limit", "kinds", "origins", "cursor"} or query.get("cursor") or query.get("origins", ["local"]) != ["local"]:
+        assert not query.get("cursor"), "unbound generated catalog cursor"
+        if query.keys() - {"limit", "kinds", "origins", "cursor"} or query.get("origins", ["local"]) != ["local"]:
             return False
         kinds = query.get("kinds", [])
         limit = query.get("limit", 20)

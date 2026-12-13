@@ -305,6 +305,7 @@ def test_catalog_oracles(fixture):
         cases = [
             (selected, page, None),
             ({**selected, "cursor": ""}, page, None),
+            ({**selected, "cursor": "not-issued"}, page, "unbound generated catalog cursor"),
             ({"limit": 1}, {**paged, "nextCursor": "opaque"}, None),
             (plugin, empty, None),
             (selected, {**page, "items": [wrong_listing]}, "incorrect catalog item identities"),
