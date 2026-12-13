@@ -593,17 +593,19 @@ Reference-implementation compatibility evidence is static and local. The maintai
 
 Run `make schemathesis-tools-install`, then `make test-api-generated`, each alone. The isolated, hash-locked [Schemathesis](https://schemathesis.readthedocs.io/en/stable/) 4.33.1 tool uses the unchanged Control OpenAPI against the owned PostgreSQL/API/worker Compose fixture and smoke seed. It requires Python 3.12 on Linux amd64 plus the [packaged-functional prerequisites](#full-stack-functional-environment). Execution checks installed versions without acquiring Python dependencies. Ordinary units and runtime images remain independent.
 
-The pilot first checks eight operations: namespace list/create/get/update, Catalog Search/Browse, Resource List and Version List. It generates 20 positive and 20 negative examples for each of seven operations with variable body or query inputs. Namespace GET uses a known-ID control without generated input. Search and Browse verify the complete set of seeded Resource and Listing identities across pages. Resource List checks exact seeded identities, kind filters and descending update-time/ID order; Version List binds a real parent and checks ascending immutable IDs independently of labels.
+The pilot checks eight operations across Namespace management, Catalog Search and Browse, Resource List and Version List. It generates 20 positive and 20 negative examples for each of seven operations with variable body or query inputs. Namespace GET uses a known-ID control without generated input.
 
-Both have Reader success, valid no-Reader denial and other-tenant controls. Three exact Resource GETs and one later version creation are separately bounded setup requests within the 1,000-request cap. Four negative query generators must remain invalid after Requests serialization.
+Search and Browse verify the tenant and the complete set of seeded Resource, Listing and release identities across pages. The pilot also checks generated first pages with optional kind and limit filters, using default or local-only Search origins. It checks membership, uniqueness, page size, totals and continuation without assuming a ranking order. The seed contains no Plugins, so a Plugin selection must return no matches.
 
-Successful Resource/version pages use independent fixture inventories and serialized query values. The tests define expected domain outcomes for bound cursors, audit reasons, no-change updates, strict integer spellings and namespace conflicts.
+Resource List checks seeded identities, kind filters and descending update-time and ID order. Version List binds a real parent and checks ascending immutable IDs independently of labels. Both lists have Reader success, no-Reader and other-tenant controls. Three exact Resource GETs and one later Version creation are separately bounded setup requests within the 1,000-request cap.
+
+The pilot derives expected pages from independent fixture inventories and serialized requests. Four negative query generators must remain invalid after Requests serialization. The tests define expected domain outcomes for bound cursors, audit reasons, no-change updates, strict integer spellings and namespace conflicts.
 
 Invalid bodies must reach validation, and rejected namespace mutations must preserve readback state. Every response receives schema checks. Success requires the exact operation status, and the `default` Problem response does not make arbitrary statuses acceptable.
 
 The Go contract driver supplies an independent inventory from the original OpenAPI before generated traffic. Schemathesis must load the same IDs. Selected and omitted IDs form an exact disjoint partition, checked again during report finalization. Omitted operations can still appear in separately disclosed setup and readback traffic.
 
-Nine calibration cases and native JUnit completeness checks guard against false passes. The supervisor bounds requests, records, bytes, time and cleanup. It restricts traffic to the selected owned origin and methods and rejects redirects before reading their bodies.
+The supervisor requires every named calibration in the native JUnit reports. These include schema-valid HTTP 200 responses with deliberately incorrect Search and Browse results. The supervisor bounds requests, records, bytes, time and cleanup. It restricts traffic to the selected owned origin and methods and rejects redirects before reading their bodies.
 
 The same command then tests Resource and Version creation in a separate bounded selection. Each operation generates twenty positive and twenty negative examples. Successful controls and exact readbacks precede generated traffic. Readbacks verify the bound tenant, identity, kind, parent, version label, immutable revision references and native content digests.
 
@@ -1760,7 +1762,7 @@ This is a deductive proof of explicit arithmetic obligations under the documente
 | --- | --- |
 | `internal/jsondoc/property_test.go` | JSON trees, duplicate names, trailing values, lossless raw text and exact typed control envelopes. |
 | `internal/identity/property_test.go`, `retained_property_test.go` | Projection equivalence and current retained direct/group policy decisions against an independent model. |
-| `internal/catalog/cursor_property_test.go`, `search_traversal_property_test.go` | Lexical/hybrid cursor binding and expiry, typed identity precedence and complete generated lexical traversal. |
+| `internal/catalog/cursor_property_test.go`, `search_traversal_property_test.go` | Cursor binding and expiry, identity precedence and complete lexical and hybrid traversal. Hybrid pages preserve durable rank before distinct live results. |
 | `internal/jobs/property_test.go` | Bounded lease histories, tenant and owner fences, expiry, cancellation evidence and terminal state. |
 | `internal/platform/demodata/manifest_property_test.go` | Selected execution identities, authoring-order/comment invariance and selected versus unselected changes. |
 | `internal/platform/config/federation_policy_property_test.go` | Policy canonicalization and duplicate rejection. |

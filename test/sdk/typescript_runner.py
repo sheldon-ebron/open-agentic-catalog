@@ -5,6 +5,7 @@ import os
 from pathlib import Path
 import re
 import shutil
+import stat
 import subprocess
 import sys
 import tempfile
@@ -217,6 +218,11 @@ def build_package(work, stamp):
         shutil.copyfile(SDK / name, package / name)
     run([stamp["node"], SDK / "node_modules/typescript/bin/tsc", "-p", SDK / "tsconfig.json", "--outDir", package / "dist"])
     shutil.copyfile(SDK / "src/schema.d.ts", package / "dist/schema.d.ts")
+    # npm records file modes in the tarball pinned by the VS Code lockfile.
+    # Normalize only staged files inside the private build directory.
+    for path in package.rglob("*"):
+        if stat.S_ISREG(path.lstat().st_mode):
+            path.chmod(0o644)
     packed = json.loads(run([stamp["node"], stamp["npm"], "pack", "--offline", "--ignore-scripts", "--json", "--pack-destination", work], cwd=package, capture=True))
     archive = work / packed_filename(packed, manifest)
     import runner as shared

@@ -14,7 +14,7 @@ from schemathesis.specs.openapi.checks import content_type_conformance, response
 
 from support import Session, invalid_wire_query, schema, validate, write_counts
 from namespace_sequence import KINDS, check_reply, check_state, stored
-from resource_lists import canonical_filter, check_catalog_pages, check_page, check_seed
+from resource_lists import check_catalog_page, check_catalog_pages, check_page, check_seed, invalid_identifier_filter
 from generated_api import EXAMPLES, OPERATIONS
 
 SCHEMA = schema()
@@ -58,20 +58,19 @@ def checked(name, **kwargs):
     return response
 
 
-def test_controls():
-    global CONTROLS_PASSED, PARENT
-    created = checked("createNamespace", body={"slug": "generated-control", "displayName": "Generated control"})
-    NAMESPACE.update(created.json())
-    current = checked("getNamespace")
-    assert current.json()["id"] == NAMESPACE["id"] and current.headers["etag"][0] == created.headers["etag"][0]
-    changed = checked("updateNamespace", body={"displayName": "Updated generated control", "reason": "Owned generator fixture"}, etag=current.headers["etag"][0])
-    assert changed.json()["displayName"] == "Updated generated control" and changed.json()["revision"] == 2
-    assert checked("getNamespace").json()["revision"] == changed.json()["revision"]
-    assert any(item["id"] == NAMESPACE["id"] for item in checked("listNamespaces").json()["items"])
-    seed_resources = json.loads(Path(os.environ["CATALOG_FUNCTIONAL_STATE_DIRECTORY"], "generated-seed.json").read_text())
+@pytest.fixture(scope="module")
+def seed_resources():
+    return json.loads(Path(os.environ["CATALOG_FUNCTIONAL_STATE_DIRECTORY"], "generated-seed.json").read_text())
+
+
+def check_catalog_response(name, response, inventory):
+    return check_catalog_page(name, response.json(), inventory, url=response.request.url, body=response.request.body)
+
+
+def catalog_controls(inventory):
     for name in ("browseCatalog", "searchCatalog"):
         pages, cursor = [], None
-        for _ in seed_resources:
+        for _ in inventory:
             parameters = {"limit": 1}
             if cursor:
                 parameters["cursor"] = cursor
@@ -81,7 +80,31 @@ def test_controls():
             cursor = page.get("nextCursor")
             if not cursor:
                 break
-        check_catalog_pages(name, pages, seed_resources)
+        check_catalog_pages(name, pages, inventory)
+        # Generated traffic can select unrelated filters. Always exercise the
+        # bounded first-page checks, including the absent kind and continuation.
+        for kind in ("agent", "mcp_server", "skill", "plugin"):
+            # Exercise an explicitly empty cursor as well as an omitted one.
+            cursor_arg = {"cursor": ""} if kind == "agent" else {}
+            options = ({"query": {"kind": kind, **cursor_arg}} if name == "browseCatalog"
+                       else {"body": {"kinds": [kind], **cursor_arg}})
+            assert check_catalog_response(name, checked(name, **options), inventory)
+    assert check_catalog_response("browseCatalog", checked("browseCatalog", query={"limit": 2}), inventory)
+    selected = {"kinds": ["agent", "skill"], "origins": ["local"], "limit": 1}
+    assert check_catalog_response("searchCatalog", checked("searchCatalog", body=selected), inventory)
+
+
+def test_controls(seed_resources):
+    global CONTROLS_PASSED, PARENT
+    created = checked("createNamespace", body={"slug": "generated-control", "displayName": "Generated control"})
+    NAMESPACE.update(created.json())
+    current = checked("getNamespace")
+    assert current.json()["id"] == NAMESPACE["id"] and current.headers["etag"][0] == created.headers["etag"][0]
+    changed = checked("updateNamespace", body={"displayName": "Updated generated control", "reason": "Owned generator fixture"}, etag=current.headers["etag"][0])
+    assert changed.json()["displayName"] == "Updated generated control" and changed.json()["revision"] == 2
+    assert checked("getNamespace").json()["revision"] == changed.json()["revision"]
+    assert any(item["id"] == NAMESPACE["id"] for item in checked("listNamespaces").json()["items"])
+    catalog_controls(seed_resources)
     assert not checked("searchCatalog", body={"publisher": "generated-unmatched-publisher", "limit": 1}).json()["items"]
     for field in ("publisher", "text", "tags"):
         case, response = call("searchCatalog", body={field: ["\0"] if field == "tags" else "\0", "limit": 1})
@@ -157,6 +180,9 @@ def test_controls():
     check_page("listResources", checked("listResources", query=exact_query).json(), RESOURCES,
                canonical_identifier=exact_query["canonicalIdentifier"], kind=selected["kind"], limit=1)
     check_page("listResources", checked("listResources", query={"canonicalIdentifier": "0"}).json(), RESOURCES, canonical_identifier="0")
+    for identifier in (" \u3000", "opaque\x00id"):
+        case, response = call("listResources", query={"canonicalIdentifier": identifier})
+        validate(case, response, "negative")
     exact_namespaces = checked("listNamespaces", query={"slug": " " + NAMESPACE["slug"].upper() + " ", "displayName": changed.json()["displayName"], "limit": 1}).json()
     assert [item["id"] for item in exact_namespaces["items"]] == [NAMESPACE["id"]] and not exact_namespaces.get("nextCursor")
     assert not checked("listNamespaces", query={"slug": NAMESPACE["slug"], "displayName": "No matching generated name"}).json()["items"]
@@ -165,7 +191,7 @@ def test_controls():
 
 @pytest.mark.parametrize("name,mode", [(name, mode) for name in OPERATIONS if name != "getNamespace" for mode in ("positive", "negative")],
                          ids=lambda item: item)
-def test_generated(name, mode):
+def test_generated(name, mode, seed_resources):
     assert CONTROLS_PASSED, "successful controls must precede generated traffic"
     operation = SCHEMA.find_operation_by_id(name)
     options = {"headers": headers()}
@@ -192,12 +218,26 @@ def test_generated(name, mode):
             case.headers["If-Match"] = before.headers["etag"][0]
         response = case.call(base_url=SESSION.base, session=SESSION)
         try:
-            if mode == "positive" and response.status_code == 400:
+            query = case.query or {}
+            if name in {"browseCatalog", "listResources", "listResourceVersions"}:
+                query = {key: values[0] for key, values in parse_qs(urlsplit(response.request.url).query, keep_blank_values=True).items()}
+            if name == "listResources" and invalid_identifier_filter(query):
+                # The string schema permits these inputs. Require rejection even
+                # when the generator classified the example as positive.
+                validate(case, response, "negative")
+            elif mode == "positive" and response.status_code == 400:
                 # Schema syntax cannot express signed cursor binding or Unicode
                 # whitespace normalization. Keep this narrow and explicit.
                 data = case.body if isinstance(case.body, dict) else {}
-                query = case.query or {}
-                cursor = bool(data.get("cursor")) or "cursor" in query
+                # Empty Catalog cursors select page one. Administrative lists
+                # require a nonempty token whenever the parameter is present.
+                if name == "searchCatalog":
+                    data = json.loads(response.request.body)
+                    cursor = bool(data.get("cursor"))
+                elif name == "browseCatalog":
+                    cursor = bool(query.get("cursor"))
+                else:
+                    cursor = "cursor" in query
                 # The documented strict integer representation is narrower than
                 # JSON Schema's mathematical integer (which includes 1.0).
                 number = data.get("limit", query.get("limit"))
@@ -206,8 +246,7 @@ def test_generated(name, mode):
                 unchanged = name == "updateNamespace" and all(data.get(k, before.json().get(k, "")).strip() == before.json().get(k, "") for k in ("displayName", "description"))
                 whitespace = name in {"createNamespace", "updateNamespace"} and (
                     "displayName" in data and not data["displayName"].strip())
-                blank_identifier = name == "listResources" and "canonicalIdentifier" in query and not canonical_filter(query["canonicalIdentifier"])
-                assert cursor or whitespace or literal or reason or unchanged or blank_identifier, "schema-valid request rejected outside reviewed domain constraints"
+                assert cursor or whitespace or literal or reason or unchanged, "schema-valid request rejected outside reviewed domain constraints"
                 validate(case, response, "negative")
             elif mode == "positive" and response.status_code == 409 and name == "createNamespace":
                 assert response.json()["code"] == "CONFLICT", "unexpected namespace conflict"
@@ -217,8 +256,9 @@ def test_generated(name, mode):
                 case.validate_response(response, checks=(status_code_conformance, content_type_conformance, response_schema_conformance))
             else:
                 validate(case, response, mode)
+            if response.status_code == 200 and name in {"browseCatalog", "searchCatalog"}:
+                check_catalog_response(name, response, seed_resources)
             if response.status_code == 200 and name in {"listResources", "listResourceVersions"}:
-                query = {key: values[0] for key, values in parse_qs(urlsplit(response.request.url).query, keep_blank_values=True).items()}
                 assert not query.get("cursor"), "unbound generated cursor succeeded"
                 check_page(name, response.json(), RESOURCES if name == "listResources" else VERSIONS,
                            limit=int(query.get("limit", 20)), kind=query.get("kind", ""),

@@ -15,14 +15,24 @@ const largeFixtureBarrier = 8
 // largeRegistryFixture serves an independently counted inventory and records
 // which pages the real worker requested. The barrier survives worker restart.
 type largeRegistryFixture struct {
-	mu       sync.Mutex
-	mode     string
-	requests []int
+	mu           sync.Mutex
+	mode         string
+	requests     []int
+	dataRequests int
 }
 
 func registerLargeRegistry(mux *http.ServeMux) {
 	registry := &largeRegistryFixture{mode: "baseline"}
-	mux.HandleFunc("GET /large-registry/manifest.json", func(w http.ResponseWriter, _ *http.Request) {
+	// Count every peer request, including capability probes and rejected calls.
+	// The more specific control routes below only manage and observe the fixture.
+	data := http.NewServeMux()
+	mux.HandleFunc("/large-registry/", func(w http.ResponseWriter, req *http.Request) {
+		registry.mu.Lock()
+		registry.dataRequests++
+		registry.mu.Unlock()
+		data.ServeHTTP(w, req)
+	})
+	data.HandleFunc("GET /large-registry/manifest.json", func(w http.ResponseWriter, _ *http.Request) {
 		writeJSON(w, http.StatusOK, map[string]any{"entries": []map[string]any{{
 			"identifier":  "urn:air:functional.example:registry:large",
 			"displayName": "Functional large Registry", "type": "application/ai-registry+json",
@@ -30,11 +40,11 @@ func registerLargeRegistry(mux *http.ServeMux) {
 			"representativeQueries": []string{"Find the large Registry", "Browse the Registry inventory"},
 		}}})
 	})
-	mux.HandleFunc("POST /large-registry/search", func(w http.ResponseWriter, _ *http.Request) {
+	data.HandleFunc("POST /large-registry/search", func(w http.ResponseWriter, _ *http.Request) {
 		writeJSON(w, http.StatusOK, map[string]any{"results": []any{}})
 	})
-	mux.HandleFunc("GET /large-registry/agents", registry.list)
-	mux.HandleFunc("GET /large-registry/unexpected", func(w http.ResponseWriter, _ *http.Request) {
+	data.HandleFunc("GET /large-registry/agents", registry.list)
+	data.HandleFunc("GET /large-registry/unexpected", func(w http.ResponseWriter, _ *http.Request) {
 		registry.mu.Lock()
 		defer registry.mu.Unlock()
 		if len(registry.requests) < 256 {
@@ -45,7 +55,7 @@ func registerLargeRegistry(mux *http.ServeMux) {
 	mux.HandleFunc("GET /large-registry/control", func(w http.ResponseWriter, _ *http.Request) {
 		registry.mu.Lock()
 		defer registry.mu.Unlock()
-		writeJSON(w, http.StatusOK, map[string]any{"requests": registry.requests})
+		writeJSON(w, http.StatusOK, map[string]any{"requests": registry.requests, "dataRequests": registry.dataRequests})
 	})
 	mux.HandleFunc("POST /large-registry/control", func(w http.ResponseWriter, req *http.Request) {
 		var input struct {

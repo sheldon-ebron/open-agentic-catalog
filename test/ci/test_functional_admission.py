@@ -14,6 +14,31 @@ import candidate as c
 
 
 class AdmissionFunctionalTests(unittest.TestCase):
+    def test_completion_rejects_conflicting_plan_and_job_results(self):
+        command = [sys.executable, "-B", str(a.ROOT / "test/ci/admission.py")]
+        plan = subprocess.check_output([*command, "select", "--all"], text=True, timeout=20)
+        jobs = dict.fromkeys(("selection", "baseline", "unit", "clients", "docs", "charts", "ui"), "success")
+        jobs["releaseChecks"] = dict.fromkeys(("api", "migration", "chart"), "success")
+        results = json.dumps(jobs)
+
+        def complete(selection, outcomes):
+            return subprocess.run([*command, "outcomes", "--plan", selection, "--results", outcomes],
+                                  text=True, capture_output=True, timeout=20, check=False)
+
+        clean = complete(plan, results)
+        self.assertEqual(clean.returncode, 0, clean.stderr)
+        self.assertEqual(json.loads(clean.stdout)["release-api"], "passed")
+        for field, selection, outcomes in (
+            ("plan", '{"ui":false,' + plan[1:], results),
+            ("job", plan, '{"unit":"failure",' + results[1:]),
+            ("release check", plan, results.replace('"api":', '"api":"cancelled","api":')),
+        ):
+            with self.subTest(field=field):
+                refused = complete(selection, outcomes)
+                self.assertNotEqual(refused.returncode, 0)
+                self.assertIn("Duplicate release evidence key", refused.stderr)
+                self.assertEqual(refused.stdout, "")
+
     def test_changed_inputs_select_and_require_their_consumers(self):
         with tempfile.TemporaryDirectory(prefix="catalog-admission-manifests-") as temporary:
             root = Path(temporary)
@@ -125,6 +150,9 @@ class AdmissionFunctionalTests(unittest.TestCase):
             (root / "api/openapi").mkdir(parents=True)
             (root / "api/openapi/control-v1.yaml").write_text("api")
             (root / "client.ts").write_text("source")
+            script = root / "test/ci/admission.py"
+            script.parent.mkdir(parents=True)
+            script.write_bytes(Path(a.__file__).read_bytes())
             git("add", ".")
             git("commit", "-qm", "fixture")
             source = a.source_identity(root)
@@ -138,7 +166,18 @@ class AdmissionFunctionalTests(unittest.TestCase):
                      "artifacts": {"client.tgz": a.digest(directory / "client.tgz")}}
             (directory / "manifest.json").write_text(json.dumps(value))
             a.qualify_sdk(root, "typescript", "local-1", source)
-            a.stage_sdk(root, "typescript", "local-1", root / "output/artifacts/qualified-sdk/local-1")
+            output = root / "output/artifacts/qualified-sdk/local-1"
+            command = [sys.executable, "-B", str(script), "stage-sdk", "--language", "typescript", "--run", "local-1", "--output", str(output)]
+            receipt = directory / "qualification.json"
+            clean = receipt.read_bytes()
+            receipt.write_bytes(b'{"result":"failed",' + clean[1:])
+            refusal = subprocess.run(command, cwd=root, env=env, capture_output=True, timeout=20, check=False)
+            self.assertNotEqual(refusal.returncode, 0)
+            self.assertIn(b"Duplicate release evidence key", refusal.stderr)
+            self.assertFalse(output.exists())
+            receipt.write_bytes(clean)
+            subprocess.run(command, cwd=root, env=env, capture_output=True, timeout=20, check=True)
+            self.assertEqual((output / receipt.name).read_bytes(), clean)
             self.assertEqual(a.source_identity(root), source, "Ignored reports cannot alter source identity")
             (root / "client.ts").write_text("changed source")
             with self.assertRaises(ValueError):
@@ -154,9 +193,14 @@ class AdmissionFunctionalTests(unittest.TestCase):
             directory = Path(temporary)
             source = {"commit": "a" * 40, "sourceSha256": "b" * 64}
             (directory / "image.tar").write_bytes(b"fixture archive")
-            (directory / "inventory.spdx.json").write_text("{}")
             image_id = "sha256:" + "c" * 64
-            (directory / "scan-summary.json").write_text(json.dumps({"outcome": "passed", "imageId": image_id, "platform": "linux/amd64"}))
+            (directory / "inspection.json").write_text(json.dumps({"imageId": image_id, "platform": "linux/amd64"}))
+            (directory / "inventory.spdx.json").write_text(json.dumps({"name": image_id}))
+            (directory / "scan-summary.json").write_text(json.dumps({
+                "outcome": "passed", "imageId": image_id, "platform": "linux/amd64",
+                "toolVersion": json.loads((a.ROOT / "test/packaging/trivy.json").read_bytes())["version"],
+                "findings": {"image": {"vulnerabilities": 0, "secrets": 0}},
+            }))
             value = {"schemaVersion": 1, "product": "backend", "platform": "linux/amd64", "imageId": image_id,
                      "build": {"version": "0.1.0", "commit": source["commit"], "sourceState": "clean"}, "source": source,
                      "checks": {"inspection": "success", "sbom": "success", "scan": "success"}, "files": c.inventory(directory)}

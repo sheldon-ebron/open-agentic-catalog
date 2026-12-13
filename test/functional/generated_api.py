@@ -23,7 +23,11 @@ MAX_REQUESTS = 1000
 EXAMPLES = 20
 SETUP = {"getResource": 3, "createResourceVersion": 1}
 TOKENS = ("local-admin", "local-reader", "other-tenant-admin", "generated-no-reader")
-CALIBRATIONS = ("test_valid", "test_invalid_acceptance", "test_response_defect", "test_authentication_loss", "test_transport_bounds", "test_schema_keywords", "test_query_serialization", "test_sequence_oracles", "test_list_oracles")
+CALIBRATIONS = (
+    "test_valid", "test_invalid_acceptance", "test_response_defect", "test_authentication_loss",
+    "test_transport_bounds", "test_schema_keywords", "test_query_serialization", "test_sequence_oracles",
+    "test_list_oracles", "test_catalog_oracles",
+)
 AUTHORING_OPERATIONS = ("createResource", "createResourceVersion")
 AUTHORING_READS = ("getResource", "getResourceVersion", "getVersionRevision")
 AUTHORING_CASES = tuple(f"test_authoring[{name}-{mode}]" for name in AUTHORING_OPERATIONS for mode in ("positive", "negative"))
@@ -49,11 +53,12 @@ def prepare(environment):
 
 
 def retain_seed(directory, resources):
-    seed = [{key: item.get(key) for key in ("resourceId", "listingId", "kind", "identifier")} for item in resources]
+    ids = ("resourceId", "listingId", "releaseId")
+    seed = [{key: item.get(key) for key in (*ids, "kind", "identifier")} for item in resources]
     if (len(seed) != 3 or {item["kind"] for item in seed} != {"agent", "mcp_server", "skill"}
             or any(not isinstance(item[key], str) or re.fullmatch(r"[0-9a-f]{8}(?:-[0-9a-f]{4}){3}-[0-9a-f]{12}", item[key]) is None
-                   for item in seed for key in ("resourceId", "listingId"))
-            or any(len({item[key] for item in seed}) != 3 for key in ("resourceId", "listingId"))
+                   for item in seed for key in ids)
+            or any(len({item[key] for item in seed}) != 3 for key in ids)
             or any(not isinstance(item["identifier"], str) or not item["identifier"].startswith("urn:air:") for item in seed)):
         raise Failure("generated-seed-invalid")
     write_document(directory / "generated-seed.json", seed)

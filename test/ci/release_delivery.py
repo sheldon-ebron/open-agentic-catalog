@@ -128,7 +128,7 @@ def assemble(directory, results, output):
         raise ValueError("Release build identities differ")
     runtime = {}
     for path in directory.rglob("runtime-*.json"):
-        receipt = json.loads(path.read_text())
+        receipt = admission.evidence_object(path.read_bytes())
         suite = receipt["suite"]
         required = {"backend": images["backend-amd64"]["imageId"]}
         if suite != "api":
@@ -145,14 +145,15 @@ def assemble(directory, results, output):
     sdk_hashes = {}
     charts = None
     for path in directory.rglob("qualification.json"):
-        receipt = json.loads(path.read_text())
+        receipt = admission.evidence_object(path.read_bytes())
         if receipt.get("language") in admission.LANGUAGES:
             language = receipt["language"]
-            manifest_path = path.with_name("manifest.json")
-            if (language in clients or receipt["result"] != "success" or receipt["commit"] != source["commit"]
+            manifest_path = admission.regular(path.parent, "manifest.json")
+            if (type(receipt.get("schemaVersion")) is not int or receipt["schemaVersion"] != 1
+                    or language in clients or receipt["result"] != "success" or receipt["commit"] != source["commit"]
                     or receipt["sourceSha256"] != source["sourceSha256"] or receipt["manifestSha256"] != candidate.digest(manifest_path)):
                 raise ValueError("Invalid SDK qualification")
-            manifest = json.loads(manifest_path.read_text())
+            manifest = admission.evidence_object(manifest_path.read_bytes())
             if (manifest["language"] != language or manifest["releaseBase"] != (ROOT / "VERSION").read_text().strip()
                     or manifest["openapiSha256"] != admission.digest(ROOT / "api/openapi/control-v1.yaml")
                     or set(manifest["artifacts"]) != sdk_downloads(manifest["releaseBase"])[language]
@@ -189,7 +190,7 @@ def assemble(directory, results, output):
     if len(editors) != 1:
         raise ValueError("Missing or duplicate tested editor")
     editor = editors[0]
-    receipt = json.loads(admission.regular(directory, editor.relative_to(directory).as_posix()).read_text())
+    receipt = admission.evidence_object(admission.regular(directory, editor.relative_to(directory).as_posix()).read_bytes())
     base = (ROOT / "VERSION").read_text().strip()
     if (set(receipt) != {"kind", "source", "releaseBase", "artifact", "sha256", "sdkSha256", "result", "cleanup"}
             or receipt["kind"] != "editor" or receipt["source"] != source or receipt["releaseBase"] != base
@@ -207,7 +208,7 @@ def assemble(directory, results, output):
     cli_platforms = set()
     cli_archives = {}
     for path in directory.rglob("cli.json"):
-        receipt = json.loads(admission.regular(directory, path.relative_to(directory).as_posix()).read_text())
+        receipt = admission.evidence_object(admission.regular(directory, path.relative_to(directory).as_posix()).read_bytes())
         platform = receipt.get("platform")
         if platform not in candidate.PLATFORMS or platform in cli_platforms:
             raise ValueError("Missing, duplicate or unexpected CLI platform")
@@ -269,7 +270,7 @@ def delivery_plan(directory, environment):
     """Refuse all external delivery without exact maintainer admission."""
     if environment.get("ACT") or environment.get("GITHUB_ACTIONS") != "true" or environment.get("RELEASE_PUBLISH") != "true":
         raise ValueError("External delivery requires the protected maintainer job")
-    value = json.loads((directory / "release.json").read_text())
+    value = admission.evidence_object(admission.regular(directory, "release.json").read_bytes())
     expected = "refs/tags/v" + value["build"]["version"]
     intent = admission.release_intent(environment, value["build"]["version"])
     if not intent["publish"]:
@@ -560,7 +561,7 @@ def main():
     elif args.command == "charts":
         chart_result(args.directory)
     elif args.command == "assemble":
-        assemble(args.directory, json.loads(args.results), args.output)
+        assemble(args.directory, admission.evidence_object(args.results), args.output)
     else:
         publish(args.directory)
 

@@ -153,6 +153,30 @@ class AdmissionTests(unittest.TestCase):
         (directory / "manifest.json").write_text(json.dumps(value))
         return directory
 
+    def test_sdk_handoff_rejects_ambiguous_evidence(self):
+        with tempfile.TemporaryDirectory() as temporary, patch.object(a, "source_identity", return_value=SOURCE):
+            root = Path(temporary)
+            directory = self.sdk(root)
+            output = root / "output/artifacts/qualified-sdk/run-1"
+            manifest = directory / "manifest.json"
+            original = manifest.read_text()
+            manifest.write_text(original.replace('"sources": {', '"sources": {"client.ts": "stale",'))
+            with self.assertRaisesRegex(ValueError, "Duplicate release evidence key"):
+                a.qualify_sdk(root, "typescript", "run-1", SOURCE)
+            receipt = directory / "qualification.json"
+            self.assertFalse(receipt.exists())
+            manifest.write_text(original)
+            a.qualify_sdk(root, "typescript", "run-1", SOURCE)
+            clean = receipt.read_text()
+            for value in (r'{"re\u0073ult":"failed",' + clean[1:], json.dumps({**json.loads(clean), "schemaVersion": True}), "[]"):
+                with self.subTest(value=value), self.assertRaises(ValueError):
+                    receipt.write_text(value)
+                    a.stage_sdk(root, "typescript", "run-1", output)
+                self.assertFalse(output.exists())
+            receipt.write_text(clean)
+            a.stage_sdk(root, "typescript", "run-1", output)
+            self.assertEqual((output / receipt.name).read_bytes(), receipt.read_bytes())
+
     def test_only_fresh_successful_sdk_packages_are_staged(self):
         with tempfile.TemporaryDirectory() as temporary, patch.object(a, "source_identity", return_value=SOURCE):
             root = Path(temporary)
@@ -253,14 +277,22 @@ class AdmissionTests(unittest.TestCase):
                 image_id = "sha256:" + str(len(images) + 1) * 64
                 images[name] = image_id
                 (target / "image.tar").write_bytes(b"archive")
-                (target / "inventory.spdx.json").write_text("{}")
-                (target / "scan-summary.json").write_text(json.dumps({"outcome": "passed", "imageId": image_id, "platform": "linux/" + arch}))
+                (target / "inventory.spdx.json").write_text(json.dumps({"name": image_id}))
+                findings = {"image": {"vulnerabilities": 0, "secrets": 0}}
+                if product == "ui":
+                    findings["frontend"] = {"vulnerabilities": 0, "secrets": 0}
+                (target / "scan-summary.json").write_text(json.dumps({
+                    "outcome": "passed", "imageId": image_id, "platform": "linux/" + arch,
+                    "toolVersion": json.loads((a.ROOT / "test/packaging/trivy.json").read_bytes())["version"], "findings": findings,
+                }))
+                inspection = {"imageId": image_id, "platform": "linux/" + arch}
                 if product == "backend":
                     notice = target / "licenses/fixture/project/LICENSE"
                     notice.parent.mkdir(parents=True)
                     notice.write_bytes(b"license")
                     binaries = {binary: {"sha256": hashlib.sha256(binary.encode()).hexdigest()} for binary in ("catalogd", "catalogctl")}
-                    (target / "inspection.json").write_text(json.dumps({"imageId": image_id, "platform": "linux/" + arch, "binaries": binaries}))
+                    inspection["binaries"] = binaries
+                (target / "inspection.json").write_text(json.dumps(inspection))
                 value = {"schemaVersion": 1, "product": product, "platform": "linux/" + arch, "imageId": image_id,
                          "build": build, "source": SOURCE, "checks": dict.fromkeys(("inspection", "sbom", "scan"), "success"),
                          "files": c.inventory(target)}
@@ -385,15 +417,38 @@ class AdmissionTests(unittest.TestCase):
             a.qualify_sdk(root, "typescript", "run-1", SOURCE)
             copyfile = a.shutil.copyfile
 
-            def changed_copy(source, destination):
-                copyfile(source, destination)
-                if destination.name == "client.tgz":
-                    destination.write_bytes(b"changed during copy")
-
             output = root / "output/artifacts/qualified-sdk/run-1"
-            with patch.object(a.shutil, "copyfile", side_effect=changed_copy), self.assertRaisesRegex(ValueError, "during staging"):
-                a.stage_sdk(root, "typescript", "run-1", output)
-            self.assertFalse(output.exists())
+            for filename in ("client.tgz", "qualification.json"):
+                def changed_copy(source, destination, selected=filename):
+                    copyfile(source, destination)
+                    if destination.name == selected:
+                        destination.write_bytes(b" " + destination.read_bytes())
+
+                with self.subTest(filename=filename), patch.object(a.shutil, "copyfile", side_effect=changed_copy):
+                    with self.assertRaisesRegex(ValueError, "during staging"):
+                        a.stage_sdk(root, "typescript", "run-1", output)
+                    self.assertFalse(output.exists())
+
+    def test_release_commands_reject_conflicting_job_results_before_writing(self):
+        jobs = dict.fromkeys(("source", "security", "clients", "charts", "candidates", "runtime", "native"), "success")
+        conflict = '{"clients":"failure",' + json.dumps(jobs)[1:]
+        with tempfile.TemporaryDirectory() as temporary, patch.object(a, "source_identity", return_value=SOURCE):
+            root = Path(temporary)
+            inputs = root / "inputs"
+            inputs.mkdir()
+            self.release_fixture(inputs)
+            for entry, args in ((c.main, ["candidate.py", "results"]),
+                                (r.main, ["release_delivery.py", "assemble", "--directory", str(inputs)])):
+                output = root / args[1]
+                command = [*args, "--output", str(output), "--results"]
+                with self.subTest(command=args[1]):
+                    with patch("sys.argv", [*command, conflict]), self.assertRaisesRegex(ValueError, "Duplicate release evidence key"):
+                        entry()
+                    self.assertFalse(output.exists())
+                    with patch("sys.argv", [*command, json.dumps(jobs)]):
+                        entry()
+                    report = output / "release.json" if output.is_dir() else output
+                    self.assertEqual(json.loads(report.read_bytes())["checks"], jobs)
 
     def test_delivery_admission_accepts_an_exact_edition_and_refuses_tag_or_checksum_drift(self):
         with tempfile.TemporaryDirectory() as temporary, patch.object(a, "source_identity", return_value=SOURCE):
@@ -408,6 +463,12 @@ class AdmissionTests(unittest.TestCase):
             environment = {"GITHUB_EVENT_NAME": "workflow_dispatch", "INPUT_UPLOAD": "true", "INPUT_PUBLISH": "true",
                            "GITHUB_REPOSITORY": a.REPOSITORY, "RELEASE_PUBLISH_ENABLED": "true", "GITHUB_ACTIONS": "true", "RELEASE_PUBLISH": "true", "GITHUB_REF": "refs/tags/v0.1.0", "GITHUB_SHA": SOURCE["commit"]}
             self.assertEqual(r.delivery_plan(directory, environment), value)
+            (directory / "release.json").write_text('{"result":"failed",' + json.dumps(value)[1:])
+            (directory / "SHA256SUMS").write_text(r.public_checksums(directory, value))
+            with self.assertRaisesRegex(ValueError, "Duplicate release evidence key"):
+                r.delivery_plan(directory, environment)
+            (directory / "release.json").write_text(json.dumps(value))
+            (directory / "SHA256SUMS").write_text(checksums)
             for key, wrong in (("GITHUB_REF", "refs/heads/main"), ("GITHUB_SHA", "d" * 40), ("ACT", "true")):
                 with self.assertRaises(ValueError):
                     r.delivery_plan(directory, {**environment, key: wrong})

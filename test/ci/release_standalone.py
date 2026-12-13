@@ -172,8 +172,8 @@ def check_native(directory, target, output):
     if platform.system().lower() + "/" + str(machine) != target:
         raise ValueError("Selected release binaries require the matching native host")
     source = admission.source_identity(admission.ROOT)
-    extra = json.loads(admission.regular(directory, STANDALONE_RECEIPT).read_text())
-    cli = json.loads(admission.regular(directory, "cli.json").read_text())
+    extra = admission.evidence_object(admission.regular(directory, STANDALONE_RECEIPT).read_bytes())
+    cli = admission.evidence_object(admission.regular(directory, "cli.json").read_bytes())
     build = extra["build"]
     if (extra["source"] != source or cli["source"] != source or build != cli["build"] or extra["imageId"] != cli["imageId"]
             or build["commit"] != source["commit"] or build["sourceState"] not in {"clean", "modified"}):
@@ -259,7 +259,7 @@ def native_receipts(inputs, source):
     native = {}
     evidence = {}
     for record in inputs.rglob("native-*.json"):
-        value = json.loads(admission.regular(inputs, record.relative_to(inputs).as_posix()).read_text())
+        value = admission.evidence_object(admission.regular(inputs, record.relative_to(inputs).as_posix()).read_bytes())
         target = value["platform"]
         if target in native or target not in PLATFORMS or value["source"] != source or set(value) != {"platform", "files", "source"}:
             raise ValueError("Invalid native release qualification")
@@ -277,12 +277,12 @@ def qualified_files(inputs, source, images, cli_archives):
     for arch in ("amd64", "arm64"):
         directory, cli, inspection = cli_archives[arch]
         record = admission.regular(directory, STANDALONE_RECEIPT)
-        value = json.loads(record.read_text())
+        value = admission.evidence_object(record.read_bytes())
         image = images["backend-" + arch]
         if (value["source"] != source or value["imageId"] != image["imageId"] or value["build"] != image["build"]
                 or value["arch"] != arch or set(value) != {"source", "imageId", "build", "arch", "files"}):
             raise ValueError("Standalone source or image differs from the admitted build")
-        inspected = json.loads(inspection.read_text())
+        inspected = admission.evidence_object(inspection.read_bytes())
         if inspected["imageId"] != image["imageId"] or inspected["platform"] != "linux/" + arch:
             raise ValueError("Standalone inspection differs from the admitted image")
         notices = {"licenses/" + name.split("/", 2)[2]: checksum for name, checksum in image["files"].items() if name.startswith("licenses/")}

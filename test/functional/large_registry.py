@@ -5,6 +5,7 @@ import collections
 import hashlib
 import json
 import os
+from contextlib import contextmanager
 from datetime import datetime
 from pathlib import Path
 from urllib.parse import urlencode
@@ -56,9 +57,20 @@ def queue(api, source_id, label):
     return sync(api, source_id, source["revision"], label)["job"]["id"]
 
 
-def requests(fixture):
+def registry_state(fixture):
     control, _ = fixture.request("GET", "/large-registry/control")
-    return control["requests"] or []
+    return control
+
+
+def requests(fixture):
+    return registry_state(fixture)["requests"] or []
+
+
+@contextmanager
+def no_registry_requests(fixture):
+    before = registry_state(fixture)["dataRequests"]
+    yield
+    assert registry_state(fixture)["dataRequests"] == before, "reading retained evidence made a new Registry request"
 
 
 def set_mode(fixture, mode):
@@ -113,31 +125,44 @@ def qualify_evidence_access(api, path):
         assert problem["code"] == code and "items" not in problem
 
 
+def check_completed_snapshot(snapshot, history, retrievals):
+    assert snapshot["state"] == "complete" and snapshot["enumerationComplete"] and snapshot["memberCount"] == ENTRIES
+    assert snapshot["reconcileCurrentView"] and not snapshot["withdrawalAuthority"]
+    assert len(retrievals) == ENTRIES // 100 and snapshot["retrievals"] == retrievals[:32]
+    assert history["retrievals"] == retrievals[:32], "history exceeded the inline evidence limit"
+    for page, item in enumerate(retrievals):
+        url = f"{SELECTED_URL}?pageSize=100"
+        if page:
+            url += f"&pageToken=fixture-page-{page}"
+        digest = "sha256:" + hashlib.sha256(url.encode()).hexdigest()
+        assert item["requestedUrlDigest"] == item["finalUrlDigest"] == digest, ("unexpected Registry page", page)
+        assert item["status"] == 200 and item["receivedBody"] is True and item["reused"] is False, (
+            "expected the accepted Registry response", page
+        )
+        assert item.get("representationDigest"), ("missing Registry page digest", page)
+    pages = [item["representationDigest"] for item in retrievals]
+    fingerprint = hashlib.sha256("\0".join(["registry-list-snapshot-v1", *pages]).encode())
+    assert snapshot["bodyDigest"] == history["bodyDigest"] == "sha256:" + fingerprint.hexdigest(), (
+        "Registry body digest does not match the ordered page digests"
+    )
+
+
 def finish(api, fixture, state):
     source_id = state["sourceId"]
     assert current_snapshot(api, source_id) == state["baseline"], "restart exposed private staged results"
     assert members(api, source_id) == {BASELINE}
     set_mode(fixture, "release")
     job = wait_for_job(api, state["jobId"], "succeeded")
-    snapshot_id = current_snapshot(api, source_id)
-    snapshot, _ = api.request("GET", f"/api/v1/federation/snapshots/{snapshot_id}")
-    assert job["result"]["snapshotId"] == snapshot_id and job["progress"] == 100
-    assert snapshot["state"] == "complete" and snapshot["memberCount"] == ENTRIES
-    assert snapshot["reconcileCurrentView"] and not snapshot["withdrawalAuthority"]
-    evidence_path = f"/api/v1/federation/snapshots/{snapshot_id}/retrievals"
-    before_reads = requests(fixture)
-    qualify_evidence_access(api, evidence_path)
-    all_evidence, _ = api.request("GET", evidence_path)
+    with no_registry_requests(fixture):
+        snapshot_id = current_snapshot(api, source_id)
+        snapshot, _ = api.request("GET", f"/api/v1/federation/snapshots/{snapshot_id}")
+        assert job["result"]["snapshotId"] == snapshot_id and job["progress"] == 100
+        evidence_path = f"/api/v1/federation/snapshots/{snapshot_id}/retrievals"
+        qualify_evidence_access(api, evidence_path)
+        all_evidence, _ = api.request("GET", evidence_path)
+        history = next(item for item in snapshot_items(api, source_id) if item["id"] == snapshot_id)
     retrievals = all_evidence["items"]
-    assert len(retrievals) == ENTRIES // 100 and snapshot["retrievals"] == retrievals[:32]
-    history = next(item for item in snapshot_items(api, source_id) if item["id"] == snapshot_id)
-    assert history["retrievals"] == retrievals[:32], "history exceeded the inline evidence limit"
-    expected_urls = [f"{SELECTED_URL}?pageSize=100"]
-    expected_urls.extend(f"{SELECTED_URL}?pageSize=100&pageToken=fixture-page-{page}" for page in range(1, ENTRIES // 100))
-    assert [item["requestedUrlDigest"] for item in retrievals] == [
-        "sha256:" + hashlib.sha256(url.encode()).hexdigest() for url in expected_urls
-    ]
-    assert requests(fixture) == before_reads, "reading retained evidence made a new Registry request"
+    check_completed_snapshot(snapshot, history, retrievals)
     counts = collections.Counter(requests(fixture))
     assert set(counts) == set(range(ENTRIES // 100))
     assert all(count == 1 for page, count in counts.items() if page != BARRIER), "worker reread a saved page"
@@ -196,7 +221,8 @@ def finish(api, fixture, state):
     api.request("POST", source_path + ":remove",
                 {"changePreviewDigest": preview["digest"], "reason": "Remove the owned Registry at the inventory ceiling"},
                 (204,), {"Idempotency-Key": key("large-final-remove"), "If-Match": f'"rev-{tested["sourceRevision"]}"'})
-    retained, _ = api.request("GET", evidence_path)
+    with no_registry_requests(fixture):
+        retained, _ = api.request("GET", evidence_path)
     assert retained["items"] == retrievals, "source removal affected immutable retrieval evidence"
     print(f"Registry synchronized {ENTRIES} entries across {len(counts)} pages after worker replacement")
 

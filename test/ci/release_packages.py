@@ -145,8 +145,8 @@ def stage_editor(directory, expected_source):
     source = admission.source_identity(ROOT)
     if source != expected_source:
         raise ValueError("Editor test source changed")
-    report = json.loads(admission.regular(ROOT, "output/vscode/qualification.json").read_text())
-    manifest = json.loads(admission.regular(ROOT, "output/artifacts/vscode/manifest.json").read_text())
+    report = admission.evidence_object(admission.regular(ROOT, "output/vscode/qualification.json").read_bytes())
+    manifest = admission.evidence_object(admission.regular(ROOT, "output/artifacts/vscode/manifest.json").read_bytes())
     sdk = admission.sdk_manifest(ROOT, "typescript")
     phases = report.get("phases", {})
     version = (ROOT / "VERSION").read_text().strip()

@@ -10,6 +10,19 @@ import (
 	"testing"
 )
 
+func checkLargeRegistryState(t *testing.T, mux *http.ServeMux, pages []int, dataRequests int) {
+	t.Helper()
+	response := httptest.NewRecorder()
+	mux.ServeHTTP(response, httptest.NewRequestWithContext(t.Context(), http.MethodGet, "/large-registry/control", nil))
+	want, err := json.Marshal(map[string]any{"requests": pages, "dataRequests": dataRequests})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if response.Code != http.StatusOK || strings.TrimSpace(response.Body.String()) != string(want) {
+		t.Fatalf("Registry progress: %d %s, want %s", response.Code, response.Body, want)
+	}
+}
+
 func TestLargeRegistryFixtureRetainsProgressAcrossBarrierRelease(t *testing.T) {
 	t.Parallel()
 	mux := http.NewServeMux()
@@ -44,14 +57,11 @@ func TestLargeRegistryFixtureRetainsProgressAcrossBarrierRelease(t *testing.T) {
 		len(page.Items) != 100 || page.Total != largeFixtureEntries || page.PageToken != "" {
 		t.Fatalf("terminal page: status %d, items %d, total %d, token %q, error %v", last.Code, len(page.Items), page.Total, page.PageToken, err)
 	}
-	var progress struct {
-		Requests []int `json:"requests"`
+	checkLargeRegistryState(t, mux, []int{largeFixtureBarrier, 127}, 3)
+	if response := call(http.MethodPost, "control", `{"mode":"overflow"}`); response.Code != http.StatusOK {
+		t.Fatalf("change fixture mode: %d %s", response.Code, response.Body)
 	}
-	state := call(http.MethodGet, "control", "")
-	if err := json.Unmarshal(state.Body.Bytes(), &progress); err != nil ||
-		!reflect.DeepEqual(progress.Requests, []int{largeFixtureBarrier, 127}) {
-		t.Fatalf("progress = %v, %v", progress.Requests, err)
-	}
+	checkLargeRegistryState(t, mux, nil, 3)
 }
 
 func TestLargeRegistryFixtureServesSelectedFaultWithExactPageProgress(t *testing.T) {
@@ -128,11 +138,7 @@ func TestLargeRegistryFixtureRejectsInvalidControlAndListInputs(t *testing.T) {
 			t.Fatalf("fixture accepted invalid %s %s: %d", tc.method, tc.path, response.Code)
 		}
 	}
-	response := httptest.NewRecorder()
-	mux.ServeHTTP(response, httptest.NewRequestWithContext(t.Context(), http.MethodGet, "/large-registry/control", nil))
-	if response.Code != http.StatusOK || strings.TrimSpace(response.Body.String()) != `{"requests":null}` {
-		t.Fatalf("invalid requests affected fixture progress: %d %s", response.Code, response.Body)
-	}
+	checkLargeRegistryState(t, mux, nil, 4)
 	for _, tc := range []struct {
 		method, path, fragment string
 	}{
@@ -145,20 +151,21 @@ func TestLargeRegistryFixtureRejectsInvalidControlAndListInputs(t *testing.T) {
 			t.Fatalf("%s %s: %d %s", tc.method, tc.path, response.Code, response.Body)
 		}
 	}
+	checkLargeRegistryState(t, mux, nil, 6)
 }
 
 func TestLargeRegistryFixtureExposesForbiddenSecondaryCalls(t *testing.T) {
 	t.Parallel()
-	mux := http.NewServeMux()
-	registerLargeRegistry(mux)
-	call := func(method, path, body string) *httptest.ResponseRecorder {
-		t.Helper()
-		response := httptest.NewRecorder()
-		mux.ServeHTTP(response, httptest.NewRequestWithContext(t.Context(), method, "/large-registry/"+path, strings.NewReader(body)))
-		return response
-	}
 	for _, mode := range []string{"redirect", "context-required", "oversize"} {
 		t.Run(mode, func(t *testing.T) {
+			mux := http.NewServeMux()
+			registerLargeRegistry(mux)
+			call := func(method, path, body string) *httptest.ResponseRecorder {
+				t.Helper()
+				response := httptest.NewRecorder()
+				mux.ServeHTTP(response, httptest.NewRequestWithContext(t.Context(), method, "/large-registry/"+path, strings.NewReader(body)))
+				return response
+			}
 			if response := call(http.MethodPost, "control", fmt.Sprintf(`{"mode":%q}`, mode)); response.Code != http.StatusOK {
 				t.Fatalf("select failure mode: %d %s", response.Code, response.Body)
 			}
@@ -189,10 +196,7 @@ func TestLargeRegistryFixtureExposesForbiddenSecondaryCalls(t *testing.T) {
 			if response := call(http.MethodGet, "unexpected", ""); response.Code != http.StatusBadRequest {
 				t.Fatalf("forbidden secondary call: %d %s", response.Code, response.Body)
 			}
-			state := call(http.MethodGet, "control", "")
-			if state.Code != http.StatusOK || strings.TrimSpace(state.Body.String()) != `{"requests":[0,-1]}` {
-				t.Fatalf("secondary call escaped the request counter: %d %s", state.Code, state.Body)
-			}
+			checkLargeRegistryState(t, mux, []int{0, -1}, 2)
 		})
 	}
 }

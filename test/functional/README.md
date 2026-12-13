@@ -93,6 +93,8 @@ The Minikube topology launcher reuses the federation client and builds the same 
 
 Run `make test-functional-large-registry` to qualify live HTTPS acquisition from an owned synthetic Registry in an isolated Compose stack. The fixture pauses progress at a saved boundary while the harness replaces the worker. The test checks the previous view during the pause, then verifies complete retained membership, one retrieval per accepted page and over-limit refusal. `make test-minikube-large-registry` runs the same workflow with Helm and replaces the worker Pods. The full topology suite also includes this case.
 
+At the restart boundary the failed attempt and its retry share a URL. The test checks each successful response and combines the 128 retained page digests in order. The result must match the body digest in both snapshot detail and history. The fixture counts Registry requests separately from page progress. Reading snapshot evidence after worker recovery and again after source removal must make no new Registry requests, including capability probes and rejected calls.
+
 ## API operation reports
 
 The default-off publication journey reads the same Skill artifact before unpublication, while its public URL returns 404, and after reactivation. It checks the private bytes throughout and reuses the artifact's ETag on the anonymous URL.
@@ -117,7 +119,7 @@ Copy the report path printed at the end of your run. To combine compatible runs,
 
 The command reads the selected reports and prints JSON with the denominator, observed and expected-positive operation counts, per-operation negative evidence, profile results and `packagedGaps`. A gap means the selected runs recorded no positive response for an applicable packaged operation.
 
-The command exits with an error for failed or incomplete runs, failed cleanup, empty observations, malformed evidence or incompatible identities. It keeps each profile's configuration digest and counts identical duplicate run IDs once. Conflicting duplicates fail. Peer, restore, tracing and writer-recovery reports are optional inputs. Disabled and lower-level-only operations remain in the denominator.
+The command exits with an error for failed or incomplete runs, failed cleanup, empty observations, malformed evidence or incompatible identities. It keeps each profile's configuration digest and counts identical duplicate run IDs once. Conflicting duplicates fail. Peer, restore, large Registry, tracing and writer-recovery reports are optional inputs. Disabled and lower-level-only operations remain in the denominator.
 
 Read the summary in this order:
 
@@ -560,7 +562,9 @@ The core profile runs `feedback.py` through the packaged API: exact release cont
 
 ## Generated API profile
 
-`make test-api-generated` reuses this supervisor's build, smoke seeding, identity, operation accounting and cleanup with a separate `generated-api` profile. Install its isolated tools first through `make schemathesis-tools-install`. See [the pilot](../apigenerated/README.md) for eight selected operations, schema-based generation, nine calibration controls, native JUnit evidence and seed replay. The report compares both fixed selections and their omitted IDs against the independent Go/OpenAPI inventory. The loader cannot replace that inventory. The authoring section requires nine retained-state projections, 100 snapshots, four event checks and four SQL calibrations. See the pilot guide for exact limits and injected-write controls. The standard `test-functional` aggregate retains its existing default-off, webhook and OIDC profiles.
+`make test-api-generated` reuses this supervisor's build, smoke seeding, identity, operation accounting and cleanup with a separate `generated-api` profile. Install its isolated tools first through `make schemathesis-tools-install`. See [the pilot](../apigenerated/README.md) for the selected operations, seeded Search and Browse checks, calibrations, native JUnit evidence and seed replay.
+
+The report compares both fixed selections and their omitted IDs against the independent Go/OpenAPI inventory. The loader cannot replace that inventory. The authoring section requires nine retained-state projections, 100 snapshots, four event checks and four SQL calibrations. The standard `test-functional` aggregate retains its existing default-off, webhook and OIDC profiles.
 
 ## Security scanner profiles
 

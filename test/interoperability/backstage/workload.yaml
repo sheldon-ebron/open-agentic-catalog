@@ -52,6 +52,7 @@ spec:
             limits: {memory: 1Gi, ephemeral-storage: 256Mi}
           securityContext:
             allowPrivilegeEscalation: false
+            readOnlyRootFilesystem: true
             capabilities:
               drop: [ALL]
           ports:
@@ -70,6 +71,8 @@ spec:
               readOnly: true
             - name: state
               mountPath: /state
+            - name: tmp
+              mountPath: /tmp
           readinessProbe:
             httpGet:
               path: /.backstage/health/v1/readiness
@@ -82,3 +85,7 @@ spec:
         - name: state
           persistentVolumeClaim:
             claimName: backstage-state
+        # SQLite needs writable temporary files during Backstage auth migrations.
+        - name: tmp
+          emptyDir:
+            sizeLimit: 32Mi

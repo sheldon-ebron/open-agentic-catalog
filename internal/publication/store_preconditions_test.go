@@ -1,13 +1,96 @@
 package publication
 
 import (
+	"context"
+	"errors"
 	"reflect"
 	"testing"
 	"time"
 
 	"github.com/open-agentic-catalog/open-agentic-catalog/internal/audit"
 	"github.com/open-agentic-catalog/open-agentic-catalog/internal/catalog"
+	"github.com/open-agentic-catalog/open-agentic-catalog/internal/platform/id"
 )
+
+type countingPublicationEvidence struct {
+	recordingPublicationEvidence
+	attempts int
+}
+
+func (s *countingPublicationEvidence) AppendEvidence(ctx context.Context, record audit.Record, outbox *catalog.OutboxEvent) error {
+	s.attempts++
+	return s.recordingPublicationEvidence.AppendEvidence(ctx, record, outbox)
+}
+
+func TestPublicationRejectsReusedSnapshotID(t *testing.T) {
+	t.Parallel()
+
+	const tenantID = "00000000-0000-7000-8000-000000000001"
+	for _, test := range []struct {
+		name    string
+		sinkErr error
+	}{
+		{"healthy sink", nil},
+		{"failing sink", errors.New("audit unavailable")},
+	} {
+		t.Run(test.name, func(t *testing.T) {
+			ctx := publicationContext(t.Context(), tenantID)
+			sink := &countingPublicationEvidence{}
+			manager, store, clock := newPublicationManager(t, nil)
+			manager.ids = id.Generator{}
+			manager.evidence, store.evidence = sink, sink
+			candidate, err := manager.BuildCandidate(ctx, tenantID)
+			if err != nil {
+				t.Fatal(err)
+			}
+			active, err := manager.Activate(ctx, tenantID, candidate.ID, "Activate the reviewed candidate")
+			if err != nil {
+				t.Fatal(err)
+			}
+			if sink.attempts != 2 || len(sink.audit) != 2 || len(sink.outbox) != 1 {
+				t.Fatal("candidate and activation evidence missing before collision")
+			}
+
+			// A new generation must not allow replacing the active snapshot by ID.
+			clock.now = clock.now.Add(time.Minute)
+			candidate.Generation = 2
+			candidate.CreatedAt = clock.Now()
+			if err := ValidateSnapshotIntegrity(candidate); err != nil {
+				t.Fatal(err)
+			}
+			evidence, err := manager.candidateEvidence(ctx, candidate)
+			if err != nil {
+				t.Fatal(err)
+			}
+			sink.err = test.sinkErr
+			if saved, err := store.SaveCandidate(ctx, candidate, evidence); catalog.ErrorCodeOf(err) != catalog.CodeConflict || saved.ID != "" {
+				t.Errorf("reused snapshot ID returned %#v, %v", saved, err)
+			}
+			if sink.attempts != 2 || len(sink.audit) != 2 || len(sink.outbox) != 1 {
+				t.Error("rejected candidate reached the evidence sink")
+			}
+			if got, err := store.Active(ctx, tenantID); err != nil || !reflect.DeepEqual(got, active) {
+				t.Errorf("active snapshot changed: %#v, %v", got, err)
+			}
+			if got, err := store.Get(ctx, tenantID, active.ID); err != nil || !reflect.DeepEqual(got, active) {
+				t.Errorf("stored snapshot changed: %#v, %v", got, err)
+			}
+			if next, err := store.NextGeneration(ctx, tenantID, candidate.Host); err != nil || next != candidate.Generation {
+				t.Errorf("conflict consumed generation: next = %d, %v", next, err)
+			}
+
+			sink.err = nil
+			saved, err := manager.BuildCandidate(ctx, tenantID)
+			if err != nil || saved.ID == "" || saved.ID == active.ID || saved.Generation != 2 || saved.State != SnapshotCandidate {
+				t.Fatalf("retry with fresh ID returned %#v, %v", saved, err)
+			}
+			if sink.attempts != 3 || len(sink.audit) != 3 || sink.audit[2].TargetID != saved.ID ||
+				sink.audit[2].Action != audit.ActionPublicationCandidateCreated || len(sink.outbox) != 1 {
+				t.Fatal("retry did not commit exactly one audit-only record for the fresh ID")
+			}
+		})
+	}
+}
 
 func TestPublicationTransitionsFenceTheExpectedActiveSnapshot(t *testing.T) {
 	t.Parallel()

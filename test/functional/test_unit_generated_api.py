@@ -1,6 +1,7 @@
 """No optional imports or processes are needed to reject incomplete evidence."""
 
 import copy
+import json
 import re
 from pathlib import Path
 import tempfile
@@ -32,6 +33,23 @@ def authoring_evidence():
                 tests=len(generated.AUTHORING_CASES) + 1, calibrations=len(generated.AUTHORING_CALIBRATIONS),
                 requests=154, mutations=80, stateChecks=100, eventChecks=4, counts=dict.fromkeys(generated.AUTHORING_CASES, 20),
                 readbacks={"getResource": 22, "getResourceVersion": 22, "getVersionRevision": 22}, omittedOperations=sorted(set(AUTHORITY) - set(generated.AUTHORING_OPERATIONS)), sqlCalibrations=["side-table-rejected-write", "audit-side-only", "outbox-side-only", "worker-bookkeeping"])
+
+
+def catalog_fixture(name):
+    seeds = [
+        {"resourceId": f"resource-{kind}", "listingId": f"listing-{kind}", "releaseId": f"release-{kind}", "kind": kind,
+         "identifier": f"urn:air:example.com:owned:{kind}"}
+        for kind in ("agent", "skill", "mcp_server")
+    ]
+    items = []
+    for seed in seeds:
+        local = {"resource": {"id": seed["resourceId"], "kind": seed["kind"], "canonicalIdentifier": seed["identifier"],
+                              "tenantId": "00000000-0000-7000-8000-000000000001"},
+                 "listing": {"id": seed["listingId"]}, "release": {"id": seed["releaseId"]}}
+        items.append(local if name == "browseCatalog" else {
+            "id": "local:" + seed["releaseId"], "type": "local", "identifier": seed["identifier"], "kind": seed["kind"], "local": local,
+        })
+    return seeds, items
 
 
 class GeneratedTests(unittest.TestCase):
@@ -135,6 +153,55 @@ class GeneratedTests(unittest.TestCase):
                     '<!DOCTYPE x>' + valid, 'x' * (1024*1024+1)):
             with self.subTest(raw=raw[:50]), self.assertRaises((runner.Failure, ET.ParseError)):
                 generated.junit(raw.encode(), ["control", "negative"])
+
+    def test_suite_requires_catalog_calibration_before_generated_traffic(self):
+        cases = {
+            "calibration.py": generated.CALIBRATIONS,
+            "pilot.py": ("test_controls", *generated.CASES, "test_sequences"),
+            "authoring_calibration.py": generated.AUTHORING_CALIBRATIONS,
+            "authoring.py": ("test_authoring_controls", *generated.AUTHORING_CASES),
+        }
+
+        def emit_report(name, report, env):
+            executed.append(name)
+            self.assertEqual(env["CATALOG_FUNCTIONAL_OPERATION_COVERAGE"], "off" if "calibration" in name else "on")
+            suite = ET.Element("testsuite")
+            for case in cases[name]:
+                # Preserve the report length so a count alone cannot pass this control.
+                if substitute and case == "test_catalog_oracles":
+                    case = "test_list_oracles"
+                ET.SubElement(suite, "testcase", name=case)
+            ET.ElementTree(suite).write(report)
+
+        for substitute in (False, True):
+            with self.subTest(substitute=substitute), tempfile.TemporaryDirectory() as directory:
+                root = Path(directory)
+                runner.write_document(root / "operations.json", AUTHORITY)
+                pilot = evidence()
+                runner.write_document(root / "generated-counts.json", {
+                    key: pilot[key] for key in ("requests", "setup", "counts", "omittedOperations", "sequences")})
+                runner.write_document(root / "generated-authoring-counts.json", authoring_evidence())
+                env = {"CATALOG_FUNCTIONAL_STATE_DIRECTORY": directory, "CATALOG_FUNCTIONAL_CONTRACT_DRIVER": "fixture",
+                       "CATALOG_FUNCTIONAL_OPERATION_COVERAGE": "on", "SCHEMATHESIS_SEED": "2"}
+                executed = []
+                result = root / "generated-api.json"
+                with (
+                    mock.patch.dict("os.environ", env),
+                    mock.patch.object(generated, "command", return_value=json.dumps(AUTHORITY).encode()),
+                    mock.patch.object(generated, "pytest_file", side_effect=emit_report),
+                ):
+                    if substitute:
+                        with self.assertRaisesRegex(runner.Failure, "generated-tests-incomplete"):
+                            generated.run_suite()
+                        self.assertEqual(executed, ["calibration.py"])
+                        self.assertFalse(result.exists())
+                    else:
+                        generated.run_suite()
+                        self.assertEqual(executed, list(cases))
+                        report = runner.read_document(result)
+                        self.assertEqual(report["seed"], 2)
+                        self.assertTrue(generated.valid_evidence(report, AUTHORITY))
+                        self.assertTrue(generated.valid_authoring(report["authoring"], AUTHORITY))
 
     def test_missing_controls_incomplete_generation_and_budget_fail(self):
         self.assertTrue(generated.valid_evidence(evidence(), AUTHORITY))
@@ -245,7 +312,6 @@ class GeneratedTests(unittest.TestCase):
 
     def test_authoring_readback_checks_identity_parent_kind_and_immutable_evidence(self):
         import hashlib
-        import json
         from authoring_cases import native, resource_created, version_created
         body = {"namespaceId": "namespace", "canonicalIdentifier": "urn:air:example.com:owned:one", "kind": "agent"}
         resource = {**body, "id": "resource", "revision": 1, "tenantId": "tenant"}
@@ -326,6 +392,7 @@ class GeneratedTests(unittest.TestCase):
             path = Path(directory)
             seed = [{"kind": kind, "resourceId": f"00000000-0000-7000-8000-{index:012d}",
                      "listingId": f"00000000-0000-7000-8001-{index:012d}",
+                     "releaseId": f"00000000-0000-7000-8002-{index:012d}",
                      "identifier": "urn:air:example.com:owned:" + kind, "secret": "omit"}
                     for index, kind in enumerate(("agent", "mcp_server", "skill"), 1)]
             generated.retain_seed(path, seed)
@@ -334,9 +401,11 @@ class GeneratedTests(unittest.TestCase):
             for items in ([], seed[:2], [seed[0]] * 3, [{**item, "resourceId": "not-a-uuid"} for item in seed]):
                 with self.assertRaises(runner.Failure):
                     generated.retain_seed(path, items)
-            for listing in (None, "not-a-uuid", [], seed[1]["listingId"]):
-                with self.subTest(listing=listing), self.assertRaisesRegex(runner.Failure, "generated-seed-invalid"):
-                    generated.retain_seed(path, [{**seed[0], "listingId": listing}, *seed[1:]])
+            for field in ("resourceId", "listingId", "releaseId"):
+                for bad_id in (None, "not-a-uuid", [], seed[1][field]):
+                    with self.subTest(field=field, bad_id=bad_id), self.assertRaisesRegex(runner.Failure, "generated-seed-invalid"):
+                        generated.retain_seed(path, [{**seed[0], field: bad_id}, *seed[1:]])
+            self.assertEqual(runner.read_document(path / "generated-seed.json"), expected)
             environment = {"CATALOG_FUNCTIONAL_PROFILE": "generated-api", "CATALOG_FUNCTIONAL_FIXTURE_DIRECTORY": directory}
             generated.prepare(environment)
             actor = runner.read_document(path / "generated-config.json")["auth"]["developmentTokens"]["generated-no-reader"]
@@ -383,23 +452,137 @@ class GeneratedTests(unittest.TestCase):
             with self.assertRaises(AssertionError):
                 check_page("listResourceVersions", page, versions, parent="owned")
 
+    def test_catalog_seed_readback_requires_the_selected_resource_and_tenant(self):
+        from resource_lists import check_seed
+        seeds, items = catalog_fixture("browseCatalog")
+        resource = items[0]["resource"]
+        check_seed(resource, seeds[0])
+        for field in ("id", "kind", "canonicalIdentifier"):
+            with self.subTest(field=field), self.assertRaisesRegex(AssertionError, "seed Resource identity mismatch"):
+                check_seed({**resource, field: items[1]["resource"][field]}, seeds[0])
+        with self.assertRaisesRegex(AssertionError, "seed Resource tenant mismatch"):
+            check_seed({**resource, "tenantId": "00000000-0000-7000-8000-000000000002"}, seeds[0])
+
+    def test_catalog_first_page_uses_serialized_selection_without_assuming_rank(self):
+        from resource_lists import check_catalog_page
+        seeds, items = catalog_fixture("browseCatalog")
+        for query, selected in (("", items[::-1]), ("?%6Bind=mcp%5Fserver&limit=1", [items[2]]),
+                                ("?kind=plugin", []), ("?kind=skill&cursor=", [items[1]])):
+            with self.subTest(query=query):
+                page = {"items": selected, "total": len(selected)}
+                self.assertTrue(check_catalog_page("browseCatalog", page, seeds, url="/api/v1/catalog/resources" + query, body=None))
+        with self.assertRaisesRegex(AssertionError, "repeated catalog query parameter"):
+            check_catalog_page("browseCatalog", {"items": items[:2], "total": 2}, seeds,
+                               url="/api/v1/catalog/resources?kind=agent&kind=skill", body=None)
+        seeds, items = catalog_fixture("searchCatalog")
+        for body, selected in ((b'{}', items[::-1]), ('{"kinds":[]}', items), (b'{"cursor":"","kinds":["agent"]}', [items[0]]),
+                               (b'{"kinds":["skill","mcp_server"],"origins":["local"]}', [items[2], items[1]]),
+                               (b'{"kinds":["plugin"]}', [])):
+            with self.subTest(body=body):
+                page = {"items": selected, "durableTotal": len(selected), "liveCount": 0}
+                self.assertTrue(check_catalog_page("searchCatalog", page, seeds, url="/api/v1/catalog/search", body=body))
+
+    def test_catalog_first_page_rejects_incorrect_totals_membership_and_continuation(self):
+        from resource_lists import check_catalog_page
+        for name, field in (("browseCatalog", "total"), ("searchCatalog", "durableTotal")):
+            seeds, items = catalog_fixture(name)
+            wire = ({"url": "/api/v1/catalog/resources?limit=2", "body": None} if name == "browseCatalog" else
+                    {"url": "/api/v1/catalog/search", "body": b'{"limit":2}'})
+            page = {field: 3, "items": [items[2], items[0]], "nextCursor": "more"}
+            if name == "searchCatalog":
+                page["liveCount"] = 0
+            self.assertTrue(check_catalog_page(name, page, seeds, **wire))
+            for change, error in (({field: 2}, "incorrect catalog total"),
+                                  ({"items": items[:1]}, "incorrect catalog page size"),
+                                  ({"items": items}, "incorrect catalog page size"),
+                                  ({"items": [items[1], items[1]]}, "incorrect catalog item identities"),
+                                  ({"nextCursor": ""}, "incorrect catalog continuation")):
+                with self.subTest(name=name, change=change), self.assertRaisesRegex(AssertionError, error):
+                    check_catalog_page(name, {**page, **change}, seeds, **wire)
+            selection = ({"url": "/api/v1/catalog/resources?kind=agent", "body": None} if name == "browseCatalog" else
+                         {"url": "/api/v1/catalog/search", "body": b'{"kinds":["agent"]}'})
+            complete = {field: 1, "items": [items[0]]}
+            if name == "searchCatalog":
+                complete["liveCount"] = 0
+            self.assertTrue(check_catalog_page(name, complete, seeds, **selection))
+            with self.subTest(name=name), self.assertRaisesRegex(AssertionError, "incorrect catalog continuation"):
+                check_catalog_page(name, {**complete, "nextCursor": "more"}, seeds, **selection)
+            with self.subTest(name=name), self.assertRaisesRegex(AssertionError, "incorrect catalog item identities"):
+                check_catalog_page(name, {**complete, "items": [items[1]]}, seeds, **selection)
+
+    def test_catalog_page_binds_release_and_tenant_to_the_seed(self):
+        from resource_lists import check_catalog_page
+        for name in ("browseCatalog", "searchCatalog"):
+            seeds, items = catalog_fixture(name)
+            search = name == "searchCatalog"
+            wire = ({"url": "/api/v1/catalog/search", "body": b'{}'} if search else
+                    {"url": "/api/v1/catalog/resources", "body": None})
+            page = {"items": items, **({"durableTotal": 3, "liveCount": 0} if search else {"total": 3})}
+            self.assertTrue(check_catalog_page(name, page, seeds, **wire))
+            for field in ("tenant", "release"):
+                wrong = copy.deepcopy(page)
+                item = wrong["items"][0]
+                local = item["local"] if search else item
+                if field == "tenant":
+                    local["resource"]["tenantId"] = "00000000-0000-7000-8000-000000000002"
+                    reason = "tenant mismatch"
+                else:
+                    local["release"]["id"] = seeds[1]["releaseId"]
+                    if search:
+                        item["id"] = "local:" + seeds[1]["releaseId"]
+                    reason = "incorrect catalog item identities"
+                with self.subTest(name=name, field=field), self.assertRaisesRegex(AssertionError, reason):
+                    check_catalog_page(name, wrong, seeds, **wire)
+
+    def test_catalog_search_first_page_requires_local_consistent_projections(self):
+        from resource_lists import check_catalog_page
+        seeds, items = catalog_fixture("searchCatalog")
+        wire = {"url": "/api/v1/catalog/search", "body": b'{"limit":1,"kinds":["agent","skill"]}'}
+        page = {"items": [items[1]], "durableTotal": 2, "liveCount": 0, "nextCursor": "more"}
+        self.assertTrue(check_catalog_page("searchCatalog", page, seeds, **wire))
+        for change, error in (({"liveCount": 1}, "unexpected catalog live count"),
+                              ({"items": [items[2]]}, "incorrect catalog item identities"),
+                              ({"items": [{"type": "indexed"}]}, "nonlocal item"),
+                              ({"items": [{**items[1], "id": items[0]["id"]}]}, "incorrect search projection"),
+                              ({"items": [{**items[1], "kind": "agent"}]}, "incorrect search projection"),
+                              ({"items": [{**items[1], "identifier": items[0]["identifier"]}]}, "incorrect search projection")):
+            with self.subTest(change=change), self.assertRaisesRegex(AssertionError, error):
+                check_catalog_page("searchCatalog", {**page, **change}, seeds, **wire)
+
+    def test_generated_success_cannot_use_an_unbound_catalog_cursor(self):
+        from resource_lists import check_catalog_page
+        for name, url, body in (
+            ("browseCatalog", "/api/v1/catalog/resources?cursor=%20", None),
+            ("searchCatalog", "/api/v1/catalog/search", b'{"limit":2,"cursor":"next"}'),
+        ):
+            seeds, items = catalog_fixture(name)
+            with self.subTest(name=name), self.assertRaisesRegex(AssertionError, "unbound generated catalog cursor"):
+                check_catalog_page(name, {"items": items}, seeds, url=url, body=body)
+
+    def test_catalog_first_page_leaves_other_filters_to_schema_and_status_checks(self):
+        from resource_lists import check_catalog_page
+        seeds, items = catalog_fixture("browseCatalog")
+        page = {"items": items, "total": len(items)}
+        for query in ("?kind=agent&agentProtocol=", "?visibility=public"):
+            with self.subTest(query=query):
+                self.assertFalse(check_catalog_page("browseCatalog", page, seeds, url="/api/v1/catalog/resources" + query, body=None))
+        seeds, items = catalog_fixture("searchCatalog")
+        page = {"items": items, "durableTotal": len(items), "liveCount": 0}
+        for body in (b'{"text":"other"}', b'{"origins":["local","live"]}', b'{"origins":["indexed"]}'):
+            with self.subTest(body=body):
+                self.assertFalse(check_catalog_page("searchCatalog", page, seeds, url="/api/v1/catalog/search", body=body))
+
     def test_catalog_pages_match_seeded_resource_and_listing_identities(self):
         from resource_lists import check_catalog_pages
-        seeds = [
-            {"resourceId": f"resource-{kind}", "listingId": f"listing-{kind}", "kind": kind,
-             "identifier": f"urn:air:example.com:owned:{kind}"}
-            for kind in ("agent", "skill", "mcp_server")
-        ]
         for name in ("browseCatalog", "searchCatalog"):
-            items = []
-            for seed in seeds:
-                local = {"resource": {"id": seed["resourceId"], "kind": seed["kind"], "canonicalIdentifier": seed["identifier"]},
-                         "listing": {"id": seed["listingId"]}}
-                items.append(local if name == "browseCatalog" else {
-                    "type": "local", "identifier": seed["identifier"], "kind": seed["kind"], "local": local,
-                })
-            pages = [{"items": [items[0]], "nextCursor": "first"}, {"items": [items[1]], "nextCursor": "second"}, {"items": [items[2]]}]
+            seeds, items = catalog_fixture(name)
+            counts = {"total": 3} if name == "browseCatalog" else {"durableTotal": 3, "liveCount": 0}
+            pages = [{**counts, "items": [items[0]], "nextCursor": "first"},
+                     {**counts, "items": [items[1]], "nextCursor": "second"}, {**counts, "items": [items[2]]}]
             check_catalog_pages(name, pages, seeds[::-1])
+            total = "total" if name == "browseCatalog" else "durableTotal"
+            with self.subTest(name=name), self.assertRaisesRegex(AssertionError, "incorrect catalog total"):
+                check_catalog_pages(name, [*pages[:2], {**pages[2], total: 1}], seeds)
             with self.subTest(name=name), self.assertRaisesRegex(AssertionError, "incorrect catalog item identities"):
                 check_catalog_pages(name, [pages[0], {**pages[1], "items": [items[0]]}, pages[2]], seeds)
             wrong_listing = copy.deepcopy(pages)
@@ -414,11 +597,16 @@ class GeneratedTests(unittest.TestCase):
                 check_catalog_pages(name, pages[:-1], seeds)
 
     def test_resource_exact_filter_oracle_keeps_normalization_intersection_and_empty_results(self):
-        from resource_lists import canonical_filter, check_page
+        from resource_lists import canonical_filter, check_page, invalid_identifier_filter
         agent = {"id": "a", "kind": "agent", "canonicalIdentifier": "urn:air:example.com:Team:Agent", "updatedAt": "2026-01-01T00:00:00Z"}
         skill = {**agent, "id": "b", "kind": "skill", "canonicalIdentifier": "opaque:Case"}
         inventory = [agent, skill]
         normalized = " URN:AIR:EXAMPLE.COM.:Team:Agent "
+        self.assertFalse(invalid_identifier_filter({}))
+        for value in ("", " \t\u3000", "\x00", "opaque\x00id"):
+            self.assertTrue(invalid_identifier_filter({"canonicalIdentifier": value}), repr(value))
+        for value in ("0", "\x1c", normalized):
+            self.assertFalse(invalid_identifier_filter({"canonicalIdentifier": value}), repr(value))
         self.assertEqual(canonical_filter(normalized), agent["canonicalIdentifier"])
         self.assertEqual(canonical_filter("\x1copaque:Case"), "\x1copaque:Case")
         self.assertEqual(canonical_filter(" \u2028opaque:Case\u3000"), "opaque:Case")

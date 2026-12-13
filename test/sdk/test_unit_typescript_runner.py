@@ -58,6 +58,32 @@ class TypeScriptRunnerUnits(unittest.TestCase):
             with self.subTest(change=change), self.assertRaises(RuntimeError):
                 runner.packed_filename({manifest["name"]: dict(record, **change)}, manifest)
 
+    def test_npm_pack_gets_stable_file_modes_under_a_private_umask(self):
+        import runner as shared
+        with tempfile.TemporaryDirectory() as directory:
+            work = Path(directory)
+            manifest = json.loads((runner.SDK / "package.json").read_text())
+
+            def tool(args, *, cwd=None, capture=False):
+                if "pack" not in args:
+                    dist = Path(args[args.index("--outDir") + 1])
+                    dist.mkdir()
+                    (dist / "index.js").write_text("export {};")
+                    return
+                self.assertEqual(cwd, work / "package")
+                for name in ("package.json", "README.md", "LICENSE", "NOTICE", "dist/index.js", "dist/schema.d.ts"):
+                    self.assertEqual((cwd / name).stat().st_mode & 0o777, 0o644, name)
+                return json.dumps({manifest["name"]: {**manifest, "filename": "client.tgz"}})
+
+            previous = os.umask(0o077)
+            try:
+                with patch.object(runner, "run", side_effect=tool), patch.object(shared, "check_archive_notices"):
+                    _, archive = runner.build_package(work, {"node": "node", "npm": "npm"})
+                self.assertEqual(archive, work / "client.tgz")
+                self.assertEqual(work.stat().st_mode & 0o777, 0o700)
+            finally:
+                os.umask(previous)
+
     def test_runtime_qualification_binds_each_actual_node_and_artifact_identity(self):
         with tempfile.TemporaryDirectory() as directory:
             root = Path(directory)
