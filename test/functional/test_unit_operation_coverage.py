@@ -230,6 +230,23 @@ class OperationCoverageTests(unittest.TestCase):
                     "rows": [{"step": "startup-contract", "operationId": "getVersion", "status": 200,
                               "contract": "passed", "outcome": "positive", "count": 3}]}}
 
+    def test_duplicate_run_comparison_preserves_counter_types_and_ignores_key_order(self):
+        with tempfile.TemporaryDirectory() as temporary:
+            original, duplicate = (Path(temporary) / name for name in ("original.json", "duplicate.json"))
+            report = self.report()
+            report["operationCoverage"]["rows"][0]["count"] = 1
+            runner.write_document(original, report)
+            duplicate.write_text(json.dumps(dict(reversed(report.items()))), encoding="utf-8")
+            self.assertEqual(coverage.summarize([original, duplicate]), coverage.summarize([original]))
+
+            for value in (True, 1.0):
+                with self.subTest(value=value):
+                    report["operationCoverage"]["rows"][0]["count"] = value
+                    runner.write_document(duplicate, report)
+                    for paths in ([original, duplicate], [duplicate, original]):
+                        with self.assertRaises(ClientFailure):
+                            coverage.summarize(paths)
+
     def test_summary_rejects_malformed_evidence_in_a_single_run(self):
         with tempfile.TemporaryDirectory() as temporary:
             path = Path(temporary) / "report.json"

@@ -1,10 +1,54 @@
+import hashlib
 import unittest
 from unittest import mock
+from urllib.parse import urlencode
 
 import large_registry
 
 
 class LargeRegistryChecks(unittest.TestCase):
+    def test_completed_snapshot_requires_the_accepted_response_for_every_page(self):
+        retrievals = []
+        for page in range(128):
+            params = {"pageSize": 100}
+            if page:
+                params["pageToken"] = f"fixture-page-{page}"
+            url = large_registry.SELECTED_URL + "?" + urlencode(params)
+            digest = "sha256:" + hashlib.sha256(url.encode()).hexdigest()
+            retrievals.append({
+                "status": 200, "receivedBody": True, "reused": False,
+                "requestedUrlDigest": digest, "finalUrlDigest": digest,
+                "representationDigest": f"sha256:{page:064x}",
+            })
+        snapshot = {"state": "complete", "enumerationComplete": True, "memberCount": 12_800,
+                    "reconcileCurrentView": True, "withdrawalAuthority": False, "retrievals": retrievals[:32]}
+        history = {"retrievals": retrievals[:32]}
+        large_registry.check_completed_snapshot(snapshot, history, retrievals)
+        with self.subTest(enumerationComplete=False), self.assertRaises(AssertionError):
+            large_registry.check_completed_snapshot(dict(snapshot, enumerationComplete=False), history, retrievals)
+
+        # A failed attempt at the restart barrier and its retry share a URL.
+        for change in ({"status": 503}, {"receivedBody": False}, {"reused": True},
+                       {"finalUrlDigest": retrievals[0]["finalUrlDigest"]}, {"representationDigest": ""}):
+            with self.subTest(change=change), mock.patch.dict(retrievals[large_registry.BARRIER], change):
+                with self.assertRaises(AssertionError):
+                    large_registry.check_completed_snapshot(snapshot, history, retrievals)
+        with self.assertRaises(AssertionError):
+            large_registry.check_completed_snapshot(snapshot, history, retrievals[:-1])
+        with self.assertRaises(AssertionError):
+            large_registry.check_completed_snapshot(snapshot, history, retrievals[:-1] + [retrievals[-2]])
+
+    def test_evidence_reads_reject_traffic_even_when_page_progress_is_unchanged(self):
+        fixture = mock.Mock()
+        fixture.request.side_effect = [
+            ({"requests": [0, 1], "dataRequests": count}, {}) for count in (3, 3, 3, 4)
+        ]
+        with large_registry.no_registry_requests(fixture):
+            pass
+        with self.assertRaisesRegex(AssertionError, "new Registry request"), large_registry.no_registry_requests(fixture):
+            pass
+        self.assertEqual(fixture.request.call_args_list, [mock.call("GET", "/large-registry/control")] * 4)
+
     def test_inventory_read_follows_opaque_cursors_with_source_and_freshness_filters(self):
         api = mock.Mock()
         api.request.side_effect = [

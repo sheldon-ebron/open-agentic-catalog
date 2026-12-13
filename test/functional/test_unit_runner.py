@@ -14,6 +14,20 @@ from publication_report_test_helpers import evidence as report_evidence
 
 
 class RunnerTests(unittest.TestCase):
+    def test_port_releases_the_ephemeral_loopback_binding(self):
+        with mock.patch.object(runner.socket, "socket") as create:
+            handle = create.return_value
+            listener = handle.__enter__.return_value
+            listener.getsockname.return_value = ("127.0.0.1", 41234)
+            self.assertEqual(runner.port(), 41234)
+            listener.bind.assert_called_once_with(("127.0.0.1", 0))
+            handle.__exit__.assert_called_once_with(None, None, None)
+
+    def test_large_registry_report_names_the_workflow_it_ran(self):
+        report = {"profile": "large-registry", "images": {"api": {}}, "servedVersion": {"version": "test"}, "smoke": True}
+        self.assertTrue(runner.finalize(report, list(runner.selected_steps("large-registry")), "", True))
+        self.assertEqual(report["qualification"], "large-registry-synchronization")
+
     def test_large_registry_has_its_own_scope_and_request_budget(self):
         self.assertEqual(runner.selected_steps("large-registry"), {
             "startup-contract": ["process-topology"],
@@ -22,7 +36,7 @@ class RunnerTests(unittest.TestCase):
         })
         inputs = {"CATALOG_FUNCTIONAL_COMMIT": "a" * 40}
         for profile, timeout in (("large-registry", "10s"), ("default-off", "3s")):
-            with self.subTest(profile=profile):
+            with self.subTest(profile=profile), mock.patch.object(runner, "port", side_effect=[10001, 10002]):
                 env = runner.compose_environment(
                     {**inputs, "CATALOG_FUNCTIONAL_PROFILE": profile}, "owned-suffix", Path.cwd()
                 )
@@ -77,6 +91,7 @@ class RunnerTests(unittest.TestCase):
     def test_cleanup_removes_only_the_owned_mount_probe_and_verifies_removal(self):
         for remove_fails in (False, True):
             with self.subTest(remove_fails=remove_fails), tempfile.TemporaryDirectory() as directory, \
+                    mock.patch.object(runner, "port", side_effect=[10001, 10002]), \
                     mock.patch.object(Path, "cwd", return_value=Path(directory)):
                 instance = runner.Runner({})
                 instance.environment = runner.compose_environment({"CATALOG_FUNCTIONAL_COMMIT": "a" * 40}, instance.suffix, Path(directory))

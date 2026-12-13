@@ -814,6 +814,8 @@ def finalize(report, completed, failure, cleanup_ok):
     report["steps"] = [{"id": step, "status": "passed" if step in completed else "not-run"} for step in steps]
     # A baseline pass can never assert complete R-02, even when all its units ran.
     report["qualification"] = "enabled-webhook-profile" if report.get("profile") == "webhooks" else "partial-default-off-baseline"
+    if report.get("profile") == "large-registry":
+        report["qualification"] = "large-registry-synchronization"
     if report.get("profile") == "tracing":
         from tracing_recovery import valid_evidence
         report["qualification"] = "otlp-tracing-profile"

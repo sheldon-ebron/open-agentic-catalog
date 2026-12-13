@@ -212,11 +212,13 @@ def summarize(paths):
         run_id = report.get("runId")
         if not isinstance(run_id, str) or not re.fullmatch(r"functional-[0-9a-f]{12}", run_id):
             raise ClientFailure("invalid run identity")
+        # Python container equality treats true, 1 and 1.0 as interchangeable.
+        encoded = json.dumps(report, sort_keys=True, separators=(",", ":"))
         if run_id in seen:
-            if seen[run_id] != report:
+            if seen[run_id] != encoded:
                 raise ClientFailure("conflicting duplicate run")
             continue
-        seen[run_id] = report
+        seen[run_id] = encoded
         if (report.get("status") not in ("passed", "failed", "incomplete")
                 or report.get("cleanup") not in ("passed", "failed", "not-run")):
             raise ClientFailure("invalid run result")
