@@ -156,10 +156,19 @@ func TestSigningOverlapExpiryAndEmergencyRevocation(t *testing.T) {
 	if err != nil || rotated.PreviousSecretExpiresAt == nil || !rotated.PreviousSecretExpiresAt.Equal(serviceClock.Now().Add(SigningOverlap)) {
 		t.Fatalf("rotation expiry: %v", err)
 	}
-	if _, err := service.Test(ctx, created.Endpoint.ID, 2); err != nil {
-		t.Fatal(err)
+	sendTest := func(revision int64, wantCount int) SendRequest {
+		t.Helper()
+		delivery, err := service.Test(ctx, created.Endpoint.ID, revision)
+		if err != nil {
+			t.Fatalf("test delivery at revision %d: %v", revision, err)
+		}
+		requests := sender.Requests()
+		if delivery.State != DeliverySucceeded || len(requests) != wantCount {
+			t.Fatalf("revision %d: got state=%s sends=%d, want state=%s sends=%d", revision, delivery.State, len(requests), DeliverySucceeded, wantCount)
+		}
+		return requests[wantCount-1]
 	}
-	request := sender.Requests()[0]
+	request := sendTest(2, 1)
 	verifyExample := func(request SendRequest, secret string, version int, wantValid bool) {
 		t.Helper()
 		headers := make(http.Header, len(request.Headers))
@@ -180,14 +189,12 @@ func TestSigningOverlapExpiryAndEmergencyRevocation(t *testing.T) {
 		t.Fatalf("overlapping routine rotation: %v", err)
 	}
 	serviceClock.Advance(SigningOverlap)
-	if _, err := service.Test(ctx, created.Endpoint.ID, 2); err != nil {
-		t.Fatal(err)
-	}
-	if sender.Requests()[1].Headers["X-Catalog-Previous-Signature"] != "" {
+	request = sendTest(2, 2)
+	if request.Headers["X-Catalog-Previous-Signature"] != "" {
 		t.Fatal("expired predecessor still signs")
 	}
-	verifyExample(sender.Requests()[1], rotated.Secret, 2, true)
-	verifyExample(sender.Requests()[1], created.Secret, 1, false)
+	verifyExample(request, rotated.Secret, 2, true)
+	verifyExample(request, created.Secret, 1, false)
 	rotatedAgain, err := service.RotateSecret(ctx, created.Endpoint.ID, 2, RotateInput{})
 	if err != nil {
 		t.Fatal(err)
@@ -196,10 +203,7 @@ func TestSigningOverlapExpiryAndEmergencyRevocation(t *testing.T) {
 	if err != nil || emergency.PreviousSecretExpiresAt != nil {
 		t.Fatalf("emergency rotation: %v", err)
 	}
-	if _, err := service.Test(ctx, created.Endpoint.ID, 4); err != nil {
-		t.Fatal(err)
-	}
-	request = sender.Requests()[2]
+	request = sendTest(4, 3)
 	verifyExample(request, emergency.Secret, 4, true)
 	verifyExample(request, rotated.Secret, 2, false)
 	verifyExample(request, rotatedAgain.Secret, 3, false)

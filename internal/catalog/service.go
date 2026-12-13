@@ -2363,7 +2363,7 @@ func (s *Service) GetPublicArtifact(ctx context.Context, tenantID, artifactID st
 // getArtifact checks the document ID, tenant reference and retained integrity
 // before returning copied bytes.
 func (s *Service) getArtifact(ctx context.Context, tenantID, artifactID string) (Artifact, []byte, error) {
-	if !validDocumentID(artifactID) {
+	if !ValidDocumentID(artifactID) {
 		return Artifact{}, nil, E(CodeInvalidArgument, "catalog document identifier is invalid")
 	}
 	document, err := s.repo.GetDocument(ctx, tenantID, artifactID)
@@ -2376,9 +2376,9 @@ func (s *Service) getArtifact(ctx context.Context, tenantID, artifactID string) 
 	return Artifact{}, nil, err
 }
 
-// validDocumentID reports whether the document key is exactly a lowercase
+// ValidDocumentID reports whether the document key is exactly a lowercase
 // SHA-256 hexadecimal digest.
-func validDocumentID(value string) bool {
+func ValidDocumentID(value string) bool {
 	if len(value) != 64 {
 		return false
 	}

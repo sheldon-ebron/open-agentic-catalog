@@ -687,6 +687,14 @@ func TestPaginationCursorIsBoundAndExpires(t *testing.T) {
 	}
 }
 
+func eligibleArtifactRecord() (catalog.CatalogRecord, string) {
+	record := eligiblePublicationRecord()
+	artifactID := strings.Repeat("0123456789abcdef", 4)
+	record.VersionRevision.Representations[0].Data = nil
+	record.VersionRevision.Representations[0].ArtifactID = artifactID
+	return record, artifactID
+}
+
 func eligiblePublicationRecord() catalog.CatalogRecord {
 	now := time.Date(2026, time.August, 29, 12, 0, 0, 0, time.UTC)
 	return catalog.CatalogRecord{
