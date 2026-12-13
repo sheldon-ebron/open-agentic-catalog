@@ -31,8 +31,19 @@
     "@types/node": "24.13.3",
     "react": "18.3.1",
     "react-dom": "18.3.1",
-    "react-router": "6.30.3",
-    "react-router-dom": "6.30.3",
+    "react-router": "7.18.5",
+    "react-router-dom": "7.18.5",
     "typescript": "5.9.3"
+  },
+  "overrides": {
+    "react-router": "$react-router",
+    "react-router-dom": "$react-router-dom",
+    "websocket-driver": "0.8.3",
+    "tar": "8.0.2",
+    "mockttp": {
+      ".": "4.7.0",
+      "milliparsec": "5.1.2"
+    },
+    "get-uri": "8.0.2"
   }
 }

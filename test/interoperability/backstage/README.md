@@ -8,6 +8,8 @@ The cluster test verifies the running image, authenticated Backstage API reads a
 
 The live publication comes from the Helm-installed Catalog. The Plugin phase replays the exact anonymous manifest captured by a local Catalog HTTP test. The browser allows only the owned loopback portal.
 
+The fixture pins React Router 7 and overrides `websocket-driver`, `tar`, `mockttp` and `get-uri` while Backstage and its dependencies still request older affected versions. The `mockttp` override also pins `milliparsec` to a release eligible under the dependency cutoff. Review these pins when the owning dependency ranges change. Check the full lockfile, including development dependencies, and run `make test-minikube-backstage` before accepting a new graph. [WebSocket advisory](https://github.com/advisories/GHSA-v36f-rjg3-3v46), [tar advisory](https://github.com/advisories/GHSA-7c32-79xj-j3jp), [React Router advisory](https://github.com/advisories/GHSA-x8j4-g9rr-8j87), [GraphQL Tools advisory](https://github.com/advisories/GHSA-7mx3-vvmw-hjmv), [basic-ftp advisory](https://github.com/advisories/GHSA-c475-qrg2-pj4r).
+
 For an image-only build, run `make sdk-package SDK_LANGUAGE=typescript` after installing the SDK tools. From the repository root, stage the image inputs and build the fixture. Choose an unused path under `output/` because the staging helper creates the build directory.
 
 ```sh
