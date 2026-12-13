@@ -3,12 +3,15 @@ package catalog
 import (
 	"context"
 	"fmt"
+	"math"
 	"reflect"
 	"slices"
 	"sort"
 	"strings"
 	"testing"
 
+	"github.com/open-agentic-catalog/open-agentic-catalog/internal/identity"
+	"github.com/open-agentic-catalog/open-agentic-catalog/test/identityfixture"
 	"pgregory.net/rapid"
 )
 
@@ -216,4 +219,142 @@ func TestPropertySearchCompleteLexicalTraversal(t *testing.T) {
 			}
 		}
 	})
+}
+
+func TestPropertySearchCompleteHybridLiveTraversal(t *testing.T) {
+	rapid.Check(t, func(rt *rapid.T) {
+		s, f, actor := newSemanticSearchTest(t)
+		actor.Roles = []identity.Role{identity.RoleTenantAdmin}
+		ctx := identityfixture.WithActor(rt.Context(), actor)
+
+		// Lexical/semantic ranks (1,3) and (2,2) tie on display score.
+		// Sorting by that score and name would reverse the precise RRF60 order.
+		durable := hybridDurablePage().Items
+		durable[0].Local.ListingRevision.Description = "Find"
+		durable[0].Local.ListingRevision.Tags = []string{"find"}
+		durable[1].Result.Description = "Find"
+		durable[0].Position.Rank = int64(math.Round((1.0/61 + 1.0/63) * 1e12))
+		durable[1].Position.Rank = int64(math.Round(2.0 / 62 * 1e12))
+		durable[0].Local.RelevanceScore, durable[1].Result.Score = 98, 98
+		// Semantic rank 1 alone, then lexical ranks 3 onward alone.
+		singleRanks := []int{1, 3, 4, 5, 6, 7}
+		extra := rapid.IntRange(1, len(singleRanks)).Draw(rt, "additional durable rows")
+		for i, rank := range singleRanks[:extra] {
+			item := durable[1]
+			item.Result.Identifier = fmt.Sprintf("urn:air:remote.example:agent:item-%d", i)
+			item.Result.DisplayName = fmt.Sprintf("Item %d", i)
+			item.Result.Description = ""
+			if i > 0 {
+				item.Result.Tags = []string{"find"}
+			}
+			item.Result.Version, item.Result.VersionPresent = "", false
+			item.Result.ID = IndexedSearchResultID(item.Result.Identifier, "", false)
+			score := 1 / float64(60+rank)
+			item.Result.Score = int(math.Round(score * 61 * 50))
+			item.Position.ID = item.Result.ID
+			item.Position.SortName = propertySearchName(item.Result.DisplayName)
+			item.Position.Rank = int64(math.Round(score * 1e12))
+			durable = append(durable, item)
+		}
+		// Identity probes see the whole population, even beyond the current page.
+		count := len(durable)
+		population := semanticSearchFixture{page: SemanticSearchPage{Items: durable}}
+		f.searchHook = func(r SemanticSearchRequest) (SemanticSearchPage, error) {
+			if r.IdentityProbes != nil {
+				return population.Search(ctx, r)
+			}
+			start := 0
+			if r.After != nil {
+				start = 1 + slices.IndexFunc(durable, func(item SemanticSearchItem) bool { return item.Position == *r.After })
+				if start == 0 {
+					rt.Fatalf("unknown durable continuation: %+v", *r.After)
+				}
+			}
+			end := min(start+r.Query.Limit, count)
+			return SemanticSearchPage{Items: durable[start:end], Total: count, HasMore: end < count}, nil
+		}
+
+		// Live results match "find" in the name, sometimes also in the
+		// description. Both scores exceed the single-rank durable scores.
+		live := func(identifier, version string, present bool) CatalogSearchResult {
+			item := hybridLiveResult(identifier, version, present, 60)
+			item.DisplayName = "Find"
+			if rapid.Bool().Draw(rt, "description match") {
+				item.Description = "Find"
+				item.Score = 70
+			}
+			return item
+		}
+		last := durable[count-1].Result
+		groups := rapid.IntRange(1, 6).Draw(rt, "live groups")
+		tail := make([]CatalogSearchResult, 0, 2+2*groups)
+		tail = append(tail, live(last.Identifier, "1", true))
+		// Also exercise the Catalog port's absent/empty distinction. Real
+		// Registry peers must omit the version or send a nonempty value.
+		if rapid.Bool().Draw(rt, "explicit empty version") {
+			tail = append(tail, live(last.Identifier, "", true))
+		}
+		for i := range groups {
+			id := fmt.Sprintf("urn:air:peer.example:agent:pair-%d", i)
+			tail = append(tail, live(id, "", false), live(id, "1", true))
+		}
+		window := append(slices.Clone(tail),
+			live(durable[1].Result.Identifier, "1", true),
+			live(last.Identifier, "", false))
+		window = rapid.Permutation(window).Draw(rt, "peer order")
+		service := &SearchService{local: s, federated: snapshotLiveSearcher{live: func(context.Context, FederatedCatalogSearchRequest) (FederatedCatalogSearchPage, error) {
+			return FederatedCatalogSearchPage{Live: window, ReplayFingerprint: strings.Repeat("a", 64)}, nil
+		}}}
+
+		local := durable[0].Local
+		want := []CatalogSearchResult{{ID: "local:" + local.Release.ID, Type: SearchResultLocal,
+			Identifier: local.Resource.CanonicalIdentifier, Version: local.Version.Version, VersionPresent: true, Score: 98}}
+		for _, item := range durable[1:] {
+			want = append(want, item.Result)
+		}
+		sort.Slice(tail, func(i, j int) bool { return propertySearchLess(tail[i], tail[j], "") })
+		want = append(want, tail...)
+		// Traverse the same population twice. The first page either hides the
+		// duplicated durable row or reaches the boundary with the live tail.
+		for _, limit := range []int{
+			rapid.IntRange(1, count-1).Draw(rt, "small page"),
+			rapid.IntRange(count, len(want)).Draw(rt, "large page"),
+		} {
+			checkHybridTraversal(rt, ctx, service, want, count, limit)
+		}
+	})
+}
+
+func checkHybridTraversal(t *rapid.T, ctx context.Context, service *SearchService, want []CatalogSearchResult, durable, limit int) {
+	query := SearchQuery{Text: "find", Limit: limit}
+	seen := make(map[string]bool, len(want))
+	for start := 0; start < len(want); start += limit {
+		end := min(start+limit, len(want))
+		page, err := service.Search(ctx, query)
+		if err != nil || page.Tier != "hybrid" || page.Partial || page.DurableTotal != durable {
+			t.Fatalf("offset %d limit %d: page=%+v error=%v", start, limit, page, err)
+		}
+		if len(page.Items) != end-start || (page.NextCursor != "") != (end < len(want)) {
+			t.Fatalf("offset %d limit %d: items=%d continuation=%t", start, limit, len(page.Items), page.NextCursor != "")
+		}
+		liveCount := 0
+		for i, got := range page.Items {
+			expected := want[start+i]
+			if seen[got.ID] {
+				t.Fatalf("repeated result at position %d: %s", start+i, got.ID)
+			}
+			seen[got.ID] = true
+			if got.ID != expected.ID || got.Type != expected.Type || got.Score != expected.Score || got.Identifier != expected.Identifier ||
+				got.Version != expected.Version || got.VersionPresent != expected.VersionPresent {
+				t.Fatalf("position %d limit %d: got %+v want %+v", start+i, limit, got, expected)
+			}
+			if expected.Type == SearchResultLive {
+				liveCount++
+			}
+		}
+		if page.LiveCount != liveCount {
+			t.Fatalf("offset %d limit %d: liveCount=%d want %d", start, limit, page.LiveCount, liveCount)
+		}
+		query.Cursor = page.NextCursor
+	}
 }

@@ -157,8 +157,8 @@ func (m *MemoryStore) NextGeneration(_ context.Context, tenantID, host string) (
 	return m.generation[tenantID+"\x00"+host] + 1, nil
 }
 
-// SaveCandidate enforces document bounds and unique tenant/host generation,
-// retaining candidate evidence before success.
+// SaveCandidate enforces document bounds, unique snapshot IDs per tenant and
+// unique generations per tenant and host, retaining candidate evidence before success.
 func (m *MemoryStore) SaveCandidate(ctx context.Context, snapshot Snapshot, evidence ...MutationEvidence) (Snapshot, error) {
 	if identity.NeedsPermissionAdmission(ctx) {
 		var admitted0 Snapshot
@@ -175,10 +175,14 @@ func (m *MemoryStore) SaveCandidate(ctx context.Context, snapshot Snapshot, evid
 	}
 	m.mu.Lock()
 	defer m.mu.Unlock()
-	generationKey := snapshot.TenantID + "\x00" + snapshot.Host
 	if snapshot.Generation < 1 {
 		return Snapshot{}, catalog.E(catalog.CodeConflict, "publication generation must be positive")
 	}
+	key := memorySnapshotKey(snapshot.TenantID, snapshot.ID)
+	if _, exists := m.snapshots[key]; exists {
+		return Snapshot{}, catalog.E(catalog.CodeConflict, "publication snapshot ID already exists")
+	}
+	generationKey := snapshot.TenantID + "\x00" + snapshot.Host
 	if m.generations[generationKey] == nil {
 		m.generations[generationKey] = make(map[int64]struct{})
 	}
@@ -186,13 +190,13 @@ func (m *MemoryStore) SaveCandidate(ctx context.Context, snapshot Snapshot, evid
 		return Snapshot{}, catalog.E(catalog.CodeConflict, "publication generation already exists")
 	}
 	previousGeneration := m.generation[generationKey]
-	m.snapshots[memorySnapshotKey(snapshot.TenantID, snapshot.ID)] = cloneSnapshot(snapshot)
+	m.snapshots[key] = cloneSnapshot(snapshot)
 	m.generations[generationKey][snapshot.Generation] = struct{}{}
 	if snapshot.Generation > previousGeneration {
 		m.generation[generationKey] = snapshot.Generation
 	}
 	if err := m.appendEvidence(ctx, snapshot.TenantID, snapshot.ID, evidence, audit.ActionPublicationCandidateCreated); err != nil {
-		delete(m.snapshots, memorySnapshotKey(snapshot.TenantID, snapshot.ID))
+		delete(m.snapshots, key)
 		delete(m.generations[generationKey], snapshot.Generation)
 		m.generation[generationKey] = previousGeneration
 		return Snapshot{}, err

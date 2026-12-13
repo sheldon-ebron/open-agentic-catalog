@@ -2,6 +2,7 @@ package federation
 
 import (
 	"context"
+	"encoding/json"
 	"errors"
 	"fmt"
 	"net/http"
@@ -12,6 +13,7 @@ import (
 
 	"github.com/open-agentic-catalog/open-agentic-catalog/internal/audit"
 	"github.com/open-agentic-catalog/open-agentic-catalog/internal/catalog"
+	"github.com/open-agentic-catalog/open-agentic-catalog/internal/events"
 	"github.com/open-agentic-catalog/open-agentic-catalog/internal/identity"
 	"github.com/open-agentic-catalog/open-agentic-catalog/internal/platform/clock"
 	"github.com/open-agentic-catalog/open-agentic-catalog/internal/platform/fetcher"
@@ -85,24 +87,22 @@ func TestRegistryCheckpointPageBindsSavedCursorAndInventory(t *testing.T) {
 
 type registryChunkStore struct {
 	*MemoryStore
-	current           RegistryCheckpoint
-	pages             []RegistryCheckpointPage
-	opened            []RegistryCheckpoint
-	reservations      int
-	deferrals         int
-	retryAfter        time.Duration
-	retryDeadline     time.Time
-	retryDelay        time.Duration
-	checkpointErr     error
-	openErr           error
-	reserveErr        error
-	saveErr           error
-	deferErr          error
-	loadErr           error
-	commits           int
-	committedSource   Source
-	committedMembers  []Observation
-	committedEvidence []MutationEvidence
+	current       RegistryCheckpoint
+	pages         []RegistryCheckpointPage
+	opened        []RegistryCheckpoint
+	reservations  int
+	deferrals     int
+	retryAfter    time.Duration
+	retryDeadline time.Time
+	retryDelay    time.Duration
+	checkpointErr error
+	openErr       error
+	reserveErr    error
+	saveErr       error
+	deferErr      error
+	loadErr       error
+	loads         int
+	commits       int
 }
 
 func (s *registryChunkStore) HasRegistryCheckpoint(context.Context, Source) (bool, error) {
@@ -155,6 +155,7 @@ func (s *registryChunkStore) DeferRegistryRequest(_ context.Context, _ Source, c
 }
 
 func (s *registryChunkStore) LoadRegistrySnapshot(_ context.Context, _ Source, cp RegistryCheckpoint) ([]Observation, []RetrievalEvidence, error) {
+	s.loads++
 	if !cp.Terminal || cp != s.current {
 		return nil, nil, errors.New("loaded uncommitted checkpoint")
 	}
@@ -167,13 +168,9 @@ func (s *registryChunkStore) LoadRegistrySnapshot(_ context.Context, _ Source, c
 	return members, evidence, s.loadErr
 }
 
-func (s *registryChunkStore) CommitSync(_ context.Context, snapshot Snapshot, members []Observation, source Source, revision int64, evidence ...MutationEvidence) (Snapshot, Source, error) {
-	if revision != source.Revision {
-		return Snapshot{}, Source{}, errors.New("commit used stale source revision")
-	}
+func (s *registryChunkStore) CommitSync(ctx context.Context, snapshot Snapshot, members []Observation, source Source, revision int64, evidence ...MutationEvidence) (Snapshot, Source, error) {
 	s.commits++
-	s.committedSource, s.committedMembers, s.committedEvidence = source, members, evidence
-	return snapshot, source, nil
+	return s.MemoryStore.CommitSync(ctx, snapshot, members, source, revision, evidence...)
 }
 
 const registryChunkEndpoint = "https://registry.example/ard/agents"
@@ -181,14 +178,19 @@ const registryChunkTenant = "00000000-0000-7000-8000-000000000001"
 const registryChunkJob = "00000000-0000-7000-8000-000000000002"
 
 func registryChunkSource(at time.Time) Source {
-	return Source{ID: "00000000-0000-7000-8000-000000000003", TenantID: registryChunkTenant, Revision: 7, Type: SourceRegistry,
+	return Source{ID: "00000000-0000-7000-8000-000000000003", TenantID: registryChunkTenant, Revision: 7, Type: SourceRegistry, RetrievalMode: RetrievalIndexed,
 		ProfileID: ardProfileID, RegistryListURL: registryChunkEndpoint, PolicyID: "public", PolicyRevision: 1, PolicyDigest: federationTestPolicyDigest,
 		Status: SourceError, LastError: "previous attempt", LastCompleteSnapshotID: "previous-snapshot", UpdatedAt: at}
 }
 
 func registryChunkContext(t *testing.T, source Source) context.Context {
 	t.Helper()
-	ctx, err := identity.WithInternalJobAuthority(t.Context(), "source.sync", source.TenantID, source.ID, registryChunkJob, "worker", 1,
+	return registryChunkClaim(t, source, 1)
+}
+
+func registryChunkClaim(t *testing.T, source Source, attempt int) context.Context {
+	t.Helper()
+	ctx, err := identity.WithInternalJobAuthority(t.Context(), "source.sync", source.TenantID, source.ID, registryChunkJob, "worker", attempt,
 		func(context.Context) error { return nil })
 	if err != nil {
 		t.Fatal(err)
@@ -198,82 +200,173 @@ func registryChunkContext(t *testing.T, source Source) context.Context {
 
 func TestRegistryChunkResumesAndCommitsOnlyCompleteInventory(t *testing.T) {
 	t.Parallel()
+	t.Run("normal handoff", func(t *testing.T) { testRegistryChunkResume(t, false) })
+	t.Run("page retry and interrupted finalization", func(t *testing.T) { testRegistryChunkResume(t, true) })
+}
+
+func testRegistryChunkResume(t *testing.T, interrupt bool) {
+	t.Helper()
+	const pageCount = 9
 	at := time.Date(2026, 9, 1, 11, 0, 0, 0, time.UTC)
+	fakeClock := clock.NewFake(at)
 	source := registryChunkSource(at)
 	source.Scope = Scope{ExcludedIdentifiers: []string{"urn:air:registry.example:default:agent-2"}}
-	store := &registryChunkStore{MemoryStore: NewMemoryStore()}
+	sink := &recordingFederationEvidence{}
+	store := &registryChunkStore{MemoryStore: NewMemoryStore(sink), retryDelay: 2 * time.Second}
 	var pageDigests []string
 	outbound := &automaticFetcher{fetch: func(request fetcher.Request, call int) (fetcher.Result, error) {
+		// A refused request costs a reservation but does not advance the cursor.
+		page := len(pageDigests) + 1
 		expectedCursor := ""
-		if call > 1 {
-			expectedCursor = fmt.Sprintf("cursor-%d+/=", call-1)
+		if page > 1 {
+			expectedCursor = fmt.Sprintf("cursor-%d+/=", page-1)
 		}
 		parsed, err := url.Parse(request.URL)
 		if err != nil || parsed.Query().Get("pageToken") != expectedCursor || parsed.Query().Get("pageSize") != "100" ||
-			store.reservations != call || store.current.Pages != call-1 || store.commits != 0 {
+			page > pageCount || store.reservations != call || store.current.Pages != page-1 || store.commits != 0 {
 			t.Fatalf("fetch %d at %q, reservations %d, pages %d, commits %d", call, request.URL, store.reservations, store.current.Pages, store.commits)
 		}
-		body := fmt.Sprintf(`{"items":[{"identifier":"urn:air:registry.example:default:agent-%d","displayName":"Agent","type":"application/a2a-agent-card+json","data":{"name":"Agent"}}],"total":%d`, call, registryChunkPages+1)
-		if call <= registryChunkPages {
-			body += fmt.Sprintf(`,"pageToken":"cursor-%d+/="`, call)
+		if interrupt && call == pageCount {
+			return fetcher.Result{Status: http.StatusTooManyRequests, RetryAfter: "1", FetchedAt: fakeClock.Now()}, nil
+		}
+		body := fmt.Sprintf(`{"items":[{"identifier":"urn:air:registry.example:default:agent-%d","displayName":"Agent","type":"application/a2a-agent-card+json","data":{"name":"Agent"}}],"total":%d`, page, pageCount)
+		if page < pageCount {
+			body += fmt.Sprintf(`,"pageToken":"cursor-%d+/="`, page)
 		}
 		body += "}"
 		pageDigests = append(pageDigests, digestBytes([]byte(body)))
-		return fetcher.Result{Status: http.StatusOK, MediaType: "application/json", Body: []byte(body), FetchedAt: at.Add(time.Duration(call) * time.Second)}, nil
+		return fetcher.Result{Status: http.StatusOK, MediaType: "application/json", Body: []byte(body), FetchedAt: at.Add(time.Duration(page) * time.Second)}, nil
 	}}
-	fakeClock := clock.NewFake(at)
 	manager, err := NewManager(store, outbound, fakeClock, id.Generator{},
-		WithResumableRegistryList(registryChunkEndpoint), WithEvidenceSink(&recordingFederationEvidence{}, false))
+		WithResumableRegistryList(registryChunkEndpoint), WithEvidenceSink(sink, false))
 	if err != nil {
 		t.Fatal(err)
 	}
 	if _, err := store.CreateSource(t.Context(), source); err != nil {
 		t.Fatal(err)
 	}
-	ctx := identity.WithActor(registryChunkContext(t, source), identity.Actor{
-		TenantID: source.TenantID, Subject: audit.PrincipalIDCatalogWorker, ActorType: identity.ActorService,
-	})
-	ctx = audit.WithJobExecution(ctx, audit.JobExecution{ID: registryChunkJob, Kind: "source.sync", Trigger: "manual", Attempt: 1})
-	snapshot, err := manager.SyncAtRevision(ctx, source.ID, source.Revision)
+	attempt := 0
+	claim := func() (Snapshot, error) {
+		attempt++
+		ctx := identity.WithActor(registryChunkClaim(t, source, attempt), identity.Actor{
+			TenantID: source.TenantID, Subject: audit.PrincipalIDCatalogWorker, ActorType: identity.ActorService,
+		})
+		ctx = audit.WithJobExecution(ctx, audit.JobExecution{ID: registryChunkJob, Kind: "source.sync", Trigger: "manual", Attempt: attempt})
+		snapshot, err := manager.SyncAtRevision(ctx, source.ID, source.Revision)
+		if err != nil {
+			got, readErr := store.GetSource(ctx, source.TenantID, source.ID)
+			if readErr != nil || got.LastCompleteSnapshotID != source.LastCompleteSnapshotID ||
+				len(sink.audit) != 0 || len(sink.outbox) != 0 {
+				t.Fatalf("claim %d changed the complete snapshot or wrote evidence before completion", attempt)
+			}
+		}
+		return snapshot, err
+	}
+	snapshot, err := claim()
 	var continuation *RegistryContinuationError
 	if snapshot.ID != "" || !errors.As(err, &continuation) || continuation.Delay != time.Second || continuation.RetryScheduled ||
-		len(outbound.requests) != registryChunkPages || store.commits != 0 || store.current.Observed != registryChunkPages {
+		len(outbound.requests) != 8 || len(store.pages) != 8 || store.current.Observed != 8 || store.current.NextToken != "cursor-8+/=" ||
+		store.current.Terminal || store.commits != 0 || store.loads != 0 || store.deferrals != 0 || len(store.opened) != 1 {
 		t.Fatalf("first chunk = %+v, %v, checkpoint %+v", snapshot, err, store.current)
 	}
 	initial := store.opened[0]
-	fakeClock.Advance(time.Second)
-	snapshot, err = manager.SyncAtRevision(ctx, source.ID, source.Revision)
+	fakeClock.Advance(continuation.Delay)
+	wantRequests, wantLoads, wantDeferrals := pageCount, 1, 0
+	wantCompleted := at.Add(pageCount * time.Second)
+	if interrupt {
+		wantRequests, wantLoads, wantDeferrals = pageCount+1, 2, 1
+		snapshot, err = claim()
+		if snapshot.ID != "" || !errors.As(err, &continuation) || !continuation.RetryScheduled || continuation.Delay != store.retryDelay ||
+			store.deferrals != 1 || store.retryAfter != time.Second || !store.retryDeadline.Equal(initial.StartedAt.Add(registryRunAge)) ||
+			store.current.Requests != pageCount || len(store.pages) != 8 ||
+			store.current.NextToken != "cursor-8+/=" || store.current.Terminal || store.loads != 0 || store.commits != 0 {
+			t.Fatalf("page retry = %+v, %v, checkpoint %+v", snapshot, err, store.current)
+		}
+		fakeClock.Advance(continuation.Delay)
+		store.loadErr = catalog.E(catalog.CodeDependencyUnavailable, "temporary checkpoint read failure")
+		snapshot, err = claim()
+		class, _ := ClassifySyncError(err)
+		if snapshot.ID != "" || !errors.Is(err, store.loadErr) || class != SyncFailureDependency || store.loads != 1 || store.commits != 0 ||
+			!store.current.Terminal || store.current.NextToken != "" || len(store.pages) != pageCount ||
+			store.reservations != wantRequests || len(outbound.requests) != wantRequests {
+			t.Fatalf("interrupted finalization = %+v, %v, checkpoint %+v", snapshot, err, store.current)
+		}
+		// The next claim must finish from staging, even after the last page's fetch time.
+		store.loadErr = nil
+		fakeClock.Advance(10 * time.Second)
+		wantCompleted = fakeClock.Now()
+	}
+	snapshot, err = claim()
 	if err != nil {
 		t.Fatal(err)
 	}
 	if err := ValidateRetainedSnapshotIntegrity(snapshot); err != nil {
 		t.Fatalf("completed Registry inventory cannot be retained: %v", err)
 	}
-	if store.commits != 1 || snapshot.ID != initial.SnapshotID || !snapshot.StartedAt.Equal(at) ||
-		len(store.opened) != 2 || store.opened[1].BindingDigest != initial.BindingDigest ||
+	if len(outbound.requests) != wantRequests || store.reservations != wantRequests || store.deferrals != wantDeferrals || len(store.pages) != pageCount ||
+		store.loads != wantLoads || store.commits != 1 || len(store.opened) != attempt {
+		t.Fatalf("fetches %d, reservations %d, deferrals %d, pages %d, loads %d, commits %d, opens %d", len(outbound.requests),
+			store.reservations, store.deferrals, len(store.pages), store.loads, store.commits, len(store.opened))
+	}
+	for _, opened := range store.opened {
+		if opened.BindingDigest != initial.BindingDigest {
+			t.Fatal("resumed checkpoint lost its original binding")
+		}
+	}
+	if snapshot.ID != initial.SnapshotID || !snapshot.StartedAt.Equal(at) ||
 		!snapshot.RegistryCheckpointCommit || !snapshot.EnumerationComplete || !snapshot.ReconcileCurrentView ||
 		snapshot.State != SnapshotComplete || snapshot.SourceRevision != source.Revision ||
 		snapshot.BodyDigest != digestText("registry-list-snapshot-v1\x00"+strings.Join(pageDigests, "\x00")) ||
-		len(snapshot.Retrievals) != registryChunkPages+1 || snapshot.MemberCount != registryChunkPages || !store.current.Terminal {
+		len(snapshot.Retrievals) != pageCount || snapshot.MemberCount != pageCount-1 || !store.current.Terminal {
 		t.Fatalf("unexpected completed snapshot %+v, checkpoint %+v", snapshot, store.current)
 	}
-	if snapshot.CompletedAt == nil || !snapshot.CompletedAt.Equal(at.Add(time.Duration(registryChunkPages+1)*time.Second)) ||
-		store.committedSource.LastCompleteSnapshotID != snapshot.ID || store.committedSource.Status != SourceActive || store.committedSource.LastError != "" {
-		t.Fatalf("completed inventory did not advance the source: %+v", store.committedSource)
+	committed, err := store.GetSource(t.Context(), source.TenantID, source.ID)
+	if err != nil || snapshot.CompletedAt == nil || !snapshot.CompletedAt.Equal(wantCompleted) ||
+		committed.LastCompleteSnapshotID != snapshot.ID || committed.Status != SourceActive || committed.LastError != "" {
+		t.Fatalf("completed inventory did not advance the source: %+v, %v", committed, err)
 	}
-	if len(store.committedEvidence) != 1 || store.committedEvidence[0].Audit.Action != audit.ActionSourceSyncCompleted ||
-		store.committedEvidence[0].Audit.TargetID != snapshot.ID || store.committedEvidence[0].Outbox == nil {
-		t.Fatalf("completed inventory lost its audit or outbox evidence: %+v", store.committedEvidence)
-	}
+	assertRegistryChunkEvidence(t, sink, snapshot.ID, attempt)
 	for i, retrieval := range snapshot.Retrievals {
 		if retrieval.RepresentationDigest != pageDigests[i] {
 			t.Fatalf("retrieval %d has digest %q", i, retrieval.RepresentationDigest)
 		}
 	}
-	for _, member := range store.committedMembers {
-		if member.Occurrence.SnapshotID != snapshot.ID || strings.HasSuffix(member.Identifier, ":agent-2") {
-			t.Fatalf("unexpected retained member: %+v", member)
+	wantMembers := make(map[string]bool)
+	for page := 1; page <= pageCount; page++ {
+		if page != 2 { // Source scope excludes the second entry.
+			wantMembers[fmt.Sprintf("urn:air:registry.example:default:agent-%d", page)] = true
 		}
+	}
+	members, overflow, err := store.ListCurrentObservations(t.Context(), source.TenantID, source.ID, len(wantMembers))
+	if err != nil || overflow {
+		t.Fatalf("current members: overflow=%t, err=%v", overflow, err)
+	}
+	for _, member := range members {
+		bound, err := store.ObservationHasSnapshotEvidence(t.Context(), source.TenantID, member.ID, source.ID, snapshot.ID, source.Revision, member.ExactEntryDigest)
+		if err != nil || !bound || !wantMembers[member.Identifier] {
+			t.Fatalf("unexpected retained member: %s, bound=%t, err=%v", member.Identifier, bound, err)
+		}
+		delete(wantMembers, member.Identifier)
+	}
+	if len(wantMembers) != 0 {
+		t.Fatalf("missing retained members: %v", wantMembers)
+	}
+}
+
+func assertRegistryChunkEvidence(t *testing.T, sink *recordingFederationEvidence, snapshotID string, attempt int) {
+	t.Helper()
+	if len(sink.audit) != 1 || len(sink.outbox) != 1 {
+		t.Fatalf("got %d audit and %d outbox records, want one each", len(sink.audit), len(sink.outbox))
+	}
+	record, event := sink.audit[0], sink.outbox[0]
+	facts := auditFacts(t, record)
+	if record.Action != audit.ActionSourceSyncCompleted || record.TargetID != snapshotID ||
+		facts["jobId"] != registryChunkJob || facts["jobAttempt"] != json.Number(fmt.Sprint(attempt)) ||
+		event.Type != events.CanonicalType("source.sync.completed") || event.Subject != snapshotID {
+		t.Fatalf("incorrect completion evidence: %+v, %+v", record, event)
+	}
+	if err := events.ValidateReferenceData(event.Data, "source.sync.completed", "source_snapshot", snapshotID, record.AfterDigest, ""); err != nil {
+		t.Fatal(err)
 	}
 }
 
@@ -512,9 +605,15 @@ func TestRegistryFinalizationFencesCurrentEgressAndCredential(t *testing.T) {
 			source := registryChunkSource(at)
 			source.CredentialBinding, source.CredentialRevision = "owned-binding", "approved-revision"
 			checkpoint := RegistryCheckpoint{SnapshotID: "retained", StartedAt: at, Pages: 1, Requests: 1, Terminal: true}
+			endpointDigest := digestText(source.RegistryListURL)
 			store := &registryChunkStore{MemoryStore: NewMemoryStore(), current: checkpoint, pages: []RegistryCheckpointPage{{
-				Number: 1, Evidence: RetrievalEvidence{ID: "page-evidence", FetchedAt: at},
+				Number: 1, Evidence: RetrievalEvidence{ID: "page-evidence", FetchedAt: at, ProfileID: source.ProfileID,
+					RequestKey: digestText("page-request"), RequestedURLDigest: endpointDigest, FinalURLDigest: endpointDigest,
+					Status: http.StatusOK, ReceivedBody: true, RepresentationDigest: digestText(`{"items":[],"total":0}`)},
 			}}}
+			if _, err := store.CreateSource(t.Context(), source); err != nil {
+				t.Fatal(err)
+			}
 			outbound := &registryFinalizationFetcher{automaticFetcher: &automaticFetcher{}, credentialErr: tc.credErr, policyErr: tc.policyErr}
 			var transport Fetcher = outbound
 			if tc.noValidator {

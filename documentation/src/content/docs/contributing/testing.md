@@ -1760,7 +1760,7 @@ This is a deductive proof of explicit arithmetic obligations under the documente
 | --- | --- |
 | `internal/jsondoc/property_test.go` | JSON trees, duplicate names, trailing values, lossless raw text and exact typed control envelopes. |
 | `internal/identity/property_test.go`, `retained_property_test.go` | Projection equivalence and current retained direct/group policy decisions against an independent model. |
-| `internal/catalog/cursor_property_test.go`, `search_traversal_property_test.go` | Lexical/hybrid cursor binding and expiry, typed identity precedence and complete generated lexical traversal. |
+| `internal/catalog/cursor_property_test.go`, `search_traversal_property_test.go` | Cursor binding and expiry, identity precedence and complete lexical and hybrid traversal. Hybrid pages preserve durable rank before distinct live results. |
 | `internal/jobs/property_test.go` | Bounded lease histories, tenant and owner fences, expiry, cancellation evidence and terminal state. |
 | `internal/platform/demodata/manifest_property_test.go` | Selected execution identities, authoring-order/comment invariance and selected versus unselected changes. |
 | `internal/platform/config/federation_policy_property_test.go` | Policy canonicalization and duplicate rejection. |

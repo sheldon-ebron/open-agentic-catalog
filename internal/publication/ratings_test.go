@@ -41,7 +41,7 @@ func TestPublicationRatingsRequireThreeConsentsAndRemainImmutable(t *testing.T) 
 	store := &publicationRatingsFixture{choice: ratings.Sharing{Enabled: true}, aggregate: ratings.Aggregate{Count: 9, Sum: 40, SharedCount: 5, SharedSum: 21}}
 	makeManager := func(enabled bool, minimum int) *Manager {
 		t.Helper()
-		m, err := NewManager(Options{Records: publicationRecordSource{records: []catalog.CatalogRecord{record}}, Store: NewMemoryStore(), Clock: publicationClock{now}, IDs: publicationIDs{}, BaseURL: "https://catalog.example.com", PublisherDomain: "catalog.example.com", ARDProfile: "ard-test", AICatalogProfile: "ai-test", CursorKey: key[:], Ratings: store, RatingsSharingEnabled: enabled, RatingsMinimumSharedCount: minimum})
+		m, err := NewManager(Options{Records: publicationRecordSource{records: []catalog.CatalogRecord{record}}, Store: NewMemoryStore(), Clock: publicationClock{now}, IDs: &sequencePublicationIDs{}, BaseURL: "https://catalog.example.com", PublisherDomain: "catalog.example.com", ARDProfile: "ard-test", AICatalogProfile: "ai-test", CursorKey: key[:], Ratings: store, RatingsSharingEnabled: enabled, RatingsMinimumSharedCount: minimum})
 		if err != nil {
 			t.Fatal(err)
 		}

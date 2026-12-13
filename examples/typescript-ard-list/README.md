@@ -144,7 +144,7 @@ Run the existing SDK gate from the repository root:
 make sdk-check SDK_LANGUAGE=typescript
 ```
 
-The gate runs the actual `.mts` entrypoint with an installed SDK tarball on all three pinned Node runtimes. Isolated units use injected Fetch and temporary credential files. Functional tests use owned HTTPS and composed Catalog publication services.
+The gate installs the SDK tarball and runs the example's `.mts` entry point on each Node version in `test/sdk/node-runtimes.json`. Isolated units use injected Fetch and temporary credential files. Functional tests use owned HTTPS and composed Catalog publication services.
 
 Checks copy only declared application sources. Local token files, `.env`, private keys and npm output stay outside the test staging directory.
 
