@@ -5,6 +5,7 @@ import (
 	"encoding/base64"
 	"encoding/hex"
 	"encoding/json"
+	"net/url"
 	"strings"
 	"testing"
 
@@ -97,6 +98,50 @@ func TestRetainedSnapshotRejectsInvalidMembershipWithMatchingDigests(t *testing.
 	}
 	if err := ValidateSnapshotIntegrity(valid); err != nil {
 		t.Fatalf("negative fixtures mutated the valid control: %v", err)
+	}
+}
+
+func TestRetainedSnapshotRequiresDocumentIDsForManagedArtifacts(t *testing.T) {
+	t.Parallel()
+	record, artifactID := eligibleArtifactRecord()
+	// An AI-only release has no ARD counterpart to reject a mismatched URL.
+	record.ListingRevision.RepresentativeQueries = nil
+	manager, store, _ := newPublicationManager(t, []catalog.CatalogRecord{record})
+	active := activatePublicationSnapshot(t, manager)
+	if len(active.AICatalog.Entries) != 1 || len(active.ARD.Entries) != 1 || !manager.ArtifactAllowed(t.Context(), active.TenantID, artifactID) {
+		t.Fatal("expected one active AI-only artifact and the ARD Registry")
+	}
+	key := memorySnapshotKey(active.TenantID, active.ID)
+	for _, tc := range []struct{ name, id string }{
+		{"short", artifactID[:63]},
+		{"long", artifactID + "0"},
+		{"512 bytes", strings.Repeat("a", 512)},
+		{"uppercase", strings.ToUpper(artifactID)},
+		{"non-hex", artifactID[:63] + "g"},
+		{"escaped space", artifactID[:63] + " "},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			// Keep the allowlist and both digests consistent with the bad ID.
+			snapshot := cloneSnapshot(active)
+			snapshot.AICatalog.Entries[0].URL = "https://" + active.Host + "/public/v1/artifacts/" + url.PathEscape(tc.id)
+			snapshot.ArtifactIDs = []string{tc.id}
+			rehashSnapshotDocuments(t, &snapshot)
+			if err := ValidateSnapshotIntegrity(snapshot); catalog.ErrorCodeOf(err) != catalog.CodePublicationNotReady || !strings.Contains(err.Error(), "artifact reference is invalid") {
+				t.Errorf("retained validation returned %v, want invalid artifact reference", err)
+			}
+			store.snapshots[key] = snapshot
+			got, err := manager.Active(t.Context(), active.TenantID)
+			if catalog.ErrorCodeOf(err) != catalog.CodePublicationNotReady || got.ID != "" {
+				t.Errorf("active read returned snapshot %q, error %v, want refusal", got.ID, err)
+			}
+			if manager.ArtifactAllowed(t.Context(), active.TenantID, tc.id) {
+				t.Error("active read allowed a malformed artifact ID")
+			}
+			got, err = manager.GetSnapshot(publicationContext(t.Context(), active.TenantID), active.TenantID, active.ID)
+			if catalog.ErrorCodeOf(err) != catalog.CodePublicationNotReady || got.ID != "" {
+				t.Errorf("snapshot detail returned snapshot %q, error %v, want refusal", got.ID, err)
+			}
+		})
 	}
 }
 

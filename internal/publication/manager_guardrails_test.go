@@ -418,12 +418,10 @@ func TestPublicationManagerConstructionAndEligibilityBoundaries(t *testing.T) {
 		})
 	}
 
-	artifactRecord := eligiblePublicationRecord()
+	artifactRecord, wantID := eligibleArtifactRecord()
 	artifactRecord.Release.ActivatedAt = time.Time{}
-	artifactRecord.VersionRevision.Representations[0].Data = nil
-	artifactRecord.VersionRevision.Representations[0].ArtifactID = "artifact-1"
 	entry, artifactID, reasons := manager.baseEntry(artifactRecord)
-	if len(reasons) != 0 || artifactID != "artifact-1" || entry.URL != "https://catalog.example.com/public/v1/artifacts/artifact-1" || entry.Metadata[catalogCreatedAtMetadata] != artifactRecord.Release.UpdatedAt.UTC().Format(time.RFC3339Nano) {
+	if len(reasons) != 0 || artifactID != wantID || entry.URL != "https://catalog.example.com/public/v1/artifacts/"+wantID || entry.Metadata[catalogCreatedAtMetadata] != artifactRecord.Release.UpdatedAt.UTC().Format(time.RFC3339Nano) {
 		t.Fatalf("artifact entry = %#v, artifact %q, reasons %#v", entry, artifactID, reasons)
 	}
 	externalRecord := eligiblePublicationRecord()
@@ -548,18 +546,19 @@ func containsString(values []string, wanted string) bool {
 }
 
 func TestPublicationSnapshotLifecycleAndArtifactAllowlist(t *testing.T) {
-	record := eligiblePublicationRecord()
-	record.VersionRevision.Representations[0].Data = nil
-	record.VersionRevision.Representations[0].ArtifactID = "artifact-1"
+	record, artifactID := eligibleArtifactRecord()
 	manager, store, clock := newPublicationManager(t, []catalog.CatalogRecord{record})
 	ctx := publicationContext(context.Background(), "tenant-1")
 
 	first := activatePublicationSnapshot(t, manager)
-	if !manager.ArtifactAllowed(ctx, "tenant-1", "artifact-1") || manager.ArtifactAllowed(ctx, "tenant-1", "missing") {
+	if !manager.ArtifactAllowed(ctx, "tenant-1", artifactID) || manager.ArtifactAllowed(ctx, "tenant-1", strings.Repeat("b", 64)) {
 		t.Fatal("active artifact allowlist was not enforced")
 	}
 	if got, err := manager.GetSnapshot(ctx, "tenant-1", first.ID); err != nil || got.ID != first.ID {
 		t.Fatalf("get snapshot = %#v, %v", got, err)
+	}
+	if _, err := manager.GetSnapshot(ctx, "tenant-1", "missing"); catalog.ErrorCodeOf(err) != catalog.CodeNotFound {
+		t.Fatalf("missing snapshot returned %v", err)
 	}
 	if snapshots, err := manager.ListSnapshotSummaries(ctx, "tenant-1", SnapshotListRequest{Limit: 10}); err != nil || len(snapshots) != 1 {
 		t.Fatalf("snapshot list = %#v, %v", snapshots, err)
@@ -589,7 +588,7 @@ func TestPublicationSnapshotLifecycleAndArtifactAllowlist(t *testing.T) {
 		t.Fatalf("active rollback returned %v", err)
 	}
 	retiredSecond, err := manager.Unpublish(ctx, "tenant-1", "Withdraw current publication")
-	if err != nil || retiredSecond.State != SnapshotRetired || manager.ArtifactAllowed(ctx, "tenant-1", "artifact-1") {
+	if err != nil || retiredSecond.State != SnapshotRetired || manager.ArtifactAllowed(ctx, "tenant-1", artifactID) {
 		t.Fatalf("unpublished snapshot = %#v, %v", retiredSecond, err)
 	}
 	if _, err := manager.Unpublish(ctx, "tenant-1", "Withdraw current publication"); catalog.ErrorCodeOf(err) != catalog.CodeNotFound {

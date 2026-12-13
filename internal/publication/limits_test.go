@@ -204,7 +204,7 @@ func TestRetainedPublicationReferencesStayBoundToTheirSnapshotHost(t *testing.T)
 		"https://catalog.example.com/public/v1/artifacts/%00name",
 		"https://catalog.example.com/public/v1/artifacts/%7fname",
 		"https://catalog.example.com/public/v1/artifacts/" + strings.Repeat("a", 513),
-		"https://catalog.example.com/public/v1/artifacts/name#fragment",
+		"https://catalog.example.com/public/v1/artifacts/" + artifactID + "#fragment",
 		"https://catalog.example.com/public/v1/artifacts/",
 		"https://catalog.example.com/public/v1/artifacts/one/two",
 		"https://catalog.example.com/public/v1/artifacts/" + artifactID + "?token=x",

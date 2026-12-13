@@ -120,20 +120,19 @@ func TestPublicationCandidatePreparationAndStorageFailures(t *testing.T) {
 
 func TestPublicationRejectsArtifactFromDifferentDeliveryOrigin(t *testing.T) {
 	t.Parallel()
-	record := eligiblePublicationRecord()
-	record.VersionRevision.Representations[0].Data = nil
-	record.VersionRevision.Representations[0].ArtifactID = "artifact-1"
+	record, artifactID := eligibleArtifactRecord()
 	manager, store, _ := newPublicationManager(t, []catalog.CatalogRecord{record})
 	snapshot, err := manager.BuildCandidate(publicationContext(t.Context(), "tenant-1"), "tenant-1")
 	if err != nil {
 		t.Fatal(err)
 	}
+	otherOrigin := "https://catalog.example.com:8443/public/v1/artifacts/" + artifactID
 	for i := range snapshot.ARD.Entries {
 		if snapshot.ARD.Entries[i].Metadata[catalogReleaseIDMetadata] != "registry:self" {
-			snapshot.ARD.Entries[i].URL = "https://catalog.example.com:8443/public/v1/artifacts/artifact-1"
+			snapshot.ARD.Entries[i].URL = otherOrigin
 		}
 	}
-	snapshot.AICatalog.Entries[0].URL = "https://catalog.example.com:8443/public/v1/artifacts/artifact-1"
+	snapshot.AICatalog.Entries[0].URL = otherOrigin
 	rehashSnapshotDocuments(t, &snapshot)
 	// Retained integrity binds the hostname. The manager additionally binds the
 	// configured delivery origin, including its port, before activation.

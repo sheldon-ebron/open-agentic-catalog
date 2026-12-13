@@ -436,14 +436,23 @@ func (m *Manager) ListSnapshotSummaries(ctx context.Context, tenantID string, re
 	return m.store.ListSummaries(ctx, tenantID, request)
 }
 
-// GetSnapshot reads the exact retained snapshot from the explicit tenant;
-// callers own administrative authorization.
+// GetSnapshot reads retained detail without applying today's eligibility or
+// delivery policy. Artifact IDs must still satisfy the Control API contract.
 func (m *Manager) GetSnapshot(ctx context.Context, tenantID, snapshotID string) (Snapshot, error) {
 	ctx = identity.WithPermissionContext(ctx)
 	if err := m.authorize(ctx, tenantID, "publication.read"); err != nil {
 		return Snapshot{}, err
 	}
-	return m.store.Get(ctx, tenantID, snapshotID)
+	snapshot, err := m.store.Get(ctx, tenantID, snapshotID)
+	if err != nil {
+		return Snapshot{}, err
+	}
+	for _, artifactID := range snapshot.ArtifactIDs {
+		if !catalog.ValidDocumentID(artifactID) {
+			return Snapshot{}, catalog.E(catalog.CodePublicationNotReady, "publication snapshot artifact identifier is invalid")
+		}
+	}
+	return snapshot, nil
 }
 
 type WithdrawalCause struct {

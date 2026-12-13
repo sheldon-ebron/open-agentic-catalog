@@ -306,7 +306,7 @@ func retainedArtifactID(host, value string) (string, bool, error) {
 		return "", false, nil
 	}
 	artifactID := strings.TrimPrefix(parsed.Path, "/public/v1/artifacts/")
-	if parsed.User != nil || parsed.Scheme != "http" && parsed.Scheme != "https" || parsed.RawQuery != "" || parsed.Fragment != "" || artifactID == "" || len(artifactID) > 512 || strings.ContainsRune(artifactID, '/') || strings.IndexFunc(artifactID, func(character rune) bool { return character < 0x20 || character == 0x7f }) >= 0 {
+	if parsed.User != nil || parsed.Scheme != "http" && parsed.Scheme != "https" || parsed.RawQuery != "" || parsed.Fragment != "" || !catalog.ValidDocumentID(artifactID) {
 		return "", true, errors.New("managed artifact URL is invalid")
 	}
 	return artifactID, true, nil
