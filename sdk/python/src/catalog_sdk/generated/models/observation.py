@@ -35,6 +35,7 @@ else:
     from catalog_sdk.generated.models.observation_compatibility import (
         ObservationCompatibility,
     )
+    from catalog_sdk.generated.models.observation_display import ObservationDisplay
     from catalog_sdk.generated.models.resource_kind import ResourceKind
     from typing import Optional, Set
     from typing_extensions import Self
@@ -79,6 +80,7 @@ else:
         freshness: StrictStr
         first_seen_at: datetime = Field(alias="firstSeenAt")
         last_seen_at: datetime = Field(alias="lastSeenAt")
+        display: Optional[ObservationDisplay] = None
         __properties: ClassVar[List[str]] = [
             "id",
             "tenantId",
@@ -99,6 +101,7 @@ else:
             "freshness",
             "firstSeenAt",
             "lastSeenAt",
+            "display",
         ]
 
         @field_validator("identifier", mode="before")
@@ -211,6 +214,9 @@ else:
             # override the default output from pydantic by calling `to_dict()` of compatibility
             if self.compatibility:
                 _dict["compatibility"] = self.compatibility.to_dict()
+            # override the default output from pydantic by calling `to_dict()` of display
+            if self.display:
+                _dict["display"] = self.display.to_dict()
             return _dict
 
         @classmethod
@@ -247,6 +253,9 @@ else:
                     "freshness": obj.get("freshness"),
                     "firstSeenAt": obj.get("firstSeenAt"),
                     "lastSeenAt": obj.get("lastSeenAt"),
+                    "display": ObservationDisplay.from_dict(obj["display"])
+                    if obj.get("display") is not None
+                    else None,
                 }
             )
             return _obj

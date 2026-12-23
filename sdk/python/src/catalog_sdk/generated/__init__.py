@@ -288,6 +288,8 @@ __all__ = [
     "Observation",
     "ObservationAdoption",
     "ObservationCompatibility",
+    "ObservationDisplay",
+    "ObservationDisplayField",
     "ObservationGroup",
     "ObservationGroupContribution",
     "ObservationGroupMember",
@@ -1123,6 +1125,12 @@ from catalog_sdk.generated.models.observation_adoption import (
 )
 from catalog_sdk.generated.models.observation_compatibility import (
     ObservationCompatibility as ObservationCompatibility,
+)
+from catalog_sdk.generated.models.observation_display import (
+    ObservationDisplay as ObservationDisplay,
+)
+from catalog_sdk.generated.models.observation_display_field import (
+    ObservationDisplayField as ObservationDisplayField,
 )
 from catalog_sdk.generated.models.observation_group import (
     ObservationGroup as ObservationGroup,

@@ -234,6 +234,47 @@ type sensitiveReadFacts struct {
 	SizeBytes     int    `json:"sizeBytes,omitempty"`
 }
 
+type observationDisplayFacts struct {
+	Fields             []string `json:"fields"`
+	ObservationCount   int      `json:"observationCount"`
+	ObservationsDigest string   `json:"observationsDigest"`
+}
+
+// appendObservationDisplayAudit retains one record for a list or search page
+// that selects display fields, before the page is returned. Like the raw read
+// it fails closed. It keeps the selected field names, the count and a digest
+// of the returned observation IDs and normalized-entry digests in page order,
+// never the display values.
+func (m *Manager) appendObservationDisplayAudit(ctx context.Context, actor identity.Actor, fields []ObservationField, observations []Observation) error {
+	if m.evidence == nil {
+		return catalog.E(catalog.CodeDependencyUnavailable, "observation-display audit evidence is unavailable")
+	}
+	type returned struct {
+		ID                    string `json:"id"`
+		NormalizedEntryDigest string `json:"normalizedEntryDigest"`
+	}
+	page := make([]returned, len(observations))
+	for index, observation := range observations {
+		page[index] = returned{ID: observation.ID, NormalizedEntryDigest: observation.NormalizedEntryDigest}
+	}
+	raw, err := json.Marshal(page)
+	if err != nil {
+		return catalog.Wrap(catalog.CodeInternal, "digest observation-display page", err)
+	}
+	names := make([]string, len(fields))
+	for index, field := range fields {
+		names[index] = string(field)
+	}
+	record, err := m.auditRecord(ctx, actor, audit.ActionObservationDisplayRead, "observation_page", actor.TenantID, "", observationDisplayFacts{Fields: names, ObservationCount: len(observations), ObservationsDigest: audit.DigestBytes(raw)}, m.clock.Now())
+	if err != nil {
+		return err
+	}
+	if err := m.evidence.AppendAuditEvent(ctx, record); err != nil {
+		return catalog.Wrap(catalog.CodeDependencyUnavailable, "retain observation-display read evidence", err)
+	}
+	return nil
+}
+
 type liveSearchFacts struct {
 	ContactedSourceIDs []string `json:"contactedSourceIds"`
 	Outcome            string   `json:"outcome"`

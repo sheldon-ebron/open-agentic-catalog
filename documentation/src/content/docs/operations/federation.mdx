@@ -487,6 +487,8 @@ Read the source again. Confirm `lastCompleteSnapshotId` identifies the complete 
 
 Read `GET /api/v1/observations?sourceId={sourceId}&freshness=current&limit=20`. Its `items` are metadata summaries with exact identifiers, version presence, kind, compatibility, freshness and digests. Follow `nextCursor` with unchanged filters and limit.
 
+To show or index the observations, add `&fields=displayName,description,url,capabilities`, plus `endpoint`, `transport`, `tags`, `representativeQueries` or `updatedAt` when you need them. An MCP entry's `url` can name its server card; its server address is then in `endpoint`. Each item then carries a `display` object with those values from its normalized entry, so you do not need one `/raw` read per observation. Send the same `fields` with every continuation. See [display fields on observation pages](../reference/api-conventions.md#display-fields-on-observation-pages) for bounds and errors.
+
 For a selected observation, read `GET /api/v1/observations/{observationId}/occurrences`. Match an occurrence to the complete snapshot and inspect `sourceRevision`, `retrievalDigest`, `entryLocation`, `exactEntryDigest` and `evidenceComplete`. Read the exact observation or its authorized raw-entry export only when you need retained content. Raw evidence requires separate `source.read_evidence`.
 
 B's indexed results remain external. Synchronization creates no locally governed Resource, release or publication. Search can find admitted external metadata without giving a client installation or execution authority.

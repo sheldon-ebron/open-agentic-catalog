@@ -15,7 +15,7 @@ from typing import Any, Dict, List, Optional, Tuple, Union
 from typing_extensions import Annotated
 
 from pydantic import Field, StrictBool, StrictStr, field_validator
-from typing import Any, Dict, Optional
+from typing import Any, Dict, List, Optional
 from typing_extensions import Annotated
 from uuid import UUID
 from catalog_sdk.generated.models.adopt_observation import AdoptObservation
@@ -47,6 +47,9 @@ from catalog_sdk.generated.models.job import Job
 from catalog_sdk.generated.models.live_search import LiveSearch
 from catalog_sdk.generated.models.live_search_response import LiveSearchResponse
 from catalog_sdk.generated.models.observation_adoption import ObservationAdoption
+from catalog_sdk.generated.models.observation_display_field import (
+    ObservationDisplayField,
+)
 from catalog_sdk.generated.models.observation_group import ObservationGroup
 from catalog_sdk.generated.models.observation_occurrence_page import (
     ObservationOccurrencePage,
@@ -8232,6 +8235,16 @@ class FederationApi:
                 description="Select current observations only or include retained non-current history."
             ),
         ] = None,
+        fields: Annotated[
+            Optional[
+                Annotated[
+                    List[ObservationDisplayField], Field(min_length=1, max_length=4)
+                ]
+            ],
+            Field(
+                description="Optional comma-separated display fields to add to each observation, for example displayName,description,url,capabilities. Names are case-sensitive. Unknown, empty and repeated names, and repeated parameters, are rejected with 400. Order does not matter. The cursor binds the selected set, so send the same fields with every continuation."
+            ),
+        ] = None,
         limit: Annotated[
             Optional[Annotated[int, Field(le=100, strict=True, ge=1)]],
             Field(
@@ -8258,12 +8271,14 @@ class FederationApi:
     ) -> ObservationPage:
         """List source observations
 
-        Returns a cursor-paginated page of authorized source observations filtered by source and freshness.
+        Returns a cursor-paginated page of authorized source observations filtered by source and freshness. Requires tenant-level source.read and, when scope enforcement is enabled, the sources.read OAuth scope. With fields, each observation also carries the selected display fields in display, read from its normalized entry. Selecting fields needs no further permission. Each page that selects fields first appends one evidence.observation_display.read audit record; exact entries remain behind getRawObservation.
 
         :param source_id: Restrict observations to this configured federation source.
         :type source_id: UUID
         :param freshness: Select current observations only or include retained non-current history.
         :type freshness: str
+        :param fields: Optional comma-separated display fields to add to each observation, for example displayName,description,url,capabilities. Names are case-sensitive. Unknown, empty and repeated names, and repeated parameters, are rejected with 400. Order does not matter. The cursor binds the selected set, so send the same fields with every continuation.
+        :type fields: List[ObservationDisplayField]
         :param limit: Maximum items in one page. Follow nextCursor with the same page size and filters to continue.
         :type limit: int
         :param cursor: Opaque, expiring cursor bound to the authenticated principal, current permissions, filters, ordering, parent resource, and page size.
@@ -8286,6 +8301,7 @@ class FederationApi:
         _param = self._list_observations_serialize(
             source_id=source_id,
             freshness=freshness,
+            fields=fields,
             limit=limit,
             cursor=cursor,
             _request_auth=_request_auth,
@@ -8322,6 +8338,16 @@ class FederationApi:
                 description="Select current observations only or include retained non-current history."
             ),
         ] = None,
+        fields: Annotated[
+            Optional[
+                Annotated[
+                    List[ObservationDisplayField], Field(min_length=1, max_length=4)
+                ]
+            ],
+            Field(
+                description="Optional comma-separated display fields to add to each observation, for example displayName,description,url,capabilities. Names are case-sensitive. Unknown, empty and repeated names, and repeated parameters, are rejected with 400. Order does not matter. The cursor binds the selected set, so send the same fields with every continuation."
+            ),
+        ] = None,
         limit: Annotated[
             Optional[Annotated[int, Field(le=100, strict=True, ge=1)]],
             Field(
@@ -8348,12 +8374,14 @@ class FederationApi:
     ) -> ApiResponse[ObservationPage]:
         """List source observations
 
-        Returns a cursor-paginated page of authorized source observations filtered by source and freshness.
+        Returns a cursor-paginated page of authorized source observations filtered by source and freshness. Requires tenant-level source.read and, when scope enforcement is enabled, the sources.read OAuth scope. With fields, each observation also carries the selected display fields in display, read from its normalized entry. Selecting fields needs no further permission. Each page that selects fields first appends one evidence.observation_display.read audit record; exact entries remain behind getRawObservation.
 
         :param source_id: Restrict observations to this configured federation source.
         :type source_id: UUID
         :param freshness: Select current observations only or include retained non-current history.
         :type freshness: str
+        :param fields: Optional comma-separated display fields to add to each observation, for example displayName,description,url,capabilities. Names are case-sensitive. Unknown, empty and repeated names, and repeated parameters, are rejected with 400. Order does not matter. The cursor binds the selected set, so send the same fields with every continuation.
+        :type fields: List[ObservationDisplayField]
         :param limit: Maximum items in one page. Follow nextCursor with the same page size and filters to continue.
         :type limit: int
         :param cursor: Opaque, expiring cursor bound to the authenticated principal, current permissions, filters, ordering, parent resource, and page size.
@@ -8376,6 +8404,7 @@ class FederationApi:
         _param = self._list_observations_serialize(
             source_id=source_id,
             freshness=freshness,
+            fields=fields,
             limit=limit,
             cursor=cursor,
             _request_auth=_request_auth,
@@ -8412,6 +8441,16 @@ class FederationApi:
                 description="Select current observations only or include retained non-current history."
             ),
         ] = None,
+        fields: Annotated[
+            Optional[
+                Annotated[
+                    List[ObservationDisplayField], Field(min_length=1, max_length=4)
+                ]
+            ],
+            Field(
+                description="Optional comma-separated display fields to add to each observation, for example displayName,description,url,capabilities. Names are case-sensitive. Unknown, empty and repeated names, and repeated parameters, are rejected with 400. Order does not matter. The cursor binds the selected set, so send the same fields with every continuation."
+            ),
+        ] = None,
         limit: Annotated[
             Optional[Annotated[int, Field(le=100, strict=True, ge=1)]],
             Field(
@@ -8438,12 +8477,14 @@ class FederationApi:
     ) -> RESTResponseType:
         """List source observations
 
-        Returns a cursor-paginated page of authorized source observations filtered by source and freshness.
+        Returns a cursor-paginated page of authorized source observations filtered by source and freshness. Requires tenant-level source.read and, when scope enforcement is enabled, the sources.read OAuth scope. With fields, each observation also carries the selected display fields in display, read from its normalized entry. Selecting fields needs no further permission. Each page that selects fields first appends one evidence.observation_display.read audit record; exact entries remain behind getRawObservation.
 
         :param source_id: Restrict observations to this configured federation source.
         :type source_id: UUID
         :param freshness: Select current observations only or include retained non-current history.
         :type freshness: str
+        :param fields: Optional comma-separated display fields to add to each observation, for example displayName,description,url,capabilities. Names are case-sensitive. Unknown, empty and repeated names, and repeated parameters, are rejected with 400. Order does not matter. The cursor binds the selected set, so send the same fields with every continuation.
+        :type fields: List[ObservationDisplayField]
         :param limit: Maximum items in one page. Follow nextCursor with the same page size and filters to continue.
         :type limit: int
         :param cursor: Opaque, expiring cursor bound to the authenticated principal, current permissions, filters, ordering, parent resource, and page size.
@@ -8466,6 +8507,7 @@ class FederationApi:
         _param = self._list_observations_serialize(
             source_id=source_id,
             freshness=freshness,
+            fields=fields,
             limit=limit,
             cursor=cursor,
             _request_auth=_request_auth,
@@ -8496,6 +8538,16 @@ class FederationApi:
             Optional[StrictStr],
             Field(
                 description="Select current observations only or include retained non-current history."
+            ),
+        ] = None,
+        fields: Annotated[
+            Optional[
+                Annotated[
+                    List[ObservationDisplayField], Field(min_length=1, max_length=4)
+                ]
+            ],
+            Field(
+                description="Optional comma-separated display fields to add to each observation, for example displayName,description,url,capabilities. Names are case-sensitive. Unknown, empty and repeated names, and repeated parameters, are rejected with 400. Order does not matter. The cursor binds the selected set, so send the same fields with every continuation."
             ),
         ] = None,
         limit: Annotated[
@@ -8531,6 +8583,7 @@ class FederationApi:
             self.list_observations(
                 source_id=source_id,
                 freshness=freshness,
+                fields=fields,
                 limit=limit,
                 cursor=cursor,
                 _request_timeout=_request_timeout,
@@ -8554,6 +8607,16 @@ class FederationApi:
             Optional[StrictStr],
             Field(
                 description="Select current observations only or include retained non-current history."
+            ),
+        ] = None,
+        fields: Annotated[
+            Optional[
+                Annotated[
+                    List[ObservationDisplayField], Field(min_length=1, max_length=4)
+                ]
+            ],
+            Field(
+                description="Optional comma-separated display fields to add to each observation, for example displayName,description,url,capabilities. Names are case-sensitive. Unknown, empty and repeated names, and repeated parameters, are rejected with 400. Order does not matter. The cursor binds the selected set, so send the same fields with every continuation."
             ),
         ] = None,
         limit: Annotated[
@@ -8589,6 +8652,7 @@ class FederationApi:
             self.list_observations_with_http_info(
                 source_id=source_id,
                 freshness=freshness,
+                fields=fields,
                 limit=limit,
                 cursor=cursor,
                 _request_timeout=_request_timeout,
@@ -8612,6 +8676,16 @@ class FederationApi:
             Optional[StrictStr],
             Field(
                 description="Select current observations only or include retained non-current history."
+            ),
+        ] = None,
+        fields: Annotated[
+            Optional[
+                Annotated[
+                    List[ObservationDisplayField], Field(min_length=1, max_length=4)
+                ]
+            ],
+            Field(
+                description="Optional comma-separated display fields to add to each observation, for example displayName,description,url,capabilities. Names are case-sensitive. Unknown, empty and repeated names, and repeated parameters, are rejected with 400. Order does not matter. The cursor binds the selected set, so send the same fields with every continuation."
             ),
         ] = None,
         limit: Annotated[
@@ -8647,6 +8721,7 @@ class FederationApi:
             self.list_observations_without_preload_content(
                 source_id=source_id,
                 freshness=freshness,
+                fields=fields,
                 limit=limit,
                 cursor=cursor,
                 _request_timeout=_request_timeout,
@@ -8661,6 +8736,7 @@ class FederationApi:
         self,
         source_id,
         freshness,
+        fields,
         limit,
         cursor,
         _request_auth,
@@ -8671,7 +8747,9 @@ class FederationApi:
 
         _host = None
 
-        _collection_formats: Dict[str, str] = {}
+        _collection_formats: Dict[str, str] = {
+            "fields": "csv",
+        }
 
         _path_params: Dict[str, str] = {}
         _query_params: List[Tuple[str, str]] = []
@@ -8689,6 +8767,9 @@ class FederationApi:
 
         if freshness is not None:
             _query_params.append(("freshness", freshness))
+
+        if fields is not None:
+            _query_params.append(("fields", fields))
 
         if limit is not None:
             _query_params.append(("limit", limit))
@@ -12196,7 +12277,7 @@ class FederationApi:
     ) -> ObservationSearchPage:
         """Search indexed observations
 
-        Searches authorized indexed observations using structured filters and pagination. Results retain source provenance and do not imply local adoption or approval.
+        Searches authorized indexed observations using structured filters and pagination. Results retain source provenance and do not imply local adoption or approval. With fields, each observation also carries the selected display fields in display, read from its normalized entry. Selecting fields needs no further permission. Each page that selects fields first appends one evidence.observation_display.read audit record; exact entries remain behind getRawObservation.
 
         :param observation_search: Structured observation filters and continuation state for the authorized indexed observation inventory. (required)
         :type observation_search: ObservationSearch
@@ -12259,7 +12340,7 @@ class FederationApi:
     ) -> ApiResponse[ObservationSearchPage]:
         """Search indexed observations
 
-        Searches authorized indexed observations using structured filters and pagination. Results retain source provenance and do not imply local adoption or approval.
+        Searches authorized indexed observations using structured filters and pagination. Results retain source provenance and do not imply local adoption or approval. With fields, each observation also carries the selected display fields in display, read from its normalized entry. Selecting fields needs no further permission. Each page that selects fields first appends one evidence.observation_display.read audit record; exact entries remain behind getRawObservation.
 
         :param observation_search: Structured observation filters and continuation state for the authorized indexed observation inventory. (required)
         :type observation_search: ObservationSearch
@@ -12322,7 +12403,7 @@ class FederationApi:
     ) -> RESTResponseType:
         """Search indexed observations
 
-        Searches authorized indexed observations using structured filters and pagination. Results retain source provenance and do not imply local adoption or approval.
+        Searches authorized indexed observations using structured filters and pagination. Results retain source provenance and do not imply local adoption or approval. With fields, each observation also carries the selected display fields in display, read from its normalized entry. Selecting fields needs no further permission. Each page that selects fields first appends one evidence.observation_display.read audit record; exact entries remain behind getRawObservation.
 
         :param observation_search: Structured observation filters and continuation state for the authorized indexed observation inventory. (required)
         :type observation_search: ObservationSearch

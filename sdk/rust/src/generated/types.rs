@@ -4214,6 +4214,10 @@ pub struct ObservationSearch {
     ///Constraint: minLength=1, maxLength=2048
     #[serde(skip_serializing_if = "Option::is_none")]
     pub cursor: Option<String>,
+    ///Optional display fields to add to each observation. Unknown, empty and repeated names are rejected with 400. Order does not matter. The cursor binds the selected set, so send the same fields with every continuation.
+    ///Constraint: minItems=1, maxItems=4, uniqueItems=true
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub fields: Option<Vec<ObservationDisplayField>>,
     ///Constraint: maxItems=4, uniqueItems=true
     #[serde(skip_serializing_if = "Option::is_none")]
     pub kinds: Option<Vec<ResourceKind>>,
@@ -4226,6 +4230,54 @@ pub struct ObservationSearch {
     ///Constraint: maxLength=500
     #[serde(skip_serializing_if = "Option::is_none")]
     pub text: Option<String>,
+}
+///A display field that list and search can add to each observation.
+#[derive(Debug, Clone, PartialEq, Eq, Deserialize, Serialize, Default)]
+pub enum ObservationDisplayField {
+    #[default]
+    #[serde(rename = "displayName")]
+    DisplayName,
+    #[serde(rename = "description")]
+    Description,
+    #[serde(rename = "url")]
+    Url,
+    #[serde(rename = "endpoint")]
+    Endpoint,
+    #[serde(rename = "transport")]
+    Transport,
+    #[serde(rename = "capabilities")]
+    Capabilities,
+    #[serde(rename = "tags")]
+    Tags,
+    #[serde(rename = "representativeQueries")]
+    RepresentativeQueries,
+    #[serde(rename = "updatedAt")]
+    UpdatedAt,
+}
+impl ObservationDisplayField {
+    pub fn as_str(&self) -> &'static str {
+        match self {
+            Self::DisplayName => "displayName",
+            Self::Description => "description",
+            Self::Url => "url",
+            Self::Endpoint => "endpoint",
+            Self::Transport => "transport",
+            Self::Capabilities => "capabilities",
+            Self::Tags => "tags",
+            Self::RepresentativeQueries => "representativeQueries",
+            Self::UpdatedAt => "updatedAt",
+        }
+    }
+}
+impl ::std::fmt::Display for ObservationDisplayField {
+    fn fmt(&self, f: &mut ::std::fmt::Formatter<'_>) -> ::std::fmt::Result {
+        f.write_str(self.as_str())
+    }
+}
+impl AsRef<str> for ObservationDisplayField {
+    fn as_ref(&self) -> &str {
+        self.as_str()
+    }
 }
 #[derive(Debug, Clone, Deserialize, Serialize)]
 #[serde(deny_unknown_fields)]
@@ -4303,6 +4355,8 @@ pub struct ObservationAdoption {
 pub struct Observation {
     pub compatibility: ObservationCompatibility,
     pub completeness: ObservationCompleteness,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub display: Option<ObservationDisplay>,
     ///Constraint: pattern=`^sha256:[a-f0-9]{64}$`
     #[serde(rename = "exactEntryDigest")]
     pub exact_entry_digest: String,
@@ -4404,6 +4458,55 @@ impl AsRef<str> for ObservationFreshness {
     fn as_ref(&self) -> &str {
         self.as_str()
     }
+}
+///Display fields selected with fields, read from the observation's normalized entry. Present on every returned observation when fields is sent. A selected field is absent when the observation has no normalized entry or the entry has no usable value for it. Values that fall outside these bounds are left out, never shortened; the exact entry remains available from getRawObservation.
+#[derive(Debug, Clone, Deserialize, Serialize, Default)]
+#[serde(deny_unknown_fields)]
+pub struct ObservationDisplay {
+    ///The entry's ARD capabilities tokens in source order. Left out unless every token is non-empty text of at most 128 characters.
+    ///Constraint: minItems=1, maxItems=100
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub capabilities: Option<Vec<String>>,
+    ///Normalized description; at most 4000 bytes.
+    ///Constraint: minLength=1, maxLength=4000
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub description: Option<String>,
+    ///Normalized display name with whitespace collapsed; at most 512 bytes.
+    ///Constraint: minLength=1, maxLength=512
+    #[serde(rename = "displayName", skip_serializing_if = "Option::is_none")]
+    pub display_name: Option<String>,
+    ///The endpoint key of the entry's ARD metadata object, such as an MCP server's address when url names its server card. An absolute http or https URL of at most 2048 bytes.
+    ///Constraint: maxLength=2048, pattern=`^https?://`
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub endpoint: Option<url::Url>,
+    ///The entry's ARD representativeQueries with whitespace collapsed, without duplicates and sorted. Left out unless every query is non-empty text of at most 240 bytes.
+    ///Constraint: minItems=1, maxItems=5
+    #[serde(
+        rename = "representativeQueries",
+        skip_serializing_if = "Option::is_none"
+    )]
+    pub representative_queries: Option<Vec<String>>,
+    ///The entry's ARD tags, trimmed, without duplicates and sorted. Left out unless every tag is non-empty text of at most 80 characters.
+    ///Constraint: minItems=1, maxItems=100
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub tags: Option<Vec<String>>,
+    ///The transport key of the entry's ARD metadata object, such as streamable-http or sse, exactly as the source wrote it.
+    ///Constraint: pattern=`^[A-Za-z0-9._-]{1,64}$`
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub transport: Option<String>,
+    ///The entry's ARD updatedAt exactly as the source wrote it, when it is an RFC 3339 date-time of at most 64 bytes.
+    ///Constraint: maxLength=64
+    #[serde(
+        rename = "updatedAt",
+        skip_serializing_if = "Option::is_none",
+        with = "crate::timestamp::option",
+        default
+    )]
+    pub updated_at: Option<time::OffsetDateTime>,
+    ///The entry's absolute http or https url; at most 2048 bytes.
+    ///Constraint: maxLength=2048, pattern=`^https?://`
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub url: Option<url::Url>,
 }
 #[derive(Debug, Clone, PartialEq, Eq, Deserialize, Serialize, Default)]
 pub enum ObservationCompleteness {
@@ -13121,6 +13224,8 @@ pub enum AuditEventAction {
     CollectionUpdated,
     #[serde(rename = "evidence.catalog_document.read")]
     EvidenceCatalogDocumentRead,
+    #[serde(rename = "evidence.observation_display.read")]
+    EvidenceObservationDisplayRead,
     #[serde(rename = "evidence.raw_observation.read")]
     EvidenceRawObservationRead,
     #[serde(rename = "evidence.source_inspection.read")]
@@ -13311,6 +13416,7 @@ impl AuditEventAction {
             Self::CollectionMemberRemoved => "collection.member_removed",
             Self::CollectionUpdated => "collection.updated",
             Self::EvidenceCatalogDocumentRead => "evidence.catalog_document.read",
+            Self::EvidenceObservationDisplayRead => "evidence.observation_display.read",
             Self::EvidenceRawObservationRead => "evidence.raw_observation.read",
             Self::EvidenceSourceInspectionRead => "evidence.source_inspection.read",
             Self::EvidenceVersionRevisionRead => "evidence.version_revision.read",

@@ -100,6 +100,7 @@ const (
 	ActionCatalogDocumentRead            = "evidence.catalog_document.read"
 	ActionSourceInspectionRead           = "evidence.source_inspection.read"
 	ActionRawObservationRead             = "evidence.raw_observation.read"
+	ActionObservationDisplayRead         = "evidence.observation_display.read"
 	ActionFederationLiveSearchDiagnostic = "federation.live_search.diagnostic"
 	ActionIdempotencyReservationReleased = "idempotency.reservation_released"
 )
@@ -244,6 +245,7 @@ var actionRules = map[string]actionRule{
 	ActionCatalogDocumentRead:            {targetType: "catalog_document", facts: map[string]factRule{"contentDigest": requiredFact(factDigest), "sizeBytes": requiredFact(factInteger)}},
 	ActionSourceInspectionRead:           {targetType: "source_inspection", targetUUID: true, facts: map[string]factRule{"contentDigest": requiredFact(factDigest)}},
 	ActionRawObservationRead:             {targetType: "observation", targetUUID: true, facts: map[string]factRule{"contentDigest": requiredFact(factDigest), "sizeBytes": requiredFact(factInteger)}},
+	ActionObservationDisplayRead:         {targetType: "observation_page", targetUUID: true, facts: map[string]factRule{"fields": requiredFact(factTextArray), "observationCount": requiredFact(factInteger), "observationsDigest": requiredFact(factDigest)}},
 	ActionFederationLiveSearchDiagnostic: {reasonRequired: true, targetType: "federation_live_search", targetUUID: true, facts: map[string]factRule{"contactedSourceIds": requiredFact(factUUIDArray), "outcome": requiredFact(factText), "resultCount": requiredFact(factInteger), "diagnosticCount": requiredFact(factInteger), "partial": requiredFact(factBoolean), "policyDigests": requiredFact(factDigestArray)}},
 }
 
@@ -988,6 +990,10 @@ func validateActionFactSemantics(action string, facts map[string]any) error {
 	case ActionWebhookDeliveriesRead:
 		if number("deliveryCount") < 0 || number("deliveryCount") > 100 {
 			return errors.New("webhook delivery access count exceeds its page bound")
+		}
+	case ActionObservationDisplayRead:
+		if number("observationCount") < 0 || number("observationCount") > 100 {
+			return errors.New("observation-display access count exceeds its page bound")
 		}
 	case ActionSearchProjectionRebuilt:
 		if err := positive("processed", "afterGeneration"); err != nil {

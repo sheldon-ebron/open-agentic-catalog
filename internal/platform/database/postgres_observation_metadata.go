@@ -21,22 +21,22 @@ const observationMetadataColumns = `id,tenant_id,source_id,snapshot_id,source_ke
 // exact read. Presence is not a fresh integrity verification of retained bytes.
 func (p *PostgresFederationStore) GetObservationMetadata(ctx context.Context, tenantID, observationID string) (federation.Observation, error) {
 	return withTenantRead(ctx, p.repository.pool, tenantID, func(tx pgx.Tx) (federation.Observation, error) {
-		return scanFederationObservationMetadata(tx.QueryRow(ctx, `SELECT `+observationMetadataColumns+` FROM observations WHERE tenant_id=$1 AND id=$2`, tenantID, observationID), nil)
+		return scanFederationObservationMetadata(tx.QueryRow(ctx, `SELECT `+observationMetadataColumns+` FROM observations WHERE tenant_id=$1 AND id=$2`, tenantID, observationID))
 	})
 }
 
-// scanFederationObservationMetadata optionally includes the scored Search
-// column while sharing metadata decoding and the existing missing-evidence guard.
-func scanFederationObservationMetadata(row scanner, score *int) (federation.Observation, error) {
+// scanFederationObservationMetadata scans optional trailing columns, such as
+// the Search score and projected display values, while sharing metadata
+// decoding and the existing missing-evidence guard.
+func scanFederationObservationMetadata(row scanner, extra ...any) (federation.Observation, error) {
 	var item federation.Observation
 	var compatibility []byte
-	fields := []any{&item.ID, &item.TenantID, &item.SourceID, &item.SnapshotID, &item.SourceKey, &item.Identifier, &item.Version,
+	fields := make([]any, 0, 25+len(extra))
+	fields = append(fields, &item.ID, &item.TenantID, &item.SourceID, &item.SnapshotID, &item.SourceKey, &item.Identifier, &item.Version,
 		&item.VersionPresent, &item.Kind, &item.MediaType, &item.Completeness, &compatibility, &item.RawEntryAvailable,
 		&item.ExactEntryDigest, &item.IdentityDigest, &item.NormalizedEntryDigest, &item.NormalizationProfile, &item.SearchDisplayName,
-		&item.SearchDescription, &item.SearchTags, &item.SearchQueries, &item.SearchPublisher, &item.Freshness, &item.FirstSeenAt, &item.LastSeenAt}
-	if score != nil {
-		fields = append(fields, score)
-	}
+		&item.SearchDescription, &item.SearchTags, &item.SearchQueries, &item.SearchPublisher, &item.Freshness, &item.FirstSeenAt, &item.LastSeenAt)
+	fields = append(fields, extra...)
 	if err := row.Scan(fields...); err != nil {
 		return federation.Observation{}, translateError("scan observation metadata", err)
 	}

@@ -22,6 +22,7 @@ export const auditActionIds = [
   "collection.member_removed",
   "collection.updated",
   "evidence.catalog_document.read",
+  "evidence.observation_display.read",
   "evidence.raw_observation.read",
   "evidence.source_inspection.read",
   "evidence.version_revision.read",

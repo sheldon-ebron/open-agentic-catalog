@@ -256,7 +256,7 @@ Role revocation, draft deletion and source removal are body-bearing POST command
 
 ## Observation provenance and adoption
 
-Observation list, search and group responses never inline raw source entries. Their repository projections and occurrence-history parent checks exclude raw and normalized document bytes; availability is a retained-presence check, not a new cryptographic verification. `rawEntryAvailable` identifies exact decoded bytes available through the separately authorized `/raw` route. Current PostgreSQL observations require those retained bytes; missing bytes are an integrity error, not a supported JSONB fallback or enrichment workflow. `exactEntryDigest` names their SHA-256. The current format rejects incompatible development observations and incomplete occurrence provenance. It does not invent original evidence. A supported structurally valid observation also carries a SHA-256 over the service-owned `catalog-observation-v1` normalized entry so JSON formatting, object-key order, tag order, and representative-query whitespace do not create false semantic differences.
+Observation list, search and group responses never inline raw source entries. Their repository projections and occurrence-history parent checks exclude raw and normalized document bytes; availability is a retained-presence check, not a new cryptographic verification. The one exception is a list or search request whose `fields` selects `url` or `capabilities`: the server then reads each returned observation's normalized entry to extract those values, and the response still carries only the selected display values. See [Display fields on observation pages](#display-fields-on-observation-pages). `rawEntryAvailable` identifies exact decoded bytes available through the separately authorized `/raw` route. Current PostgreSQL observations require those retained bytes; missing bytes are an integrity error, not a supported JSONB fallback or enrichment workflow. `exactEntryDigest` names their SHA-256. The current format rejects incompatible development observations and incomplete occurrence provenance. It does not invent original evidence. A supported structurally valid observation also carries a SHA-256 over the service-owned `catalog-observation-v1` normalized entry so JSON formatting, object-key order, tag order, and representative-query whitespace do not create false semantic differences.
 
 `GET /api/v1/observations/{observationId}/occurrences` returns a bounded page of at most 100 immutable appearances, with `nextCursor` when another page exists and no total count. Each occurrence identifies the source revision, complete or incomplete snapshot, containing retrieval digest, exact `/entries/<index>` manifest location or `/items/<index>` Registry List page location, entry digests, and observation time. Source revision and complete retained provenance are mandatory; normalized digests remain absent for unsupported upstream observations.
 
@@ -269,6 +269,29 @@ Successful adoption creates the Resource, ResourceVersion, VersionRevision, vali
 ### Existing-Resource upstream Version adoption
 
 The separately default-off `POST /api/v1/resources/{resourceId}/versions:adopt` appends an explicit different advertised version to a proven prior adoption. Its exact occurrence and prior VersionRevision references are closed command inputs. It uses `Idempotency-Key`, not `If-Match`, and returns a child Version, immutable revision and evidence without changing the Listing. Current source-evidence and destination edit permissions plus both enforced `sources.read` and `catalog.write` scopes apply, including retained-response disclosure. Administrator disablement refuses lookup and recovery. See the [operator procedure](../operations/federation.mdx#adopt-a-different-upstream-version-into-an-existing-resource) for supported delivery, limitations and deliberate review/publication.
+
+### Display fields on observation pages
+
+`GET /api/v1/observations` and `POST /api/v1/observations:search` accept an optional `fields` selection so a client can show a page of observations without one `/raw` read per item. The list takes a comma-separated query parameter, for example `fields=displayName,description,url,capabilities`; search takes a `fields` array in its body. Without `fields`, both responses are unchanged.
+
+| Field | Source | Bound |
+| --- | --- | --- |
+| `displayName` | Normalized display name, as indexed for search | At most 512 bytes |
+| `description` | Normalized description, as indexed for search | At most 4000 bytes |
+| `url` | The normalized entry's `url` | Absolute `http` or `https` URL of at most 2048 bytes |
+| `endpoint` | The `endpoint` key of the entry's ARD `metadata` object, for example an MCP server's address when `url` names its server card | Absolute `http` or `https` URL of at most 2048 bytes |
+| `transport` | The `transport` key of the entry's ARD `metadata` object, for example `streamable-http` or `sse` | 1 to 64 ASCII letters, digits, `.`, `-` or `_` |
+| `capabilities` | The ARD `capabilities` term | 1 to 100 tokens, each non-empty text of at most 128 characters |
+| `tags` | The normalized entry's `tags`: trimmed, without duplicates and sorted | 1 to 100 tags, each non-empty text of at most 80 characters |
+| `representativeQueries` | Normalized representative queries, as indexed for search: whitespace collapsed, without duplicates and sorted | 1 to 5 queries, each non-empty text of at most 240 bytes |
+| `updatedAt` | The ARD `updatedAt` term, exactly as the source wrote it | RFC 3339 date-time of at most 64 bytes |
+
+- Each returned observation carries a `display` object when `fields` is sent. A selected field is absent when the observation has no normalized entry or no usable value; a value outside its bound is left out, never shortened.
+- Names are case-sensitive. Unknown, empty and repeated names, and a repeated `fields` parameter, return `400 INVALID_ARGUMENT`.
+- The cursor binds the selected set in canonical order. Send the same fields, in any order, with every continuation; a different set returns `400`.
+- Page size is unchanged: at most 100 observations per page.
+- Selecting fields needs no permission beyond the page's own. Display values are read from the normalized entry, not the exact retained bytes, so `source.read_evidence` is not required. The exact entry, its audit record and its permission stay with `GET /api/v1/observations/{observationId}/raw`.
+- Each page that selects fields appends one `evidence.observation_display.read` audit record before it is returned, whatever its size; a page without `fields` adds none. The record holds the selected field names, the number of returned observations and a digest of their IDs and normalized-entry digests in page order, never the display values. If the record cannot be retained, the page returns `503 DEPENDENCY_UNAVAILABLE`. See [core operation classification](../operations/audit.md#core-operation-classification).
 
 ## Agent Skill package requests
 

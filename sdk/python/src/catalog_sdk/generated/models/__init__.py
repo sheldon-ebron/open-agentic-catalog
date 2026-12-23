@@ -396,6 +396,10 @@ from catalog_sdk.generated.models.observation_adoption import ObservationAdoptio
 from catalog_sdk.generated.models.observation_compatibility import (
     ObservationCompatibility,
 )
+from catalog_sdk.generated.models.observation_display import ObservationDisplay
+from catalog_sdk.generated.models.observation_display_field import (
+    ObservationDisplayField,
+)
 from catalog_sdk.generated.models.observation_group import ObservationGroup
 from catalog_sdk.generated.models.observation_group_contribution import (
     ObservationGroupContribution,

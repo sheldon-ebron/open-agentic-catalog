@@ -491,12 +491,23 @@ func (s *Server) handleObservations(writer http.ResponseWriter, request *http.Re
 	if freshness == "" {
 		freshness = "current"
 	}
-	pageRequest, err := s.parseAdminPage(request, "observations", "", "identifier,versionPresent desc,version,id", map[string]string{"sourceId": sourceID, "freshness": freshness})
+	filters := map[string]string{"sourceId": sourceID, "freshness": freshness}
+	var fields []federation.ObservationField
+	if _, fieldsPresent := query["fields"]; fieldsPresent {
+		var err error
+		if fields, err = federation.ParseObservationFields(strings.Split(query.Get("fields"), ",")); err != nil {
+			s.fail(writer, request, err)
+			return
+		}
+		// Bound only when sent, so cursors without fields keep their binding.
+		filters["fields"] = federation.ObservationFieldsKey(fields)
+	}
+	pageRequest, err := s.parseAdminPage(request, "observations", "", "identifier,versionPresent desc,version,id", filters)
 	if err != nil {
 		s.fail(writer, request, err)
 		return
 	}
-	listRequest := federation.ObservationListRequest{SourceID: sourceID, CurrentOnly: freshness == "current", Limit: pageRequest.Limit}
+	listRequest := federation.ObservationListRequest{SourceID: sourceID, CurrentOnly: freshness == "current", Limit: pageRequest.Limit, Fields: fields}
 	if len(pageRequest.Position) > 0 {
 		if len(pageRequest.Position) != 4 || pageRequest.Position[1] != "true" && pageRequest.Position[1] != "false" {
 			s.fail(writer, request, catalog.E(catalog.CodeInvalidArgument, "cursor is invalid"))
@@ -635,6 +646,7 @@ func (s *Server) handleObservationSearch(writer http.ResponseWriter, request *ht
 		Tags   []string       `json:"tags,omitempty"`
 		Limit  *int           `json:"limit,omitempty"`
 		Cursor *string        `json:"cursor,omitempty"`
+		Fields []string       `json:"fields,omitempty"`
 	}
 	if err := decodeJSON(writer, request, s.maxBodyBytes, &input); err != nil {
 		s.fail(writer, request, err)
@@ -646,12 +658,22 @@ func (s *Server) handleObservationSearch(writer http.ResponseWriter, request *ht
 		s.fail(writer, request, catalog.Wrap(catalog.CodeInternal, "bind observation search cursor", err))
 		return
 	}
-	pageRequest, err := s.parseObservationSearchPage(request, map[string]string{"query": string(filterBytes)}, input.Limit, input.Cursor)
+	filters := map[string]string{"query": string(filterBytes)}
+	var fields []federation.ObservationField
+	if input.Fields != nil {
+		if fields, err = federation.ParseObservationFields(input.Fields); err != nil {
+			s.fail(writer, request, err)
+			return
+		}
+		// Bound only when sent, so cursors without fields keep their binding.
+		filters["fields"] = federation.ObservationFieldsKey(fields)
+	}
+	pageRequest, err := s.parseObservationSearchPage(request, filters, input.Limit, input.Cursor)
 	if err != nil {
 		s.fail(writer, request, err)
 		return
 	}
-	searchRequest := federation.ObservationSearchRequest{Query: query, Limit: pageRequest.Limit}
+	searchRequest := federation.ObservationSearchRequest{Query: query, Limit: pageRequest.Limit, Fields: fields}
 	if len(pageRequest.Position) > 0 {
 		if len(pageRequest.Position) != 3 {
 			s.fail(writer, request, catalog.E(catalog.CodeInvalidArgument, "cursor is invalid"))

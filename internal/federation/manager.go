@@ -2785,13 +2785,27 @@ func (m *Manager) ObservationPage(ctx context.Context, request ObservationListRe
 	if request.SourceID != "" && !identity.ValidTenantID(request.SourceID) || request.Limit < 1 || request.Limit > 100 || request.AfterID == "" && (request.AfterIdentifier != "" || request.AfterVersion != "" || request.AfterVersionPresent) || request.AfterID != "" && !identity.ValidTenantID(request.AfterID) {
 		return nil, catalog.E(catalog.CodeInvalidArgument, "observation page position or limit is invalid")
 	}
+	if request.Fields != nil {
+		if request.Fields, err = canonicalObservationFields(request.Fields); err != nil {
+			return nil, err
+		}
+	}
 	if request.SourceID != "" {
 		if _, err := m.store.GetSource(ctx, actor.TenantID, request.SourceID); err != nil {
 			return nil, err
 		}
 	}
+	pageLimit := request.Limit
 	request.Limit++
-	return m.store.ListObservationPage(ctx, actor.TenantID, request)
+	items, err := m.store.ListObservationPage(ctx, actor.TenantID, request)
+	if err != nil || request.Fields == nil {
+		return items, err
+	}
+	// The extra item only detects a next page and is never returned.
+	if err := m.appendObservationDisplayAudit(ctx, actor, request.Fields, items[:min(len(items), pageLimit)]); err != nil {
+		return nil, err
+	}
+	return items, nil
 }
 
 // ObservationOccurrences returns an authorized bounded provenance sample and
@@ -3090,8 +3104,26 @@ func (m *Manager) SearchObservationPage(ctx context.Context, request Observation
 	if !positionEmpty && !positionValid {
 		return nil, catalog.E(catalog.CodeInvalidArgument, "observation-search page position is invalid")
 	}
+	if request.Fields != nil {
+		if request.Fields, err = canonicalObservationFields(request.Fields); err != nil {
+			return nil, err
+		}
+	}
+	pageLimit := request.Limit
 	request.Limit++
-	return m.store.SearchObservationPage(ctx, actor.TenantID, request)
+	results, err := m.store.SearchObservationPage(ctx, actor.TenantID, request)
+	if err != nil || request.Fields == nil {
+		return results, err
+	}
+	// The extra result only detects a next page and is never returned.
+	returned := make([]Observation, 0, pageLimit)
+	for _, result := range results[:min(len(results), pageLimit)] {
+		returned = append(returned, result.Observation)
+	}
+	if err := m.appendObservationDisplayAudit(ctx, actor, request.Fields, returned); err != nil {
+		return nil, err
+	}
+	return results, nil
 }
 
 // SearchFederatedCatalog supplies the bounded indexed and transient portions

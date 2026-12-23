@@ -870,6 +870,9 @@ func (m *MemoryStore) ListObservationPage(_ context.Context, tenantID string, re
 	result := make([]Observation, len(items))
 	for i, item := range items {
 		result[i] = observationMetadata(item)
+		if request.Fields != nil {
+			result[i].Display = ObservationDisplayFromEntry(request.Fields, item, item.NormalizedEntry)
+		}
 	}
 	return result, nil
 }
@@ -1018,7 +1021,12 @@ func (m *MemoryStore) SearchObservationPage(_ context.Context, tenantID string, 
 	}
 	result := make([]SearchResult, len(items))
 	for i, item := range items {
+		var display *ObservationDisplay
+		if request.Fields != nil {
+			display = ObservationDisplayFromEntry(request.Fields, item.Observation, item.Observation.NormalizedEntry)
+		}
 		item.Observation = observationMetadata(item.Observation)
+		item.Observation.Display = display
 		result[i] = item
 	}
 	return result, nil

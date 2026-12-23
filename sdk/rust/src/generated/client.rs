@@ -13177,13 +13177,14 @@ impl Client {
     }
     /// List source observations
     ///
-    /// Returns a cursor-paginated page of authorized source observations filtered by source and freshness.
+    /// Returns a cursor-paginated page of authorized source observations filtered by source and freshness. Requires tenant-level source.read and, when scope enforcement is enabled, the sources.read OAuth scope. With fields, each observation also carries the selected display fields in display, read from its normalized entry. Selecting fields needs no further permission. Each page that selects fields first appends one evidence.observation_display.read audit record; exact entries remain behind getRawObservation.
     ///
     /// `GET /api/v1/observations`
     pub async fn list_observations(
         &self,
         source_id: Option<impl AsRef<str>>,
         freshness: Option<ListObservationsFreshness>,
+        fields: Option<Vec<ObservationDisplayField>>,
         limit: Option<i64>,
         cursor: Option<impl AsRef<str>>,
     ) -> Result<Response<ObservationPage>, ApiOpError<ListObservationsApiError>> {
@@ -13196,6 +13197,29 @@ impl Client {
             }
             if let Some(v) = freshness {
                 query_params.push(("freshness".to_string(), v.to_string()));
+            }
+            if let Some(v) = fields {
+                if v.is_empty() {
+                    query_params.push((format!("{}[]", "fields"), String::new()));
+                } else {
+                    let mut parts = Vec::with_capacity(v.len());
+                    for item in &v {
+                        let item = item.to_string();
+                        if item.contains(',') {
+                            return Err(
+                                HttpError::serialization_error(
+                                        format!(
+                                            "query array `{}` contains a comma; use explode=true for lossless string values",
+                                            "fields",
+                                        ),
+                                    )
+                                    .into(),
+                            );
+                        }
+                        parts.push(item);
+                    }
+                    query_params.push(("fields".to_string(), parts.join(",")));
+                }
             }
             if let Some(v) = limit {
                 query_params.push(("limit".to_string(), v.to_string()));
@@ -18836,7 +18860,7 @@ impl Client {
     }
     /// Search indexed observations
     ///
-    /// Searches authorized indexed observations using structured filters and pagination. Results retain source provenance and do not imply local adoption or approval.
+    /// Searches authorized indexed observations using structured filters and pagination. Results retain source provenance and do not imply local adoption or approval. With fields, each observation also carries the selected display fields in display, read from its normalized entry. Selecting fields needs no further permission. Each page that selects fields first appends one evidence.observation_display.read audit record; exact entries remain behind getRawObservation.
     ///
     /// `POST /api/v1/observations:search`
     pub async fn search_observations(

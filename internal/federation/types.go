@@ -285,6 +285,8 @@ type Compatibility struct {
 	Findings   []catalog.Finding `json:"findings,omitempty"`
 }
 
+// Observation is one retained source entry. Its Display is set only on list and
+// search results whose request selects display fields.
 type Observation struct {
 	RatingsMetadata       json.RawMessage       `json:"-"`
 	ArtworkMetadata       json.RawMessage       `json:"-"`
@@ -315,6 +317,7 @@ type Observation struct {
 	Freshness             Freshness             `json:"freshness"`
 	FirstSeenAt           time.Time             `json:"firstSeenAt"`
 	LastSeenAt            time.Time             `json:"lastSeenAt"`
+	Display               *ObservationDisplay   `json:"display,omitempty"`
 	Occurrence            ObservationOccurrence `json:"-"`
 
 	controlFilters ObservationControlFilters
@@ -393,6 +396,8 @@ type SnapshotListRequest struct {
 	Limit          int
 }
 
+// ObservationListRequest and ObservationSearchRequest leave pages unchanged
+// when Fields is nil; otherwise each result carries the selected display fields.
 type ObservationListRequest struct {
 	SourceID            string
 	CurrentOnly         bool
@@ -401,6 +406,7 @@ type ObservationListRequest struct {
 	AfterVersion        string
 	AfterID             string
 	Limit               int
+	Fields              []ObservationField
 }
 
 type OccurrenceListRequest struct {
@@ -418,6 +424,7 @@ type ObservationSearchRequest struct {
 	AfterIdentifier string
 	AfterID         string
 	Limit           int
+	Fields          []ObservationField
 }
 
 type AdoptInput struct {

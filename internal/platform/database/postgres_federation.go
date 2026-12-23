@@ -1042,9 +1042,16 @@ func (p *PostgresFederationStore) ListCurrentObservations(ctx context.Context, t
 // ListObservationPage applies optional source/freshness filters and deterministic
 // identity/version-presence/ID ordering within a SQL-bounded tenant page.
 func (p *PostgresFederationStore) ListObservationPage(ctx context.Context, tenantID string, request federation.ObservationListRequest) ([]federation.Observation, error) {
+	// Only fields outside the search projection need the normalized entry. Each row's entry is
+	// decoded as it is scanned and is not kept; PostgreSQL JSON operators are
+	// not used because they reject the \u0000 escapes entries may contain.
+	entryColumn := ""
+	if federation.ObservationFieldsNeedEntry(request.Fields) {
+		entryColumn = ",normalized_entry_bytes"
+	}
 	return withTenantRead(ctx, p.repository.pool, tenantID, func(tx pgx.Tx) ([]federation.Observation, error) {
 		rows, err := tx.Query(ctx, `
-      SELECT `+observationMetadataColumns+`
+      SELECT `+observationMetadataColumns+entryColumn+`
       FROM observations
 	 WHERE tenant_id=$1 AND ($2='' OR source_id=nullif($2,'')::uuid) AND (NOT $3 OR freshness=$4)
 	   AND ($8='' OR (coalesce(identifier,'') COLLATE "C",NOT version_present,coalesce(version,'') COLLATE "C",id)>($5::text COLLATE "C",NOT $6,$7::text COLLATE "C",nullif($8,'')::uuid))
@@ -1055,9 +1062,17 @@ func (p *PostgresFederationStore) ListObservationPage(ctx context.Context, tenan
 		defer rows.Close()
 		items := make([]federation.Observation, 0)
 		for rows.Next() {
-			item, scanErr := scanFederationObservationMetadata(rows, nil)
+			var entry []byte
+			extra := []any{}
+			if entryColumn != "" {
+				extra = append(extra, &entry)
+			}
+			item, scanErr := scanFederationObservationMetadata(rows, extra...)
 			if scanErr != nil {
 				return nil, scanErr
+			}
+			if request.Fields != nil {
+				item.Display = federation.ObservationDisplayFromEntry(request.Fields, item, entry)
 			}
 			items = append(items, item)
 		}
@@ -1110,7 +1125,7 @@ func (p *PostgresFederationStore) ListObservationGroupMembers(ctx context.Contex
 		defer rows.Close()
 		items := make([]federation.Observation, 0)
 		for rows.Next() {
-			item, scanErr := scanFederationObservationMetadata(rows, nil)
+			item, scanErr := scanFederationObservationMetadata(rows)
 			if scanErr != nil {
 				return nil, scanErr
 			}
@@ -1170,6 +1185,11 @@ func (p *PostgresFederationStore) ObservationGroupConflicts(ctx context.Context,
 // SearchObservationPage selects current normalized observations with
 // lexical/kind/tag filtering and stable score/identifier/ID continuation.
 func (p *PostgresFederationStore) SearchObservationPage(ctx context.Context, tenantID string, request federation.ObservationSearchRequest) ([]federation.SearchResult, error) {
+	// As in ListObservationPage, only fields outside the search projection read the entry.
+	matchedEntry, entryColumn := "", ""
+	if federation.ObservationFieldsNeedEntry(request.Fields) {
+		matchedEntry, entryColumn = ",observation.normalized_entry_bytes", ",normalized_entry_bytes"
+	}
 	return withTenantRead(ctx, p.repository.pool, tenantID, func(tx pgx.Tx) ([]federation.SearchResult, error) {
 		if _, err := readCatalogSearchGeneration(ctx, tx, tenantID); err != nil {
 			return nil, err
@@ -1188,7 +1208,7 @@ func (p *PostgresFederationStore) SearchObservationPage(ctx context.Context, ten
                observation.search_display_name,observation.search_description,observation.search_tags,
                observation.search_representative_queries,observation.search_publisher,observation.freshness,
                observation.first_seen_at,observation.last_seen_at,
-               (CASE WHEN $2='' THEN 100 ELSE 80 END)::integer AS result_score
+               (CASE WHEN $2='' THEN 100 ELSE 80 END)::integer AS result_score`+matchedEntry+`
           FROM observations observation
           JOIN approved_sources source ON source.tenant_id=observation.tenant_id AND source.id=observation.source_id
          WHERE observation.tenant_id=$1 AND observation.freshness='current'
@@ -1205,7 +1225,7 @@ func (p *PostgresFederationStore) SearchObservationPage(ctx context.Context, ten
       )
       SELECT id,tenant_id,source_id,snapshot_id,source_key,coalesce(identifier,''),coalesce(version,''),version_present,
              coalesce(kind,''),coalesce(media_type,''),completeness,compatibility,raw_entry_available,
-	     exact_entry_digest,coalesce(identity_digest,semantic_digest),coalesce(normalized_entry_digest,''),coalesce(normalization_profile,''),coalesce(search_display_name,''),coalesce(search_description,''),coalesce(search_tags,'{}'),coalesce(search_representative_queries,'{}'),coalesce(search_publisher,''),freshness,first_seen_at,last_seen_at,result_score
+	     exact_entry_digest,coalesce(identity_digest,semantic_digest),coalesce(normalized_entry_digest,''),coalesce(normalization_profile,''),coalesce(search_display_name,''),coalesce(search_description,''),coalesce(search_tags,'{}'),coalesce(search_representative_queries,'{}'),coalesce(search_publisher,''),freshness,first_seen_at,last_seen_at,result_score`+entryColumn+`
         FROM matched
 	       WHERE ($5=false OR result_score<$6 OR (result_score=$6 AND (coalesce(identifier,'') COLLATE "C">$7::text COLLATE "C" OR (coalesce(identifier,'')=$7 AND id>nullif($8,'')::uuid))))
 	       ORDER BY result_score DESC,coalesce(identifier,'') COLLATE "C",id LIMIT $9`, tenantID, request.Query.Text, kinds, request.Query.Tags, request.AfterID != "", request.AfterScore, request.AfterIdentifier, request.AfterID, request.Limit)
@@ -1215,9 +1235,17 @@ func (p *PostgresFederationStore) SearchObservationPage(ctx context.Context, ten
 		defer rows.Close()
 		items := make([]federation.SearchResult, 0)
 		for rows.Next() {
-			item, scanErr := scanFederationObservationSearchResult(rows)
+			var entry []byte
+			extra := []any{}
+			if entryColumn != "" {
+				extra = append(extra, &entry)
+			}
+			item, scanErr := scanFederationObservationSearchResult(rows, extra...)
 			if scanErr != nil {
 				return nil, scanErr
+			}
+			if request.Fields != nil {
+				item.Observation.Display = federation.ObservationDisplayFromEntry(request.Fields, item.Observation, entry)
 			}
 			items = append(items, item)
 		}
@@ -1433,9 +1461,9 @@ func scanFederationObservation(row scanner) (federation.Observation, error) {
 
 // scanFederationObservationSearchResult adds score/source to metadata without
 // transferring retained documents from PostgreSQL.
-func scanFederationObservationSearchResult(row scanner) (federation.SearchResult, error) {
+func scanFederationObservationSearchResult(row scanner, extra ...any) (federation.SearchResult, error) {
 	var score int
-	item, err := scanFederationObservationMetadata(row, &score)
+	item, err := scanFederationObservationMetadata(row, append([]any{&score}, extra...)...)
 	if err != nil {
 		return federation.SearchResult{}, err
 	}

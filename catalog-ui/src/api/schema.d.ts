@@ -3406,7 +3406,7 @@ export interface paths {
         };
         /**
          * List source observations
-         * @description Returns a cursor-paginated page of authorized source observations filtered by source and freshness.
+         * @description Returns a cursor-paginated page of authorized source observations filtered by source and freshness. Requires tenant-level source.read and, when scope enforcement is enabled, the sources.read OAuth scope. With fields, each observation also carries the selected display fields in display, read from its normalized entry. Selecting fields needs no further permission. Each page that selects fields first appends one evidence.observation_display.read audit record; exact entries remain behind getRawObservation.
          */
         get: operations["listObservations"];
         put?: never;
@@ -3563,7 +3563,7 @@ export interface paths {
         put?: never;
         /**
          * Search indexed observations
-         * @description Searches authorized indexed observations using structured filters and pagination. Results retain source provenance and do not imply local adoption or approval.
+         * @description Searches authorized indexed observations using structured filters and pagination. Results retain source provenance and do not imply local adoption or approval. With fields, each observation also carries the selected display fields in display, read from its normalized entry. Selecting fields needs no further permission. Each page that selects fields first appends one evidence.observation_display.read audit record; exact entries remain behind getRawObservation.
          */
         post: operations["searchObservations"];
         delete?: never;
@@ -5277,7 +5277,7 @@ export interface components {
         } & {
             actor: unknown;
             /** @enum {unknown} */
-            action: "audit.events_read" | "audit.exported" | "authorization.assignment.granted" | "authorization.assignment.revoked" | "authorization.group.archived" | "authorization.group.created" | "authorization.group.reactivated" | "authorization.group.suspended" | "authorization.group.updated" | "authorization.group_member.added" | "authorization.group_member.revoked" | "authorization.role.archived" | "authorization.role.created" | "authorization.role.updated" | "catalog_listing.created" | "catalog_listing.revised" | "collection.created" | "collection.deleted" | "collection.member_added" | "collection.member_removed" | "collection.updated" | "evidence.catalog_document.read" | "evidence.raw_observation.read" | "evidence.source_inspection.read" | "evidence.version_revision.read" | "federation.live_search.diagnostic" | "feedback.address" | "feedback.created" | "feedback.edit" | "feedback.remove" | "feedback.reopen" | "feedback.withdraw" | "idempotency.reservation_released" | "identity.membership.offboarded" | "identity.membership.reactivated" | "identity.membership.suspended" | "identity.membership_provisioned" | "identity.realm.reactivated" | "identity.realm.suspended" | "identity.role_assignment.granted" | "identity.role_assignment.revoked" | "job.cancellation_requested" | "job.retried" | "listing_release.deprecated" | "listing_release.published" | "listing_release.retired" | "listing_release.revoked" | "listing_release.superseded" | "namespace.created" | "namespace.updated" | "observation.adopted" | "personal.item.created" | "personal.item.removed" | "personal.item.updated" | "publication.activated" | "publication.candidate.created" | "publication.rolled_back" | "publication.unpublished" | "publisher.created" | "publisher.domain_challenge_issued" | "publisher.domain_verification_checked" | "publisher.domain_verification_cleared" | "publisher.publication_domain_approved" | "publisher.publication_domain_revoked" | "publisher.updated" | "rating.permit" | "rating.remove" | "rating.sharing" | "rating.submit" | "rating.withdraw" | "repair.search_projection.rebuilt" | "repair.webhook_secrets.reencrypted" | "resource.created" | "resource.deleted" | "resource_version.created" | "resource_version.revised" | "review_submission.approve" | "review_submission.reject" | "review_submission.request_changes" | "review_submission.submitted" | "semantic.reindex.requested" | "source.artwork.revised" | "source.change_preview.created" | "source.connected" | "source.inspected" | "source.paused" | "source.removed" | "source.resumed" | "source.revision.activated" | "source.sync.completed" | "source.sync.failed" | "source.sync.requested" | "source.tested" | "source.trust.completed" | "source.trust.read" | "source.trust.requested" | "tenant.settings.changed" | "version_revision.validated" | "webhook.created" | "webhook.deliveries_read" | "webhook.delivery_attempted" | "webhook.disabled" | "webhook.secret_rotated" | "webhook.updated";
+            action: "audit.events_read" | "audit.exported" | "authorization.assignment.granted" | "authorization.assignment.revoked" | "authorization.group.archived" | "authorization.group.created" | "authorization.group.reactivated" | "authorization.group.suspended" | "authorization.group.updated" | "authorization.group_member.added" | "authorization.group_member.revoked" | "authorization.role.archived" | "authorization.role.created" | "authorization.role.updated" | "catalog_listing.created" | "catalog_listing.revised" | "collection.created" | "collection.deleted" | "collection.member_added" | "collection.member_removed" | "collection.updated" | "evidence.catalog_document.read" | "evidence.observation_display.read" | "evidence.raw_observation.read" | "evidence.source_inspection.read" | "evidence.version_revision.read" | "federation.live_search.diagnostic" | "feedback.address" | "feedback.created" | "feedback.edit" | "feedback.remove" | "feedback.reopen" | "feedback.withdraw" | "idempotency.reservation_released" | "identity.membership.offboarded" | "identity.membership.reactivated" | "identity.membership.suspended" | "identity.membership_provisioned" | "identity.realm.reactivated" | "identity.realm.suspended" | "identity.role_assignment.granted" | "identity.role_assignment.revoked" | "job.cancellation_requested" | "job.retried" | "listing_release.deprecated" | "listing_release.published" | "listing_release.retired" | "listing_release.revoked" | "listing_release.superseded" | "namespace.created" | "namespace.updated" | "observation.adopted" | "personal.item.created" | "personal.item.removed" | "personal.item.updated" | "publication.activated" | "publication.candidate.created" | "publication.rolled_back" | "publication.unpublished" | "publisher.created" | "publisher.domain_challenge_issued" | "publisher.domain_verification_checked" | "publisher.domain_verification_cleared" | "publisher.publication_domain_approved" | "publisher.publication_domain_revoked" | "publisher.updated" | "rating.permit" | "rating.remove" | "rating.sharing" | "rating.submit" | "rating.withdraw" | "repair.search_projection.rebuilt" | "repair.webhook_secrets.reencrypted" | "resource.created" | "resource.deleted" | "resource_version.created" | "resource_version.revised" | "review_submission.approve" | "review_submission.reject" | "review_submission.request_changes" | "review_submission.submitted" | "semantic.reindex.requested" | "source.artwork.revised" | "source.change_preview.created" | "source.connected" | "source.inspected" | "source.paused" | "source.removed" | "source.resumed" | "source.revision.activated" | "source.sync.completed" | "source.sync.failed" | "source.sync.requested" | "source.tested" | "source.trust.completed" | "source.trust.read" | "source.trust.requested" | "tenant.settings.changed" | "version_revision.validated" | "webhook.created" | "webhook.deliveries_read" | "webhook.delivery_attempted" | "webhook.disabled" | "webhook.secret_rotated" | "webhook.updated";
             targetType: unknown;
             targetId: unknown;
             reason?: unknown;
@@ -7204,6 +7204,42 @@ export interface components {
             firstSeenAt: string;
             /** Format: date-time */
             lastSeenAt: string;
+            display?: components["schemas"]["ObservationDisplay"];
+        };
+        /**
+         * @description A display field that list and search can add to each observation.
+         * @enum {string}
+         */
+        ObservationDisplayField: "displayName" | "description" | "url" | "endpoint" | "transport" | "capabilities" | "tags" | "representativeQueries" | "updatedAt";
+        /** @description Display fields selected with fields, read from the observation's normalized entry. Present on every returned observation when fields is sent. A selected field is absent when the observation has no normalized entry or the entry has no usable value for it. Values that fall outside these bounds are left out, never shortened; the exact entry remains available from getRawObservation. */
+        ObservationDisplay: {
+            /** @description Normalized display name with whitespace collapsed; at most 512 bytes. */
+            displayName?: string;
+            /** @description Normalized description; at most 4000 bytes. */
+            description?: string;
+            /**
+             * Format: uri
+             * @description The entry's absolute http or https url; at most 2048 bytes.
+             */
+            url?: string;
+            /**
+             * Format: uri
+             * @description The endpoint key of the entry's ARD metadata object, such as an MCP server's address when url names its server card. An absolute http or https URL of at most 2048 bytes.
+             */
+            endpoint?: string;
+            /** @description The transport key of the entry's ARD metadata object, such as streamable-http or sse, exactly as the source wrote it. */
+            transport?: string;
+            /** @description The entry's ARD capabilities tokens in source order. Left out unless every token is non-empty text of at most 128 characters. */
+            capabilities?: string[];
+            /** @description The entry's ARD tags, trimmed, without duplicates and sorted. Left out unless every tag is non-empty text of at most 80 characters. */
+            tags?: string[];
+            /** @description The entry's ARD representativeQueries with whitespace collapsed, without duplicates and sorted. Left out unless every query is non-empty text of at most 240 bytes. */
+            representativeQueries?: string[];
+            /**
+             * Format: date-time
+             * @description The entry's ARD updatedAt exactly as the source wrote it, when it is an RFC 3339 date-time of at most 64 bytes.
+             */
+            updatedAt?: string;
         };
         ObservationPage: {
             items: components["schemas"]["Observation"][];
@@ -7481,6 +7517,8 @@ export interface components {
             tags?: string[];
             limit?: number;
             cursor?: string;
+            /** @description Optional display fields to add to each observation. Unknown, empty and repeated names are rejected with 400. Order does not matter. The cursor binds the selected set, so send the same fields with every continuation. */
+            fields?: components["schemas"]["ObservationDisplayField"][];
         };
         LiveSearch: {
             /** @description JSON-LD context forwarded with the ARD query so upstream Registries can resolve filter aliases. */
@@ -13913,6 +13951,8 @@ export interface operations {
                 sourceId?: components["schemas"]["UUID"];
                 /** @description Select current observations only or include retained non-current history. */
                 freshness?: "current" | "all";
+                /** @description Optional comma-separated display fields to add to each observation, for example displayName,description,url,capabilities. Names are case-sensitive. Unknown, empty and repeated names, and repeated parameters, are rejected with 400. Order does not matter. The cursor binds the selected set, so send the same fields with every continuation. */
+                fields?: components["schemas"]["ObservationDisplayField"][];
                 /** @description Maximum items in one page. Follow nextCursor with the same page size and filters to continue. */
                 limit?: components["parameters"]["Limit"];
                 /** @description Opaque, expiring cursor bound to the authenticated principal, current permissions, filters, ordering, parent resource, and page size. */

@@ -23,6 +23,9 @@ else:
     from pydantic import BaseModel, ConfigDict, Field, field_validator
     from typing import Any, ClassVar, Dict, List, Optional
     from typing_extensions import Annotated
+    from catalog_sdk.generated.models.observation_display_field import (
+        ObservationDisplayField,
+    )
     from catalog_sdk.generated.models.resource_kind import ResourceKind
     from typing import Optional, Set
     from typing_extensions import Self
@@ -45,7 +48,20 @@ else:
         cursor: Optional[
             Annotated[str, Field(min_length=1, strict=True, max_length=2048)]
         ] = None
-        __properties: ClassVar[List[str]] = ["text", "kinds", "tags", "limit", "cursor"]
+        fields: Optional[
+            Annotated[List[ObservationDisplayField], Field(min_length=1, max_length=4)]
+        ] = Field(
+            default=None,
+            description="Optional display fields to add to each observation. Unknown, empty and repeated names are rejected with 400. Order does not matter. The cursor binds the selected set, so send the same fields with every continuation.",
+        )
+        __properties: ClassVar[List[str]] = [
+            "text",
+            "kinds",
+            "tags",
+            "limit",
+            "cursor",
+            "fields",
+        ]
 
         model_config = ConfigDict(
             validate_by_name=True,
@@ -102,6 +118,7 @@ else:
                     "tags": obj.get("tags"),
                     "limit": obj.get("limit"),
                     "cursor": obj.get("cursor"),
+                    "fields": obj.get("fields"),
                 }
             )
             return _obj

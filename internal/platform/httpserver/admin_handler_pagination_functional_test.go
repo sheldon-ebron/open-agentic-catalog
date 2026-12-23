@@ -266,7 +266,7 @@ func newAdministrationPaginationFixture(t *testing.T) administrationPaginationFi
 	if _, _, err := federationStore.CommitSync(context.Background(), secondSnapshot, secondObservations, sources[0], 1); err != nil {
 		t.Fatal(err)
 	}
-	federationManager, err := federation.NewManager(federationStore, unavailableFetcher{}, serviceClock, id.Generator{})
+	federationManager, err := federation.NewManager(federationStore, unavailableFetcher{}, serviceClock, id.Generator{}, federation.WithEvidenceSink(catalogRepository, true))
 	if err != nil {
 		t.Fatal(err)
 	}

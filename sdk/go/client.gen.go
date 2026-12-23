@@ -2996,6 +2996,45 @@ func (e ObservationCompatibilitySupport) Valid() bool {
 	}
 }
 
+// Defines values for ObservationDisplayField.
+const (
+	ObservationDisplayFieldCapabilities          ObservationDisplayField = "capabilities"
+	ObservationDisplayFieldDescription           ObservationDisplayField = "description"
+	ObservationDisplayFieldDisplayName           ObservationDisplayField = "displayName"
+	ObservationDisplayFieldEndpoint              ObservationDisplayField = "endpoint"
+	ObservationDisplayFieldRepresentativeQueries ObservationDisplayField = "representativeQueries"
+	ObservationDisplayFieldTags                  ObservationDisplayField = "tags"
+	ObservationDisplayFieldTransport             ObservationDisplayField = "transport"
+	ObservationDisplayFieldUpdatedAt             ObservationDisplayField = "updatedAt"
+	ObservationDisplayFieldUrl                   ObservationDisplayField = "url"
+)
+
+// Valid indicates whether the value is a known member of the ObservationDisplayField enum.
+func (e ObservationDisplayField) Valid() bool {
+	switch e {
+	case ObservationDisplayFieldCapabilities:
+		return true
+	case ObservationDisplayFieldDescription:
+		return true
+	case ObservationDisplayFieldDisplayName:
+		return true
+	case ObservationDisplayFieldEndpoint:
+		return true
+	case ObservationDisplayFieldRepresentativeQueries:
+		return true
+	case ObservationDisplayFieldTags:
+		return true
+	case ObservationDisplayFieldTransport:
+		return true
+	case ObservationDisplayFieldUpdatedAt:
+		return true
+	case ObservationDisplayFieldUrl:
+		return true
+	default:
+		return false
+	}
+}
+
 // Defines values for ObservationOccurrenceEvidenceComplete.
 const (
 	ObservationOccurrenceEvidenceCompleteTrue ObservationOccurrenceEvidenceComplete = true
@@ -8707,8 +8746,11 @@ type OCIHandoffReference struct {
 
 // Observation defines model for Observation.
 type Observation struct {
-	Compatibility         ObservationCompatibility         `json:"compatibility"`
-	Completeness          ObservationCompleteness          `json:"completeness"`
+	Compatibility ObservationCompatibility `json:"compatibility"`
+	Completeness  ObservationCompleteness  `json:"completeness"`
+
+	// Display Display fields selected with fields, read from the observation's normalized entry. Present on every returned observation when fields is sent. A selected field is absent when the observation has no normalized entry or the entry has no usable value for it. Values that fall outside these bounds are left out, never shortened; the exact entry remains available from getRawObservation.
+	Display               *ObservationDisplay              `json:"display,omitempty"`
 	ExactEntryDigest      string                           `json:"exactEntryDigest"`
 	FirstSeenAt           time.Time                        `json:"firstSeenAt"`
 	Freshness             ObservationFreshness             `json:"freshness"`
@@ -8765,6 +8807,39 @@ type ObservationCompatibilityStructural string
 
 // ObservationCompatibilitySupport defines model for ObservationCompatibility.Support.
 type ObservationCompatibilitySupport string
+
+// ObservationDisplay Display fields selected with fields, read from the observation's normalized entry. Present on every returned observation when fields is sent. A selected field is absent when the observation has no normalized entry or the entry has no usable value for it. Values that fall outside these bounds are left out, never shortened; the exact entry remains available from getRawObservation.
+type ObservationDisplay struct {
+	// Capabilities The entry's ARD capabilities tokens in source order. Left out unless every token is non-empty text of at most 128 characters.
+	Capabilities *[]string `json:"capabilities,omitempty"`
+
+	// Description Normalized description; at most 4000 bytes.
+	Description *string `json:"description,omitempty"`
+
+	// DisplayName Normalized display name with whitespace collapsed; at most 512 bytes.
+	DisplayName *string `json:"displayName,omitempty"`
+
+	// Endpoint The endpoint key of the entry's ARD metadata object, such as an MCP server's address when url names its server card. An absolute http or https URL of at most 2048 bytes.
+	Endpoint *string `json:"endpoint,omitempty"`
+
+	// RepresentativeQueries The entry's ARD representativeQueries with whitespace collapsed, without duplicates and sorted. Left out unless every query is non-empty text of at most 240 bytes.
+	RepresentativeQueries *[]string `json:"representativeQueries,omitempty"`
+
+	// Tags The entry's ARD tags, trimmed, without duplicates and sorted. Left out unless every tag is non-empty text of at most 80 characters.
+	Tags *[]string `json:"tags,omitempty"`
+
+	// Transport The transport key of the entry's ARD metadata object, such as streamable-http or sse, exactly as the source wrote it.
+	Transport *string `json:"transport,omitempty"`
+
+	// UpdatedAt The entry's ARD updatedAt exactly as the source wrote it, when it is an RFC 3339 date-time of at most 64 bytes.
+	UpdatedAt *time.Time `json:"updatedAt,omitempty"`
+
+	// Url The entry's absolute http or https url; at most 2048 bytes.
+	Url *string `json:"url,omitempty"`
+}
+
+// ObservationDisplayField A display field that list and search can add to each observation.
+type ObservationDisplayField string
 
 // ObservationGroup defines model for ObservationGroup.
 type ObservationGroup struct {
@@ -8829,11 +8904,14 @@ type ObservationPage struct {
 
 // ObservationSearch defines model for ObservationSearch.
 type ObservationSearch struct {
-	Cursor *string         `json:"cursor,omitempty"`
-	Kinds  *[]ResourceKind `json:"kinds,omitempty"`
-	Limit  *int            `json:"limit,omitempty"`
-	Tags   *[]string       `json:"tags,omitempty"`
-	Text   *string         `json:"text,omitempty"`
+	Cursor *string `json:"cursor,omitempty"`
+
+	// Fields Optional display fields to add to each observation. Unknown, empty and repeated names are rejected with 400. Order does not matter. The cursor binds the selected set, so send the same fields with every continuation.
+	Fields *[]ObservationDisplayField `json:"fields,omitempty"`
+	Kinds  *[]ResourceKind            `json:"kinds,omitempty"`
+	Limit  *int                       `json:"limit,omitempty"`
+	Tags   *[]string                  `json:"tags,omitempty"`
+	Text   *string                    `json:"text,omitempty"`
 }
 
 // ObservationSearchPage defines model for ObservationSearchPage.
@@ -12016,6 +12094,9 @@ type ListObservationsParams struct {
 
 	// Freshness Select current observations only or include retained non-current history.
 	Freshness *ListObservationsParamsFreshness `form:"freshness,omitempty" json:"freshness,omitempty"`
+
+	// Fields Optional comma-separated display fields to add to each observation, for example displayName,description,url,capabilities. Names are case-sensitive. Unknown, empty and repeated names, and repeated parameters, are rejected with 400. Order does not matter. The cursor binds the selected set, so send the same fields with every continuation.
+	Fields *[]ObservationDisplayField `form:"fields,omitempty" json:"fields,omitempty"`
 
 	// Limit Maximum items in one page. Follow nextCursor with the same page size and filters to continue.
 	Limit *Limit `form:"limit,omitempty" json:"limit,omitempty"`
@@ -19624,7 +19705,7 @@ type ClientInterface interface {
 
 	// ListObservations List source observations
 	//
-	// Returns a cursor-paginated page of authorized source observations filtered by source and freshness.
+	// Returns a cursor-paginated page of authorized source observations filtered by source and freshness. Requires tenant-level source.read and, when scope enforcement is enabled, the sources.read OAuth scope. With fields, each observation also carries the selected display fields in display, read from its normalized entry. Selecting fields needs no further permission. Each page that selects fields first appends one evidence.observation_display.read audit record; exact entries remain behind getRawObservation.
 	//
 	// Corresponds with GET /api/v1/observations (the `ListObservations` operationId).
 	ListObservations(ctx context.Context, params *ListObservationsParams, reqEditors ...RequestEditorFn) (*http.Response, error)
@@ -19670,7 +19751,7 @@ type ClientInterface interface {
 
 	// SearchObservationsWithBody Search indexed observations
 	//
-	// Searches authorized indexed observations using structured filters and pagination. Results retain source provenance and do not imply local adoption or approval.
+	// Searches authorized indexed observations using structured filters and pagination. Results retain source provenance and do not imply local adoption or approval. With fields, each observation also carries the selected display fields in display, read from its normalized entry. Selecting fields needs no further permission. Each page that selects fields first appends one evidence.observation_display.read audit record; exact entries remain behind getRawObservation.
 	//
 	// Takes any type of body and a specified content type.
 	//
@@ -19679,7 +19760,7 @@ type ClientInterface interface {
 
 	// SearchObservations Search indexed observations
 	//
-	// Searches authorized indexed observations using structured filters and pagination. Results retain source provenance and do not imply local adoption or approval.
+	// Searches authorized indexed observations using structured filters and pagination. Results retain source provenance and do not imply local adoption or approval. With fields, each observation also carries the selected display fields in display, read from its normalized entry. Selecting fields needs no further permission. Each page that selects fields first appends one evidence.observation_display.read audit record; exact entries remain behind getRawObservation.
 	//
 	// Takes a body of the `application/json` content type.
 	//
@@ -23906,7 +23987,7 @@ func (c *Client) GetObservationGroup(ctx context.Context, params *GetObservation
 
 // ListObservations List source observations
 //
-// Returns a cursor-paginated page of authorized source observations filtered by source and freshness.
+// Returns a cursor-paginated page of authorized source observations filtered by source and freshness. Requires tenant-level source.read and, when scope enforcement is enabled, the sources.read OAuth scope. With fields, each observation also carries the selected display fields in display, read from its normalized entry. Selecting fields needs no further permission. Each page that selects fields first appends one evidence.observation_display.read audit record; exact entries remain behind getRawObservation.
 //
 // Corresponds with GET /api/v1/observations (the `ListObservations` operationId).
 func (c *Client) ListObservations(ctx context.Context, params *ListObservationsParams, reqEditors ...RequestEditorFn) (*http.Response, error) {
@@ -24012,7 +24093,7 @@ func (c *Client) AdoptObservation(ctx context.Context, observationId Observation
 
 // SearchObservationsWithBody Search indexed observations
 //
-// Searches authorized indexed observations using structured filters and pagination. Results retain source provenance and do not imply local adoption or approval.
+// Searches authorized indexed observations using structured filters and pagination. Results retain source provenance and do not imply local adoption or approval. With fields, each observation also carries the selected display fields in display, read from its normalized entry. Selecting fields needs no further permission. Each page that selects fields first appends one evidence.observation_display.read audit record; exact entries remain behind getRawObservation.
 //
 // Takes any type of body and a specified content type.
 //
@@ -24031,7 +24112,7 @@ func (c *Client) SearchObservationsWithBody(ctx context.Context, contentType str
 
 // SearchObservations Search indexed observations
 //
-// Searches authorized indexed observations using structured filters and pagination. Results retain source provenance and do not imply local adoption or approval.
+// Searches authorized indexed observations using structured filters and pagination. Results retain source provenance and do not imply local adoption or approval. With fields, each observation also carries the selected display fields in display, read from its normalized entry. Selecting fields needs no further permission. Each page that selects fields first appends one evidence.observation_display.read audit record; exact entries remain behind getRawObservation.
 //
 // Takes a body of the `application/json` content type.
 //
@@ -33855,6 +33936,18 @@ func NewListObservationsRequest(server string, params *ListObservationsParams) (
 
 		}
 
+		if params.Fields != nil {
+
+			if queryFrag, err := runtime.StyleParamWithOptions("form", false, "fields", *params.Fields, runtime.StyleParamOptions{ParamLocation: runtime.ParamLocationQuery, Type: "array", Format: ""}); err != nil {
+				return nil, safeError(err)
+			} else {
+				for _, qp := range strings.Split(queryFrag, "&") {
+					rawQueryFragments = append(rawQueryFragments, qp)
+				}
+			}
+
+		}
+
 		if params.Limit != nil {
 
 			if queryFrag, err := runtime.StyleParamWithOptions("form", true, "limit", *params.Limit, runtime.StyleParamOptions{ParamLocation: runtime.ParamLocationQuery, Type: "integer", Format: ""}); err != nil {
@@ -41218,7 +41311,7 @@ type ClientWithResponsesInterface interface {
 
 	// ListObservationsWithResponse List source observations
 	//
-	// Returns a cursor-paginated page of authorized source observations filtered by source and freshness.
+	// Returns a cursor-paginated page of authorized source observations filtered by source and freshness. Requires tenant-level source.read and, when scope enforcement is enabled, the sources.read OAuth scope. With fields, each observation also carries the selected display fields in display, read from its normalized entry. Selecting fields needs no further permission. Each page that selects fields first appends one evidence.observation_display.read audit record; exact entries remain behind getRawObservation.
 	//
 	// Returns a wrapper object for the known response body format(s).
 	//
@@ -41272,7 +41365,7 @@ type ClientWithResponsesInterface interface {
 
 	// SearchObservationsWithBodyWithResponse Search indexed observations
 	//
-	// Searches authorized indexed observations using structured filters and pagination. Results retain source provenance and do not imply local adoption or approval.
+	// Searches authorized indexed observations using structured filters and pagination. Results retain source provenance and do not imply local adoption or approval. With fields, each observation also carries the selected display fields in display, read from its normalized entry. Selecting fields needs no further permission. Each page that selects fields first appends one evidence.observation_display.read audit record; exact entries remain behind getRawObservation.
 	//
 	// Takes any type of body and a specified content type, and returns a wrapper object for the known response body format(s).
 	//
@@ -41281,7 +41374,7 @@ type ClientWithResponsesInterface interface {
 
 	// SearchObservationsWithResponse Search indexed observations
 	//
-	// Searches authorized indexed observations using structured filters and pagination. Results retain source provenance and do not imply local adoption or approval.
+	// Searches authorized indexed observations using structured filters and pagination. Results retain source provenance and do not imply local adoption or approval. With fields, each observation also carries the selected display fields in display, read from its normalized entry. Selecting fields needs no further permission. Each page that selects fields first appends one evidence.observation_display.read audit record; exact entries remain behind getRawObservation.
 	//
 	// Takes a body of the `application/json` content type, and returns a wrapper object for the known response body format(s).
 	//
@@ -60481,7 +60574,7 @@ func (c *ClientWithResponses) GetObservationGroupWithResponse(ctx context.Contex
 
 // ListObservationsWithResponse List source observations
 //
-// Returns a cursor-paginated page of authorized source observations filtered by source and freshness.
+// Returns a cursor-paginated page of authorized source observations filtered by source and freshness. Requires tenant-level source.read and, when scope enforcement is enabled, the sources.read OAuth scope. With fields, each observation also carries the selected display fields in display, read from its normalized entry. Selecting fields needs no further permission. Each page that selects fields first appends one evidence.observation_display.read audit record; exact entries remain behind getRawObservation.
 //
 // Returns a wrapper object for the known response body format(s).
 //
@@ -60571,7 +60664,7 @@ func (c *ClientWithResponses) AdoptObservationWithResponse(ctx context.Context, 
 
 // SearchObservationsWithBodyWithResponse Search indexed observations
 //
-// Searches authorized indexed observations using structured filters and pagination. Results retain source provenance and do not imply local adoption or approval.
+// Searches authorized indexed observations using structured filters and pagination. Results retain source provenance and do not imply local adoption or approval. With fields, each observation also carries the selected display fields in display, read from its normalized entry. Selecting fields needs no further permission. Each page that selects fields first appends one evidence.observation_display.read audit record; exact entries remain behind getRawObservation.
 //
 // Takes any type of body and a specified content type, and returns a wrapper object for the known response body format(s).
 //
@@ -60586,7 +60679,7 @@ func (c *ClientWithResponses) SearchObservationsWithBodyWithResponse(ctx context
 
 // SearchObservationsWithResponse Search indexed observations
 //
-// Searches authorized indexed observations using structured filters and pagination. Results retain source provenance and do not imply local adoption or approval.
+// Searches authorized indexed observations using structured filters and pagination. Results retain source provenance and do not imply local adoption or approval. With fields, each observation also carries the selected display fields in display, read from its normalized entry. Selecting fields needs no further permission. Each page that selects fields first appends one evidence.observation_display.read audit record; exact entries remain behind getRawObservation.
 //
 // Takes a body of the `application/json` content type, and returns a wrapper object for the known response body format(s).
 //
