@@ -1,5 +1,9 @@
 # Changelog
 
+## 0.4.0
+
+- Include observation display fields returned by the Catalog API.
+
 ## 0.2.0
 
 - Report partial published discovery results when a federated source exceeds its search budget.

@@ -6,7 +6,7 @@ require (
 	github.com/google/uuid v1.6.0
 	github.com/jackc/pgx/v5 v5.13.0
 	github.com/modelcontextprotocol/go-sdk v1.8.0
-	github.com/open-agentic-catalog/open-agentic-catalog/sdk/go v0.2.0
+	github.com/open-agentic-catalog/open-agentic-catalog/sdk/go v0.4.0
 )
 
 require (

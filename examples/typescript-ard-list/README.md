@@ -30,7 +30,7 @@ From the repository root, install the downloaded or locally built tarball in the
 
 ```sh
 cd examples/typescript-ard-list
-npm install /absolute/path/to/open-agentic-catalog-client-0.2.0.tgz \
+npm install /absolute/path/to/open-agentic-catalog-client-0.4.0.tgz \
   --ignore-scripts --no-audit --no-fund
 ```
 

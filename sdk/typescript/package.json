@@ -1,6 +1,6 @@
 {
   "name": "@open-agentic-catalog/client",
-  "version": "0.2.0",
+  "version": "0.4.0",
   "description": "Explicit, bounded Open Agentic Catalog client",
   "type": "module",
   "license": "Apache-2.0",

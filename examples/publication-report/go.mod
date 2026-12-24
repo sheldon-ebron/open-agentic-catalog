@@ -4,7 +4,7 @@ go 1.27.5
 
 require (
 	github.com/jackc/pgx/v5 v5.13.0
-	github.com/open-agentic-catalog/open-agentic-catalog/sdk/go v0.2.0
+	github.com/open-agentic-catalog/open-agentic-catalog/sdk/go v0.4.0
 )
 
 require (

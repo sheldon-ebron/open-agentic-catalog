@@ -7,7 +7,7 @@ license = "Apache-2.0"
 publish = false
 
 [dependencies]
-open-agentic-catalog = { path = "../../../../sdk/rust", version = "0.2.0" }
+open-agentic-catalog = { path = "../../../../sdk/rust", version = "0.4.0" }
 serde = "1.0.228"
 serde_json = { version = "1.0.154", features = ["arbitrary_precision"] }
 time = { version = "0.3.55", features = ["parsing"] }
