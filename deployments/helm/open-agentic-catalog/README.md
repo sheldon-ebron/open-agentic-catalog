@@ -57,7 +57,7 @@ See the [deployment guide](../../../documentation/src/content/docs/operations/de
 
 For a fresh installation, the chart's pre-install Job creates the Catalog schema and configures runtime database permissions automatically. Supply the database, roles, Secrets and configuration listed above. No separate migration command or runtime drain is needed.
 
-The current schema runs through migration 000061 with exact privilege manifest v35. Documentation contract tests compare these values with embedded migrations and manifest code.
+The current schema runs through migration 000059 with exact privilege manifest v33. Documentation contract tests compare these values with embedded migrations and manifest code.
 
 For a fresh, single-tenant installation, start with a values file such as `catalog-values.yaml`. Replace the image repository and digest, public URL, issuer, access-token audience and tenant ID with your deployment's values. This example serves the authenticated Control API with no discovery hosts. The Secret references select existing keys in the release namespace.
 
@@ -510,8 +510,6 @@ configEnv:
 Provide the TLS Secret and an ingress controller in your deployment. The chart installs neither. Set the ingress host to the HTTPS public origin without a port, path, query or credentials. The chart rejects a host with neither interface enabled, missing TLS Secret name, and rewrite or configuration-snippet annotations.
 
 For ARD publication MCP, supply the full `CATALOG_DISCOVERY_HOSTS` array with `mcpEnabled: true` on the intended anonymous or authenticated host. Set `api.ingress.host` to that host. Control MCP can stay disabled. The chart routes `/ard/v1/mcp` and `/.well-known/oauth-protected-resource/ard/v1/mcp` with `Exact` paths. When the same host enables both interfaces, it routes all four paths. Global MCP limits apply to both. A matching TLS certificate, existing tenant and active publication are still required.
-
-For anonymous MCP Registry v0.1, set `mcpRegistryEnabled: true` in the intended `CATALOG_DISCOVERY_HOSTS` entry. The chart's MCP Ingress does not route Registry requests. Use an operator-managed HTTPS route for `/v0.1/servers` and its detail paths. Preserve `Host` and escaped slashes. Keep Control and worker routes off this anonymous ingress.
 
 ARD discovery rejects forwarded authority fields. Preserve Host and strip `Forwarded`, `X-Forwarded-Host` and `X-Original-Host` before proxying. This ingress supplies routing, not trusted-proxy configuration. See [ARD MCP setup](../../../documentation/src/content/docs/guides/mcp-server.mdx#search-an-ard-publication-over-mcp).
 

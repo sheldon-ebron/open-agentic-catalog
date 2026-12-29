@@ -849,23 +849,6 @@ pub type NetworkProfilePatchReference = String;
 ///Opaque deployment-resolved reference, or an empty string to clear the current binding after a matching inspection.
 pub type CredentialBindingPatchReference = String;
 #[derive(Debug, Clone, Deserialize, Serialize)]
-pub struct UnpublishRegistrySnapshotRequest {
-    ///Observed active snapshot ID, or an empty string if there is none.
-    #[serde(rename = "expectedActive")]
-    pub expected_active: UnpublishRegistrySnapshotRequestExpectedActive,
-    ///Constraint: minLength=1, maxLength=2000
-    pub reason: String,
-}
-///Observed active snapshot ID, or an empty string if there is none.
-#[derive(Debug, Clone, Deserialize, Serialize)]
-#[serde(untagged)]
-pub enum UnpublishRegistrySnapshotRequestExpectedActive {
-    Uuid(uuid::Uuid),
-    UnpublishRegistrySnapshotRequestExpectedActiveVariant2(
-        UnpublishRegistrySnapshotRequestExpectedActiveVariant2,
-    ),
-}
-#[derive(Debug, Clone, Deserialize, Serialize)]
 #[serde(deny_unknown_fields)]
 pub struct TrustAssessmentResponse {
     pub applicability: TrustAssessmentResponseApplicability,
@@ -1843,23 +1826,6 @@ pub struct ServiceActivityControlSearch {
     pub outcomes: Vec<ActivitySearchOutcome>,
 }
 #[derive(Debug, Clone, Deserialize, Serialize)]
-pub struct RollbackRegistrySnapshotRequest {
-    ///Observed active snapshot ID, or an empty string if there is none.
-    #[serde(rename = "expectedActive")]
-    pub expected_active: RollbackRegistrySnapshotRequestExpectedActive,
-    ///Constraint: minLength=1, maxLength=2000
-    pub reason: String,
-}
-///Observed active snapshot ID, or an empty string if there is none.
-#[derive(Debug, Clone, Deserialize, Serialize)]
-#[serde(untagged)]
-pub enum RollbackRegistrySnapshotRequestExpectedActive {
-    Uuid(uuid::Uuid),
-    RollbackRegistrySnapshotRequestExpectedActiveVariant2(
-        RollbackRegistrySnapshotRequestExpectedActiveVariant2,
-    ),
-}
-#[derive(Debug, Clone, Deserialize, Serialize)]
 #[serde(deny_unknown_fields)]
 pub struct RoleDefinitionPage {
     ///Constraint: minimum=1
@@ -2161,7 +2127,7 @@ pub struct ReleaseWithdrawalPreview {
     ///Constraint: minimum=1
     #[serde(rename = "releaseRevision")]
     pub release_revision: i64,
-    ///Constraint: maxItems=128
+    ///Constraint: maxItems=64
     pub snapshots: Vec<ReleaseWithdrawalSnapshot>,
     pub transition: ReleaseWithdrawalPreviewTransition,
 }
@@ -2169,8 +2135,6 @@ pub struct ReleaseWithdrawalPreview {
 #[serde(deny_unknown_fields)]
 pub struct ReleaseWithdrawalSnapshot {
     pub audience: ReleaseWithdrawalSnapshotAudience,
-    #[serde(rename = "documentFamily")]
-    pub document_family: ReleaseWithdrawalSnapshotDocumentFamily,
     ///Constraint: minLength=1, maxLength=256
     pub etag: String,
     ///Constraint: minimum=1
@@ -2179,32 +2143,6 @@ pub struct ReleaseWithdrawalSnapshot {
     pub host: String,
     #[serde(rename = "snapshotId")]
     pub snapshot_id: UUID,
-}
-#[derive(Debug, Clone, PartialEq, Eq, Deserialize, Serialize, Default)]
-pub enum ReleaseWithdrawalSnapshotDocumentFamily {
-    #[default]
-    #[serde(rename = "catalog_bundle")]
-    CatalogBundle,
-    #[serde(rename = "mcp_registry")]
-    McpRegistry,
-}
-impl ReleaseWithdrawalSnapshotDocumentFamily {
-    pub fn as_str(&self) -> &'static str {
-        match self {
-            Self::CatalogBundle => "catalog_bundle",
-            Self::McpRegistry => "mcp_registry",
-        }
-    }
-}
-impl ::std::fmt::Display for ReleaseWithdrawalSnapshotDocumentFamily {
-    fn fmt(&self, f: &mut ::std::fmt::Formatter<'_>) -> ::std::fmt::Result {
-        f.write_str(self.as_str())
-    }
-}
-impl AsRef<str> for ReleaseWithdrawalSnapshotDocumentFamily {
-    fn as_ref(&self) -> &str {
-        self.as_str()
-    }
 }
 #[derive(Debug, Clone, PartialEq, Eq, Deserialize, Serialize, Default)]
 pub enum ReleaseWithdrawalSnapshotAudience {
@@ -2433,123 +2371,6 @@ impl ReindexCatalogRequestBuilder {
     pub fn build(self) -> ReindexCatalogRequest {
         self.value
     }
-}
-#[derive(Debug, Clone, Deserialize, Serialize)]
-#[serde(deny_unknown_fields)]
-pub struct RegistrySnapshotReference {
-    pub etag: String,
-    ///Constraint: minimum=1
-    pub generation: i64,
-    ///Constraint: maxLength=253
-    pub host: String,
-    pub id: uuid::Uuid,
-    pub state: RegistrySnapshotReferenceState,
-}
-#[derive(Debug, Clone, PartialEq, Eq, Deserialize, Serialize, Default)]
-pub enum RegistrySnapshotReferenceState {
-    #[default]
-    #[serde(rename = "candidate")]
-    Candidate,
-    #[serde(rename = "active")]
-    Active,
-    #[serde(rename = "retired")]
-    Retired,
-}
-impl RegistrySnapshotReferenceState {
-    pub fn as_str(&self) -> &'static str {
-        match self {
-            Self::Candidate => "candidate",
-            Self::Active => "active",
-            Self::Retired => "retired",
-        }
-    }
-}
-impl ::std::fmt::Display for RegistrySnapshotReferenceState {
-    fn fmt(&self, f: &mut ::std::fmt::Formatter<'_>) -> ::std::fmt::Result {
-        f.write_str(self.as_str())
-    }
-}
-impl AsRef<str> for RegistrySnapshotReferenceState {
-    fn as_ref(&self) -> &str {
-        self.as_str()
-    }
-}
-#[derive(Debug, Clone, Deserialize, Serialize)]
-#[serde(deny_unknown_fields)]
-pub struct RegistryServerPage {
-    pub metadata: RegistryServerPageMetadata,
-    ///Constraint: maxItems=25
-    pub servers: Vec<RegistryServer>,
-}
-#[derive(Debug, Clone, Deserialize, Serialize)]
-pub struct RegistryServerPageMetadata {
-    ///Constraint: minimum=0, maximum=25
-    pub count: i64,
-    ///Constraint: minLength=1, maxLength=4096
-    #[serde(rename = "nextCursor", skip_serializing_if = "Option::is_none")]
-    pub next_cursor: Option<String>,
-}
-#[derive(Debug, Clone, Deserialize, Serialize)]
-#[serde(deny_unknown_fields)]
-pub struct RegistryServer {
-    #[serde(rename = "_meta")]
-    pub meta: RegistryServerMeta,
-    pub server: RegistryServerServer,
-}
-#[derive(Debug, Clone, Deserialize, Serialize, Default)]
-pub struct RegistryServerServer {
-    /// Additional properties not explicitly defined in the schema
-    #[serde(flatten)]
-    pub additional_properties: std::collections::BTreeMap<String, serde_json::Value>,
-}
-#[derive(Debug, Clone, Deserialize, Serialize, Default)]
-pub struct RegistryServerMeta {}
-#[derive(Debug, Clone, Deserialize, Serialize)]
-#[serde(deny_unknown_fields)]
-pub struct RegistrySelectionPreview {
-    pub distribution: RegistrySelectionPreviewDistribution,
-    pub selection: RegistrySelection,
-}
-#[derive(Debug, Clone, Deserialize, Serialize)]
-pub struct RegistrySelectionPreviewDistribution {
-    pub definition: RegistrySelectionPreviewDistributionDefinition,
-    ///Constraint: pattern=`^sha256:[a-f0-9]{64}$`
-    pub digest: String,
-    pub identifier: String,
-    #[serde(rename = "listingId")]
-    pub listing_id: uuid::Uuid,
-    #[serde(rename = "listingRevisionId")]
-    pub listing_revision_id: uuid::Uuid,
-    pub name: String,
-    #[serde(rename = "releaseId")]
-    pub release_id: uuid::Uuid,
-    #[serde(rename = "representationId")]
-    pub representation_id: uuid::Uuid,
-    pub version: String,
-    #[serde(rename = "versionRevisionId")]
-    pub version_revision_id: uuid::Uuid,
-}
-#[derive(Debug, Clone, Deserialize, Serialize, Default)]
-pub struct RegistrySelectionPreviewDistributionDefinition {
-    /// Additional properties not explicitly defined in the schema
-    #[serde(flatten)]
-    pub additional_properties: std::collections::BTreeMap<String, serde_json::Value>,
-}
-#[derive(Debug, Clone, Deserialize, Serialize)]
-#[serde(deny_unknown_fields)]
-pub struct RegistrySelection {
-    ///Constraint: pattern=`^sha256:[a-f0-9]{64}$`
-    #[serde(skip_serializing_if = "Option::is_none")]
-    pub digest: Option<String>,
-    #[serde(rename = "listingId")]
-    pub listing_id: uuid::Uuid,
-    #[serde(rename = "releaseId", skip_serializing_if = "Option::is_none")]
-    pub release_id: Option<uuid::Uuid>,
-    #[serde(rename = "representationId", skip_serializing_if = "Option::is_none")]
-    pub representation_id: Option<uuid::Uuid>,
-    ///Constraint: minimum=0
-    pub revision: i64,
-    pub selected: bool,
 }
 #[derive(Debug, Clone, Deserialize, Serialize)]
 #[serde(deny_unknown_fields)]
@@ -13473,18 +13294,6 @@ pub enum AuditEventAction {
     PublicationActivated,
     #[serde(rename = "publication.candidate.created")]
     PublicationCandidateCreated,
-    #[serde(rename = "publication.registry_candidate.created")]
-    PublicationRegistryCandidateCreated,
-    #[serde(rename = "publication.registry_selection.changed")]
-    PublicationRegistrySelectionChanged,
-    #[serde(rename = "publication.registry_selection.previewed")]
-    PublicationRegistrySelectionPreviewed,
-    #[serde(rename = "publication.registry_snapshot.activated")]
-    PublicationRegistrySnapshotActivated,
-    #[serde(rename = "publication.registry_snapshot.rolled_back")]
-    PublicationRegistrySnapshotRolledBack,
-    #[serde(rename = "publication.registry_snapshot.unpublished")]
-    PublicationRegistrySnapshotUnpublished,
     #[serde(rename = "publication.rolled_back")]
     PublicationRolledBack,
     #[serde(rename = "publication.unpublished")]
@@ -13642,18 +13451,6 @@ impl AuditEventAction {
             Self::PersonalItemUpdated => "personal.item.updated",
             Self::PublicationActivated => "publication.activated",
             Self::PublicationCandidateCreated => "publication.candidate.created",
-            Self::PublicationRegistryCandidateCreated => "publication.registry_candidate.created",
-            Self::PublicationRegistrySelectionChanged => "publication.registry_selection.changed",
-            Self::PublicationRegistrySelectionPreviewed => {
-                "publication.registry_selection.previewed"
-            }
-            Self::PublicationRegistrySnapshotActivated => "publication.registry_snapshot.activated",
-            Self::PublicationRegistrySnapshotRolledBack => {
-                "publication.registry_snapshot.rolled_back"
-            }
-            Self::PublicationRegistrySnapshotUnpublished => {
-                "publication.registry_snapshot.unpublished"
-            }
             Self::PublicationRolledBack => "publication.rolled_back",
             Self::PublicationUnpublished => "publication.unpublished",
             Self::PublisherCreated => "publisher.created",
@@ -15323,23 +15120,6 @@ impl AsRef<str> for ActivityFamilyFamily {
 ///Canonical decimal uint64, from 0 through 18446744073709551615. Clients must preserve integer precision.
 pub type ActivityCounter = String;
 #[derive(Debug, Clone, Deserialize, Serialize)]
-pub struct ActivateRegistrySnapshotRequest {
-    ///Observed active snapshot ID, or an empty string if there is none.
-    #[serde(rename = "expectedActive")]
-    pub expected_active: ActivateRegistrySnapshotRequestExpectedActive,
-    ///Constraint: minLength=1, maxLength=2000
-    pub reason: String,
-}
-///Observed active snapshot ID, or an empty string if there is none.
-#[derive(Debug, Clone, Deserialize, Serialize)]
-#[serde(untagged)]
-pub enum ActivateRegistrySnapshotRequestExpectedActive {
-    Uuid(uuid::Uuid),
-    ActivateRegistrySnapshotRequestExpectedActiveVariant2(
-        ActivateRegistrySnapshotRequestExpectedActiveVariant2,
-    ),
-}
-#[derive(Debug, Clone, Deserialize, Serialize)]
 #[serde(deny_unknown_fields)]
 pub struct AccessGroupPage {
     ///Constraint: minimum=1
@@ -16079,7 +15859,6 @@ impl AccessGroupInputBuilder {
         self.value
     }
 }
-pub type ActivateRegistrySnapshotRequestExpectedActiveVariant2 = String;
 ///Authenticated binary read; no idempotency key or mutation. Local reads require exact resource.read authority; external reads require federation.discover and current source/target admission. Live descriptor is bound to the signed receipt. No arbitrary unsigned URL input.
 #[derive(Debug, Clone, Deserialize, Serialize)]
 #[serde(untagged)]
@@ -16221,8 +16000,6 @@ impl AuditExportRequestBuilder {
         self.value
     }
 }
-#[derive(Debug, Clone, Deserialize, Serialize, Default)]
-pub struct BuildRegistrySnapshotRequest {}
 #[derive(Debug, Clone, Deserialize, Serialize)]
 #[serde(deny_unknown_fields)]
 pub struct CreateNamespace {
@@ -16296,18 +16073,6 @@ pub struct FeedbackResponse {
 pub struct GetLivenessResponse {
     pub status: String,
 }
-#[derive(Debug, Clone, Deserialize, Serialize)]
-pub struct GetPublicRegistryServerResponse400 {
-    pub error: String,
-}
-#[derive(Debug, Clone, Deserialize, Serialize)]
-pub struct GetPublicRegistryServerResponse404 {
-    pub error: String,
-}
-#[derive(Debug, Clone, Deserialize, Serialize)]
-pub struct GetPublicRegistryServerResponse503 {
-    pub error: String,
-}
 #[derive(Debug, Clone, Deserialize, Serialize, Default)]
 pub struct GetRawObservationResponse {
     /// Additional properties not explicitly defined in the schema
@@ -16317,22 +16082,6 @@ pub struct GetRawObservationResponse {
 #[derive(Debug, Clone, Deserialize, Serialize)]
 pub struct GetReadinessResponse {
     pub status: String,
-}
-#[derive(Debug, Clone, Deserialize, Serialize)]
-pub struct ListPublicRegistryServersResponse400 {
-    pub error: String,
-}
-#[derive(Debug, Clone, Deserialize, Serialize)]
-pub struct ListPublicRegistryServersResponse404 {
-    pub error: String,
-}
-#[derive(Debug, Clone, Deserialize, Serialize)]
-pub struct ListPublicRegistryServersResponse409 {
-    pub error: String,
-}
-#[derive(Debug, Clone, Deserialize, Serialize)]
-pub struct ListPublicRegistryServersResponse503 {
-    pub error: String,
 }
 #[derive(Debug, Clone, Deserialize, Serialize, Default)]
 pub struct LiveSearchContextVariant2 {
@@ -16470,22 +16219,6 @@ pub struct PermissionDecision {
     pub catalog_allowed: Vec<bool>,
 }
 pub type PersonalResolution = serde_json::Value;
-#[derive(Debug, Clone, Deserialize, Serialize)]
-pub struct PreflightPublicRegistryListResponse400 {
-    pub error: String,
-}
-#[derive(Debug, Clone, Deserialize, Serialize)]
-pub struct PreflightPublicRegistryListResponse404 {
-    pub error: String,
-}
-#[derive(Debug, Clone, Deserialize, Serialize)]
-pub struct PreflightPublicRegistryServerResponse400 {
-    pub error: String,
-}
-#[derive(Debug, Clone, Deserialize, Serialize)]
-pub struct PreflightPublicRegistryServerResponse404 {
-    pub error: String,
-}
 pub type PreviewSourceChange = serde_json::Value;
 #[derive(Debug, Clone, Deserialize, Serialize)]
 #[serde(deny_unknown_fields)]
@@ -16515,18 +16248,6 @@ pub struct Reason {
 }
 #[derive(Debug, Clone, Deserialize, Serialize)]
 #[serde(deny_unknown_fields)]
-pub struct RegistrySelectionInput {
-    ///Constraint: pattern=`^sha256:[a-f0-9]{64}$`
-    pub digest: String,
-    #[serde(rename = "releaseId")]
-    pub release_id: uuid::Uuid,
-    #[serde(rename = "representationId")]
-    pub representation_id: uuid::Uuid,
-    pub selected: bool,
-}
-pub type RegistryVersion = String;
-#[derive(Debug, Clone, Deserialize, Serialize)]
-#[serde(deny_unknown_fields)]
 pub struct RemoveSource {
     ///Constraint: pattern=`^sha256:[a-f0-9]{64}$`
     #[serde(rename = "changePreviewDigest")]
@@ -16536,7 +16257,6 @@ pub struct RemoveSource {
 }
 #[derive(Debug, Clone, Deserialize, Serialize, Default)]
 pub struct ResolvePersonalItemRequest {}
-pub type RollbackRegistrySnapshotRequestExpectedActiveVariant2 = String;
 #[derive(Debug, Clone, Deserialize, Serialize, Default)]
 pub struct RotateWebhookSecretRequest {
     ///Omit the normal 15-minute overlap and revoke all previous signing secrets. In-flight requests cannot be recalled; update the receiver immediately.
@@ -16559,7 +16279,6 @@ pub enum TrustAssessmentRequest {
 }
 pub type TrustAssessmentRequestVariant = serde_json::Value;
 pub type TrustAssessmentRequestVariant2 = serde_json::Value;
-pub type UnpublishRegistrySnapshotRequestExpectedActiveVariant2 = String;
 #[derive(Debug, Clone, Deserialize, Serialize, Default)]
 #[serde(deny_unknown_fields)]
 pub struct UpdateCollection {

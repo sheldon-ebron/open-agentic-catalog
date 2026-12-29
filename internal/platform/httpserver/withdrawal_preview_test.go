@@ -66,7 +66,7 @@ func TestReleaseWithdrawalPreviewHandler(t *testing.T) {
 		})
 	}
 	snapshots := []catalog.ReleaseWithdrawalSnapshot{{
-		SnapshotID: projectionNext, DocumentFamily: "catalog_bundle", Host: "discover.example", Audience: "anonymous", Generation: 7, ETag: `"generation-7"`,
+		SnapshotID: projectionNext, Host: "discover.example", Audience: "anonymous", Generation: 7, ETag: `"generation-7"`,
 	}}
 	unavailable := catalog.E(catalog.CodeDependencyUnavailable, "private-fixture incomplete publication evidence")
 	for _, tc := range []struct {
@@ -108,7 +108,7 @@ func TestReleaseWithdrawalPreviewHandler(t *testing.T) {
 			want := []map[string]any{}
 			if len(tc.snapshots) != 0 {
 				want = append(want, map[string]any{
-					"snapshotId": projectionNext, "documentFamily": "catalog_bundle", "host": "discover.example", "audience": "anonymous", "generation": 7, "etag": `"generation-7"`,
+					"snapshotId": projectionNext, "host": "discover.example", "audience": "anonymous", "generation": 7, "etag": `"generation-7"`,
 				})
 			}
 			requireControlJSON(t, w, http.StatusOK, map[string]any{

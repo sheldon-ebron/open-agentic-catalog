@@ -390,10 +390,4 @@ Include `publisher_domain_verifications` in the full database backup. Restore ch
 
 Back up `shared_collections` and `shared_collection_members` with the Catalog database. Restore check set 9 verifies owner namespaces, normalized text, revision chronology, same-tenant references and the 200/100/1,000 member, namespace and tenant limits. Findings identify collections without their authored text or target identities. Apply the matching owner-only migrations and exact API/worker grants before restarting runtimes.
 
-## Restore MCP Registry publication history
-
-Back up the Registry snapshot family, `mcp_registry_hosts`, and `mcp_registry_versions` together. Restore check set 10 checks retained Registry snapshot bytes and exact-version bindings for both active and retired snapshots. It cannot detect publication or withdrawal history that occurred after the recovery point.
-
-Keep a previously used Registry origin disabled unless you can account for all of its published versions and withdrawals. If you cannot establish that history, keep the old origin disabled. Use a fresh origin and review its candidate before activation. Do not recreate missing version bindings from guesses or delete retained bindings to reuse an existing origin. The schema supports this history, but the service does not yet expose the anonymous Registry routes.
-
 An unavailable target is valid retained membership. Verification does not require current release eligibility or reader access, make network requests or remove hidden references. Fresh authorized member reads determine what is visible after recovery. Deleting a collection later removes only its references, while ordinary audit and command receipts retain their normal history.

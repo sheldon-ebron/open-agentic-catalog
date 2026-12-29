@@ -85,12 +85,6 @@ const (
 	ActionPublicationActivated           = "publication.activated"
 	ActionPublicationRolledBack          = "publication.rolled_back"
 	ActionPublicationUnpublished         = "publication.unpublished"
-	ActionRegistrySelectionChanged       = "publication.registry_selection.changed"
-	ActionRegistrySelectionPreviewed     = "publication.registry_selection.previewed"
-	ActionRegistryCandidateCreated       = "publication.registry_candidate.created"
-	ActionRegistryActivated              = "publication.registry_snapshot.activated"
-	ActionRegistryRolledBack             = "publication.registry_snapshot.rolled_back"
-	ActionRegistryUnpublished            = "publication.registry_snapshot.unpublished"
 	ActionJobCancellationRequested       = "job.cancellation_requested"
 	ActionJobRetried                     = "job.retried"
 	ActionSemanticReindexRequested       = "semantic.reindex.requested"
@@ -238,23 +232,11 @@ var actionRules = map[string]actionRule{
 		targetType: "publication_snapshot", targetUUID: true,
 		facts: map[string]factRule{"host": requiredFact(factText), "audience": requiredFact(factText), "generation": requiredFact(factInteger), "ardProfile": requiredFact(factText), "aiCatalogProfile": requiredFact(factText), "ardDigest": requiredFact(factDigest), "aiCatalogDigest": requiredFact(factDigest), "entryCount": requiredFact(factInteger), "exclusionCount": requiredFact(factInteger), "trigger": requiredFact(factText), "jobId": optionalFact(factUUID), "jobKind": optionalFact(factText), "jobAttempt": optionalFact(factInteger), "initiator": optionalFact(factUUID)},
 	},
-	ActionRegistrySelectionPreviewed: {
-		targetType: "version_revision", targetUUID: true,
-		facts: map[string]factRule{"host": requiredFact(factText), "releaseId": requiredFact(factUUID), "representationId": requiredFact(factUUID), "digest": requiredFact(factDigest)},
-	},
-	ActionRegistrySelectionChanged: {
-		targetType: "catalog_listing", targetUUID: true,
-		facts: map[string]factRule{"host": requiredFact(factText), "releaseId": requiredFact(factUUID), "representationId": requiredFact(factUUID), "digest": requiredFact(factDigest), "selected": requiredFact(factBoolean), "revision": requiredFact(factInteger)},
-	},
-	ActionRegistryCandidateCreated: {targetType: "publication_snapshot", targetUUID: true, facts: map[string]factRule{"host": requiredFact(factText), "generation": requiredFact(factInteger), "registryProfile": requiredFact(factText), "entryCount": requiredFact(factInteger), "jobId": requiredFact(factUUID), "jobAttempt": requiredFact(factInteger), "initiator": requiredFact(factUUID)}},
-	ActionRegistryActivated:        {reasonRequired: true, targetType: "publication_snapshot", targetUUID: true, facts: registryTransitionFacts()},
-	ActionRegistryRolledBack:       {reasonRequired: true, targetType: "publication_snapshot", targetUUID: true, facts: registryTransitionFacts()},
-	ActionRegistryUnpublished:      {reasonRequired: true, targetType: "publication_snapshot", targetUUID: true, facts: registryTransitionFacts()},
-	ActionPublicationActivated:     {reasonRequired: true, targetType: "publication_snapshot", targetUUID: true, facts: publicationTransitionFacts()},
-	ActionPublicationRolledBack:    {reasonRequired: true, targetType: "publication_snapshot", targetUUID: true, facts: publicationTransitionFacts()},
+	ActionPublicationActivated:  {reasonRequired: true, targetType: "publication_snapshot", targetUUID: true, facts: publicationTransitionFacts()},
+	ActionPublicationRolledBack: {reasonRequired: true, targetType: "publication_snapshot", targetUUID: true, facts: publicationTransitionFacts()},
 	ActionPublicationUnpublished: {
 		targetType: "publication_snapshot", targetUUID: true,
-		facts: map[string]factRule{"host": requiredFact(factText), "generation": requiredFact(factInteger), "cause": requiredFact(factText), "originatingAction": requiredFact(factText), "originatingTargetId": requiredFact(factUUID), "ardDigest": optionalFact(factDigest), "aiCatalogDigest": optionalFact(factDigest), "documentFamily": optionalFact(factText), "originatingAuditId": optionalFact(factUUID)},
+		facts: map[string]factRule{"host": requiredFact(factText), "generation": requiredFact(factInteger), "cause": requiredFact(factText), "originatingAction": requiredFact(factText), "originatingTargetId": requiredFact(factUUID), "ardDigest": optionalFact(factDigest), "aiCatalogDigest": optionalFact(factDigest)},
 	},
 	ActionJobCancellationRequested:       {reasonRequired: true, targetType: "job", targetUUID: true, facts: map[string]factRule{"kind": requiredFact(factText), "beforeState": requiredFact(factText), "afterState": requiredFact(factText), "cancellationRequested": requiredFact(factBoolean), "failureClass": optionalFact(factText)}},
 	ActionJobRetried:                     {reasonRequired: true, targetType: "job", targetUUID: true, facts: map[string]factRule{"kind": requiredFact(factText), "beforeState": requiredFact(factText), "afterState": requiredFact(factText), "parentJobId": requiredFact(factUUID), "replacementJobId": requiredFact(factUUID), "failureClass": optionalFact(factText)}},
@@ -265,10 +247,6 @@ var actionRules = map[string]actionRule{
 	ActionRawObservationRead:             {targetType: "observation", targetUUID: true, facts: map[string]factRule{"contentDigest": requiredFact(factDigest), "sizeBytes": requiredFact(factInteger)}},
 	ActionObservationDisplayRead:         {targetType: "observation_page", targetUUID: true, facts: map[string]factRule{"fields": requiredFact(factTextArray), "observationCount": requiredFact(factInteger), "observationsDigest": requiredFact(factDigest)}},
 	ActionFederationLiveSearchDiagnostic: {reasonRequired: true, targetType: "federation_live_search", targetUUID: true, facts: map[string]factRule{"contactedSourceIds": requiredFact(factUUIDArray), "outcome": requiredFact(factText), "resultCount": requiredFact(factInteger), "diagnosticCount": requiredFact(factInteger), "partial": requiredFact(factBoolean), "policyDigests": requiredFact(factDigestArray)}},
-}
-
-func registryTransitionFacts() map[string]factRule {
-	return map[string]factRule{"host": requiredFact(factText), "generation": requiredFact(factInteger), "registryProfile": requiredFact(factText)}
 }
 
 // lifecycleFacts defines the closed source-lifecycle fact vocabulary shared by
@@ -923,13 +901,11 @@ func validateActionFactSemantics(action string, facts map[string]any) error {
 		}
 	case ActionPublicationActivated, ActionPublicationRolledBack:
 		return positive("generation")
-	case ActionRegistrySelectionChanged:
-		return positive("revision")
 	case ActionPublicationUnpublished:
 		if err := positive("generation"); err != nil {
 			return err
 		}
-		if err := oneOf("cause", "explicit_unpublish", "publisher_domain_revoked", "release_retired", "release_superseded", "release_revoked", "release_replaced", "registry_selection_changed", "external_representation_revalidation_blocked"); err != nil {
+		if err := oneOf("cause", "explicit_unpublish", "publisher_domain_revoked", "release_retired", "release_superseded", "release_revoked", "external_representation_revalidation_blocked"); err != nil {
 			return err
 		}
 		originatingActions := map[string]string{
@@ -938,8 +914,6 @@ func validateActionFactSemantics(action string, facts map[string]any) error {
 			"release_retired":                              "listing_release.retired",
 			"release_superseded":                           "listing_release.superseded",
 			"release_revoked":                              "listing_release.revoked",
-			"release_replaced":                             "listing_release.published",
-			"registry_selection_changed":                   ActionRegistrySelectionChanged,
 			"external_representation_revalidation_blocked": "version_revision.validated",
 		}
 		if text("originatingAction") != originatingActions[text("cause")] {
@@ -947,14 +921,8 @@ func validateActionFactSemantics(action string, facts map[string]any) error {
 		}
 		_, hasARD := facts["ardDigest"]
 		_, hasAI := facts["aiCatalogDigest"]
-		_, hasFamily := facts["documentFamily"]
-		_, hasOriginAuditID := facts["originatingAuditId"]
-		if hasFamily {
-			if text("documentFamily") != "mcp_registry" || !hasOriginAuditID || hasARD || hasAI || text("cause") == "explicit_unpublish" {
-				return errors.New("registry withdrawal facts are inconsistent")
-			}
-		} else if hasOriginAuditID || text("cause") == "release_replaced" || text("cause") == "registry_selection_changed" || hasARD != hasAI {
-			return errors.New("publication withdrawal facts are inconsistent")
+		if hasARD != hasAI {
+			return errors.New("publication withdrawal document digests are incomplete")
 		}
 	case ActionJobCancellationRequested:
 		if failureClass := text("failureClass"); failureClass != "" && !slices.Contains(sourceSyncFailureClasses, failureClass) {

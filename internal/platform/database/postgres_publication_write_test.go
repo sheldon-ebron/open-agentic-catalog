@@ -28,7 +28,7 @@ func TestPublicationAdapterRetiresPriorReleaseWithoutRewritingHistory(t *testing
 			if mode == "prior read failure" {
 				row = scannerFunc(func(...any) error { return sentinel })
 			}
-			tx := &identityScriptedTx{fakeCommandTx: &fakeCommandTx{}, queryRows: []pgx.Row{listingWriteRow(f.listing), submissionWriteRow(f.submission), scriptedValueRow([]any{f.version.Version.ID, f.version.Evidence.ID}), row}, queryResults: []identityQueryResult{{rows: &identityScriptedRows{}}}}
+			tx := &identityScriptedTx{fakeCommandTx: &fakeCommandTx{}, queryRows: []pgx.Row{listingWriteRow(f.listing), submissionWriteRow(f.submission), scriptedValueRow([]any{f.version.Version.ID, f.version.Evidence.ID}), row}}
 			if mode == "prior write failure" {
 				tx.execErrors = []error{nil, nil, sentinel}
 			}

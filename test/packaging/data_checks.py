@@ -41,8 +41,7 @@ def yaml_scope(name):
     """Separate maintained style, immutable syntax and existing template/API owners."""
     if name.startswith(CHARTS) or name == "api/openapi/control-v1.yaml":
         return None  # Helm rendering and the existing api-yaml-check own these.
-    upstream = ("schemas/upstream/", "test/interoperability/mcp-registry-gallery/upstream/")
-    return "upstream" if name.startswith(upstream) else "maintained"
+    return "upstream" if name.startswith("schemas/upstream/") else "maintained"
 
 
 def source_files(root, suffixes):

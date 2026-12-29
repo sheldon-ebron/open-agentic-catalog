@@ -7,15 +7,14 @@ import (
 	"github.com/open-agentic-catalog/open-agentic-catalog/internal/identity"
 )
 
-// ReleaseWithdrawalSnapshot identifies an affected active discovery snapshot.
-// Withdrawing it removes the whole snapshot, not just the selected release.
+// ReleaseWithdrawalSnapshot identifies an observed active discovery bundle.
+// Withdrawing it removes the whole bundle, not just the selected release.
 type ReleaseWithdrawalSnapshot struct {
-	SnapshotID     string `json:"snapshotId"`
-	DocumentFamily string `json:"documentFamily"`
-	Host           string `json:"host"`
-	Audience       string `json:"audience"`
-	Generation     int64  `json:"generation"`
-	ETag           string `json:"etag"`
+	SnapshotID string `json:"snapshotId"`
+	Host       string `json:"host"`
+	Audience   string `json:"audience"`
+	Generation int64  `json:"generation"`
+	ETag       string `json:"etag"`
 }
 
 // ReleaseWithdrawalPreview is an advisory read, never a command reservation.
@@ -27,8 +26,8 @@ type ReleaseWithdrawalPreview struct {
 	Snapshots       []ReleaseWithdrawalSnapshot `json:"snapshots"`
 }
 
-// PublicationWithdrawalPreviewer reads affected publication surfaces without
-// changing pointers or producing evidence.
+// PublicationWithdrawalPreviewer reads the same configured publication surfaces
+// as release withdrawal, without changing pointers or producing evidence.
 type PublicationWithdrawalPreviewer interface {
 	PreviewPublicationRelease(context.Context, string, string) ([]ReleaseWithdrawalSnapshot, error)
 }

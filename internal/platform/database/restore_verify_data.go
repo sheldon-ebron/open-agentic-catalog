@@ -1274,59 +1274,22 @@ func scanRestorePublicationSnapshots(ctx context.Context, tx pgx.Tx, tenantID, a
 			records = append(records, record)
 			continue
 		}
-		var id, rowTenant, host, family, profileID, etag string
+		var id, rowTenant, host, profileID, etag string
 		var generation int64
 		var raw []byte
 		var state publication.SnapshotState
 		var created time.Time
 		var activated *time.Time
-		if err := tx.QueryRow(ctx, `SELECT id::text,tenant_id::text,host,document_family,profile_id,generation,etag,document,state,created_at,activated_at FROM publication_snapshots WHERE tenant_id=$1 AND id=$2`, tenantID, position.id).Scan(&id, &rowTenant, &host, &family, &profileID, &generation, &etag, &raw, &state, &created, &activated); err != nil {
+		if err := tx.QueryRow(ctx, `SELECT id::text,tenant_id::text,host,profile_id,generation,etag,document,state,created_at,activated_at FROM publication_snapshots WHERE tenant_id=$1 AND id=$2`, tenantID, position.id).Scan(&id, &rowTenant, &host, &profileID, &generation, &etag, &raw, &state, &created, &activated); err != nil {
 			return nil, false, err
 		}
-		var valid bool
-		switch family {
-		case publication.RegistrySnapshotFamily:
-			snapshot, err := publication.DecodeRegistrySnapshot(raw)
-			valid = err == nil && snapshot.ID == id && snapshot.TenantID == rowTenant && snapshot.Host == host && snapshot.RegistryProfile == profileID && snapshot.Generation == generation && snapshot.ETag == etag && snapshot.State == state && samePostgresTime(snapshot.CreatedAt, created) && sameOptionalPostgresTime(snapshot.ActivatedAt, activated)
-			if valid && activated != nil {
-				valid, err = restoreRegistryBindings(ctx, tx, snapshot)
-				if err != nil {
-					return nil, false, err
-				}
-			}
-		case publicationBundleFamily:
-			var snapshot publication.Snapshot
-			valid = publication.ValidateEncodedSnapshotBounds(raw) == nil && jsondoc.Validate(raw) == nil && json.Unmarshal(raw, &snapshot) == nil && snapshot.ID == id && snapshot.TenantID == rowTenant && snapshot.Host == host && snapshot.ARDProfile+"+"+snapshot.AICatalogProfile == profileID && snapshot.Generation == generation && snapshot.ETag == etag && snapshot.State == state && samePostgresTime(snapshot.CreatedAt, created) && sameOptionalPostgresTime(snapshot.ActivatedAt, activated) && publication.ValidateSnapshotIntegrity(snapshot) == nil
-		}
-		if !valid {
+		var snapshot publication.Snapshot
+		if publication.ValidateEncodedSnapshotBounds(raw) != nil || jsondoc.Validate(raw) != nil || json.Unmarshal(raw, &snapshot) != nil || snapshot.ID != id || snapshot.TenantID != rowTenant || snapshot.Host != host || snapshot.ARDProfile+"+"+snapshot.AICatalogProfile != profileID || snapshot.Generation != generation || snapshot.ETag != etag || snapshot.State != state || !samePostgresTime(snapshot.CreatedAt, created) || !sameOptionalPostgresTime(snapshot.ActivatedAt, activated) || publication.ValidateSnapshotIntegrity(snapshot) != nil {
 			record.finding = integrityFinding("RESTORE_PUBLICATION_SNAPSHOT_INVALID", "publication_snapshot", id, "keep publication disabled; investigate or select another recovery point rather than generating a replacement candidate")
 		}
 		records = append(records, record)
 	}
 	return records, more, nil
-}
-
-// restoreRegistryBindings checks even retired generations against the permanent
-// exact-version ledger. The snapshot decoder bounds the three lookup arrays.
-func restoreRegistryBindings(ctx context.Context, tx pgx.Tx, snapshot publication.RegistrySnapshot) (bool, error) {
-	names := make([]string, 0, len(snapshot.Members))
-	versions := make([]string, 0, len(snapshot.Members))
-	digests := make([]string, 0, len(snapshot.Members))
-	for _, member := range snapshot.Members {
-		names = append(names, member.Name)
-		versions = append(versions, member.Version)
-		digests = append(digests, member.Digest)
-	}
-	var valid bool
-	err := tx.QueryRow(ctx, `
-SELECT EXISTS(SELECT 1 FROM mcp_registry_hosts WHERE tenant_id=$1 AND host=$2)
-   AND NOT EXISTS (
-     SELECT 1 FROM unnest($3::text[],$4::text[],$5::text[]) AS member(name,version,digest)
-     LEFT JOIN mcp_registry_versions binding
-       ON binding.tenant_id=$1 AND binding.host=$2 AND binding.name=member.name AND binding.version=member.version
-     WHERE binding.digest IS DISTINCT FROM member.digest
-   )`, snapshot.TenantID, snapshot.Host, names, versions, digests).Scan(&valid)
-	return valid, err
 }
 
 // scanRestoreAuditEvents pages retained version-1 audit records, suppressing

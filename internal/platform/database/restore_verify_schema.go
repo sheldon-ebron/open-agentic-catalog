@@ -20,7 +20,7 @@ import (
 
 const (
 	maxRestoreSchemaConstraints = 2048
-	maxRestoreSchemaTriggers    = 160
+	maxRestoreSchemaTriggers    = 128
 	maxRestoreSchemaFunctions   = 256
 )
 
@@ -379,8 +379,8 @@ SELECT table_record.relname,constraint_record.conname,constraint_record.contype,
 	}
 
 	digest := sha256.Sum256([]byte(inventory.String()))
-	// PostgreSQL 18 through migration 000061, including MCP Registry selections.
-	if hex.EncodeToString(digest[:]) != "7099df5c321b54614ada60e870fcfdd33bec68b8a0f5551241be80427bf8bb9a" {
+	// PostgreSQL 18 through migration 000059, including Registry checkpoints.
+	if hex.EncodeToString(digest[:]) != "51e679cc02edde91e33ea5c85c2e35d9f586ded09834454759785622a692d5c6" {
 		return fmt.Errorf("catalog constraint inventory or definition drifted (observed digest %x)", digest)
 	}
 	return nil
@@ -483,9 +483,9 @@ SELECT trigger_record.tgname,table_record.relname,function_record.proname,
 		}
 	}
 	digest := sha256.Sum256([]byte(inventory.String()))
-	// PostgreSQL 18 through migration 000061. Bodies are checked against the
-	// latest embedded definitions.
-	if hex.EncodeToString(digest[:]) != "21994fdaf90144bf937a71d9768fa82370966c026515de9b1fe81dce11d5f217" {
+	// PostgreSQL 18 through migration 000052, including collection identity and
+	// member quota guards. Bodies are checked against latest embedded definitions.
+	if hex.EncodeToString(digest[:]) != "ea65f290b4d5a4253faff8f2b74b34c65bf757f4d7e183b97aed1c4f270f5cae" {
 		return fmt.Errorf("catalog trigger inventory or definition drifted (observed digest %x)", digest)
 	}
 	return nil

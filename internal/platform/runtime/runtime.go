@@ -403,9 +403,6 @@ func buildWithTracing(ctx context.Context, options BuildOptions, startTracing fu
 		return nil, fmt.Errorf("unsupported repository driver %q", configuration.Database.Driver)
 	}
 	withdrawals := &publicationWithdrawalCoordinator{managers: make(map[string]publicationBinding)}
-	if postgresRepository != nil {
-		withdrawals.registryPreview = postgresRepository.PreviewRegistryReleaseWithdrawal
-	}
 	var credentialResolver fetcher.CredentialResolver
 	if configuration.CredentialResolution.Enabled {
 		credentialResolver, err = fetcher.NewFileCredentialResolver(configuration.CredentialResolution.Directory)
@@ -499,20 +496,6 @@ func buildWithTracing(ctx context.Context, options BuildOptions, startTracing fu
 			withdrawals.managers[host.Host] = publicationBinding{tenantID: host.TenantID, manager: manager}
 			binding.Publication = manager
 		}
-		if host.MCPRegistryEnabled {
-			if postgresRepository == nil {
-				return nil, safeerr.New("MCP Registry publication requires PostgreSQL")
-			}
-			registry, registryErr := publication.NewRegistryManager(host.TenantID, host.Host, host.PublisherDomain, catalogService, postgresRepository, realClock, idGenerator)
-			if registryErr != nil {
-				return nil, registryErr
-			}
-			registry.UseConstructionLimiter(publicationConstructionLimiter)
-			binding.Registry = registry
-			jobBinding := withdrawals.managers[host.Host]
-			jobBinding.registry = registry
-			withdrawals.managers[host.Host] = jobBinding
-		}
 		discoveryHosts = append(discoveryHosts, binding)
 	}
 	publicationManager := firstPublicationManager(publicationManagers)
@@ -543,12 +526,14 @@ func buildWithTracing(ctx context.Context, options BuildOptions, startTracing fu
 			_, err := federationManager.GetSource(ctx, input.SourceID)
 			return err
 		case "publication.generate":
-			var input publicationJobTarget
+			var input struct {
+				Host string `json:"host"`
+			}
 			if len(job.Payload) > 0 && jsonUnmarshal(job.Payload, &input) != nil {
 				return catalog.E(catalog.CodeForbidden, "Job host binding is invalid")
 			}
 			binding := publicationJobBinding(withdrawals.managers, input.Host)
-			if !input.allowed(binding) || binding.tenantID != job.TenantID {
+			if binding.manager == nil || binding.tenantID != job.TenantID {
 				return catalog.E(catalog.CodeNotFound, "configured Job host was not found")
 			}
 		case "semantic.reindex":
@@ -961,12 +946,10 @@ func discoveryBaseURL(configuredBaseURL, host string) string {
 type publicationBinding struct {
 	tenantID string
 	manager  *publication.Manager
-	registry *publication.RegistryManager
 }
 
 type publicationWithdrawalCoordinator struct {
-	managers        map[string]publicationBinding
-	registryPreview func(context.Context, string, string) ([]catalog.ReleaseWithdrawalSnapshot, error)
+	managers map[string]publicationBinding
 }
 
 // WithdrawPublicationDomain forwards a domain withdrawal and its originating cause

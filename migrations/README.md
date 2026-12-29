@@ -90,7 +90,3 @@ Migration `000057_source_sync_interval.sql` adds a nullable, range-checked sourc
 Migration `000058_federation_egress_approval.sql` indexes the scoped approval stored in source revision configuration. The migration preserves all historical configuration and the existing runtime privilege manifest.
 
 Migration `000059_resumable_registry_list.sql` adds tenant-isolated, worker-only Registry checkpoints and allows productive source-sync chunks to wait without failure details. Drain both runtimes and reconcile manifest v33 as part of the coordinated migration.
-
-Migration `000060_mcp_registry_publication.sql` adds a separate snapshot family and permanent host and exact-version bindings. It does not expose an HTTP route or rewrite existing snapshots. Drain both runtimes, apply the migration as the schema owner, and reconcile manifest v34 before startup. If application or grant reconciliation fails, keep both runtimes stopped and retry forward after correcting the reported cause. Do not remove host or version bindings to permit reuse. See the [Registry restore rule](../documentation/src/content/docs/operations/backup-restore.mdx#restore-mcp-registry-publication-history).
-
-Migration `000061_mcp_registry_selections.sql` adds tenant-scoped selection state and a guard for the exact release and sealed distribution. It preserves selections on removal to prevent stale changes. Reconcile manifest v35 before starting either runtime.

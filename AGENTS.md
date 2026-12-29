@@ -260,9 +260,7 @@ Domain packages must not import HTTP handlers, SQL implementation details, stora
 
 ## Repository distribution boundary
 
-The integration branch for this project and its forks is `main` in `https://github.com/open-agentic-catalog/open-agentic-catalog`. Verify the repository and branch before giving publication instructions. If the maintainer uses a pull request, a fork may supply the head branch, but the base is the organization repository's `main`. The maintainer alone publishes changes.
-
-Build and verify artifacts locally. Do not create hosted repositories or configure Git remotes for this project. Disposable local Catalog publication tests are allowed.
+The project repository is `https://github.com/open-agentic-catalog/open-agentic-catalog`. Build and verify artifacts locally. Do not create hosted repositories or configure Git remotes for this project. Disposable local Catalog publication tests are allowed.
 
 Document tested prerequisites and compatibility, not LTS, maintenance duration or SLA promises. Standard-profile review is part of ordinary updates, not a formal ownership/cadence gate. Project source uses [Apache License 2.0](LICENSE). Preserve third-party attribution and licenses.
 

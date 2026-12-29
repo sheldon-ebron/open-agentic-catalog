@@ -52,25 +52,8 @@ def run(args, *, cwd=ROOT, env=None, capture=False, seconds=600):
     return result.stdout
 
 
-def host_triple():
-    machine = platform.machine().lower()
-    machine = {"amd64": "x86_64", "arm64": "aarch64"}.get(machine, machine)
-    host = pins()["hosts"].get(machine) if sys.platform == "linux" else None
-    if host is None:
-        raise RuntimeError("Rust qualification requires Linux AMD64 or ARM64")
-    return host
-
-
-def toolchain_name(version):
-    return version + "-" + host_triple()
-
-
 def toolchain(version):
-    return TOOLS / "rustup/toolchains" / toolchain_name(version) / "bin"
-
-
-def llvm_tools():
-    return toolchain(pins()["rust"]).parent / "lib/rustlib" / host_triple() / "bin"
+    return TOOLS / "rustup/toolchains" / (version + "-" + pins()["host"]) / "bin"
 
 
 def environment(version=None, *, offline=True, target=None):
@@ -95,7 +78,7 @@ def environment(version=None, *, offline=True, target=None):
         CARGO_HOME=str(TOOLS / "cargo"),
         RUSTC=str(binary / "rustc"),
         RUSTDOC=str(binary / "rustdoc"),
-        RUSTUP_TOOLCHAIN=toolchain_name(selected),
+        RUSTUP_TOOLCHAIN=selected + "-" + pins()["host"],
         CARGO_BUILD_JOBS="4",
         CARGO_INCREMENTAL="0",
         CARGO_TERM_COLOR="never",
@@ -139,25 +122,23 @@ def binary_paths():
         toolchain(config["rust"]) / name
         for name in ("rustfmt", "cargo-clippy", "clippy-driver")
     ]
-    return binaries + [llvm_tools() / name for name in ("llvm-cov", "llvm-profdata")]
+    llvm = toolchain(config["rust"]).parent / "lib/rustlib" / config["host"] / "bin"
+    return binaries + [llvm / name for name in ("llvm-cov", "llvm-profdata")]
 
 
-def owned_directory(path, *, temporary_root=None):
-    """Reject redirects below the checkout or an invocation-owned temporary root."""
+def owned_directory(path):
+    """Reject redirected inputs before writing or extracting SDK-owned files."""
     path = Path(path)
-    root = ROOT if temporary_root is None else temporary_root
-    if temporary_root is not None and not path.is_relative_to(root):
-        raise RuntimeError("Rust SDK directory is outside the temporary root")
     for entry in [path, *path.parents]:
-        if entry == root.parent or entry == Path(entry.anchor):
+        if entry == ROOT.parent or entry == Path(entry.anchor):
             break
         if entry.is_symlink() or (entry != ROOT and entry.is_mount()):
             raise RuntimeError("Redirected Rust SDK tool/output directory")
     path.mkdir(parents=True, exist_ok=True)
 
 
-def extract(archive, destination, *, strip_root=False, temporary_root=None):
-    owned_directory(destination, temporary_root=temporary_root)
+def extract(archive, destination, *, strip_root=False):
+    owned_directory(destination)
     total = 0
     with tarfile.open(archive) as source:
         members = source.getmembers()
@@ -391,15 +372,15 @@ def compiler_installed(version):
 
 def install():
     """Acquire compiler/generator prerequisites without installing the analyzer."""
-    host = host_triple()
+    if sys.platform != "linux" or platform.machine() not in ("x86_64", "AMD64"):
+        raise RuntimeError("Rust qualification currently requires Linux AMD64")
     owned_directory(TOOLS)
     (TOOLS / "installed.json").unlink(missing_ok=True)
     config = pins()
     for version in (config["rust"], config["msrv"]):
         if compiler_installed(version):
             continue
-        args = ["rustup", "toolchain", "install", toolchain_name(version),
-                "--profile", "minimal", "--no-self-update"]
+        args = ["rustup", "toolchain", "install", version, "--profile", "minimal", "--no-self-update"]
         if version == config["rust"]:
             args += ["--component", "rustfmt,clippy,llvm-tools-preview"]
         run(args, env=environment(version, offline=False))
@@ -422,7 +403,7 @@ def install():
     go = Path(run(["go", "env", "GOROOT"], env=go_env, capture=True).strip()) / "bin/go"
     for directory in (ROOT, shared.SDK, shared.COMPAT / "go"):
         run([go, "mod", "download"], cwd=directory, env=go_env)
-    stamp = {"schema": "rust-sdk-tools/v3", "host": host, "inputs": inputs(),
+    stamp = {"schema": "rust-sdk-tools/v2", "inputs": inputs(),
              "binaries": {str(p.relative_to(TOOLS)): digest(p) for p in binary_paths()},
              "go": str(go), "goSha256": digest(go), "inventories": inventories,
              "dependencyAudit": "not_run"}
@@ -433,10 +414,8 @@ def install():
 def installed():
     try:
         stamp = json.loads((TOOLS / "installed.json").read_text())
-        if stamp["schema"] != "rust-sdk-tools/v3" or stamp["host"] != host_triple():
-            raise ValueError("stale")
         expected = {str(p.relative_to(TOOLS)): digest(p) for p in binary_paths()}
-        if (stamp["inputs"] != inputs()
+        if (stamp["schema"] != "rust-sdk-tools/v2" or stamp["inputs"] != inputs()
                 or digest(stamp["go"]) != stamp["goSha256"] or stamp["binaries"] != expected
                 or stamp["dependencyAudit"] != "not_run"):
             raise ValueError("stale")
@@ -452,7 +431,7 @@ def audit_inputs():
 
 def audit_install():
     """Acquire the optional analyzer and advisory database, without claiming a clean scan."""
-    core = installed()
+    installed()
     target = TOOLS / "audit-installed.json"
     target.unlink(missing_ok=True)
     config = pins()
@@ -476,7 +455,7 @@ def audit_install():
     advisory = {"revision": run(["git", "-C", repo, "rev-parse", "HEAD"], env=environment(), capture=True).strip(),
                 "fetchedAt": datetime.now(timezone.utc).isoformat()}
     (TOOLS / "generator-deny.toml").write_text(tool_policy_text())
-    stamp = {"schema": "rust-sdk-audit/v2", "host": core["host"], "inputs": audit_inputs(),
+    stamp = {"schema": "rust-sdk-audit/v1", "inputs": audit_inputs(),
              "binarySha256": digest(binary), "advisory": advisory, "inventory": inventory,
              "generatorPolicySha256": digest(TOOLS / "generator-deny.toml")}
     verify_freshness(stamp)
@@ -485,11 +464,10 @@ def audit_install():
 
 
 def audit_installed():
-    core = installed()
+    installed()
     try:
         stamp = json.loads((TOOLS / "audit-installed.json").read_text())
-        if (stamp["schema"] != "rust-sdk-audit/v2" or stamp["host"] != core["host"]
-                or stamp["inputs"] != audit_inputs()
+        if (stamp["schema"] != "rust-sdk-audit/v1" or stamp["inputs"] != audit_inputs()
                 or stamp["binarySha256"] != digest(TOOLS / "bin/cargo-deny")
                 or stamp["generatorPolicySha256"] != digest(TOOLS / "generator-deny.toml")
                 or stamp["generatorPolicySha256"] != hashlib.sha256(tool_policy_text().encode()).hexdigest()):
@@ -815,8 +793,8 @@ def qualify_refusals(work, stamp):
 
 def qualify_package(work, artifact, stamp):
     with tempfile.TemporaryDirectory(prefix="catalog-sdk-rust-consumer-") as directory:
-        external = Path(directory).resolve()
-        extract(artifact, external / "archive", temporary_root=external)
+        external = Path(directory)
+        extract(artifact, external / "archive")
         roots = list((external / "archive").iterdir())
         if len(roots) != 1:
             raise RuntimeError("Unexpected Rust package roots")
@@ -1038,7 +1016,7 @@ def measure_coverage(work, stamp):
     )
     if not match or int(match[1]) == 0 or any(int(match[i]) for i in range(2, 6)):
         raise RuntimeError("Rust unit coverage selection is incomplete")
-    llvm = llvm_tools()
+    llvm = toolchain(pins()["rust"]).parent / "lib/rustlib" / pins()["host"] / "bin"
     sources = sorted(p for p in (SDK / "src").glob("*.rs") if p.name != "unit.rs")
 
     def export(label, profiles, objects):
@@ -1101,7 +1079,6 @@ def measure_coverage(work, stamp):
         "unitPlusLocalFunctional": combined,
         "source": {str(p.relative_to(ROOT)): digest(p) for p in sources},
         "rust": pins()["rust"],
-        "host": host_triple(),
         "llvmCovSha256": digest(llvm / "llvm-cov"),
         "llvmProfdataSha256": digest(llvm / "llvm-profdata"),
     }

@@ -16,27 +16,6 @@ from rust import generation
 
 
 class RustRunnerUnits(unittest.TestCase):
-    def setUp(self):
-        self.enterContext(patch.object(rust, "sys", SimpleNamespace(platform="linux")))
-        self.enterContext(patch.object(rust.platform, "machine", return_value="x86_64"))
-
-    def test_native_host_selects_compiler_and_llvm_components(self):
-        for machine, host in (("x86_64", "x86_64-unknown-linux-gnu"),
-                              ("AMD64", "x86_64-unknown-linux-gnu"),
-                              ("aarch64", "aarch64-unknown-linux-gnu"),
-                              ("arm64", "aarch64-unknown-linux-gnu")):
-            with self.subTest(machine=machine), patch.object(rust.platform, "machine", return_value=machine):
-                for version in (rust.pins()["rust"], rust.pins()["msrv"]):
-                    name = version + "-" + host
-                    root = rust.TOOLS / "rustup/toolchains" / name
-                    env = rust.environment(version)
-                    self.assertEqual(env["RUSTUP_TOOLCHAIN"], name)
-                    self.assertEqual(env["RUSTC"], str(root / "bin/rustc"))
-                    self.assertIn(root / "bin/cargo", rust.binary_paths())
-                llvm = rust.TOOLS / "rustup/toolchains" / (rust.pins()["rust"] + "-" + host) / "lib/rustlib" / host / "bin"
-                self.assertEqual(rust.llvm_tools(), llvm)
-                self.assertEqual(rust.binary_paths()[-2:], [llvm / "llvm-cov", llvm / "llvm-profdata"])
-
     def test_catalog_fixture_requires_the_tests_for_each_selected_consumer(self):
         base = {"TestRustSDKCatalogWorkflow", "TestRustSDKTransport"}
         examples = {"TestRustSDKExample", "TestRustSDKCodecs"}
@@ -71,7 +50,7 @@ class RustRunnerUnits(unittest.TestCase):
         tools = Path(self.enterContext(tempfile.TemporaryDirectory()))
         stamp = tools / "installed.json"
         stamp.write_text("existing installation")
-        for system, arch in (("darwin", "arm64"), ("win32", "AMD64"), ("linux", "riscv64")):
+        for system, arch in (("darwin", "arm64"), ("darwin", "x86_64"), ("linux", "aarch64")):
             with (
                 self.subTest(system=system, arch=arch),
                 patch.object(rust, "sys", SimpleNamespace(platform=system)),
@@ -131,7 +110,7 @@ class RustRunnerUnits(unittest.TestCase):
             binary, go = root / "openapi-to-rust", root / "go"
             binary.write_text("generator")
             go.write_text("compiler")
-            stamp = {"schema": "rust-sdk-tools/v3", "host": "aarch64-unknown-linux-gnu", "inputs": {"core": "input"},
+            stamp = {"schema": "rust-sdk-tools/v2", "inputs": {"core": "input"},
                      "binaries": {binary.name: rust.digest(binary)}, "go": str(go),
                      "goSha256": rust.digest(go), "dependencyAudit": "not_run"}
             with (patch.object(rust, "TOOLS", root),
@@ -140,20 +119,17 @@ class RustRunnerUnits(unittest.TestCase):
                   patch.object(rust, "verify_freshness", side_effect=AssertionError("audit required"))):
                 target = root / "installed.json"
                 target.write_text(json.dumps(stamp))
-                with self.assertRaisesRegex(RuntimeError, "sdk-tools-install"):
-                    rust.installed()
-                with patch.object(rust.platform, "machine", return_value="aarch64"):
-                    self.assertEqual(rust.installed(), stamp)
-                    for altered in (dict(stamp, schema="old"), dict(stamp, dependencyAudit="passed"),
-                                    dict(stamp, inputs={}), dict(stamp, goSha256="changed"),
-                                    dict(stamp, binaries={})):
-                        target.write_text(json.dumps(altered))
-                        with self.assertRaisesRegex(RuntimeError, "sdk-tools-install"):
-                            rust.installed()
-                    target.write_text(json.dumps(stamp))
-                    binary.write_text("changed executable")
+                self.assertEqual(rust.installed(), stamp)
+                for altered in (dict(stamp, schema="old"), dict(stamp, dependencyAudit="passed"),
+                                dict(stamp, inputs={}), dict(stamp, goSha256="changed"),
+                                dict(stamp, binaries={})):
+                    target.write_text(json.dumps(altered))
                     with self.assertRaisesRegex(RuntimeError, "sdk-tools-install"):
                         rust.installed()
+                target.write_text(json.dumps(stamp))
+                binary.write_text("changed executable")
+                with self.assertRaisesRegex(RuntimeError, "sdk-tools-install"):
+                    rust.installed()
 
     def test_audit_requires_its_own_matching_stamp_and_fresh_data(self):
         with tempfile.TemporaryDirectory() as directory:
@@ -163,11 +139,9 @@ class RustRunnerUnits(unittest.TestCase):
             binary.write_text("scanner")
             policy = root / "generator-deny.toml"
             policy.write_text(rust.tool_policy_text())
-            host = "x86_64-unknown-linux-gnu"
-            stamp = {"schema": "rust-sdk-audit/v2", "host": host, "inputs": {"audit": "bound"},
+            stamp = {"schema": "rust-sdk-audit/v1", "inputs": {"audit": "bound"},
                      "binarySha256": rust.digest(binary), "generatorPolicySha256": rust.digest(policy)}
-            with (patch.object(rust, "TOOLS", root),
-                  patch.object(rust, "installed", return_value={"host": host}),
+            with (patch.object(rust, "TOOLS", root), patch.object(rust, "installed"),
                   patch.object(rust, "audit_inputs", return_value=stamp["inputs"]),
                   patch.object(rust, "verify_freshness") as freshness):
                 target = root / "audit-installed.json"
@@ -447,26 +421,6 @@ class RustRunnerUnits(unittest.TestCase):
             rust.extract(root / "input.tar", root / "valid", strip_root=True)
             self.assertEqual((root / "valid/src/lib.rs").read_bytes(), b"ok")
 
-    def test_package_extraction_allows_a_temporary_mount_above_its_owned_root(self):
-        with tempfile.TemporaryDirectory() as directory:
-            mount = Path(directory).resolve()
-            external = mount / "consumer"
-            external.mkdir()
-            archive = mount / "package.tar"
-            with tarfile.open(archive, "w") as output:
-                entry = tarfile.TarInfo("package/file")
-                entry.size = 2
-                output.addfile(entry, io.BytesIO(b"ok"))
-            destination = external / "archive"
-            with patch.object(Path, "is_mount", autospec=True, side_effect=lambda path: path == mount):
-                with self.assertRaisesRegex(RuntimeError, "Redirected"):
-                    rust.extract(archive, destination)
-                rust.extract(archive, destination, temporary_root=external)
-                self.assertEqual((destination / "package/file").read_bytes(), b"ok")
-            with patch.object(Path, "is_mount", autospec=True, side_effect=lambda path: path == destination):
-                with self.assertRaisesRegex(RuntimeError, "Redirected"):
-                    rust.extract(archive, destination, temporary_root=external)
-
     def test_advisory_freshness_missing_changed_and_dirty_controls(self):
         now = datetime(2026, 10, 13, tzinfo=timezone.utc)
         with (
@@ -597,16 +551,6 @@ impl Client {
         nested = source.replace(header, header + "    " + header)
         self.assertEqual(generation.client_source(nested, bindings), expected)
 
-    def test_client_repair_decodes_wrapped_types_from_original_bytes(self):
-        source, bindings = self.raw_client()
-        decode = "serde_json::from_str::<\n            GetPublicRegistryServerResponse400,\n        >"
-        wrapped = source.replace("serde_json::from_str", decode)
-        rendered = generation.client_source(wrapped, bindings)
-        self.assertIn(decode.replace("from_str", "from_slice") + "(&raw_body)", rendered)
-        self.assertNotIn("serde_json::from_str", rendered)
-        with self.assertRaisesRegex(RuntimeError, "JSON decoding boundary"):
-            generation.client_source(wrapped.replace("(&body_text)", "(&unrelated_text)"), bindings)
-
     def test_client_repair_keeps_every_operation_and_managed_transport(self):
         types = ("Owned", "Vec<Owned>", "Option<Owned>", "()", "bytes::Bytes")
         source, bindings = self.raw_client(types)
@@ -722,9 +666,7 @@ impl Client {
             tempfile.TemporaryDirectory() as directory,
             patch.object(rust, "TOOLS", Path(directory)),
         ):
-            (Path(directory) / "installed.json").write_text(json.dumps({
-                "schema": "rust-sdk-tools/v3", "host": "x86_64-unknown-linux-gnu",
-            }))
+            (Path(directory) / "installed.json").write_text("{}")
             for name in ("rustc", "llvm-cov"):
                 with (
                     self.subTest(name=name),

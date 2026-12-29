@@ -43,7 +43,7 @@ else:
         )
         transition: StrictStr
         observed_at: datetime = Field(alias="observedAt")
-        snapshots: Annotated[List[ReleaseWithdrawalSnapshot], Field(max_length=128)]
+        snapshots: Annotated[List[ReleaseWithdrawalSnapshot], Field(max_length=64)]
         __properties: ClassVar[List[str]] = [
             "releaseId",
             "releaseRevision",

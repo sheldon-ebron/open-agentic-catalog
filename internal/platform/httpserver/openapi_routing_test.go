@@ -180,10 +180,6 @@ func TestEveryLiteralRouteIsDocumentedOrAnExplicitDispatcher(t *testing.T) {
 		"POST /api/v1/version-revisions/{revisionCommand}":                          {},
 		"POST /api/v1/jobs/{jobCommand}":                                            {},
 		"POST /api/v1/webhooks/{webhookCommand}":                                    {},
-		// Registry dispatch checks host and sets its CORS and error envelope
-		// before refusing methods outside GET and OPTIONS.
-		"/v0.1/servers": {},
-		"/v0.1/servers/{serverName}/versions/{version}": {},
 	}
 
 	parsed, err := parser.ParseFile(token.NewFileSet(), "server.go", nil, 0)

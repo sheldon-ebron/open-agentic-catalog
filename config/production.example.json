@@ -70,8 +70,7 @@
         "host": "catalog.example.com",
         "tenantId": "00000000-0000-7000-8000-000000000001",
         "mode": "anonymous",
-        "publisherDomain": "catalog.example.com",
-        "mcpRegistryEnabled": false
+        "publisherDomain": "catalog.example.com"
       },
       {
         "host": "catalog.internal.example.com",

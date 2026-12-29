@@ -49,7 +49,6 @@ test("withdrawal preview is one explicit read and preserves bound snapshot refer
     snapshots: [
       {
         snapshotId: "00000000-0000-7000-8000-000000000201",
-        documentFamily: "mcp_registry",
         host: "catalog.example.com",
         audience: "anonymous",
         generation: 2,

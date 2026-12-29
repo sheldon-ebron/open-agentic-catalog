@@ -241,12 +241,11 @@ type Discovery struct {
 }
 
 type DiscoveryHost struct {
-	Host               string `json:"host"`
-	TenantID           string `json:"tenantId"`
-	Mode               string `json:"mode"`
-	PublisherDomain    string `json:"publisherDomain"`
-	MCPEnabled         bool   `json:"mcpEnabled,omitempty"`
-	MCPRegistryEnabled bool   `json:"mcpRegistryEnabled,omitempty"`
+	Host            string `json:"host"`
+	TenantID        string `json:"tenantId"`
+	Mode            string `json:"mode"`
+	PublisherDomain string `json:"publisherDomain"`
+	MCPEnabled      bool   `json:"mcpEnabled,omitempty"`
 }
 
 type Publication struct {

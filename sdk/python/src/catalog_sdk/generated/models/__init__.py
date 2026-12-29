@@ -59,12 +59,6 @@ from catalog_sdk.generated.models.access_group_member_input import (
 )
 from catalog_sdk.generated.models.access_group_member_page import AccessGroupMemberPage
 from catalog_sdk.generated.models.access_group_page import AccessGroupPage
-from catalog_sdk.generated.models.activate_registry_snapshot_request import (
-    ActivateRegistrySnapshotRequest,
-)
-from catalog_sdk.generated.models.activate_registry_snapshot_request_expected_active import (
-    ActivateRegistrySnapshotRequestExpectedActive,
-)
 from catalog_sdk.generated.models.activity_family import ActivityFamily
 from catalog_sdk.generated.models.activity_mcp_outcome import ActivityMCPOutcome
 from catalog_sdk.generated.models.activity_method_count import ActivityMethodCount
@@ -316,7 +310,6 @@ from catalog_sdk.generated.models.indexed_catalog_search_evidence import (
 from catalog_sdk.generated.models.indexed_overview import IndexedOverview
 from catalog_sdk.generated.models.inline_object import InlineObject
 from catalog_sdk.generated.models.inline_object1 import InlineObject1
-from catalog_sdk.generated.models.inline_object2 import InlineObject2
 from catalog_sdk.generated.models.inspect_source import InspectSource
 from catalog_sdk.generated.models.job import Job
 from catalog_sdk.generated.models.job_overview import JobOverview
@@ -509,22 +502,6 @@ from catalog_sdk.generated.models.rating_target import RatingTarget
 from catalog_sdk.generated.models.rating_view import RatingView
 from catalog_sdk.generated.models.reason import Reason
 from catalog_sdk.generated.models.referral_policy import ReferralPolicy
-from catalog_sdk.generated.models.registry_selection import RegistrySelection
-from catalog_sdk.generated.models.registry_selection_input import RegistrySelectionInput
-from catalog_sdk.generated.models.registry_selection_preview import (
-    RegistrySelectionPreview,
-)
-from catalog_sdk.generated.models.registry_selection_preview_distribution import (
-    RegistrySelectionPreviewDistribution,
-)
-from catalog_sdk.generated.models.registry_server import RegistryServer
-from catalog_sdk.generated.models.registry_server_page import RegistryServerPage
-from catalog_sdk.generated.models.registry_server_page_metadata import (
-    RegistryServerPageMetadata,
-)
-from catalog_sdk.generated.models.registry_snapshot_reference import (
-    RegistrySnapshotReference,
-)
 from catalog_sdk.generated.models.reindex_catalog_request import ReindexCatalogRequest
 from catalog_sdk.generated.models.related_release import RelatedRelease
 from catalog_sdk.generated.models.relationship import Relationship

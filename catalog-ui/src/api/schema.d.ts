@@ -2345,7 +2345,7 @@ export interface paths {
         };
         /**
          * Preview discovery snapshots affected by release withdrawal
-         * @description Requires resource.read_history for the release's namespace and tenant-wide publication.read. Returns references to the active snapshots that the transition would withdraw. It checks ARD and AI Catalog bundles on configured hosts. It also checks retained Registry membership, including hosts absent from configuration. Invalid or unavailable evidence and aggregate work-limit exhaustion refuse the preview, never a partial or false zero. The read starts no Job, sends no notification and changes no release or publication state. This advisory observation does not reserve active pointers, authorize a transition, validate replacement guidance or create a replacement publication. Explicitly refresh before preparing confirmation. The later command independently checks current authority, If-Match, idempotency and transition eligibility. Deprecation does not withdraw discovery and is not supported by this preview.
+         * @description Requires resource.read_history for the release's namespace and tenant-wide publication.read. Returns complete observed references to active configured-host snapshots that the selected release transition would withdraw as whole bundles. Both ARD and AI Catalog membership are checked. Invalid or unavailable evidence and aggregate work-limit exhaustion refuse the preview, never a partial or false zero. The read starts no Job, sends no notification and changes no release or publication state. This advisory observation does not reserve active pointers, authorize a transition, validate replacement guidance or create a replacement publication. Explicitly refresh before preparing confirmation. The later command independently checks current authority, If-Match, idempotency and transition eligibility. Deprecation does not withdraw discovery and is not supported by this preview.
          */
         get: operations["previewListingReleaseWithdrawal"];
         put?: never;
@@ -2928,154 +2928,6 @@ export interface paths {
         get: operations["listPublicationHosts"];
         put?: never;
         post?: never;
-        delete?: never;
-        options?: never;
-        head?: never;
-        patch?: never;
-        trace?: never;
-    };
-    "/api/v1/publication/registry/snapshots": {
-        parameters: {
-            query?: never;
-            header?: never;
-            path?: never;
-            cookie?: never;
-        };
-        get?: never;
-        put?: never;
-        /**
-         * Queue a Registry candidate build
-         * @description Requires tenant publication.generate and catalog.publish when OAuth scopes are enforced.
-         */
-        post: operations["buildRegistrySnapshot"];
-        delete?: never;
-        options?: never;
-        head?: never;
-        patch?: never;
-        trace?: never;
-    };
-    "/api/v1/publication/registry/snapshots/active": {
-        parameters: {
-            query?: never;
-            header?: never;
-            path?: never;
-            cookie?: never;
-        };
-        /**
-         * Read the active Registry snapshot reference
-         * @description Requires tenant publication.read and catalog.read when OAuth scopes are enforced.
-         */
-        get: operations["getActiveRegistrySnapshot"];
-        put?: never;
-        post?: never;
-        delete?: never;
-        options?: never;
-        head?: never;
-        patch?: never;
-        trace?: never;
-    };
-    "/api/v1/publication/registry/snapshots/{snapshotId}": {
-        parameters: {
-            query?: never;
-            header?: never;
-            path?: never;
-            cookie?: never;
-        };
-        /**
-         * Read a retained Registry snapshot reference
-         * @description Requires tenant publication.read and catalog.read when OAuth scopes are enforced.
-         */
-        get: operations["getRegistrySnapshot"];
-        put?: never;
-        post?: never;
-        delete?: never;
-        options?: never;
-        head?: never;
-        patch?: never;
-        trace?: never;
-    };
-    "/api/v1/publication/registry/snapshots/{snapshotId}/activate": {
-        parameters: {
-            query?: never;
-            header?: never;
-            path?: never;
-            cookie?: never;
-        };
-        get?: never;
-        put?: never;
-        /**
-         * Activate an eligible Registry candidate
-         * @description Requires tenant publication.activate and catalog.publish when OAuth scopes are enforced.
-         */
-        post: operations["activateRegistrySnapshot"];
-        delete?: never;
-        options?: never;
-        head?: never;
-        patch?: never;
-        trace?: never;
-    };
-    "/api/v1/publication/registry/snapshots/{snapshotId}/rollback": {
-        parameters: {
-            query?: never;
-            header?: never;
-            path?: never;
-            cookie?: never;
-        };
-        get?: never;
-        put?: never;
-        /**
-         * Restore an eligible retired Registry snapshot
-         * @description Requires tenant publication.rollback and catalog.publish when OAuth scopes are enforced.
-         */
-        post: operations["rollbackRegistrySnapshot"];
-        delete?: never;
-        options?: never;
-        head?: never;
-        patch?: never;
-        trace?: never;
-    };
-    "/api/v1/publication/registry/snapshots/{snapshotId}/unpublish": {
-        parameters: {
-            query?: never;
-            header?: never;
-            path?: never;
-            cookie?: never;
-        };
-        get?: never;
-        put?: never;
-        /**
-         * Retire the exact active Registry snapshot
-         * @description Requires tenant publication.unpublish and catalog.publish when OAuth scopes are enforced.
-         */
-        post: operations["unpublishRegistrySnapshot"];
-        delete?: never;
-        options?: never;
-        head?: never;
-        patch?: never;
-        trace?: never;
-    };
-    "/api/v1/publication/registry/selections/{listingId}": {
-        parameters: {
-            query: {
-                host: string;
-            };
-            header?: never;
-            path: {
-                listingId: string;
-            };
-            cookie?: never;
-        };
-        /**
-         * Preview an exact distribution for Registry publication
-         * @description Requires tenant publication.generate and catalog.read when OAuth scopes are enforced. Returns only the selected eligible public release and its sealed distribution for an enabled Registry host. The preview does not publish or change the selection.
-         */
-        get: operations["previewRegistrySelection"];
-        put?: never;
-        /**
-         * Select or remove an exact Registry distribution
-         * @description Requires tenant publication.generate and catalog.publish when OAuth scopes are enforced. Selecting requires a current eligible release. Removing requires its exact retained binding. Neither action publishes a distribution.
-         */
-        post: operations["saveRegistrySelection"];
         delete?: never;
         options?: never;
         head?: never;
@@ -4113,61 +3965,6 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
-    "/v0.1/servers": {
-        parameters: {
-            query?: {
-                /** @description ASCII substring of the native name. */
-                search?: string;
-                /** @description The latest alias or an exact active version. */
-                version?: components["schemas"]["RegistryVersion"];
-                /** @description Page size. The server caps the effective limit at 25. */
-                limit?: number;
-                /** @description Continuation from the prior page. */
-                cursor?: string;
-            };
-            header?: never;
-            path?: never;
-            cookie?: never;
-        };
-        /**
-         * List active Registry definitions
-         * @description Returns one page from the active anonymous Registry publication for the exact enabled host.
-         */
-        get: operations["listPublicRegistryServers"];
-        put?: never;
-        post?: never;
-        delete?: never;
-        /** Check anonymous Registry CORS access */
-        options: operations["preflightPublicRegistryList"];
-        head?: never;
-        patch?: never;
-        trace?: never;
-    };
-    "/v0.1/servers/{serverName}/versions/{version}": {
-        parameters: {
-            query?: never;
-            header?: never;
-            path: {
-                /** @description Case-sensitive name. Percent-encode the slash within one path segment. */
-                serverName: string;
-                version: components["schemas"]["RegistryVersion"];
-            };
-            cookie?: never;
-        };
-        /**
-         * Read the latest or exact active Registry definition
-         * @description The latest alias resolves only against the active publication. It does not search history.
-         */
-        get: operations["getPublicRegistryServer"];
-        put?: never;
-        post?: never;
-        delete?: never;
-        /** Check anonymous Registry CORS access */
-        options: operations["preflightPublicRegistryServer"];
-        head?: never;
-        patch?: never;
-        trace?: never;
-    };
     "/public/v1/artifacts/{artifactId}": {
         parameters: {
             query?: never;
@@ -4195,72 +3992,6 @@ export interface paths {
 export type webhooks = Record<string, never>;
 export interface components {
     schemas: {
-        RegistrySnapshotReference: {
-            /** Format: uuid */
-            id: string;
-            host: string;
-            /** Format: int64 */
-            generation: number;
-            /** @enum {string} */
-            state: "candidate" | "active" | "retired";
-            etag: string;
-        };
-        RegistryVersion: string;
-        RegistryServer: {
-            server: {
-                [key: string]: unknown;
-            };
-            _meta: Record<string, never>;
-        };
-        RegistryServerPage: {
-            servers: components["schemas"]["RegistryServer"][];
-            metadata: {
-                count: number;
-                nextCursor?: string;
-            };
-        };
-        RegistrySelectionInput: {
-            /** Format: uuid */
-            releaseId: string;
-            /** Format: uuid */
-            representationId: string;
-            digest: string;
-            selected: boolean;
-        };
-        RegistrySelection: {
-            /** Format: uuid */
-            listingId: string;
-            /** Format: uuid */
-            releaseId?: string;
-            /** Format: uuid */
-            representationId?: string;
-            digest?: string;
-            /** Format: int64 */
-            revision: number;
-            selected: boolean;
-        };
-        RegistrySelectionPreview: {
-            selection: components["schemas"]["RegistrySelection"];
-            distribution: {
-                /** Format: uuid */
-                listingId: string;
-                identifier: string;
-                /** Format: uuid */
-                releaseId: string;
-                /** Format: uuid */
-                listingRevisionId: string;
-                /** Format: uuid */
-                versionRevisionId: string;
-                /** Format: uuid */
-                representationId: string;
-                digest: string;
-                name: string;
-                version: string;
-                definition: {
-                    [key: string]: unknown;
-                };
-            };
-        };
         /** @description Go duration between 1m and 24h inclusive. Reads use canonical Go duration strings such as 1h0m0s. */
         SourceSyncInterval: string;
         SharedCollection: {
@@ -5546,7 +5277,7 @@ export interface components {
         } & {
             actor: unknown;
             /** @enum {unknown} */
-            action: "audit.events_read" | "audit.exported" | "authorization.assignment.granted" | "authorization.assignment.revoked" | "authorization.group.archived" | "authorization.group.created" | "authorization.group.reactivated" | "authorization.group.suspended" | "authorization.group.updated" | "authorization.group_member.added" | "authorization.group_member.revoked" | "authorization.role.archived" | "authorization.role.created" | "authorization.role.updated" | "catalog_listing.created" | "catalog_listing.revised" | "collection.created" | "collection.deleted" | "collection.member_added" | "collection.member_removed" | "collection.updated" | "evidence.catalog_document.read" | "evidence.observation_display.read" | "evidence.raw_observation.read" | "evidence.source_inspection.read" | "evidence.version_revision.read" | "federation.live_search.diagnostic" | "feedback.address" | "feedback.created" | "feedback.edit" | "feedback.remove" | "feedback.reopen" | "feedback.withdraw" | "idempotency.reservation_released" | "identity.membership.offboarded" | "identity.membership.reactivated" | "identity.membership.suspended" | "identity.membership_provisioned" | "identity.realm.reactivated" | "identity.realm.suspended" | "identity.role_assignment.granted" | "identity.role_assignment.revoked" | "job.cancellation_requested" | "job.retried" | "listing_release.deprecated" | "listing_release.published" | "listing_release.retired" | "listing_release.revoked" | "listing_release.superseded" | "namespace.created" | "namespace.updated" | "observation.adopted" | "personal.item.created" | "personal.item.removed" | "personal.item.updated" | "publication.activated" | "publication.candidate.created" | "publication.registry_candidate.created" | "publication.registry_selection.changed" | "publication.registry_selection.previewed" | "publication.registry_snapshot.activated" | "publication.registry_snapshot.rolled_back" | "publication.registry_snapshot.unpublished" | "publication.rolled_back" | "publication.unpublished" | "publisher.created" | "publisher.domain_challenge_issued" | "publisher.domain_verification_checked" | "publisher.domain_verification_cleared" | "publisher.publication_domain_approved" | "publisher.publication_domain_revoked" | "publisher.updated" | "rating.permit" | "rating.remove" | "rating.sharing" | "rating.submit" | "rating.withdraw" | "repair.search_projection.rebuilt" | "repair.webhook_secrets.reencrypted" | "resource.created" | "resource.deleted" | "resource_version.created" | "resource_version.revised" | "review_submission.approve" | "review_submission.reject" | "review_submission.request_changes" | "review_submission.submitted" | "semantic.reindex.requested" | "source.artwork.revised" | "source.change_preview.created" | "source.connected" | "source.inspected" | "source.paused" | "source.removed" | "source.resumed" | "source.revision.activated" | "source.sync.completed" | "source.sync.failed" | "source.sync.requested" | "source.tested" | "source.trust.completed" | "source.trust.read" | "source.trust.requested" | "tenant.settings.changed" | "version_revision.validated" | "webhook.created" | "webhook.deliveries_read" | "webhook.delivery_attempted" | "webhook.disabled" | "webhook.secret_rotated" | "webhook.updated";
+            action: "audit.events_read" | "audit.exported" | "authorization.assignment.granted" | "authorization.assignment.revoked" | "authorization.group.archived" | "authorization.group.created" | "authorization.group.reactivated" | "authorization.group.suspended" | "authorization.group.updated" | "authorization.group_member.added" | "authorization.group_member.revoked" | "authorization.role.archived" | "authorization.role.created" | "authorization.role.updated" | "catalog_listing.created" | "catalog_listing.revised" | "collection.created" | "collection.deleted" | "collection.member_added" | "collection.member_removed" | "collection.updated" | "evidence.catalog_document.read" | "evidence.observation_display.read" | "evidence.raw_observation.read" | "evidence.source_inspection.read" | "evidence.version_revision.read" | "federation.live_search.diagnostic" | "feedback.address" | "feedback.created" | "feedback.edit" | "feedback.remove" | "feedback.reopen" | "feedback.withdraw" | "idempotency.reservation_released" | "identity.membership.offboarded" | "identity.membership.reactivated" | "identity.membership.suspended" | "identity.membership_provisioned" | "identity.realm.reactivated" | "identity.realm.suspended" | "identity.role_assignment.granted" | "identity.role_assignment.revoked" | "job.cancellation_requested" | "job.retried" | "listing_release.deprecated" | "listing_release.published" | "listing_release.retired" | "listing_release.revoked" | "listing_release.superseded" | "namespace.created" | "namespace.updated" | "observation.adopted" | "personal.item.created" | "personal.item.removed" | "personal.item.updated" | "publication.activated" | "publication.candidate.created" | "publication.rolled_back" | "publication.unpublished" | "publisher.created" | "publisher.domain_challenge_issued" | "publisher.domain_verification_checked" | "publisher.domain_verification_cleared" | "publisher.publication_domain_approved" | "publisher.publication_domain_revoked" | "publisher.updated" | "rating.permit" | "rating.remove" | "rating.sharing" | "rating.submit" | "rating.withdraw" | "repair.search_projection.rebuilt" | "repair.webhook_secrets.reencrypted" | "resource.created" | "resource.deleted" | "resource_version.created" | "resource_version.revised" | "review_submission.approve" | "review_submission.reject" | "review_submission.request_changes" | "review_submission.submitted" | "semantic.reindex.requested" | "source.artwork.revised" | "source.change_preview.created" | "source.connected" | "source.inspected" | "source.paused" | "source.removed" | "source.resumed" | "source.revision.activated" | "source.sync.completed" | "source.sync.failed" | "source.sync.requested" | "source.tested" | "source.trust.completed" | "source.trust.read" | "source.trust.requested" | "tenant.settings.changed" | "version_revision.validated" | "webhook.created" | "webhook.deliveries_read" | "webhook.delivery_attempted" | "webhook.disabled" | "webhook.secret_rotated" | "webhook.updated";
             targetType: unknown;
             targetId: unknown;
             reason?: unknown;
@@ -6631,8 +6362,6 @@ export interface components {
         };
         ReleaseWithdrawalSnapshot: {
             snapshotId: components["schemas"]["UUID"];
-            /** @enum {string} */
-            documentFamily: "catalog_bundle" | "mcp_registry";
             host: string;
             /** @enum {string} */
             audience: "anonymous" | "authenticated";
@@ -8127,41 +7856,6 @@ export interface components {
         };
     };
     responses: {
-        /** @description Registry snapshot reference. */
-        RegistrySnapshotReference: {
-            headers: {
-                "X-Request-ID": components["headers"]["RequestId"];
-                ETag: components["headers"]["ETag"];
-                [name: string]: unknown;
-            };
-            content: {
-                "application/json": components["schemas"]["RegistrySnapshotReference"];
-            };
-        };
-        /** @description Registry snapshot reference after the transition. */
-        RegistrySnapshotUpdated: {
-            headers: {
-                "X-Request-ID": components["headers"]["RequestId"];
-                ETag: components["headers"]["ETag"];
-                "Idempotency-Replayed": components["headers"]["IdempotencyReplayed"];
-                [name: string]: unknown;
-            };
-            content: {
-                "application/json": components["schemas"]["RegistrySnapshotReference"];
-            };
-        };
-        /** @description Anonymous Registry request refusal. */
-        RegistryError: {
-            headers: {
-                "Cache-Control": components["headers"]["CacheControl"];
-                [name: string]: unknown;
-            };
-            content: {
-                "application/json": {
-                    error: string;
-                };
-            };
-        };
         /** @description Finite MCP JSON-RPC response. A tool refusal can use isError inside an HTTP 200 result. */
         MCPReply: {
             headers: {
@@ -9114,8 +8808,6 @@ export interface components {
     parameters: {
         /** @description Pass true to include the effective interval and any explicit override. Omit or pass false for the original representation. A directory cursor retains its selected view. */
         IncludeSyncInterval: boolean;
-        /** @description Exact Registry-enabled hostname in the current tenant. */
-        RegistryHost: string;
         /** @description Scopes one mutating command to its authenticated tenant, actor, route, request, and current authorization. An identical completed retry returns the retained response with Idempotency-Replayed, while an active or interrupted pending command fails closed with Retry-After. A response completed by the current command protocol has a fixed 24-hour replay window measured from the original reservation. After that window the key may be reclaimed or reused as a new command. Pending reservations do not become safe to discard merely because that window elapsed. */
         IdempotencyKey: string;
         /** @description Exact revision ETag from the current target record; a stale or missing value prevents the command from changing it. */
@@ -9172,15 +8864,6 @@ export interface components {
         WebhookId: components["schemas"]["UUID"];
     };
     requestBodies: {
-        RegistryTransition: {
-            content: {
-                "application/json": {
-                    /** @description Observed active snapshot ID, or an empty string if there is none. */
-                    expectedActive: string | "";
-                    reason: string;
-                };
-            };
-        };
         /** @description No command inputs are needed; omit the body or send an empty JSON object. */
         EmptyObject: {
             content: {
@@ -13764,204 +13447,6 @@ export interface operations {
             default: components["responses"]["Problem"];
         };
     };
-    buildRegistrySnapshot: {
-        parameters: {
-            query: {
-                /** @description Exact Registry-enabled hostname in the current tenant. */
-                host: components["parameters"]["RegistryHost"];
-            };
-            header: {
-                /** @description Scopes one mutating command to its authenticated tenant, actor, route, request, and current authorization. An identical completed retry returns the retained response with Idempotency-Replayed, while an active or interrupted pending command fails closed with Retry-After. A response completed by the current command protocol has a fixed 24-hour replay window measured from the original reservation. After that window the key may be reclaimed or reused as a new command. Pending reservations do not become safe to discard merely because that window elapsed. */
-                "Idempotency-Key": components["parameters"]["IdempotencyKey"];
-            };
-            path?: never;
-            cookie?: never;
-        };
-        requestBody: {
-            content: {
-                "application/json": Record<string, never>;
-            };
-        };
-        responses: {
-            202: components["responses"]["JobAccepted"];
-            default: components["responses"]["Problem"];
-        };
-    };
-    getActiveRegistrySnapshot: {
-        parameters: {
-            query: {
-                /** @description Exact Registry-enabled hostname in the current tenant. */
-                host: components["parameters"]["RegistryHost"];
-            };
-            header?: never;
-            path?: never;
-            cookie?: never;
-        };
-        requestBody?: never;
-        responses: {
-            200: components["responses"]["RegistrySnapshotReference"];
-            default: components["responses"]["Problem"];
-        };
-    };
-    getRegistrySnapshot: {
-        parameters: {
-            query: {
-                /** @description Exact Registry-enabled hostname in the current tenant. */
-                host: components["parameters"]["RegistryHost"];
-            };
-            header?: never;
-            path: {
-                /** @description Publication or source snapshot identifier for the selected route. */
-                snapshotId: components["parameters"]["SnapshotId"];
-            };
-            cookie?: never;
-        };
-        requestBody?: never;
-        responses: {
-            200: components["responses"]["RegistrySnapshotReference"];
-            default: components["responses"]["Problem"];
-        };
-    };
-    activateRegistrySnapshot: {
-        parameters: {
-            query: {
-                /** @description Exact Registry-enabled hostname in the current tenant. */
-                host: components["parameters"]["RegistryHost"];
-            };
-            header: {
-                /** @description Scopes one mutating command to its authenticated tenant, actor, route, request, and current authorization. An identical completed retry returns the retained response with Idempotency-Replayed, while an active or interrupted pending command fails closed with Retry-After. A response completed by the current command protocol has a fixed 24-hour replay window measured from the original reservation. After that window the key may be reclaimed or reused as a new command. Pending reservations do not become safe to discard merely because that window elapsed. */
-                "Idempotency-Key": components["parameters"]["IdempotencyKey"];
-                /** @description Exact ETag returned by the selected publication snapshot read. */
-                "If-Match": components["parameters"]["SnapshotIfMatch"];
-            };
-            path: {
-                /** @description Publication or source snapshot identifier for the selected route. */
-                snapshotId: components["parameters"]["SnapshotId"];
-            };
-            cookie?: never;
-        };
-        requestBody: components["requestBodies"]["RegistryTransition"];
-        responses: {
-            200: components["responses"]["RegistrySnapshotUpdated"];
-            default: components["responses"]["Problem"];
-        };
-    };
-    rollbackRegistrySnapshot: {
-        parameters: {
-            query: {
-                /** @description Exact Registry-enabled hostname in the current tenant. */
-                host: components["parameters"]["RegistryHost"];
-            };
-            header: {
-                /** @description Scopes one mutating command to its authenticated tenant, actor, route, request, and current authorization. An identical completed retry returns the retained response with Idempotency-Replayed, while an active or interrupted pending command fails closed with Retry-After. A response completed by the current command protocol has a fixed 24-hour replay window measured from the original reservation. After that window the key may be reclaimed or reused as a new command. Pending reservations do not become safe to discard merely because that window elapsed. */
-                "Idempotency-Key": components["parameters"]["IdempotencyKey"];
-                /** @description Exact ETag returned by the selected publication snapshot read. */
-                "If-Match": components["parameters"]["SnapshotIfMatch"];
-            };
-            path: {
-                /** @description Publication or source snapshot identifier for the selected route. */
-                snapshotId: components["parameters"]["SnapshotId"];
-            };
-            cookie?: never;
-        };
-        requestBody: components["requestBodies"]["RegistryTransition"];
-        responses: {
-            200: components["responses"]["RegistrySnapshotUpdated"];
-            default: components["responses"]["Problem"];
-        };
-    };
-    unpublishRegistrySnapshot: {
-        parameters: {
-            query: {
-                /** @description Exact Registry-enabled hostname in the current tenant. */
-                host: components["parameters"]["RegistryHost"];
-            };
-            header: {
-                /** @description Scopes one mutating command to its authenticated tenant, actor, route, request, and current authorization. An identical completed retry returns the retained response with Idempotency-Replayed, while an active or interrupted pending command fails closed with Retry-After. A response completed by the current command protocol has a fixed 24-hour replay window measured from the original reservation. After that window the key may be reclaimed or reused as a new command. Pending reservations do not become safe to discard merely because that window elapsed. */
-                "Idempotency-Key": components["parameters"]["IdempotencyKey"];
-                /** @description Exact ETag returned by the selected publication snapshot read. */
-                "If-Match": components["parameters"]["SnapshotIfMatch"];
-            };
-            path: {
-                /** @description Publication or source snapshot identifier for the selected route. */
-                snapshotId: components["parameters"]["SnapshotId"];
-            };
-            cookie?: never;
-        };
-        requestBody: components["requestBodies"]["RegistryTransition"];
-        responses: {
-            200: components["responses"]["RegistrySnapshotUpdated"];
-            default: components["responses"]["Problem"];
-        };
-    };
-    previewRegistrySelection: {
-        parameters: {
-            query: {
-                host: string;
-                releaseId: string;
-                representationId: string;
-            };
-            header?: never;
-            path: {
-                listingId: string;
-            };
-            cookie?: never;
-        };
-        requestBody?: never;
-        responses: {
-            /** @description Exact distribution and current selection. The ETag is the selection revision, including rev-0 before the first selection. */
-            200: {
-                headers: {
-                    ETag: components["headers"]["ETag"];
-                    "X-Request-ID": components["headers"]["RequestId"];
-                    "Cache-Control": components["headers"]["CacheControl"];
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/json": components["schemas"]["RegistrySelectionPreview"];
-                };
-            };
-            default: components["responses"]["Problem"];
-        };
-    };
-    saveRegistrySelection: {
-        parameters: {
-            query: {
-                host: string;
-            };
-            header: {
-                /** @description Scopes one mutating command to its authenticated tenant, actor, route, request, and current authorization. An identical completed retry returns the retained response with Idempotency-Replayed, while an active or interrupted pending command fails closed with Retry-After. A response completed by the current command protocol has a fixed 24-hour replay window measured from the original reservation. After that window the key may be reclaimed or reused as a new command. Pending reservations do not become safe to discard merely because that window elapsed. */
-                "Idempotency-Key": components["parameters"]["IdempotencyKey"];
-                /** @description Selection revision returned by preview or save. The initial revision is rev-0. */
-                "If-Match": string;
-            };
-            path: {
-                listingId: string;
-            };
-            cookie?: never;
-        };
-        requestBody: {
-            content: {
-                "application/json": components["schemas"]["RegistrySelectionInput"];
-            };
-        };
-        responses: {
-            /** @description Saved selection and updated revision ETag. */
-            200: {
-                headers: {
-                    ETag: components["headers"]["ETag"];
-                    "Idempotency-Replayed": components["headers"]["IdempotencyReplayed"];
-                    "X-Request-ID": components["headers"]["RequestId"];
-                    "Cache-Control": components["headers"]["CacheControl"];
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/json": components["schemas"]["RegistrySelection"];
-                };
-            };
-            default: components["responses"]["Problem"];
-        };
-    };
     listPublicationSnapshots: {
         parameters: {
             query: {
@@ -15123,121 +14608,6 @@ export interface operations {
         responses: {
             200: components["responses"]["ARDList"];
             default: components["responses"]["ARDError"];
-        };
-    };
-    listPublicRegistryServers: {
-        parameters: {
-            query?: {
-                /** @description ASCII substring of the native name. */
-                search?: string;
-                /** @description The latest alias or an exact active version. */
-                version?: components["schemas"]["RegistryVersion"];
-                /** @description Page size. The server caps the effective limit at 25. */
-                limit?: number;
-                /** @description Continuation from the prior page. */
-                cursor?: string;
-            };
-            header?: never;
-            path?: never;
-            cookie?: never;
-        };
-        requestBody?: never;
-        responses: {
-            /** @description Bounded page of sealed definitions. */
-            200: {
-                headers: {
-                    "Cache-Control": components["headers"]["CacheControl"];
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/json": components["schemas"]["RegistryServerPage"];
-                };
-            };
-            400: components["responses"]["RegistryError"];
-            404: components["responses"]["RegistryError"];
-            409: components["responses"]["RegistryError"];
-            503: components["responses"]["RegistryError"];
-        };
-    };
-    preflightPublicRegistryList: {
-        parameters: {
-            query?: {
-                /** @description ASCII substring of the native name. */
-                search?: string;
-                /** @description The latest alias or an exact active version. */
-                version?: components["schemas"]["RegistryVersion"];
-                /** @description Page size. The server caps the effective limit at 25. */
-                limit?: number;
-                /** @description Continuation from the prior page. */
-                cursor?: string;
-            };
-            header?: never;
-            path?: never;
-            cookie?: never;
-        };
-        requestBody?: never;
-        responses: {
-            /** @description The enabled host permits this preflight. */
-            204: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content?: never;
-            };
-            400: components["responses"]["RegistryError"];
-            404: components["responses"]["RegistryError"];
-        };
-    };
-    getPublicRegistryServer: {
-        parameters: {
-            query?: never;
-            header?: never;
-            path: {
-                /** @description Case-sensitive name. Percent-encode the slash within one path segment. */
-                serverName: string;
-                version: components["schemas"]["RegistryVersion"];
-            };
-            cookie?: never;
-        };
-        requestBody?: never;
-        responses: {
-            /** @description Sealed definition in the Registry wrapper. */
-            200: {
-                headers: {
-                    "Cache-Control": components["headers"]["CacheControl"];
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/json": components["schemas"]["RegistryServer"];
-                };
-            };
-            400: components["responses"]["RegistryError"];
-            404: components["responses"]["RegistryError"];
-            503: components["responses"]["RegistryError"];
-        };
-    };
-    preflightPublicRegistryServer: {
-        parameters: {
-            query?: never;
-            header?: never;
-            path: {
-                /** @description Case-sensitive name. Percent-encode the slash within one path segment. */
-                serverName: string;
-                version: components["schemas"]["RegistryVersion"];
-            };
-            cookie?: never;
-        };
-        requestBody?: never;
-        responses: {
-            /** @description The enabled host permits this preflight. */
-            204: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content?: never;
-            };
-            400: components["responses"]["RegistryError"];
-            404: components["responses"]["RegistryError"];
         };
     };
     getPublicArtifact: {

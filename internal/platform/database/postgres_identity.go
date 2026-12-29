@@ -330,9 +330,6 @@ func (p *PostgresRepository) RevokePublisherPublicationDomain(ctx context.Contex
 		if err := insertEvidence(ctx, tx, audit, outbox, expectEvidence(tenantID, "publisher", publisherID, "publisher.publication_domain_revoked")); err != nil {
 			return result{}, err
 		}
-		if err := retireRegistryPublications(ctx, tx, audit, domain); err != nil {
-			return result{}, err
-		}
 		return result{publisher: publisher, affected: affected}, nil
 	})
 	return value.publisher, value.affected, err

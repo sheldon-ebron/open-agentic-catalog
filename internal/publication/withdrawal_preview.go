@@ -74,5 +74,5 @@ func (m *Manager) PreviewReleaseWithdrawal(ctx context.Context, tenantID, releas
 	if !snapshotContainsRelease(snapshot, releaseID) {
 		return catalog.ReleaseWithdrawalSnapshot{}, false, nil
 	}
-	return catalog.ReleaseWithdrawalSnapshot{SnapshotID: snapshot.ID, DocumentFamily: "catalog_bundle", Host: snapshot.Host, Audience: string(snapshot.Audience), Generation: snapshot.Generation, ETag: snapshot.ETag}, true, nil
+	return catalog.ReleaseWithdrawalSnapshot{SnapshotID: snapshot.ID, Host: snapshot.Host, Audience: string(snapshot.Audience), Generation: snapshot.Generation, ETag: snapshot.ETag}, true, nil
 }

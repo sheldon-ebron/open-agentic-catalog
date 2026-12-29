@@ -8,8 +8,8 @@ import (
 	"github.com/open-agentic-catalog/open-agentic-catalog/internal/publication"
 )
 
-// PreviewPublicationRelease checks configured bundle hosts and retained Registry
-// membership, including Registry hosts no longer in configuration.
+// PreviewPublicationRelease follows exactly the tenant-owned configured hosts
+// used for withdrawal, with bounded selection before reading any bundle.
 func (p *publicationWithdrawalCoordinator) PreviewPublicationRelease(ctx context.Context, tenantID, releaseID string) ([]catalog.ReleaseWithdrawalSnapshot, error) {
 	hosts := make([]string, 0, min(len(p.managers), publication.MaxWithdrawalPreviewHosts))
 	for host, binding := range p.managers {
@@ -35,13 +35,6 @@ func (p *publicationWithdrawalCoordinator) PreviewPublicationRelease(ctx context
 		if matched {
 			affected = append(affected, snapshot)
 		}
-	}
-	if p.registryPreview != nil {
-		registry, err := p.registryPreview(ctx, tenantID, releaseID)
-		if err != nil {
-			return nil, err
-		}
-		affected = append(affected, registry...)
 	}
 	return affected, nil
 }

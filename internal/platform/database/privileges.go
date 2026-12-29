@@ -20,7 +20,7 @@ import (
 // read-only, feedback remains API-only and vectors cannot be rewritten. Outbox
 // causal context stays worker-readable; notification-counter writes remain
 // confined to fixed owner-authorized triggers, never runtime DML or EXECUTE.
-const runtimePrivilegeManifestVersion = 35
+const runtimePrivilegeManifestVersion = 33
 
 // RuntimePrivilegeManifestVersion identifies the exact role grant contract
 // embedded in this binary for bounded operator diagnostics.
@@ -91,9 +91,6 @@ var catalogTableNames = []string{
 	"jobs",
 	"listing_releases",
 	"listing_revisions",
-	"mcp_registry_hosts",
-	"mcp_registry_selections",
-	"mcp_registry_versions",
 	"namespace_memberships",
 	"namespaces",
 	"observation_occurrences",
@@ -175,9 +172,6 @@ var catalogTableColumns = map[string][]string{
 	"jobs":                           {"id", "tenant_id", "kind", "actor", "parent_job_id", "payload_version", "payload", "state", "priority", "progress", "not_before", "attempt", "attempt_limit", "lease_owner", "lease_expires_at", "cancellation_requested", "deduplication_key", "result", "safe_error", "failure_class", "created_at", "updated_at", "cleanup_after", "causal_trace"},
 	"listing_releases":               {"id", "tenant_id", "listing_id", "submission_id", "version_revision_id", "listing_revision_id", "state", "replacement_release_id", "disposition_reason", "sunset_at", "activated_by", "revision", "activated_at", "updated_at"},
 	"listing_revisions":              {"id", "tenant_id", "listing_id", "revision_number", "version_revision_id", "display_name", "description", "tags", "categories", "representative_queries", "publisher_id", "documentation_url", "support_url", "license", "terms_url", "visibility", "relationships", "extensions", "digest", "created_by", "created_at", "search_display_vector", "search_description_vector", "search_tags_vector", "search_queries_vector", "search_sort_name"},
-	"mcp_registry_hosts":             {"host", "tenant_id"},
-	"mcp_registry_versions":          {"tenant_id", "host", "name", "version", "digest"},
-	"mcp_registry_selections":        {"tenant_id", "host", "listing_id", "release_id", "representation_id", "digest", "revision", "selected"},
 	"namespace_memberships":          {"id", "tenant_id", "membership_id", "namespace_id", "state", "revision", "created_by", "created_at", "revoked_by", "revoke_reason", "revoked_at"},
 	"namespaces":                     {"id", "tenant_id", "slug", "display_name", "description", "revision", "created_at", "updated_at"},
 	"observation_occurrences":        {"tenant_id", "observation_id", "source_id", "snapshot_id", "source_revision", "retrieval_digest", "entry_location", "exact_entry_digest", "normalized_entry_digest", "evidence_complete", "observed_at", "normalization_input_digest"},
@@ -243,8 +237,6 @@ var catalogFunctionNames = []string{
 	"guard_job_delete()",
 	"guard_job_lifecycle()",
 	"guard_listing_release_lifecycle()",
-	"guard_mcp_registry_selection()",
-	"guard_mcp_registry_snapshot()",
 	"guard_namespace_lifecycle()",
 	"guard_namespace_membership_lifecycle()",
 	"guard_observation_lifecycle()",
@@ -309,12 +301,6 @@ func apiPrivilegeManifest() runtimePrivilegeManifest {
 	}}
 	manifest.tables["personal_items"] = tablePrivilege{selectColumns: catalogTableColumns["personal_items"], insertColumns: catalogTableColumns["personal_items"], updateColumns: []string{"input", "revision", "updated_at"}, deleteRows: true}
 	manifest.tables["item_feedback"] = tablePrivilege{selectColumns: catalogTableColumns["item_feedback"], insertColumns: catalogTableColumns["item_feedback"], updateColumns: []string{"category", "comment", "response", "state", "revision", "updated_at"}}
-	selectionColumns := catalogTableColumns["mcp_registry_selections"]
-	manifest.tables["mcp_registry_selections"] = tablePrivilege{selectColumns: selectionColumns, insertColumns: selectionColumns, updateColumns: []string{"release_id", "representation_id", "digest", "revision", "selected"}}
-	for _, table := range []string{"mcp_registry_hosts", "mcp_registry_versions"} {
-		columns := catalogTableColumns[table]
-		manifest.tables[table] = tablePrivilege{selectColumns: columns, insertColumns: columns}
-	}
 	for _, table := range []string{
 		"tenant_settings", "rating_targets", "rating_sharing", "item_ratings", "item_rating_revisions",
 		"access_groups", "access_group_members",
@@ -453,7 +439,7 @@ func workerPrivilegeManifest() runtimePrivilegeManifest {
 	for _, table := range []string{
 		"tenant_settings", "rating_targets", "rating_sharing", "artifact_references", "catalog_listings", "catalog_search_generations", "document_blobs", "evidence_sets", "federation_source_audiences",
 		"federation_source_referrals", "federation_source_revisions", "federation_sources", "jobs", "listing_releases",
-		"listing_revisions", "mcp_registry_selections", "observation_occurrences", "observations", "outbox_events", "publication_snapshots", "publishers",
+		"listing_revisions", "observation_occurrences", "observations", "outbox_events", "publication_snapshots", "publishers",
 		"representations", "resource_version_revisions", "resource_versions", "resources", "skill_file_inventory",
 		"source_maintenance_state", "source_registry_pages", "source_registry_runs", "source_retrieval_attempts", "source_retrieval_documents", "source_retrieval_states",
 		"source_snapshots", "version_validation_runs", "webhook_deliveries", "webhook_endpoints",
@@ -476,7 +462,6 @@ func workerPrivilegeManifest() runtimePrivilegeManifest {
 	}
 	for table, columns := range map[string][]string{
 		"idempotency_keys":       {"tenant_id", "reservation_id", "protocol_version", "expires_at", "atomic_response_status", "released_at"},
-		"review_submissions":     {"tenant_id", "id", "listing_id", "listing_revision_id", "version_revision_id", "state"},
 		"source_change_previews": {"id", "tenant_id", "expires_at"},
 		"source_inspections":     {"id", "tenant_id", "expires_at"},
 	} {
