@@ -18,7 +18,7 @@ from pydantic import Field, StrictStr
 from typing import Optional
 from typing_extensions import Annotated
 from catalog_sdk.generated.models.capabilities import Capabilities
-from catalog_sdk.generated.models.inline_object import InlineObject
+from catalog_sdk.generated.models.inline_object1 import InlineObject1
 from catalog_sdk.generated.models.service_activity import ServiceActivity
 from catalog_sdk.generated.models.service_information import ServiceInformation
 from catalog_sdk.generated.models.service_version import ServiceVersion
@@ -704,7 +704,7 @@ class ServiceApi:
         _content_type: Optional[StrictStr] = None,
         _headers: Optional[Dict[StrictStr, Any]] = None,
         _host_index: Annotated[StrictInt, Field(ge=0, le=0)] = 0,
-    ) -> InlineObject:
+    ) -> InlineObject1:
         """Check process liveness
 
         Returns process liveness without contacting PostgreSQL or optional providers. Use readiness, not this endpoint, to decide whether the API can accept work.
@@ -732,7 +732,7 @@ class ServiceApi:
         )
 
         _response_types_map: Dict[str, Optional[str]] = {
-            "200": "InlineObject",
+            "200": "InlineObject1",
         }
         response_data = await self.api_client.call_api(
             *_param, _request_timeout=_request_timeout
@@ -757,7 +757,7 @@ class ServiceApi:
         _content_type: Optional[StrictStr] = None,
         _headers: Optional[Dict[StrictStr, Any]] = None,
         _host_index: Annotated[StrictInt, Field(ge=0, le=0)] = 0,
-    ) -> ApiResponse[InlineObject]:
+    ) -> ApiResponse[InlineObject1]:
         """Check process liveness
 
         Returns process liveness without contacting PostgreSQL or optional providers. Use readiness, not this endpoint, to decide whether the API can accept work.
@@ -785,7 +785,7 @@ class ServiceApi:
         )
 
         _response_types_map: Dict[str, Optional[str]] = {
-            "200": "InlineObject",
+            "200": "InlineObject1",
         }
         response_data = await self.api_client.call_api(
             *_param, _request_timeout=_request_timeout
@@ -838,7 +838,7 @@ class ServiceApi:
         )
 
         _response_types_map: Dict[str, Optional[str]] = {
-            "200": "InlineObject",
+            "200": "InlineObject1",
         }
         response_data = await self.api_client.call_api(
             *_param, _request_timeout=_request_timeout
@@ -859,7 +859,7 @@ class ServiceApi:
         _content_type: Optional[StrictStr] = None,
         _headers: Optional[Dict[StrictStr, Any]] = None,
         _host_index: Annotated[StrictInt, Field(ge=0, le=0)] = 0,
-    ) -> InlineObject:
+    ) -> InlineObject1:
         """Check process liveness (synchronous)
 
         Synchronous variant of :meth:`get_liveness`. It calls the asynchronous
@@ -889,7 +889,7 @@ class ServiceApi:
         _content_type: Optional[StrictStr] = None,
         _headers: Optional[Dict[StrictStr, Any]] = None,
         _host_index: Annotated[StrictInt, Field(ge=0, le=0)] = 0,
-    ) -> ApiResponse[InlineObject]:
+    ) -> ApiResponse[InlineObject1]:
         """Check process liveness (synchronous)
 
         Synchronous variant of :meth:`get_liveness_with_http_info`. It calls the
@@ -1296,7 +1296,7 @@ class ServiceApi:
         _content_type: Optional[StrictStr] = None,
         _headers: Optional[Dict[StrictStr, Any]] = None,
         _host_index: Annotated[StrictInt, Field(ge=0, le=0)] = 0,
-    ) -> InlineObject:
+    ) -> InlineObject1:
         """Check dependency readiness
 
         Returns readiness after startup and required database checks. The API becomes unready during drain or when its required PostgreSQL connection is unavailable or read-only.
@@ -1324,7 +1324,7 @@ class ServiceApi:
         )
 
         _response_types_map: Dict[str, Optional[str]] = {
-            "200": "InlineObject",
+            "200": "InlineObject1",
             "503": "Problem",
         }
         response_data = await self.api_client.call_api(
@@ -1350,7 +1350,7 @@ class ServiceApi:
         _content_type: Optional[StrictStr] = None,
         _headers: Optional[Dict[StrictStr, Any]] = None,
         _host_index: Annotated[StrictInt, Field(ge=0, le=0)] = 0,
-    ) -> ApiResponse[InlineObject]:
+    ) -> ApiResponse[InlineObject1]:
         """Check dependency readiness
 
         Returns readiness after startup and required database checks. The API becomes unready during drain or when its required PostgreSQL connection is unavailable or read-only.
@@ -1378,7 +1378,7 @@ class ServiceApi:
         )
 
         _response_types_map: Dict[str, Optional[str]] = {
-            "200": "InlineObject",
+            "200": "InlineObject1",
             "503": "Problem",
         }
         response_data = await self.api_client.call_api(
@@ -1432,7 +1432,7 @@ class ServiceApi:
         )
 
         _response_types_map: Dict[str, Optional[str]] = {
-            "200": "InlineObject",
+            "200": "InlineObject1",
             "503": "Problem",
         }
         response_data = await self.api_client.call_api(
@@ -1454,7 +1454,7 @@ class ServiceApi:
         _content_type: Optional[StrictStr] = None,
         _headers: Optional[Dict[StrictStr, Any]] = None,
         _host_index: Annotated[StrictInt, Field(ge=0, le=0)] = 0,
-    ) -> InlineObject:
+    ) -> InlineObject1:
         """Check dependency readiness (synchronous)
 
         Synchronous variant of :meth:`get_readiness`. It calls the asynchronous
@@ -1484,7 +1484,7 @@ class ServiceApi:
         _content_type: Optional[StrictStr] = None,
         _headers: Optional[Dict[StrictStr, Any]] = None,
         _host_index: Annotated[StrictInt, Field(ge=0, le=0)] = 0,
-    ) -> ApiResponse[InlineObject]:
+    ) -> ApiResponse[InlineObject1]:
         """Check dependency readiness (synchronous)
 
         Synchronous variant of :meth:`get_readiness_with_http_info`. It calls the

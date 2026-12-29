@@ -10,6 +10,7 @@ import (
 	"encoding/hex"
 	"encoding/json"
 	"errors"
+	"slices"
 	"time"
 
 	"github.com/jackc/pgx/v5"
@@ -538,6 +539,11 @@ func (p *PostgresRepository) CreateValidationRun(ctx context.Context, params cat
 		}
 		if err := insertEvidence(ctx, tx, params.Audit, params.Outbox, expectEvidence(params.TenantID, "version_revision", params.VersionRevisionID, "version_revision.validated")); err != nil {
 			return catalog.EvidenceSet{}, err
+		}
+		if params.Evidence.State == catalog.EvidenceBlocked && slices.ContainsFunc(revision.Representations, func(rep catalog.Representation) bool { return rep.URL != "" }) {
+			if err := retireRegistryPublications(ctx, tx, params.Audit, ""); err != nil {
+				return catalog.EvidenceSet{}, err
+			}
 		}
 		return params.Evidence, nil
 	})

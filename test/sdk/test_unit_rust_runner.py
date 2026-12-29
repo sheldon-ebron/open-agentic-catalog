@@ -597,6 +597,16 @@ impl Client {
         nested = source.replace(header, header + "    " + header)
         self.assertEqual(generation.client_source(nested, bindings), expected)
 
+    def test_client_repair_decodes_wrapped_types_from_original_bytes(self):
+        source, bindings = self.raw_client()
+        decode = "serde_json::from_str::<\n            GetPublicRegistryServerResponse400,\n        >"
+        wrapped = source.replace("serde_json::from_str", decode)
+        rendered = generation.client_source(wrapped, bindings)
+        self.assertIn(decode.replace("from_str", "from_slice") + "(&raw_body)", rendered)
+        self.assertNotIn("serde_json::from_str", rendered)
+        with self.assertRaisesRegex(RuntimeError, "JSON decoding boundary"):
+            generation.client_source(wrapped.replace("(&body_text)", "(&unrelated_text)"), bindings)
+
     def test_client_repair_keeps_every_operation_and_managed_transport(self):
         types = ("Owned", "Vec<Owned>", "Option<Owned>", "()", "bytes::Bytes")
         source, bindings = self.raw_client(types)

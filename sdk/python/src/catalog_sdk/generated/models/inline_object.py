@@ -31,8 +31,8 @@ else:
         InlineObject
         """  # noqa: E501
 
-        status: StrictStr
-        __properties: ClassVar[List[str]] = ["status"]
+        error: StrictStr
+        __properties: ClassVar[List[str]] = ["error"]
 
         model_config = ConfigDict(
             validate_by_name=True,
@@ -82,5 +82,5 @@ else:
             if not isinstance(obj, dict):
                 return cls.model_validate(obj)
 
-            _obj = cls.model_validate({"status": obj.get("status")})
+            _obj = cls.model_validate({"error": obj.get("error")})
             return _obj

@@ -20,10 +20,8 @@ else:
     import re  # noqa: F401
     import json
 
-    from pydantic import BaseModel, ConfigDict, Field
-    from typing import Any, ClassVar, Dict, List, Optional
-    from typing_extensions import Annotated
-    from catalog_sdk.generated.models.role_assignment import RoleAssignment
+    from pydantic import BaseModel, ConfigDict, StrictStr
+    from typing import Any, ClassVar, Dict
     from typing import Optional, Set
     from typing_extensions import Self
     from pydantic_core import to_jsonable_python
@@ -33,11 +31,8 @@ else:
         InlineObject1
         """  # noqa: E501
 
-        items: Annotated[List[RoleAssignment], Field(max_length=100)]
-        next_cursor: Optional[Annotated[str, Field(strict=True, max_length=2048)]] = (
-            Field(default=None, alias="nextCursor")
-        )
-        __properties: ClassVar[List[str]] = ["items", "nextCursor"]
+        status: StrictStr
+        __properties: ClassVar[List[str]] = ["status"]
 
         model_config = ConfigDict(
             validate_by_name=True,
@@ -76,14 +71,6 @@ else:
                 exclude=excluded_fields,
                 exclude_none=True,
             )
-            # override the default output from pydantic by calling `to_dict()` of each item in items (list)
-            _items = []
-            if self.items:
-                for _item_items in self.items:
-                    _items.append(
-                        _item_items.to_dict() if _item_items is not None else None
-                    )
-                _dict["items"] = _items
             return _dict
 
         @classmethod
@@ -95,12 +82,5 @@ else:
             if not isinstance(obj, dict):
                 return cls.model_validate(obj)
 
-            _obj = cls.model_validate(
-                {
-                    "items": [RoleAssignment.from_dict(_item) for _item in obj["items"]]
-                    if obj.get("items") is not None
-                    else None,
-                    "nextCursor": obj.get("nextCursor"),
-                }
-            )
+            _obj = cls.model_validate({"status": obj.get("status")})
             return _obj

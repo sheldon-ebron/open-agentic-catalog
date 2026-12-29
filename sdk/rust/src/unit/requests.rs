@@ -36,7 +36,7 @@ async fn unresolved_exact_relationship_stays_unlinked() {
 
 #[tokio::test]
 async fn withdrawal_preview_is_one_explicit_read_with_bound_references() {
-    let transport = Scripted::new(vec![reply(200, br#"{"releaseId":"00000000-0000-7000-8000-000000000010","releaseRevision":3,"transition":"retired","observedAt":"2026-11-15T12:00:00Z","snapshots":[{"snapshotId":"00000000-0000-7000-8000-000000000201","host":"catalog.example.com","audience":"anonymous","generation":2,"etag":"feed-two"}]}"#)]);
+    let transport = Scripted::new(vec![reply(200, br#"{"releaseId":"00000000-0000-7000-8000-000000000010","releaseRevision":3,"transition":"retired","observedAt":"2026-11-15T12:00:00Z","snapshots":[{"snapshotId":"00000000-0000-7000-8000-000000000201","documentFamily":"mcp_registry","host":"catalog.example.com","audience":"anonymous","generation":2,"etag":"feed-two"}]}"#)]);
     let response = client(transport.clone())
         .preview_listing_release_withdrawal(
             RESOURCE_ID,
@@ -48,6 +48,10 @@ async fn withdrawal_preview_is_one_explicit_read_with_bound_references() {
         .unwrap();
     assert_eq!(response.release_revision, 3);
     assert_eq!(response.snapshots[0].host, "catalog.example.com");
+    assert_eq!(
+        response.snapshots[0].document_family,
+        ReleaseWithdrawalSnapshotDocumentFamily::McpRegistry
+    );
     let requests = transport.requests.lock().unwrap();
     assert_eq!(requests.len(), 1);
     let request = &requests[0];

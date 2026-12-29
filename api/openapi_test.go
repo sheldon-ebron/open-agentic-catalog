@@ -114,6 +114,8 @@ func TestControlOpenAPIHasNoGenericSuccessShapesOrUnreviewedOpenObjects(t *testi
 		"components.schemas.Representation.properties.unknownProperties":                                   {},
 		"components.schemas.ListingRevision.properties.extensions":                                         {},
 		"components.schemas.LiveCatalogSearchEvidence.properties.entry":                                    {},
+		"components.schemas.RegistrySelectionPreview.properties.distribution.properties.definition":        {},
+		"components.schemas.RegistryServer.properties.server":                                              {},
 		"components.schemas.RepresentationInput.properties.data":                                           {},
 		"components.schemas.CreateListingRevision.properties.extensions":                                   {},
 		"components.schemas.LiveSearch.properties.@context.oneOf.1":                                        {},

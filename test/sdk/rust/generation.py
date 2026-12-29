@@ -165,7 +165,7 @@ use crate::{Client, Error as HttpError, ApiError, ApiOpError, Response};
     # Decode the original bytes. The tool's lossy text is useful only as
     # explicit error evidence; parsing it would silently accept invalid UTF-8.
     source, decoded = re.subn(
-        r"serde_json::from_str(?P<type>::<[^>\n]+>)?\(&body_text\)",
+        r"serde_json::from_str(?P<type>::<(?:[^>\n]+|\n[ \t]+[A-Za-z_]\w*,\n[ \t]*)>)?\(&body_text\)",
         lambda match: "serde_json::from_slice" + (match["type"] or "") + "(&raw_body)",
         source,
     )

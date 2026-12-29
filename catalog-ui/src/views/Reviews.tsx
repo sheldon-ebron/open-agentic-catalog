@@ -1473,8 +1473,12 @@ function ReleaseActions(
                     <ul>
                       {preview.snapshots.map((snapshot) => (
                         <li key={snapshot.snapshotId}>
-                          <code>{snapshot.host}</code> ({snapshot.audience}),
-                          generation {snapshot.generation}; snapshot{" "}
+                          <code>{snapshot.host}</code> (
+                          {snapshot.documentFamily === "mcp_registry"
+                            ? "MCP Registry"
+                            : "ARD and AI Catalog"}
+                          , {snapshot.audience}), generation{" "}
+                          {snapshot.generation}; snapshot{" "}
                           <code>{snapshot.snapshotId}</code>; ETag{" "}
                           <code>{snapshot.etag}</code>.
                         </li>
@@ -1683,13 +1687,21 @@ function ReleaseActions(
                       <ul>
                         {preview.snapshots.map((snapshot) => (
                           <li key={snapshot.snapshotId}>
-                            <code>{snapshot.host}</code> ({snapshot.audience}),
-                            generation {snapshot.generation}; snapshot{" "}
-                            <a
-                              href={`${props.runtime.basePath}/publication/${snapshot.snapshotId}?host=${encodeURIComponent(snapshot.host)}`}
-                            >
+                            <code>{snapshot.host}</code> (
+                            {snapshot.documentFamily === "mcp_registry"
+                              ? "MCP Registry"
+                              : "ARD and AI Catalog"}
+                            , {snapshot.audience}), generation{" "}
+                            {snapshot.generation}; snapshot{" "}
+                            {snapshot.documentFamily === "catalog_bundle" ? (
+                              <a
+                                href={`${props.runtime.basePath}/publication/${snapshot.snapshotId}?host=${encodeURIComponent(snapshot.host)}`}
+                              >
+                                <code>{snapshot.snapshotId}</code>
+                              </a>
+                            ) : (
                               <code>{snapshot.snapshotId}</code>
-                            </a>
+                            )}
                             ; ETag <code>{snapshot.etag}</code>.
                           </li>
                         ))}
@@ -1697,7 +1709,7 @@ function ReleaseActions(
                     ) : (
                       <p>
                         No active discovery snapshot contains this release in
-                        the observed configured feeds.
+                        the preview.
                       </p>
                     )}
                   </>

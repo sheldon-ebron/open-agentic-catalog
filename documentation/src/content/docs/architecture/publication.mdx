@@ -20,7 +20,15 @@ Candidate construction does not change public state. Activation rechecks an immu
 
 Each mapping also fixes one publisher domain. ARD and AI Catalog output profiles are service-wide startup settings. Wildcards, query-selected tenants, forwarded-host guessing, and token-selected audiences are not supported.
 
-V1 includes every currently eligible release for the configured host audience. PostgreSQL stores exact candidates, membership, exclusions, active pointers, and history. Snapshot commands require the corresponding tenant-level `publication.*` permissions through the Control API or UI. The Publication Administrator template supplies them; the Publisher template supplies separate namespace-scoped release permissions. Host mappings remain startup configuration. The service does not store per-host configuration in the database or support manually curated release subsets.
+The ARD and AI Catalog bundle includes every currently eligible release for its audience. PostgreSQL stores exact candidates, membership, exclusions, active pointers, and history. Snapshot commands require tenant-level `publication.*` permissions. The Publication Administrator template supplies them. The Publisher template supplies separate namespace-scoped release permissions. Host mappings remain startup configuration.
+
+## Independent MCP Registry publication
+
+Registry publication is optional and anonymous. It does not derive from an active ARD or AI Catalog bundle. The administrator selects a current released distribution for one exact host and Listing. A Job reads the sealed inline or retained artifact bytes with no outbound fetch. It writes a candidate under its exact lease. Activation and rollback recheck the selected bindings, release, validation, and publisher domain in the state-change transaction.
+
+The active generation is the only public authority. A successful activation binds the Registry host to its tenant and binds each exact native name and version to its sealed digest. Retirement leaves these bindings in place. Removing a selected distribution or withdrawing one of its releases retires the whole affected Registry generation. Ordinary release replacement does not retire an active ARD or AI Catalog bundle. A deprecation leaves the current Registry generation active but prevents new activation with that release.
+
+The Registry snapshot stores definitions as base64 inside JSONB to preserve their exact bytes. List and detail reads select bounded results inside PostgreSQL before transferring definition bytes. A continuation binds both the generation identity and activation time. Reopening a retired generation does not make its old continuations valid.
 
 ## Eligibility gates
 

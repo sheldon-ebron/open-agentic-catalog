@@ -1115,6 +1115,68 @@
       "gaps": []
     },
     {
+      "id": "registry-selection",
+      "disposition": "compose",
+      "status": "covered",
+      "surfaces": [
+        "http:previewRegistrySelection",
+        "http:saveRegistrySelection",
+        "http:buildRegistrySnapshot",
+        "http:getActiveRegistrySnapshot",
+        "http:getRegistrySnapshot",
+        "http:activateRegistrySnapshot",
+        "http:rollbackRegistrySnapshot",
+        "http:unpublishRegistrySnapshot",
+        "http:listPublicRegistryServers",
+        "http:preflightPublicRegistryList",
+        "http:getPublicRegistryServer",
+        "http:preflightPublicRegistryServer"
+      ],
+      "evidence": [
+        {
+          "path": "internal/platform/database/mcp_registry_selection_integration_test.go",
+          "symbol": "TestPostgresRegistrySelectionRequiresExactApprovedDistribution"
+        },
+        {
+          "path": "internal/platform/database/mcp_registry_publication_integration_test.go",
+          "symbol": "TestPostgresMCPRegistryPublicationLedger"
+        },
+        {
+          "path": "internal/platform/database/mcp_registry_publication_integration_test.go",
+          "symbol": "TestPostgresRegistryReplacementWithdrawalIsAtomic"
+        },
+        {
+          "path": "internal/platform/database/mcp_registry_page_integration_test.go",
+          "symbol": "TestPostgresRegistryPageBoundsAtPublicationLimit"
+        },
+        {
+          "path": "internal/platform/database/mcp_registry_acceptance_integration_test.go",
+          "symbol": "TestPostgresRegistryBuildRequiresCurrentLease"
+        },
+        {
+          "path": "internal/platform/database/mcp_registry_acceptance_integration_test.go",
+          "symbol": "TestPostgresRegistryDuplicateNameKeepsActiveGeneration"
+        },
+        {
+          "path": "internal/platform/database/mcp_registry_acceptance_integration_test.go",
+          "symbol": "TestPostgresRegistryActivationRacesSafetyWithdrawal"
+        },
+        {
+          "path": "internal/platform/database/mcp_registry_acceptance_integration_test.go",
+          "symbol": "TestPostgresRegistryActiveGenerationLimit"
+        },
+        {
+          "path": "internal/platform/database/mcp_registry_acceptance_integration_test.go",
+          "symbol": "TestPostgresRegistrySelectionReplacementWithdrawsOnlyItsHost"
+        }
+      ],
+      "reason": "A local Compose API and worker used the exact PostgreSQL roles. The HTTPS gallery cases verified three sealed definitions, filtered continuation, exact detail, preflight and refusal bodies. The PostgreSQL tests cover the authority, concurrency and storage boundaries.",
+      "success": "Select exact sealed distributions, build in a leased worker, activate, and read the anonymous list and details.",
+      "rejection": "Refuse stale selection revisions, a mismatched digest, private releases, missing OAuth scopes, wrong hosts, expired or cancelled worker leases, a duplicate native name, and activation beyond the active publication limit.",
+      "recovery": "Removal or in-place replacement withdraws only the affected host's generation and replays the original response atomically. Blocked revalidation also withdraws the generation. A concurrent safety withdrawal leaves no active generation with a withdrawn release.",
+      "gaps": []
+    },
+    {
       "id": "publication-history",
       "disposition": "compose",
       "status": "covered",

@@ -75,6 +75,38 @@ func TestShippedConfigurationsAreValid(t *testing.T) {
 	}
 }
 
+func TestMCPRegistryRequiresAnonymousPostgresHTTPSHost(t *testing.T) {
+	clearRuntimeEnvironment(t)
+	cfg, err := LoadFor(filepath.Join("..", "..", "..", "config", "postgres.json"), RoleAPI)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if cfg.Discovery.Hosts[0].MCPRegistryEnabled {
+		t.Fatal("Registry is not disabled by default")
+	}
+	cfg.HTTP.PublicBaseURL = "https://catalog.example.com"
+	cfg.Discovery.Hosts[0].MCPRegistryEnabled = true
+	if err := cfg.ValidateFor(RoleAPI); err != nil {
+		t.Fatalf("valid Registry configuration: %v", err)
+	}
+	for _, mode := range []string{"disabled", "authenticated"} {
+		cfg.Discovery.Hosts[0].Mode = mode
+		if err := cfg.ValidateFor(RoleAPI); err == nil || !strings.Contains(err.Error(), "MCP Registry requires anonymous discovery") {
+			t.Fatalf("Registry accepted mode %q: %v", mode, err)
+		}
+	}
+	cfg.Discovery.Hosts[0].Mode = "anonymous"
+	cfg.HTTP.PublicBaseURL = "http://catalog.example.com"
+	if err := cfg.ValidateFor(RoleAPI); err == nil || !strings.Contains(err.Error(), "HTTPS public base URL") {
+		t.Fatalf("Registry accepted HTTP: %v", err)
+	}
+	cfg.HTTP.PublicBaseURL = "https://catalog.example.com"
+	cfg.Database.Driver = "memory"
+	if err := cfg.ValidateFor(RoleAPI); err == nil || !strings.Contains(err.Error(), "MCP Registry requires anonymous discovery") {
+		t.Fatalf("Registry accepted memory: %v", err)
+	}
+}
+
 func TestLoadRejectsTrailingJSONValue(t *testing.T) {
 	clearRuntimeEnvironment(t)
 	path := filepath.Join(t.TempDir(), "config.json")

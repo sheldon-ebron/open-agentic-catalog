@@ -559,6 +559,8 @@ Anonymous mode serves local discovery content from an active immutable snapshot 
 
 Each host also accepts optional boolean `mcpEnabled`, default `false`. It enables `/ard/v1/mcp` for that host independently of Control `mcp.enabled`. Disabled discovery hosts cannot enable MCP. See [ARD publication MCP](../guides/mcp-server.mdx#search-an-ard-publication-over-mcp) for activation, client setup and limits.
 
+Set `mcpRegistryEnabled: true` on an anonymous discovery host to enable its independent MCP Registry v0.1 publication. The default is `false`. This option requires PostgreSQL and an HTTPS public base URL. It does not enable either MCP transport. Follow [Publish an anonymous MCP Registry](../guides/publishing.mdx#publish-an-anonymous-mcp-registry) to select, activate, and verify sealed definitions.
+
 The JSON field is `discovery.hosts`. `CATALOG_DISCOVERY_HOSTS` replaces the complete array with one strict duplicate-key-safe JSON array; unlike the separate `CATALOG_TRACING` object override, it does not merge individual entries. The map requires no external product control plane. An ingress may add transport controls, but authenticated discovery still requires the Catalog-audience token.
 
 The current application rejects `Forwarded`, `X-Forwarded-Host`, and `X-Original-Host` on discovery routes because trusted-proxy configuration is not implemented; an ingress must preserve the intended HTTP `Host` and strip those fields before forwarding. The deployment-owned host map together with the service-wide publication profiles is the complete v1 publication configuration.

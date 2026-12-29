@@ -35,7 +35,7 @@ from catalog_sdk.generated.models.create_publisher import CreatePublisher
 from catalog_sdk.generated.models.current_access import CurrentAccess
 from catalog_sdk.generated.models.effective_access_page import EffectiveAccessPage
 from catalog_sdk.generated.models.grant_role import GrantRole
-from catalog_sdk.generated.models.inline_object1 import InlineObject1
+from catalog_sdk.generated.models.inline_object2 import InlineObject2
 from catalog_sdk.generated.models.member_access_page import MemberAccessPage
 from catalog_sdk.generated.models.membership import Membership
 from catalog_sdk.generated.models.membership_lifecycle_result import (
@@ -13601,7 +13601,7 @@ class IdentityApi:
         _content_type: Optional[StrictStr] = None,
         _headers: Optional[Dict[StrictStr, Any]] = None,
         _host_index: Annotated[StrictInt, Field(ge=0, le=0)] = 0,
-    ) -> InlineObject1:
+    ) -> InlineObject2:
         """List tenant role assignments
 
         Returns a cursor-paginated projection of direct assignments to the eight exact CatalogRole built-in templates, regardless of which assignment API created them. Includes active and revoked tenant and namespace grants across the current tenant's realms. Custom roles, group targets and other templates are excluded before paging. Use membershipId to restrict the page to one membership.
@@ -13638,7 +13638,7 @@ class IdentityApi:
         )
 
         _response_types_map: Dict[str, Optional[str]] = {
-            "200": "InlineObject1",
+            "200": "InlineObject2",
             "default": "Problem",
         }
         response_data = await self.api_client.call_api(
@@ -13682,7 +13682,7 @@ class IdentityApi:
         _content_type: Optional[StrictStr] = None,
         _headers: Optional[Dict[StrictStr, Any]] = None,
         _host_index: Annotated[StrictInt, Field(ge=0, le=0)] = 0,
-    ) -> ApiResponse[InlineObject1]:
+    ) -> ApiResponse[InlineObject2]:
         """List tenant role assignments
 
         Returns a cursor-paginated projection of direct assignments to the eight exact CatalogRole built-in templates, regardless of which assignment API created them. Includes active and revoked tenant and namespace grants across the current tenant's realms. Custom roles, group targets and other templates are excluded before paging. Use membershipId to restrict the page to one membership.
@@ -13719,7 +13719,7 @@ class IdentityApi:
         )
 
         _response_types_map: Dict[str, Optional[str]] = {
-            "200": "InlineObject1",
+            "200": "InlineObject2",
             "default": "Problem",
         }
         response_data = await self.api_client.call_api(
@@ -13800,7 +13800,7 @@ class IdentityApi:
         )
 
         _response_types_map: Dict[str, Optional[str]] = {
-            "200": "InlineObject1",
+            "200": "InlineObject2",
             "default": "Problem",
         }
         response_data = await self.api_client.call_api(
@@ -13840,7 +13840,7 @@ class IdentityApi:
         _content_type: Optional[StrictStr] = None,
         _headers: Optional[Dict[StrictStr, Any]] = None,
         _host_index: Annotated[StrictInt, Field(ge=0, le=0)] = 0,
-    ) -> InlineObject1:
+    ) -> InlineObject2:
         """List tenant role assignments (synchronous)
 
         Synchronous variant of :meth:`list_role_assignments`. It calls the asynchronous
@@ -13891,7 +13891,7 @@ class IdentityApi:
         _content_type: Optional[StrictStr] = None,
         _headers: Optional[Dict[StrictStr, Any]] = None,
         _host_index: Annotated[StrictInt, Field(ge=0, le=0)] = 0,
-    ) -> ApiResponse[InlineObject1]:
+    ) -> ApiResponse[InlineObject2]:
         """List tenant role assignments (synchronous)
 
         Synchronous variant of :meth:`list_role_assignments_with_http_info`. It calls the

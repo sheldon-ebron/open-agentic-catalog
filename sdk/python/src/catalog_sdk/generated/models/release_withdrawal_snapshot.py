@@ -34,17 +34,28 @@ else:
         """  # noqa: E501
 
         snapshot_id: UUID = Field(alias="snapshotId")
+        document_family: StrictStr = Field(alias="documentFamily")
         host: Annotated[str, Field(min_length=1, strict=True, max_length=253)]
         audience: StrictStr
         generation: Annotated[int, Field(strict=True, ge=1)]
         etag: Annotated[str, Field(min_length=1, strict=True, max_length=256)]
         __properties: ClassVar[List[str]] = [
             "snapshotId",
+            "documentFamily",
             "host",
             "audience",
             "generation",
             "etag",
         ]
+
+        @field_validator("document_family")
+        def document_family_validate_enum(cls, value):
+            """Validates the enum"""
+            if value not in set(["catalog_bundle", "mcp_registry"]):
+                raise ValueError(
+                    "must be one of enum values ('catalog_bundle', 'mcp_registry')"
+                )
+            return value
 
         @field_validator("audience")
         def audience_validate_enum(cls, value):
@@ -106,6 +117,7 @@ else:
             _obj = cls.model_validate(
                 {
                     "snapshotId": obj.get("snapshotId"),
+                    "documentFamily": obj.get("documentFamily"),
                     "host": obj.get("host"),
                     "audience": obj.get("audience"),
                     "generation": obj.get("generation"),

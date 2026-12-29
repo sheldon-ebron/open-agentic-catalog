@@ -671,6 +671,11 @@ impl AsRef<str> for PreviewListingReleaseWithdrawalTransition {
 pub enum ActivatePublicationSnapshotApiError {
     Default(Problem),
 }
+///Typed error responses for `activateRegistrySnapshot`. One variant per declared non-2xx response.
+#[derive(Debug, Clone)]
+pub enum ActivateRegistrySnapshotApiError {
+    Default(Problem),
+}
 ///Typed error responses for `addAccessGroupMember`. One variant per declared non-2xx response.
 #[derive(Debug, Clone)]
 pub enum AddAccessGroupMemberApiError {
@@ -724,6 +729,11 @@ pub enum BrowseCatalogApiError {
 ///Typed error responses for `buildPublicationSnapshot`. One variant per declared non-2xx response.
 #[derive(Debug, Clone)]
 pub enum BuildPublicationSnapshotApiError {
+    Default(Problem),
+}
+///Typed error responses for `buildRegistrySnapshot`. One variant per declared non-2xx response.
+#[derive(Debug, Clone)]
+pub enum BuildRegistrySnapshotApiError {
     Default(Problem),
 }
 ///Typed error responses for `callARDPublicationMCP`. One variant per declared non-2xx response.
@@ -925,6 +935,11 @@ pub enum GetArdManifestApiError {
 pub enum GetAccessGroupApiError {
     Default(Problem),
 }
+///Typed error responses for `getActiveRegistrySnapshot`. One variant per declared non-2xx response.
+#[derive(Debug, Clone)]
+pub enum GetActiveRegistrySnapshotApiError {
+    Default(Problem),
+}
 ///Typed error responses for `getAdministrationOverview`. One variant per declared non-2xx response.
 #[derive(Debug, Clone)]
 pub enum GetAdministrationOverviewApiError {
@@ -1073,6 +1088,13 @@ pub enum GetPersonalItemApiError {
 pub enum GetPublicArtifactApiError {
     Default(ARDError),
 }
+///Typed error responses for `getPublicRegistryServer`. One variant per declared non-2xx response.
+#[derive(Debug, Clone)]
+pub enum GetPublicRegistryServerApiError {
+    Status400(GetPublicRegistryServerResponse400),
+    Status404(GetPublicRegistryServerResponse404),
+    Status503(GetPublicRegistryServerResponse503),
+}
 ///Typed error responses for `getPublicationOverview`. One variant per declared non-2xx response.
 #[derive(Debug, Clone)]
 pub enum GetPublicationOverviewApiError {
@@ -1127,6 +1149,11 @@ pub enum GetRawObservationApiError {
 #[derive(Debug, Clone)]
 pub enum GetReadinessApiError {
     Status503(Problem),
+}
+///Typed error responses for `getRegistrySnapshot`. One variant per declared non-2xx response.
+#[derive(Debug, Clone)]
+pub enum GetRegistrySnapshotApiError {
+    Default(Problem),
 }
 ///Typed error responses for `getReleaseOverview`. One variant per declared non-2xx response.
 #[derive(Debug, Clone)]
@@ -1384,6 +1411,14 @@ pub enum ListPersonalItemsApiError {
 pub enum ListPersonalWorkApiError {
     Default(Problem),
 }
+///Typed error responses for `listPublicRegistryServers`. One variant per declared non-2xx response.
+#[derive(Debug, Clone)]
+pub enum ListPublicRegistryServersApiError {
+    Status400(ListPublicRegistryServersResponse400),
+    Status404(ListPublicRegistryServersResponse404),
+    Status409(ListPublicRegistryServersResponse409),
+    Status503(ListPublicRegistryServersResponse503),
+}
 ///Typed error responses for `listPublicationHosts`. One variant per declared non-2xx response.
 #[derive(Debug, Clone)]
 pub enum ListPublicationHostsApiError {
@@ -1517,6 +1552,18 @@ pub enum PreflightCatalogMcpoAuthMetadataApiError {
     Status403(MCPReply),
     Status404(Problem),
 }
+///Typed error responses for `preflightPublicRegistryList`. One variant per declared non-2xx response.
+#[derive(Debug, Clone)]
+pub enum PreflightPublicRegistryListApiError {
+    Status400(PreflightPublicRegistryListResponse400),
+    Status404(PreflightPublicRegistryListResponse404),
+}
+///Typed error responses for `preflightPublicRegistryServer`. One variant per declared non-2xx response.
+#[derive(Debug, Clone)]
+pub enum PreflightPublicRegistryServerApiError {
+    Status400(PreflightPublicRegistryServerResponse400),
+    Status404(PreflightPublicRegistryServerResponse404),
+}
 ///Typed error responses for `previewFederationSourceChange`. One variant per declared non-2xx response.
 #[derive(Debug, Clone)]
 pub enum PreviewFederationSourceChangeApiError {
@@ -1525,6 +1572,11 @@ pub enum PreviewFederationSourceChangeApiError {
 ///Typed error responses for `previewListingReleaseWithdrawal`. One variant per declared non-2xx response.
 #[derive(Debug, Clone)]
 pub enum PreviewListingReleaseWithdrawalApiError {
+    Default(Problem),
+}
+///Typed error responses for `previewRegistrySelection`. One variant per declared non-2xx response.
+#[derive(Debug, Clone)]
+pub enum PreviewRegistrySelectionApiError {
     Default(Problem),
 }
 ///Typed error responses for `publishCatalogListing`. One variant per declared non-2xx response.
@@ -1683,9 +1735,19 @@ pub enum RevokeRoleAssignmentApiError {
 pub enum RollbackPublicationSnapshotApiError {
     Default(Problem),
 }
+///Typed error responses for `rollbackRegistrySnapshot`. One variant per declared non-2xx response.
+#[derive(Debug, Clone)]
+pub enum RollbackRegistrySnapshotApiError {
+    Default(Problem),
+}
 ///Typed error responses for `rotateWebhookSecret`. One variant per declared non-2xx response.
 #[derive(Debug, Clone)]
 pub enum RotateWebhookSecretApiError {
+    Default(Problem),
+}
+///Typed error responses for `saveRegistrySelection`. One variant per declared non-2xx response.
+#[derive(Debug, Clone)]
+pub enum SaveRegistrySelectionApiError {
     Default(Problem),
 }
 ///Typed error responses for `searchARDRegistry`. One variant per declared non-2xx response.
@@ -1762,6 +1824,11 @@ pub enum TestWebhookApiError {
 ///Typed error responses for `unpublishCatalog`. One variant per declared non-2xx response.
 #[derive(Debug, Clone)]
 pub enum UnpublishCatalogApiError {
+    Default(Problem),
+}
+///Typed error responses for `unpublishRegistrySnapshot`. One variant per declared non-2xx response.
+#[derive(Debug, Clone)]
+pub enum UnpublishRegistrySnapshotApiError {
     Default(Problem),
 }
 ///Typed error responses for `updateAccessGroup`. One variant per declared non-2xx response.
@@ -1886,6 +1953,98 @@ impl Client {
                 _ => match serde_json::from_slice::<Problem>(&raw_body) {
                     Ok(v) => {
                         typed = Some(ActivatePublicationSnapshotApiError::Default(v));
+                        parse_error = None;
+                    }
+                    Err(e) => {
+                        typed = None;
+                        parse_error = Some(e.to_string());
+                    }
+                },
+            }
+            Err(ApiOpError::api(ApiError {
+                status: status_code,
+                headers,
+                body: body_text,
+                raw_body,
+                typed,
+                parse_error,
+            }))
+        }
+    }
+    /// Activate an eligible Registry candidate
+    ///
+    /// Requires tenant publication.activate and catalog.publish when OAuth scopes are enforced.
+    ///
+    /// `POST /api/v1/publication/registry/snapshots/{snapshotId}/activate`
+    pub async fn activate_registry_snapshot(
+        &self,
+        snapshot_id: impl AsRef<str>,
+        host: impl AsRef<str>,
+        idempotency_key: impl AsRef<str>,
+        if_match: impl AsRef<str>,
+        request: ActivateRegistrySnapshotRequest,
+    ) -> Result<Response<RegistrySnapshotReference>, ApiOpError<ActivateRegistrySnapshotApiError>>
+    {
+        let request_url = format!(
+            "{}{}",
+            self.base_url,
+            format!(
+                "/api/v1/publication/registry/snapshots/{}/activate",
+                __pct_encode_path_segment(snapshot_id.as_ref())
+            )
+        );
+        let mut req = self.http_client.post(request_url);
+        req = req
+            .body(serde_json::to_vec(&request).map_err(HttpError::serialization_error)?)
+            .header("content-type", "application/json");
+        {
+            let mut query_params: Vec<(String, String)> = Vec::new();
+            query_params.push(("host".to_string(), host.as_ref().to_string()));
+            if !query_params.is_empty() {
+                req = req.query(&query_params);
+            }
+        }
+        req = req.header("Idempotency-Key", idempotency_key.as_ref());
+        req = req.header("If-Match", if_match.as_ref());
+        req = req.header(reqwest::header::ACCEPT, "application/json");
+        let response = self.send(req).await?;
+        let status = response.status();
+        let status_code = status.as_u16();
+        let headers = response.headers().clone();
+        let body_bytes = response.body.clone();
+        let raw_body = body_bytes;
+        let body_text = String::from_utf8_lossy(&raw_body).into_owned();
+        if false || status_code == 200u16 {
+            match serde_json::from_slice(&raw_body) {
+                Ok(body) => Ok(Response::new(body, status_code, headers, raw_body)),
+                Err(e) => Err(ApiOpError::api(ApiError {
+                    status: status_code,
+                    headers: headers,
+                    body: body_text,
+                    raw_body,
+                    typed: None,
+                    parse_error: Some(format!("failed to deserialize 2xx response body: {}", e)),
+                })),
+            }
+        } else if status.is_success() {
+            Err(ApiOpError::api(ApiError {
+                status: status_code,
+                headers,
+                body: body_text,
+                raw_body,
+                typed: None,
+                parse_error: Some(format!(
+                    "unexpected successful status {}; generated return type selects `{}`",
+                    status_code, "200",
+                )),
+            }))
+        } else {
+            let typed: Option<ActivateRegistrySnapshotApiError>;
+            let parse_error: Option<String>;
+            match status_code {
+                _ => match serde_json::from_slice::<Problem>(&raw_body) {
+                    Ok(v) => {
+                        typed = Some(ActivateRegistrySnapshotApiError::Default(v));
                         parse_error = None;
                     }
                     Err(e) => {
@@ -2799,6 +2958,90 @@ impl Client {
                 _ => match serde_json::from_slice::<Problem>(&raw_body) {
                     Ok(v) => {
                         typed = Some(BuildPublicationSnapshotApiError::Default(v));
+                        parse_error = None;
+                    }
+                    Err(e) => {
+                        typed = None;
+                        parse_error = Some(e.to_string());
+                    }
+                },
+            }
+            Err(ApiOpError::api(ApiError {
+                status: status_code,
+                headers,
+                body: body_text,
+                raw_body,
+                typed,
+                parse_error,
+            }))
+        }
+    }
+    /// Queue a Registry candidate build
+    ///
+    /// Requires tenant publication.generate and catalog.publish when OAuth scopes are enforced.
+    ///
+    /// `POST /api/v1/publication/registry/snapshots`
+    pub async fn build_registry_snapshot(
+        &self,
+        host: impl AsRef<str>,
+        idempotency_key: impl AsRef<str>,
+        request: BuildRegistrySnapshotRequest,
+    ) -> Result<Response<Job>, ApiOpError<BuildRegistrySnapshotApiError>> {
+        let request_url = format!(
+            "{}{}",
+            self.base_url, "/api/v1/publication/registry/snapshots"
+        );
+        let mut req = self.http_client.post(request_url);
+        req = req
+            .body(serde_json::to_vec(&request).map_err(HttpError::serialization_error)?)
+            .header("content-type", "application/json");
+        {
+            let mut query_params: Vec<(String, String)> = Vec::new();
+            query_params.push(("host".to_string(), host.as_ref().to_string()));
+            if !query_params.is_empty() {
+                req = req.query(&query_params);
+            }
+        }
+        req = req.header("Idempotency-Key", idempotency_key.as_ref());
+        req = req.header(reqwest::header::ACCEPT, "application/json");
+        let response = self.send(req).await?;
+        let status = response.status();
+        let status_code = status.as_u16();
+        let headers = response.headers().clone();
+        let body_bytes = response.body.clone();
+        let raw_body = body_bytes;
+        let body_text = String::from_utf8_lossy(&raw_body).into_owned();
+        if false || status_code == 202u16 {
+            match serde_json::from_slice(&raw_body) {
+                Ok(body) => Ok(Response::new(body, status_code, headers, raw_body)),
+                Err(e) => Err(ApiOpError::api(ApiError {
+                    status: status_code,
+                    headers: headers,
+                    body: body_text,
+                    raw_body,
+                    typed: None,
+                    parse_error: Some(format!("failed to deserialize 2xx response body: {}", e)),
+                })),
+            }
+        } else if status.is_success() {
+            Err(ApiOpError::api(ApiError {
+                status: status_code,
+                headers,
+                body: body_text,
+                raw_body,
+                typed: None,
+                parse_error: Some(format!(
+                    "unexpected successful status {}; generated return type selects `{}`",
+                    status_code, "202",
+                )),
+            }))
+        } else {
+            let typed: Option<BuildRegistrySnapshotApiError>;
+            let parse_error: Option<String>;
+            match status_code {
+                _ => match serde_json::from_slice::<Problem>(&raw_body) {
+                    Ok(v) => {
+                        typed = Some(BuildRegistrySnapshotApiError::Default(v));
                         parse_error = None;
                     }
                     Err(e) => {
@@ -5801,6 +6044,85 @@ impl Client {
             }))
         }
     }
+    /// Read the active Registry snapshot reference
+    ///
+    /// Requires tenant publication.read and catalog.read when OAuth scopes are enforced.
+    ///
+    /// `GET /api/v1/publication/registry/snapshots/active`
+    pub async fn get_active_registry_snapshot(
+        &self,
+        host: impl AsRef<str>,
+    ) -> Result<Response<RegistrySnapshotReference>, ApiOpError<GetActiveRegistrySnapshotApiError>>
+    {
+        let request_url = format!(
+            "{}{}",
+            self.base_url, "/api/v1/publication/registry/snapshots/active"
+        );
+        let mut req = self.http_client.get(request_url);
+        {
+            let mut query_params: Vec<(String, String)> = Vec::new();
+            query_params.push(("host".to_string(), host.as_ref().to_string()));
+            if !query_params.is_empty() {
+                req = req.query(&query_params);
+            }
+        }
+        req = req.header(reqwest::header::ACCEPT, "application/json");
+        let response = self.send(req).await?;
+        let status = response.status();
+        let status_code = status.as_u16();
+        let headers = response.headers().clone();
+        let body_bytes = response.body.clone();
+        let raw_body = body_bytes;
+        let body_text = String::from_utf8_lossy(&raw_body).into_owned();
+        if false || status_code == 200u16 {
+            match serde_json::from_slice(&raw_body) {
+                Ok(body) => Ok(Response::new(body, status_code, headers, raw_body)),
+                Err(e) => Err(ApiOpError::api(ApiError {
+                    status: status_code,
+                    headers: headers,
+                    body: body_text,
+                    raw_body,
+                    typed: None,
+                    parse_error: Some(format!("failed to deserialize 2xx response body: {}", e)),
+                })),
+            }
+        } else if status.is_success() {
+            Err(ApiOpError::api(ApiError {
+                status: status_code,
+                headers,
+                body: body_text,
+                raw_body,
+                typed: None,
+                parse_error: Some(format!(
+                    "unexpected successful status {}; generated return type selects `{}`",
+                    status_code, "200",
+                )),
+            }))
+        } else {
+            let typed: Option<GetActiveRegistrySnapshotApiError>;
+            let parse_error: Option<String>;
+            match status_code {
+                _ => match serde_json::from_slice::<Problem>(&raw_body) {
+                    Ok(v) => {
+                        typed = Some(GetActiveRegistrySnapshotApiError::Default(v));
+                        parse_error = None;
+                    }
+                    Err(e) => {
+                        typed = None;
+                        parse_error = Some(e.to_string());
+                    }
+                },
+            }
+            Err(ApiOpError::api(ApiError {
+                status: status_code,
+                headers,
+                body: body_text,
+                raw_body,
+                typed,
+                parse_error,
+            }))
+        }
+    }
     /// Summarize Catalog access administration
     ///
     /// Requires current access.manage and enforced tenant.admin. Counts retained memberships by actor type and lifecycle state. Active realms are not required for counted memberships. Groups count active definitions in the caller's realm. Roles count active tenant definitions. Assignments count retained active IDs, including suspended Groups or members. These are not effective access or identity-provider counts. Each measure has an independent 10000-row ceiling. Incomplete distributions are omitted. No subjects or permission expansion are returned.
@@ -8657,6 +8979,113 @@ impl Client {
     /// Only an exact PostgreSQL content identifier allowlisted by the active immutable publication snapshot is served.
     ///
     /// `GET /public/v1/artifacts/{artifactId}`
+    /// Read the latest or exact active Registry definition
+    ///
+    /// The latest alias resolves only against the active publication. It does not search history.
+    ///
+    /// `GET /v0.1/servers/{serverName}/versions/{version}`
+    pub async fn get_public_registry_server(
+        &self,
+        server_name: impl AsRef<str>,
+        version: impl AsRef<str>,
+    ) -> Result<Response<RegistryServer>, ApiOpError<GetPublicRegistryServerApiError>> {
+        let request_url = format!(
+            "{}{}",
+            self.base_url,
+            format!(
+                "/v0.1/servers/{}/versions/{}",
+                __pct_encode_path_segment(server_name.as_ref()),
+                __pct_encode_path_segment(version.as_ref())
+            )
+        );
+        let mut req = self.http_client.get(request_url);
+        req = req.header(reqwest::header::ACCEPT, "application/json");
+        let response = self.send(req).await?;
+        let status = response.status();
+        let status_code = status.as_u16();
+        let headers = response.headers().clone();
+        let body_bytes = response.body.clone();
+        let raw_body = body_bytes;
+        let body_text = String::from_utf8_lossy(&raw_body).into_owned();
+        if false || status_code == 200u16 {
+            match serde_json::from_slice(&raw_body) {
+                Ok(body) => Ok(Response::new(body, status_code, headers, raw_body)),
+                Err(e) => Err(ApiOpError::api(ApiError {
+                    status: status_code,
+                    headers: headers,
+                    body: body_text,
+                    raw_body,
+                    typed: None,
+                    parse_error: Some(format!("failed to deserialize 2xx response body: {}", e)),
+                })),
+            }
+        } else if status.is_success() {
+            Err(ApiOpError::api(ApiError {
+                status: status_code,
+                headers,
+                body: body_text,
+                raw_body,
+                typed: None,
+                parse_error: Some(format!(
+                    "unexpected successful status {}; generated return type selects `{}`",
+                    status_code, "200",
+                )),
+            }))
+        } else {
+            let typed: Option<GetPublicRegistryServerApiError>;
+            let parse_error: Option<String>;
+            match status_code {
+                400u16 => {
+                    match serde_json::from_slice::<GetPublicRegistryServerResponse400>(&raw_body) {
+                        Ok(v) => {
+                            typed = Some(GetPublicRegistryServerApiError::Status400(v));
+                            parse_error = None;
+                        }
+                        Err(e) => {
+                            typed = None;
+                            parse_error = Some(e.to_string());
+                        }
+                    }
+                }
+                404u16 => {
+                    match serde_json::from_slice::<GetPublicRegistryServerResponse404>(&raw_body) {
+                        Ok(v) => {
+                            typed = Some(GetPublicRegistryServerApiError::Status404(v));
+                            parse_error = None;
+                        }
+                        Err(e) => {
+                            typed = None;
+                            parse_error = Some(e.to_string());
+                        }
+                    }
+                }
+                503u16 => {
+                    match serde_json::from_slice::<GetPublicRegistryServerResponse503>(&raw_body) {
+                        Ok(v) => {
+                            typed = Some(GetPublicRegistryServerApiError::Status503(v));
+                            parse_error = None;
+                        }
+                        Err(e) => {
+                            typed = None;
+                            parse_error = Some(e.to_string());
+                        }
+                    }
+                }
+                _ => {
+                    typed = None;
+                    parse_error = None;
+                }
+            }
+            Err(ApiOpError::api(ApiError {
+                status: status_code,
+                headers,
+                body: body_text,
+                raw_body,
+                typed,
+                parse_error,
+            }))
+        }
+    }
     /// Summarize configured publication hosts
     ///
     /// Requires publication.read and enforced catalog.read. Only configured hosts for the current tenant appear. Disabled hosts have no snapshot lookup. Active metadata for enabled hosts is read in one bounded query. Configured mode and stored audience remain separate. Recorded metadata and mismatch labels do not prove full document validity or discovery availability.
@@ -9461,6 +9890,89 @@ impl Client {
                     typed = None;
                     parse_error = None;
                 }
+            }
+            Err(ApiOpError::api(ApiError {
+                status: status_code,
+                headers,
+                body: body_text,
+                raw_body,
+                typed,
+                parse_error,
+            }))
+        }
+    }
+    /// Read a retained Registry snapshot reference
+    ///
+    /// Requires tenant publication.read and catalog.read when OAuth scopes are enforced.
+    ///
+    /// `GET /api/v1/publication/registry/snapshots/{snapshotId}`
+    pub async fn get_registry_snapshot(
+        &self,
+        snapshot_id: impl AsRef<str>,
+        host: impl AsRef<str>,
+    ) -> Result<Response<RegistrySnapshotReference>, ApiOpError<GetRegistrySnapshotApiError>> {
+        let request_url = format!(
+            "{}{}",
+            self.base_url,
+            format!(
+                "/api/v1/publication/registry/snapshots/{}",
+                __pct_encode_path_segment(snapshot_id.as_ref())
+            )
+        );
+        let mut req = self.http_client.get(request_url);
+        {
+            let mut query_params: Vec<(String, String)> = Vec::new();
+            query_params.push(("host".to_string(), host.as_ref().to_string()));
+            if !query_params.is_empty() {
+                req = req.query(&query_params);
+            }
+        }
+        req = req.header(reqwest::header::ACCEPT, "application/json");
+        let response = self.send(req).await?;
+        let status = response.status();
+        let status_code = status.as_u16();
+        let headers = response.headers().clone();
+        let body_bytes = response.body.clone();
+        let raw_body = body_bytes;
+        let body_text = String::from_utf8_lossy(&raw_body).into_owned();
+        if false || status_code == 200u16 {
+            match serde_json::from_slice(&raw_body) {
+                Ok(body) => Ok(Response::new(body, status_code, headers, raw_body)),
+                Err(e) => Err(ApiOpError::api(ApiError {
+                    status: status_code,
+                    headers: headers,
+                    body: body_text,
+                    raw_body,
+                    typed: None,
+                    parse_error: Some(format!("failed to deserialize 2xx response body: {}", e)),
+                })),
+            }
+        } else if status.is_success() {
+            Err(ApiOpError::api(ApiError {
+                status: status_code,
+                headers,
+                body: body_text,
+                raw_body,
+                typed: None,
+                parse_error: Some(format!(
+                    "unexpected successful status {}; generated return type selects `{}`",
+                    status_code, "200",
+                )),
+            }))
+        } else {
+            let typed: Option<GetRegistrySnapshotApiError>;
+            let parse_error: Option<String>;
+            match status_code {
+                _ => match serde_json::from_slice::<Problem>(&raw_body) {
+                    Ok(v) => {
+                        typed = Some(GetRegistrySnapshotApiError::Default(v));
+                        parse_error = None;
+                    }
+                    Err(e) => {
+                        typed = None;
+                        parse_error = Some(e.to_string());
+                    }
+                },
             }
             Err(ApiOpError::api(ApiError {
                 status: status_code,
@@ -13690,6 +14202,141 @@ impl Client {
             }))
         }
     }
+    /// List active Registry definitions
+    ///
+    /// Returns one page from the active anonymous Registry publication for the exact enabled host.
+    ///
+    /// `GET /v0.1/servers`
+    pub async fn list_public_registry_servers(
+        &self,
+        search: Option<impl AsRef<str>>,
+        version: Option<impl AsRef<str>>,
+        limit: Option<i64>,
+        cursor: Option<impl AsRef<str>>,
+    ) -> Result<Response<RegistryServerPage>, ApiOpError<ListPublicRegistryServersApiError>> {
+        let request_url = format!("{}{}", self.base_url, "/v0.1/servers");
+        let mut req = self.http_client.get(request_url);
+        {
+            let mut query_params: Vec<(String, String)> = Vec::new();
+            if let Some(v) = search {
+                query_params.push(("search".to_string(), v.as_ref().to_string()));
+            }
+            if let Some(v) = version {
+                query_params.push(("version".to_string(), v.as_ref().to_string()));
+            }
+            if let Some(v) = limit {
+                query_params.push(("limit".to_string(), v.to_string()));
+            }
+            if let Some(v) = cursor {
+                query_params.push(("cursor".to_string(), v.as_ref().to_string()));
+            }
+            if !query_params.is_empty() {
+                req = req.query(&query_params);
+            }
+        }
+        req = req.header(reqwest::header::ACCEPT, "application/json");
+        let response = self.send(req).await?;
+        let status = response.status();
+        let status_code = status.as_u16();
+        let headers = response.headers().clone();
+        let body_bytes = response.body.clone();
+        let raw_body = body_bytes;
+        let body_text = String::from_utf8_lossy(&raw_body).into_owned();
+        if false || status_code == 200u16 {
+            match serde_json::from_slice(&raw_body) {
+                Ok(body) => Ok(Response::new(body, status_code, headers, raw_body)),
+                Err(e) => Err(ApiOpError::api(ApiError {
+                    status: status_code,
+                    headers: headers,
+                    body: body_text,
+                    raw_body,
+                    typed: None,
+                    parse_error: Some(format!("failed to deserialize 2xx response body: {}", e)),
+                })),
+            }
+        } else if status.is_success() {
+            Err(ApiOpError::api(ApiError {
+                status: status_code,
+                headers,
+                body: body_text,
+                raw_body,
+                typed: None,
+                parse_error: Some(format!(
+                    "unexpected successful status {}; generated return type selects `{}`",
+                    status_code, "200",
+                )),
+            }))
+        } else {
+            let typed: Option<ListPublicRegistryServersApiError>;
+            let parse_error: Option<String>;
+            match status_code {
+                400u16 => {
+                    match serde_json::from_slice::<ListPublicRegistryServersResponse400>(&raw_body)
+                    {
+                        Ok(v) => {
+                            typed = Some(ListPublicRegistryServersApiError::Status400(v));
+                            parse_error = None;
+                        }
+                        Err(e) => {
+                            typed = None;
+                            parse_error = Some(e.to_string());
+                        }
+                    }
+                }
+                404u16 => {
+                    match serde_json::from_slice::<ListPublicRegistryServersResponse404>(&raw_body)
+                    {
+                        Ok(v) => {
+                            typed = Some(ListPublicRegistryServersApiError::Status404(v));
+                            parse_error = None;
+                        }
+                        Err(e) => {
+                            typed = None;
+                            parse_error = Some(e.to_string());
+                        }
+                    }
+                }
+                409u16 => {
+                    match serde_json::from_slice::<ListPublicRegistryServersResponse409>(&raw_body)
+                    {
+                        Ok(v) => {
+                            typed = Some(ListPublicRegistryServersApiError::Status409(v));
+                            parse_error = None;
+                        }
+                        Err(e) => {
+                            typed = None;
+                            parse_error = Some(e.to_string());
+                        }
+                    }
+                }
+                503u16 => {
+                    match serde_json::from_slice::<ListPublicRegistryServersResponse503>(&raw_body)
+                    {
+                        Ok(v) => {
+                            typed = Some(ListPublicRegistryServersApiError::Status503(v));
+                            parse_error = None;
+                        }
+                        Err(e) => {
+                            typed = None;
+                            parse_error = Some(e.to_string());
+                        }
+                    }
+                }
+                _ => {
+                    typed = None;
+                    parse_error = None;
+                }
+            }
+            Err(ApiOpError::api(ApiError {
+                status: status_code,
+                headers,
+                body: body_text,
+                raw_body,
+                typed,
+                parse_error,
+            }))
+        }
+    }
     /// List configured publication hosts
     ///
     /// Requires tenant-wide publication.read permission and catalog.read when OAuth scopes are enforced. Returns only the current tenant's exact configured hostnames and discovery modes, sorted by hostname. The deployment permits at most 64 hosts, so this complete inventory is not paginated. Disabled hosts remain visible but cannot be used for publication. Configuration choices are not availability checks or discovery URLs; publication commands recheck current host and tenant authority.
@@ -15886,6 +16533,200 @@ impl Client {
             }))
         }
     }
+    /// Check anonymous Registry CORS access
+    ///
+    /// `OPTIONS /v0.1/servers`
+    pub async fn preflight_public_registry_list(
+        &self,
+        search: Option<impl AsRef<str>>,
+        version: Option<impl AsRef<str>>,
+        limit: Option<i64>,
+        cursor: Option<impl AsRef<str>>,
+    ) -> Result<Response<()>, ApiOpError<PreflightPublicRegistryListApiError>> {
+        let request_url = format!("{}{}", self.base_url, "/v0.1/servers");
+        let mut req = self
+            .http_client
+            .request(reqwest::Method::OPTIONS, request_url);
+        {
+            let mut query_params: Vec<(String, String)> = Vec::new();
+            if let Some(v) = search {
+                query_params.push(("search".to_string(), v.as_ref().to_string()));
+            }
+            if let Some(v) = version {
+                query_params.push(("version".to_string(), v.as_ref().to_string()));
+            }
+            if let Some(v) = limit {
+                query_params.push(("limit".to_string(), v.to_string()));
+            }
+            if let Some(v) = cursor {
+                query_params.push(("cursor".to_string(), v.as_ref().to_string()));
+            }
+            if !query_params.is_empty() {
+                req = req.query(&query_params);
+            }
+        }
+        let response = self.send(req).await?;
+        let status = response.status();
+        let status_code = status.as_u16();
+        let headers = response.headers().clone();
+        let body_bytes = response.body.clone();
+        let raw_body = body_bytes;
+        let body_text = String::from_utf8_lossy(&raw_body).into_owned();
+        if false || status_code == 204u16 {
+            let _ = body_text;
+            let _ = raw_body;
+            let _ = headers;
+            Ok(Response::new((), status_code, headers, raw_body))
+        } else if status.is_success() {
+            Err(ApiOpError::api(ApiError {
+                status: status_code,
+                headers,
+                body: body_text,
+                raw_body,
+                typed: None,
+                parse_error: Some(format!(
+                    "unexpected successful status {}; generated return type selects `{}`",
+                    status_code, "204",
+                )),
+            }))
+        } else {
+            let typed: Option<PreflightPublicRegistryListApiError>;
+            let parse_error: Option<String>;
+            match status_code {
+                400u16 => {
+                    match serde_json::from_slice::<PreflightPublicRegistryListResponse400>(
+                        &raw_body,
+                    ) {
+                        Ok(v) => {
+                            typed = Some(PreflightPublicRegistryListApiError::Status400(v));
+                            parse_error = None;
+                        }
+                        Err(e) => {
+                            typed = None;
+                            parse_error = Some(e.to_string());
+                        }
+                    }
+                }
+                404u16 => {
+                    match serde_json::from_slice::<PreflightPublicRegistryListResponse404>(
+                        &raw_body,
+                    ) {
+                        Ok(v) => {
+                            typed = Some(PreflightPublicRegistryListApiError::Status404(v));
+                            parse_error = None;
+                        }
+                        Err(e) => {
+                            typed = None;
+                            parse_error = Some(e.to_string());
+                        }
+                    }
+                }
+                _ => {
+                    typed = None;
+                    parse_error = None;
+                }
+            }
+            Err(ApiOpError::api(ApiError {
+                status: status_code,
+                headers,
+                body: body_text,
+                raw_body,
+                typed,
+                parse_error,
+            }))
+        }
+    }
+    /// Check anonymous Registry CORS access
+    ///
+    /// `OPTIONS /v0.1/servers/{serverName}/versions/{version}`
+    pub async fn preflight_public_registry_server(
+        &self,
+        server_name: impl AsRef<str>,
+        version: impl AsRef<str>,
+    ) -> Result<Response<()>, ApiOpError<PreflightPublicRegistryServerApiError>> {
+        let request_url = format!(
+            "{}{}",
+            self.base_url,
+            format!(
+                "/v0.1/servers/{}/versions/{}",
+                __pct_encode_path_segment(server_name.as_ref()),
+                __pct_encode_path_segment(version.as_ref())
+            )
+        );
+        let req = self
+            .http_client
+            .request(reqwest::Method::OPTIONS, request_url);
+        let response = self.send(req).await?;
+        let status = response.status();
+        let status_code = status.as_u16();
+        let headers = response.headers().clone();
+        let body_bytes = response.body.clone();
+        let raw_body = body_bytes;
+        let body_text = String::from_utf8_lossy(&raw_body).into_owned();
+        if false || status_code == 204u16 {
+            let _ = body_text;
+            let _ = raw_body;
+            let _ = headers;
+            Ok(Response::new((), status_code, headers, raw_body))
+        } else if status.is_success() {
+            Err(ApiOpError::api(ApiError {
+                status: status_code,
+                headers,
+                body: body_text,
+                raw_body,
+                typed: None,
+                parse_error: Some(format!(
+                    "unexpected successful status {}; generated return type selects `{}`",
+                    status_code, "204",
+                )),
+            }))
+        } else {
+            let typed: Option<PreflightPublicRegistryServerApiError>;
+            let parse_error: Option<String>;
+            match status_code {
+                400u16 => {
+                    match serde_json::from_slice::<PreflightPublicRegistryServerResponse400>(
+                        &raw_body,
+                    ) {
+                        Ok(v) => {
+                            typed = Some(PreflightPublicRegistryServerApiError::Status400(v));
+                            parse_error = None;
+                        }
+                        Err(e) => {
+                            typed = None;
+                            parse_error = Some(e.to_string());
+                        }
+                    }
+                }
+                404u16 => {
+                    match serde_json::from_slice::<PreflightPublicRegistryServerResponse404>(
+                        &raw_body,
+                    ) {
+                        Ok(v) => {
+                            typed = Some(PreflightPublicRegistryServerApiError::Status404(v));
+                            parse_error = None;
+                        }
+                        Err(e) => {
+                            typed = None;
+                            parse_error = Some(e.to_string());
+                        }
+                    }
+                }
+                _ => {
+                    typed = None;
+                    parse_error = None;
+                }
+            }
+            Err(ApiOpError::api(ApiError {
+                status: status_code,
+                headers,
+                body: body_text,
+                raw_body,
+                typed,
+                parse_error,
+            }))
+        }
+    }
     /// Preview a federation source change
     ///
     /// Computes the impact of a proposed update or removal against the current source and observations. The returned expiring digest binds a later mutation to that exact preview.
@@ -15970,7 +16811,7 @@ impl Client {
     }
     /// Preview discovery snapshots affected by release withdrawal
     ///
-    /// Requires resource.read_history for the release's namespace and tenant-wide publication.read. Returns complete observed references to active configured-host snapshots that the selected release transition would withdraw as whole bundles. Both ARD and AI Catalog membership are checked. Invalid or unavailable evidence and aggregate work-limit exhaustion refuse the preview, never a partial or false zero. The read starts no Job, sends no notification and changes no release or publication state. This advisory observation does not reserve active pointers, authorize a transition, validate replacement guidance or create a replacement publication. Explicitly refresh before preparing confirmation. The later command independently checks current authority, If-Match, idempotency and transition eligibility. Deprecation does not withdraw discovery and is not supported by this preview.
+    /// Requires resource.read_history for the release's namespace and tenant-wide publication.read. Returns references to the active snapshots that the transition would withdraw. It checks ARD and AI Catalog bundles on configured hosts. It also checks retained Registry membership, including hosts absent from configuration. Invalid or unavailable evidence and aggregate work-limit exhaustion refuse the preview, never a partial or false zero. The read starts no Job, sends no notification and changes no release or publication state. This advisory observation does not reserve active pointers, authorize a transition, validate replacement guidance or create a replacement publication. Explicitly refresh before preparing confirmation. The later command independently checks current authority, If-Match, idempotency and transition eligibility. Deprecation does not withdraw discovery and is not supported by this preview.
     ///
     /// `GET /api/v1/listing-releases/{releaseId}/withdrawal-preview`
     pub async fn preview_listing_release_withdrawal(
@@ -16036,6 +16877,97 @@ impl Client {
                 _ => match serde_json::from_slice::<Problem>(&raw_body) {
                     Ok(v) => {
                         typed = Some(PreviewListingReleaseWithdrawalApiError::Default(v));
+                        parse_error = None;
+                    }
+                    Err(e) => {
+                        typed = None;
+                        parse_error = Some(e.to_string());
+                    }
+                },
+            }
+            Err(ApiOpError::api(ApiError {
+                status: status_code,
+                headers,
+                body: body_text,
+                raw_body,
+                typed,
+                parse_error,
+            }))
+        }
+    }
+    /// Preview an exact distribution for Registry publication
+    ///
+    /// Requires tenant publication.generate and catalog.read when OAuth scopes are enforced. Returns only the selected eligible public release and its sealed distribution for an enabled Registry host. The preview does not publish or change the selection.
+    ///
+    /// `GET /api/v1/publication/registry/selections/{listingId}`
+    pub async fn preview_registry_selection(
+        &self,
+        listing_id: impl AsRef<str>,
+        release_id: impl AsRef<str>,
+        representation_id: impl AsRef<str>,
+        host: impl AsRef<str>,
+    ) -> Result<Response<RegistrySelectionPreview>, ApiOpError<PreviewRegistrySelectionApiError>>
+    {
+        let request_url = format!(
+            "{}{}",
+            self.base_url,
+            format!(
+                "/api/v1/publication/registry/selections/{}",
+                __pct_encode_path_segment(listing_id.as_ref())
+            )
+        );
+        let mut req = self.http_client.get(request_url);
+        {
+            let mut query_params: Vec<(String, String)> = Vec::new();
+            query_params.push(("releaseId".to_string(), release_id.as_ref().to_string()));
+            query_params.push((
+                "representationId".to_string(),
+                representation_id.as_ref().to_string(),
+            ));
+            query_params.push(("host".to_string(), host.as_ref().to_string()));
+            if !query_params.is_empty() {
+                req = req.query(&query_params);
+            }
+        }
+        req = req.header(reqwest::header::ACCEPT, "application/json");
+        let response = self.send(req).await?;
+        let status = response.status();
+        let status_code = status.as_u16();
+        let headers = response.headers().clone();
+        let body_bytes = response.body.clone();
+        let raw_body = body_bytes;
+        let body_text = String::from_utf8_lossy(&raw_body).into_owned();
+        if false || status_code == 200u16 {
+            match serde_json::from_slice(&raw_body) {
+                Ok(body) => Ok(Response::new(body, status_code, headers, raw_body)),
+                Err(e) => Err(ApiOpError::api(ApiError {
+                    status: status_code,
+                    headers: headers,
+                    body: body_text,
+                    raw_body,
+                    typed: None,
+                    parse_error: Some(format!("failed to deserialize 2xx response body: {}", e)),
+                })),
+            }
+        } else if status.is_success() {
+            Err(ApiOpError::api(ApiError {
+                status: status_code,
+                headers,
+                body: body_text,
+                raw_body,
+                typed: None,
+                parse_error: Some(format!(
+                    "unexpected successful status {}; generated return type selects `{}`",
+                    status_code, "200",
+                )),
+            }))
+        } else {
+            let typed: Option<PreviewRegistrySelectionApiError>;
+            let parse_error: Option<String>;
+            match status_code {
+                _ => match serde_json::from_slice::<Problem>(&raw_body) {
+                    Ok(v) => {
+                        typed = Some(PreviewRegistrySelectionApiError::Default(v));
                         parse_error = None;
                     }
                     Err(e) => {
@@ -18605,6 +19537,98 @@ impl Client {
             }))
         }
     }
+    /// Restore an eligible retired Registry snapshot
+    ///
+    /// Requires tenant publication.rollback and catalog.publish when OAuth scopes are enforced.
+    ///
+    /// `POST /api/v1/publication/registry/snapshots/{snapshotId}/rollback`
+    pub async fn rollback_registry_snapshot(
+        &self,
+        snapshot_id: impl AsRef<str>,
+        host: impl AsRef<str>,
+        idempotency_key: impl AsRef<str>,
+        if_match: impl AsRef<str>,
+        request: RollbackRegistrySnapshotRequest,
+    ) -> Result<Response<RegistrySnapshotReference>, ApiOpError<RollbackRegistrySnapshotApiError>>
+    {
+        let request_url = format!(
+            "{}{}",
+            self.base_url,
+            format!(
+                "/api/v1/publication/registry/snapshots/{}/rollback",
+                __pct_encode_path_segment(snapshot_id.as_ref())
+            )
+        );
+        let mut req = self.http_client.post(request_url);
+        req = req
+            .body(serde_json::to_vec(&request).map_err(HttpError::serialization_error)?)
+            .header("content-type", "application/json");
+        {
+            let mut query_params: Vec<(String, String)> = Vec::new();
+            query_params.push(("host".to_string(), host.as_ref().to_string()));
+            if !query_params.is_empty() {
+                req = req.query(&query_params);
+            }
+        }
+        req = req.header("Idempotency-Key", idempotency_key.as_ref());
+        req = req.header("If-Match", if_match.as_ref());
+        req = req.header(reqwest::header::ACCEPT, "application/json");
+        let response = self.send(req).await?;
+        let status = response.status();
+        let status_code = status.as_u16();
+        let headers = response.headers().clone();
+        let body_bytes = response.body.clone();
+        let raw_body = body_bytes;
+        let body_text = String::from_utf8_lossy(&raw_body).into_owned();
+        if false || status_code == 200u16 {
+            match serde_json::from_slice(&raw_body) {
+                Ok(body) => Ok(Response::new(body, status_code, headers, raw_body)),
+                Err(e) => Err(ApiOpError::api(ApiError {
+                    status: status_code,
+                    headers: headers,
+                    body: body_text,
+                    raw_body,
+                    typed: None,
+                    parse_error: Some(format!("failed to deserialize 2xx response body: {}", e)),
+                })),
+            }
+        } else if status.is_success() {
+            Err(ApiOpError::api(ApiError {
+                status: status_code,
+                headers,
+                body: body_text,
+                raw_body,
+                typed: None,
+                parse_error: Some(format!(
+                    "unexpected successful status {}; generated return type selects `{}`",
+                    status_code, "200",
+                )),
+            }))
+        } else {
+            let typed: Option<RollbackRegistrySnapshotApiError>;
+            let parse_error: Option<String>;
+            match status_code {
+                _ => match serde_json::from_slice::<Problem>(&raw_body) {
+                    Ok(v) => {
+                        typed = Some(RollbackRegistrySnapshotApiError::Default(v));
+                        parse_error = None;
+                    }
+                    Err(e) => {
+                        typed = None;
+                        parse_error = Some(e.to_string());
+                    }
+                },
+            }
+            Err(ApiOpError::api(ApiError {
+                status: status_code,
+                headers,
+                body: body_text,
+                raw_body,
+                typed,
+                parse_error,
+            }))
+        }
+    }
     /// Rotate a webhook signing secret
     ///
     /// Rotates signing material using the current endpoint ETag and returns the new secret once. Distribute it to the receiver before retiring any permitted overlap.
@@ -18674,6 +19698,97 @@ impl Client {
                 _ => match serde_json::from_slice::<Problem>(&raw_body) {
                     Ok(v) => {
                         typed = Some(RotateWebhookSecretApiError::Default(v));
+                        parse_error = None;
+                    }
+                    Err(e) => {
+                        typed = None;
+                        parse_error = Some(e.to_string());
+                    }
+                },
+            }
+            Err(ApiOpError::api(ApiError {
+                status: status_code,
+                headers,
+                body: body_text,
+                raw_body,
+                typed,
+                parse_error,
+            }))
+        }
+    }
+    /// Select or remove an exact Registry distribution
+    ///
+    /// Requires tenant publication.generate and catalog.publish when OAuth scopes are enforced. Selecting requires a current eligible release. Removing requires its exact retained binding. Neither action publishes a distribution.
+    ///
+    /// `POST /api/v1/publication/registry/selections/{listingId}`
+    pub async fn save_registry_selection(
+        &self,
+        listing_id: impl AsRef<str>,
+        host: impl AsRef<str>,
+        idempotency_key: impl AsRef<str>,
+        if_match: impl AsRef<str>,
+        request: RegistrySelectionInput,
+    ) -> Result<Response<RegistrySelection>, ApiOpError<SaveRegistrySelectionApiError>> {
+        let request_url = format!(
+            "{}{}",
+            self.base_url,
+            format!(
+                "/api/v1/publication/registry/selections/{}",
+                __pct_encode_path_segment(listing_id.as_ref())
+            )
+        );
+        let mut req = self.http_client.post(request_url);
+        req = req
+            .body(serde_json::to_vec(&request).map_err(HttpError::serialization_error)?)
+            .header("content-type", "application/json");
+        {
+            let mut query_params: Vec<(String, String)> = Vec::new();
+            query_params.push(("host".to_string(), host.as_ref().to_string()));
+            if !query_params.is_empty() {
+                req = req.query(&query_params);
+            }
+        }
+        req = req.header("Idempotency-Key", idempotency_key.as_ref());
+        req = req.header("If-Match", if_match.as_ref());
+        req = req.header(reqwest::header::ACCEPT, "application/json");
+        let response = self.send(req).await?;
+        let status = response.status();
+        let status_code = status.as_u16();
+        let headers = response.headers().clone();
+        let body_bytes = response.body.clone();
+        let raw_body = body_bytes;
+        let body_text = String::from_utf8_lossy(&raw_body).into_owned();
+        if false || status_code == 200u16 {
+            match serde_json::from_slice(&raw_body) {
+                Ok(body) => Ok(Response::new(body, status_code, headers, raw_body)),
+                Err(e) => Err(ApiOpError::api(ApiError {
+                    status: status_code,
+                    headers: headers,
+                    body: body_text,
+                    raw_body,
+                    typed: None,
+                    parse_error: Some(format!("failed to deserialize 2xx response body: {}", e)),
+                })),
+            }
+        } else if status.is_success() {
+            Err(ApiOpError::api(ApiError {
+                status: status_code,
+                headers,
+                body: body_text,
+                raw_body,
+                typed: None,
+                parse_error: Some(format!(
+                    "unexpected successful status {}; generated return type selects `{}`",
+                    status_code, "200",
+                )),
+            }))
+        } else {
+            let typed: Option<SaveRegistrySelectionApiError>;
+            let parse_error: Option<String>;
+            match status_code {
+                _ => match serde_json::from_slice::<Problem>(&raw_body) {
+                    Ok(v) => {
+                        typed = Some(SaveRegistrySelectionApiError::Default(v));
                         parse_error = None;
                     }
                     Err(e) => {
@@ -19879,6 +20994,98 @@ impl Client {
                 _ => match serde_json::from_slice::<Problem>(&raw_body) {
                     Ok(v) => {
                         typed = Some(UnpublishCatalogApiError::Default(v));
+                        parse_error = None;
+                    }
+                    Err(e) => {
+                        typed = None;
+                        parse_error = Some(e.to_string());
+                    }
+                },
+            }
+            Err(ApiOpError::api(ApiError {
+                status: status_code,
+                headers,
+                body: body_text,
+                raw_body,
+                typed,
+                parse_error,
+            }))
+        }
+    }
+    /// Retire the exact active Registry snapshot
+    ///
+    /// Requires tenant publication.unpublish and catalog.publish when OAuth scopes are enforced.
+    ///
+    /// `POST /api/v1/publication/registry/snapshots/{snapshotId}/unpublish`
+    pub async fn unpublish_registry_snapshot(
+        &self,
+        snapshot_id: impl AsRef<str>,
+        host: impl AsRef<str>,
+        idempotency_key: impl AsRef<str>,
+        if_match: impl AsRef<str>,
+        request: UnpublishRegistrySnapshotRequest,
+    ) -> Result<Response<RegistrySnapshotReference>, ApiOpError<UnpublishRegistrySnapshotApiError>>
+    {
+        let request_url = format!(
+            "{}{}",
+            self.base_url,
+            format!(
+                "/api/v1/publication/registry/snapshots/{}/unpublish",
+                __pct_encode_path_segment(snapshot_id.as_ref())
+            )
+        );
+        let mut req = self.http_client.post(request_url);
+        req = req
+            .body(serde_json::to_vec(&request).map_err(HttpError::serialization_error)?)
+            .header("content-type", "application/json");
+        {
+            let mut query_params: Vec<(String, String)> = Vec::new();
+            query_params.push(("host".to_string(), host.as_ref().to_string()));
+            if !query_params.is_empty() {
+                req = req.query(&query_params);
+            }
+        }
+        req = req.header("Idempotency-Key", idempotency_key.as_ref());
+        req = req.header("If-Match", if_match.as_ref());
+        req = req.header(reqwest::header::ACCEPT, "application/json");
+        let response = self.send(req).await?;
+        let status = response.status();
+        let status_code = status.as_u16();
+        let headers = response.headers().clone();
+        let body_bytes = response.body.clone();
+        let raw_body = body_bytes;
+        let body_text = String::from_utf8_lossy(&raw_body).into_owned();
+        if false || status_code == 200u16 {
+            match serde_json::from_slice(&raw_body) {
+                Ok(body) => Ok(Response::new(body, status_code, headers, raw_body)),
+                Err(e) => Err(ApiOpError::api(ApiError {
+                    status: status_code,
+                    headers: headers,
+                    body: body_text,
+                    raw_body,
+                    typed: None,
+                    parse_error: Some(format!("failed to deserialize 2xx response body: {}", e)),
+                })),
+            }
+        } else if status.is_success() {
+            Err(ApiOpError::api(ApiError {
+                status: status_code,
+                headers,
+                body: body_text,
+                raw_body,
+                typed: None,
+                parse_error: Some(format!(
+                    "unexpected successful status {}; generated return type selects `{}`",
+                    status_code, "200",
+                )),
+            }))
+        } else {
+            let typed: Option<UnpublishRegistrySnapshotApiError>;
+            let parse_error: Option<String>;
+            match status_code {
+                _ => match serde_json::from_slice::<Problem>(&raw_body) {
+                    Ok(v) => {
+                        typed = Some(UnpublishRegistrySnapshotApiError::Default(v));
                         parse_error = None;
                     }
                     Err(e) => {

@@ -441,6 +441,12 @@ func (c Config) validateDiscovery() error {
 		if mapping.MCPEnabled && mapping.Mode == "disabled" {
 			return safeerr.New("config: discovery MCP requires an enabled discovery host")
 		}
+		if mapping.MCPRegistryEnabled {
+			base, err := url.Parse(c.HTTP.PublicBaseURL)
+			if mapping.Mode != "anonymous" || c.Database.Driver != "postgres" || err != nil || base.Scheme != "https" {
+				return safeerr.New("config: MCP Registry requires anonymous discovery, PostgreSQL, and an HTTPS public base URL")
+			}
+		}
 		if !identity.ValidTenantID(mapping.TenantID) || !validDNSName(mapping.PublisherDomain) {
 			return safeerr.New("config: each discovery host requires a tenant UUID and canonical publisher domain")
 		}
