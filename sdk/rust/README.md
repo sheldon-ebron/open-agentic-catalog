@@ -2,7 +2,7 @@
 
 The Rust SDK provides typed asynchronous operations for the [Control API](../../api/openapi/control-v1.yaml). It connects to one configured Catalog API. It does not log in, execute resources, follow referrals or install packages.
 
-Use Rust 1.88 or newer and a Tokio runtime with time and I/O enabled. Source builds also need a native C toolchain for TLS dependencies. The maintained qualification runs on Linux AMD64 with Rust 1.88.0 and 1.99.1. Other native platforms are not qualified. Blocking, WASM and FFI interfaces are not provided.
+Use Rust 1.88 or newer and a Tokio runtime with time and I/O enabled. Source builds also need a native C toolchain for TLS dependencies. The maintained qualification supports native Linux AMD64 and ARM64 with Rust 1.88.0 and 1.99.1. Blocking, WASM and FFI interfaces are not provided.
 
 ## Install from local source
 
@@ -483,7 +483,7 @@ make sdk-check SDK_LANGUAGE=rust
 make sdk-package SDK_LANGUAGE=rust
 ```
 
-Maintainers need Linux AMD64, Python 3.12+, rustup, Git, the GitHub CLI, a native C toolchain and the repository Go toolchain.
+Use native Linux AMD64 or ARM64. Install Python 3.12+, rustup, Git, the GitHub CLI, a native C toolchain and the repository Go toolchain first.
 
 Run `gh auth status` to check the GitHub CLI account. Run `gh auth login` if the CLI has no authenticated account. The installer uses `gh api` to download public source archives. That command requires authentication even for public repositories. Do not put a token in a command or repository file.
 
