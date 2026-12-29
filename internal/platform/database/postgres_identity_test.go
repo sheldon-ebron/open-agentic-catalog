@@ -203,7 +203,7 @@ func TestPostgresPublisherPublicationDomainCommandsAreExactAndAtomic(t *testing.
 		{"release-other", "urn:air:other.example.com:default:other"},
 		{"release-invalid", "not-an-air-identifier"},
 	}}
-	revokeTx := &identityScriptedTx{fakeCommandTx: &fakeCommandTx{}, queryRows: []pgx.Row{catalogPublisherRow(t, approvedPublisher)}, queryResults: []identityQueryResult{{rows: releaseRows}}}
+	revokeTx := &identityScriptedTx{fakeCommandTx: &fakeCommandTx{}, queryRows: []pgx.Row{catalogPublisherRow(t, approvedPublisher)}, queryResults: []identityQueryResult{{rows: releaseRows}, {rows: &identityScriptedRows{}}}}
 	audit, outbox = currentTestEvidence(t, "publisher.publication_domain_revoked", "publisher", publisher.ID, now)
 	revoked, affected, err := repository.RevokePublisherPublicationDomain(identityRepositoryContext(pool, revokeTx), tenantID, publisher.ID, "catalog.example.com", approvedPublisher.Revision, audit, outbox)
 	if err != nil || revoked.Revision != 3 || len(revoked.ApprovedPublicationDomains) != 1 || revoked.ApprovedPublicationDomains[0] != "other.example.com" || len(affected) != 1 || affected[0] != "release-matching" || !releaseRows.closed || len(revokeTx.statements) != 3 {

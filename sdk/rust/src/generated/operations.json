@@ -17,6 +17,22 @@
   },
   {
     "consumption": "buffered",
+    "method": "activate_registry_snapshot",
+    "operation_id": "activateRegistrySnapshot",
+    "response_excluded_statuses": [],
+    "response_kind": "json",
+    "response_media_type": "application/json",
+    "response_statuses": [
+      "200"
+    ],
+    "source_json_pointer": "/paths/~1api~1v1~1publication~1registry~1snapshots~1{snapshotId}~1activate/post",
+    "source_method": "POST",
+    "source_operation_id": "activateRegistrySnapshot",
+    "source_path": "/api/v1/publication/registry/snapshots/{snapshotId}/activate",
+    "webhook": false
+  },
+  {
+    "consumption": "buffered",
     "method": "add_access_group_member",
     "operation_id": "addAccessGroupMember",
     "response_excluded_statuses": [],
@@ -189,6 +205,22 @@
     "source_method": "POST",
     "source_operation_id": "buildPublicationSnapshot",
     "source_path": "/api/v1/publication/snapshots",
+    "webhook": false
+  },
+  {
+    "consumption": "buffered",
+    "method": "build_registry_snapshot",
+    "operation_id": "buildRegistrySnapshot",
+    "response_excluded_statuses": [],
+    "response_kind": "json",
+    "response_media_type": "application/json",
+    "response_statuses": [
+      "202"
+    ],
+    "source_json_pointer": "/paths/~1api~1v1~1publication~1registry~1snapshots/post",
+    "source_method": "POST",
+    "source_operation_id": "buildRegistrySnapshot",
+    "source_path": "/api/v1/publication/registry/snapshots",
     "webhook": false
   },
   {
@@ -722,6 +754,22 @@
     "source_method": "GET",
     "source_operation_id": "getAccessGroup",
     "source_path": "/api/v1/access/groups/{groupId}",
+    "webhook": false
+  },
+  {
+    "consumption": "buffered",
+    "method": "get_active_registry_snapshot",
+    "operation_id": "getActiveRegistrySnapshot",
+    "response_excluded_statuses": [],
+    "response_kind": "json",
+    "response_media_type": "application/json",
+    "response_statuses": [
+      "200"
+    ],
+    "source_json_pointer": "/paths/~1api~1v1~1publication~1registry~1snapshots~1active/get",
+    "source_method": "GET",
+    "source_operation_id": "getActiveRegistrySnapshot",
+    "source_path": "/api/v1/publication/registry/snapshots/active",
     "webhook": false
   },
   {
@@ -1348,6 +1396,26 @@
   },
   {
     "consumption": "buffered",
+    "method": "get_public_registry_server",
+    "operation_id": "getPublicRegistryServer",
+    "response_excluded_statuses": [
+      "400",
+      "404",
+      "503"
+    ],
+    "response_kind": "json",
+    "response_media_type": "application/json",
+    "response_statuses": [
+      "200"
+    ],
+    "source_json_pointer": "/paths/~1v0.1~1servers~1{serverName}~1versions~1{version}/get",
+    "source_method": "GET",
+    "source_operation_id": "getPublicRegistryServer",
+    "source_path": "/v0.1/servers/{serverName}/versions/{version}",
+    "webhook": false
+  },
+  {
+    "consumption": "buffered",
     "method": "get_publication_overview",
     "operation_id": "getPublicationOverview",
     "response_excluded_statuses": [],
@@ -1522,6 +1590,22 @@
     "source_method": "GET",
     "source_operation_id": "getReadiness",
     "source_path": "/readyz",
+    "webhook": false
+  },
+  {
+    "consumption": "buffered",
+    "method": "get_registry_snapshot",
+    "operation_id": "getRegistrySnapshot",
+    "response_excluded_statuses": [],
+    "response_kind": "json",
+    "response_media_type": "application/json",
+    "response_statuses": [
+      "200"
+    ],
+    "source_json_pointer": "/paths/~1api~1v1~1publication~1registry~1snapshots~1{snapshotId}/get",
+    "source_method": "GET",
+    "source_operation_id": "getRegistrySnapshot",
+    "source_path": "/api/v1/publication/registry/snapshots/{snapshotId}",
     "webhook": false
   },
   {
@@ -2354,6 +2438,27 @@
   },
   {
     "consumption": "buffered",
+    "method": "list_public_registry_servers",
+    "operation_id": "listPublicRegistryServers",
+    "response_excluded_statuses": [
+      "400",
+      "404",
+      "409",
+      "503"
+    ],
+    "response_kind": "json",
+    "response_media_type": "application/json",
+    "response_statuses": [
+      "200"
+    ],
+    "source_json_pointer": "/paths/~1v0.1~1servers/get",
+    "source_method": "GET",
+    "source_operation_id": "listPublicRegistryServers",
+    "source_path": "/v0.1/servers",
+    "webhook": false
+  },
+  {
+    "consumption": "buffered",
     "method": "list_publication_hosts",
     "operation_id": "listPublicationHosts",
     "response_excluded_statuses": [],
@@ -2770,6 +2875,44 @@
   },
   {
     "consumption": "buffered",
+    "method": "preflight_public_registry_list",
+    "operation_id": "preflightPublicRegistryList",
+    "response_excluded_statuses": [
+      "400",
+      "404"
+    ],
+    "response_kind": "empty",
+    "response_media_type": null,
+    "response_statuses": [
+      "204"
+    ],
+    "source_json_pointer": "/paths/~1v0.1~1servers/options",
+    "source_method": "OPTIONS",
+    "source_operation_id": "preflightPublicRegistryList",
+    "source_path": "/v0.1/servers",
+    "webhook": false
+  },
+  {
+    "consumption": "buffered",
+    "method": "preflight_public_registry_server",
+    "operation_id": "preflightPublicRegistryServer",
+    "response_excluded_statuses": [
+      "400",
+      "404"
+    ],
+    "response_kind": "empty",
+    "response_media_type": null,
+    "response_statuses": [
+      "204"
+    ],
+    "source_json_pointer": "/paths/~1v0.1~1servers~1{serverName}~1versions~1{version}/options",
+    "source_method": "OPTIONS",
+    "source_operation_id": "preflightPublicRegistryServer",
+    "source_path": "/v0.1/servers/{serverName}/versions/{version}",
+    "webhook": false
+  },
+  {
+    "consumption": "buffered",
     "method": "preview_federation_source_change",
     "operation_id": "previewFederationSourceChange",
     "response_excluded_statuses": [],
@@ -2798,6 +2941,22 @@
     "source_method": "GET",
     "source_operation_id": "previewListingReleaseWithdrawal",
     "source_path": "/api/v1/listing-releases/{releaseId}/withdrawal-preview",
+    "webhook": false
+  },
+  {
+    "consumption": "buffered",
+    "method": "preview_registry_selection",
+    "operation_id": "previewRegistrySelection",
+    "response_excluded_statuses": [],
+    "response_kind": "json",
+    "response_media_type": "application/json",
+    "response_statuses": [
+      "200"
+    ],
+    "source_json_pointer": "/paths/~1api~1v1~1publication~1registry~1selections~1{listingId}/get",
+    "source_method": "GET",
+    "source_operation_id": "previewRegistrySelection",
+    "source_path": "/api/v1/publication/registry/selections/{listingId}",
     "webhook": false
   },
   {
@@ -3266,6 +3425,22 @@
   },
   {
     "consumption": "buffered",
+    "method": "rollback_registry_snapshot",
+    "operation_id": "rollbackRegistrySnapshot",
+    "response_excluded_statuses": [],
+    "response_kind": "json",
+    "response_media_type": "application/json",
+    "response_statuses": [
+      "200"
+    ],
+    "source_json_pointer": "/paths/~1api~1v1~1publication~1registry~1snapshots~1{snapshotId}~1rollback/post",
+    "source_method": "POST",
+    "source_operation_id": "rollbackRegistrySnapshot",
+    "source_path": "/api/v1/publication/registry/snapshots/{snapshotId}/rollback",
+    "webhook": false
+  },
+  {
+    "consumption": "buffered",
     "method": "rotate_webhook_secret",
     "operation_id": "rotateWebhookSecret",
     "response_excluded_statuses": [],
@@ -3278,6 +3453,22 @@
     "source_method": "POST",
     "source_operation_id": "rotateWebhookSecret",
     "source_path": "/api/v1/webhooks/{webhookId}:rotate-secret",
+    "webhook": false
+  },
+  {
+    "consumption": "buffered",
+    "method": "save_registry_selection",
+    "operation_id": "saveRegistrySelection",
+    "response_excluded_statuses": [],
+    "response_kind": "json",
+    "response_media_type": "application/json",
+    "response_statuses": [
+      "200"
+    ],
+    "source_json_pointer": "/paths/~1api~1v1~1publication~1registry~1selections~1{listingId}/post",
+    "source_method": "POST",
+    "source_operation_id": "saveRegistrySelection",
+    "source_path": "/api/v1/publication/registry/selections/{listingId}",
     "webhook": false
   },
   {
@@ -3521,6 +3712,22 @@
     "source_method": "POST",
     "source_operation_id": "unpublishCatalog",
     "source_path": "/api/v1/publication:unpublish",
+    "webhook": false
+  },
+  {
+    "consumption": "buffered",
+    "method": "unpublish_registry_snapshot",
+    "operation_id": "unpublishRegistrySnapshot",
+    "response_excluded_statuses": [],
+    "response_kind": "json",
+    "response_media_type": "application/json",
+    "response_statuses": [
+      "200"
+    ],
+    "source_json_pointer": "/paths/~1api~1v1~1publication~1registry~1snapshots~1{snapshotId}~1unpublish/post",
+    "source_method": "POST",
+    "source_operation_id": "unpublishRegistrySnapshot",
+    "source_path": "/api/v1/publication/registry/snapshots/{snapshotId}/unpublish",
     "webhook": false
   },
   {

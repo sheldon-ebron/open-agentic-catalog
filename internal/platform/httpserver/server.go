@@ -108,6 +108,7 @@ type DiscoveryHost struct {
 	Mode            DiscoveryMode
 	PublisherDomain string
 	Publication     *publication.Manager
+	Registry        *publication.RegistryManager
 	MCPEnabled      bool
 }
 
@@ -474,6 +475,14 @@ func (s *Server) routes(router *http.ServeMux) {
 	router.HandleFunc("POST /api/v1/audit-exports", s.withQueryParameters(s.handleAuditExport))
 
 	router.HandleFunc("GET /api/v1/publication/hosts", s.withQueryParameters(s.handlePublicationHosts))
+	router.HandleFunc("GET /api/v1/publication/registry/selections/{listingId}", s.withQueryParameters(s.withUUIDPathParameters(s.handleRegistrySelectionPreview, "listingId"), "host", "releaseId", "representationId"))
+	router.HandleFunc("POST /api/v1/publication/registry/selections/{listingId}", s.withQueryParameters(s.withUUIDPathParameters(s.handleRegistrySelectionSave, "listingId"), "host"))
+	router.HandleFunc("POST /api/v1/publication/registry/snapshots", s.withQueryParameters(s.handleRegistryBuild, "host"))
+	router.HandleFunc("GET /api/v1/publication/registry/snapshots/active", s.withQueryParameters(s.handleRegistrySnapshot, "host"))
+	router.HandleFunc("GET /api/v1/publication/registry/snapshots/{snapshotId}", s.withQueryParameters(s.withUUIDPathParameters(s.handleRegistrySnapshot, "snapshotId"), "host"))
+	router.HandleFunc("POST /api/v1/publication/registry/snapshots/{snapshotId}/activate", s.withQueryParameters(s.withUUIDPathParameters(s.registryTransition("activate", "publication.activate"), "snapshotId"), "host"))
+	router.HandleFunc("POST /api/v1/publication/registry/snapshots/{snapshotId}/rollback", s.withQueryParameters(s.withUUIDPathParameters(s.registryTransition("rollback", "publication.rollback"), "snapshotId"), "host"))
+	router.HandleFunc("POST /api/v1/publication/registry/snapshots/{snapshotId}/unpublish", s.withQueryParameters(s.withUUIDPathParameters(s.registryTransition("unpublish", "publication.unpublish"), "snapshotId"), "host"))
 	router.HandleFunc("GET /api/v1/publication/snapshots", s.withQueryParameters(s.handlePublicationList, "host", "state", "limit", "cursor"))
 	router.HandleFunc("POST /api/v1/publication/snapshots", s.withQueryParameters(s.handlePublicationBuild))
 	router.HandleFunc("GET /api/v1/publication/snapshots/{snapshotId}", s.withQueryParameters(s.withUUIDPathParameters(s.handlePublicationGet, "snapshotId"), "host"))
@@ -525,6 +534,8 @@ func (s *Server) routes(router *http.ServeMux) {
 	router.HandleFunc("POST /ard/v1/explore", s.withQueryParameters(s.handleARDExplore))
 	router.HandleFunc("GET /ard/v1/agents", s.withQueryParameters(s.handleARDList, "pageSize", "pageToken", "filter", "orderBy"))
 	router.HandleFunc("GET /public/v1/artifacts/{artifactId}", s.withQueryParameters(s.handlePublicArtifact))
+	router.HandleFunc("/v0.1/servers", s.handleRegistryRead)
+	router.HandleFunc("/v0.1/servers/{serverName}/versions/{version}", s.handleRegistryRead)
 }
 
 // dispatchVersionRevisionCommand accepts only :validate and validates its extracted revision UUID.

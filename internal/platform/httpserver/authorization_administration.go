@@ -397,6 +397,11 @@ func (s *Server) accessReplayAdmission(r *http.Request, authority idempotency.Re
 			}(r.Context())
 		}
 	}
+	if strings.HasPrefix(r.URL.Path, "/api/v1/publication/registry/") {
+		if _, err := s.registryHostManager(r); err != nil {
+			return err
+		}
+	}
 	if authority.Version != 1 || len(authority.Checks) == 0 {
 		return catalog.E(catalog.CodeForbidden, "retained command has no current disclosure authority")
 	}

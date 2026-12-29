@@ -25,7 +25,7 @@ import (
 
 const (
 	RestoreVerificationFormatVersion   = 1
-	RestoreVerificationCheckSetVersion = 9
+	RestoreVerificationCheckSetVersion = 10
 	DefaultRestoreVerificationLimit    = 100
 	MaxRestoreVerificationLimit        = 1000
 	MaxRestoreVerificationCursorBytes  = 4096
@@ -186,6 +186,11 @@ var expectedRestoreTriggers = map[string]expectedRestoreTrigger{
 	"source_change_previews_history":                {"source_change_previews", "guard_source_change_preview_history", []string{"before delete or update"}},
 	"source_inspections_history":                    {"source_inspections", "guard_source_inspection_history", []string{"before delete or update"}},
 	"publication_snapshots_lifecycle":               {"publication_snapshots", "guard_publication_snapshot_lifecycle", []string{"before insert or update"}},
+	"registry_snapshot_guard":                       {"publication_snapshots", "guard_mcp_registry_snapshot", []string{"before insert or update"}},
+	"mcp_registry_hosts_immutable":                  {"mcp_registry_hosts", "reject_catalog_immutable_history_mutation", []string{"before update or delete"}},
+	"mcp_registry_versions_immutable":               {"mcp_registry_versions", "reject_catalog_immutable_history_mutation", []string{"before update or delete"}},
+	"mcp_registry_selection_guard":                  {"mcp_registry_selections", "guard_mcp_registry_selection", []string{"before insert or update"}},
+	"mcp_registry_selection_no_delete":              {"mcp_registry_selections", "reject_catalog_immutable_history_mutation", []string{"before delete"}},
 	"jobs_lifecycle":                                {"jobs", "guard_job_lifecycle", []string{"before insert or update"}},
 	"jobs_delete_lifecycle":                         {"jobs", "guard_job_delete", []string{"before delete"}},
 	"webhook_endpoints_lifecycle":                   {"webhook_endpoints", "guard_webhook_endpoint_lifecycle", []string{"before update"}},

@@ -1058,6 +1058,13 @@ func (s *Service) buildVersionRevision(ctx context.Context, actor identity.Actor
 				return VersionRevision{}, EvidenceSet{}, nil, E(CodeInvalidArgument, "bounded representation documents must contain valid UTF-8 text without NUL bytes")
 			}
 			content = []byte(input.Content)
+			if mediaType == MCPRegistryDistributionMediaType && input.Role == RepresentationDistribution {
+				var err error
+				validationInput, err = representationInputWithExternalBytes(input, content)
+				if err != nil {
+					return VersionRevision{}, EvidenceSet{}, nil, err
+				}
+			}
 		case input.URL != "":
 			remaining := MaxCatalogDocumentBytes - documentBytes
 			if remaining <= 0 {
@@ -1344,6 +1351,12 @@ func (s *Service) revalidateStoredRevision(ctx context.Context, tenantID string,
 					return nil, nil, E(CodeDependencyUnavailable, "version revision document failed its integrity check")
 				}
 				input.Content = string(content)
+				if representation.ProfileID == MCPRegistryDistributionProfile && representation.Role == RepresentationDistribution {
+					input, contentErr = representationInputWithExternalBytes(input, content)
+					if contentErr != nil {
+						return nil, nil, contentErr
+					}
+				}
 			case len(representation.Data) > 0:
 				if validationErr := jsondoc.Validate(representation.Data); validationErr != nil {
 					return nil, nil, E(CodeDependencyUnavailable, "version revision inline document failed its integrity check")

@@ -1,0 +1,28 @@
+{
+  "first": {
+    "servers": [{
+      "server": {
+        "name": "com.example/docs-index",
+        "description": "Index synthetic documents",
+        "version": "2.4.0+build.7",
+        "remotes": [{"type": "streamable-http", "url": "https://runtime.example.invalid/index"}],
+        "_meta": {"com.example": {"reviewNote": "Synthetic public metadata"}}
+      },
+      "_meta": {}
+    }],
+    "metadata": {"count": 1, "nextCursor": "opaque-token-placeholder"}
+  },
+  "terminal": {
+    "servers": [{
+      "server": {
+        "name": "com.example/docs-scan",
+        "description": "Scan synthetic documents",
+        "version": "preview-1",
+        "remotes": [{"type": "streamable-http", "url": "https://runtime.example.invalid/scan"}]
+      },
+      "_meta": {}
+    }],
+    "metadata": {"count": 1}
+  },
+  "empty": {"servers": [], "metadata": {"count": 0}}
+}

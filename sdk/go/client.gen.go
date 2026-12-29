@@ -3935,6 +3935,27 @@ func (e RatingTargetOrigin) Valid() bool {
 	}
 }
 
+// Defines values for RegistrySnapshotReferenceState.
+const (
+	RegistrySnapshotReferenceStateActive    RegistrySnapshotReferenceState = "active"
+	RegistrySnapshotReferenceStateCandidate RegistrySnapshotReferenceState = "candidate"
+	RegistrySnapshotReferenceStateRetired   RegistrySnapshotReferenceState = "retired"
+)
+
+// Valid indicates whether the value is a known member of the RegistrySnapshotReferenceState enum.
+func (e RegistrySnapshotReferenceState) Valid() bool {
+	switch e {
+	case RegistrySnapshotReferenceStateActive:
+		return true
+	case RegistrySnapshotReferenceStateCandidate:
+		return true
+	case RegistrySnapshotReferenceStateRetired:
+		return true
+	default:
+		return false
+	}
+}
+
 // Defines values for RelationshipType.
 const (
 	BundledWith     RelationshipType = "bundled_with"
@@ -4007,6 +4028,24 @@ func (e ReleaseWithdrawalSnapshotAudience) Valid() bool {
 	case ReleaseWithdrawalSnapshotAudienceAnonymous:
 		return true
 	case ReleaseWithdrawalSnapshotAudienceAuthenticated:
+		return true
+	default:
+		return false
+	}
+}
+
+// Defines values for ReleaseWithdrawalSnapshotDocumentFamily.
+const (
+	CatalogBundle ReleaseWithdrawalSnapshotDocumentFamily = "catalog_bundle"
+	McpRegistry   ReleaseWithdrawalSnapshotDocumentFamily = "mcp_registry"
+)
+
+// Valid indicates whether the value is a known member of the ReleaseWithdrawalSnapshotDocumentFamily enum.
+func (e ReleaseWithdrawalSnapshotDocumentFamily) Valid() bool {
+	switch e {
+	case CatalogBundle:
+		return true
+	case McpRegistry:
 		return true
 	default:
 		return false
@@ -5405,6 +5444,21 @@ func (e WebhookReconciliationPendingEventLimit) Valid() bool {
 	}
 }
 
+// Defines values for RegistryTransitionExpectedActive1.
+const (
+	RegistryTransitionExpectedActive1Empty RegistryTransitionExpectedActive1 = ""
+)
+
+// Valid indicates whether the value is a known member of the RegistryTransitionExpectedActive1 enum.
+func (e RegistryTransitionExpectedActive1) Valid() bool {
+	switch e {
+	case RegistryTransitionExpectedActive1Empty:
+		return true
+	default:
+		return false
+	}
+}
+
 // Defines values for ListAccessGroupsParamsState.
 const (
 	ListAccessGroupsParamsStateActive    ListAccessGroupsParamsState = "active"
@@ -5672,6 +5726,51 @@ func (e ListPersonalItemsParamsType) Valid() bool {
 	case ListPersonalItemsParamsTypeResource:
 		return true
 	case ListPersonalItemsParamsTypeSearch:
+		return true
+	default:
+		return false
+	}
+}
+
+// Defines values for ActivateRegistrySnapshotJSONBodyExpectedActive1.
+const (
+	ActivateRegistrySnapshotJSONBodyExpectedActive1Empty ActivateRegistrySnapshotJSONBodyExpectedActive1 = ""
+)
+
+// Valid indicates whether the value is a known member of the ActivateRegistrySnapshotJSONBodyExpectedActive1 enum.
+func (e ActivateRegistrySnapshotJSONBodyExpectedActive1) Valid() bool {
+	switch e {
+	case ActivateRegistrySnapshotJSONBodyExpectedActive1Empty:
+		return true
+	default:
+		return false
+	}
+}
+
+// Defines values for RollbackRegistrySnapshotJSONBodyExpectedActive1.
+const (
+	RollbackRegistrySnapshotJSONBodyExpectedActive1Empty RollbackRegistrySnapshotJSONBodyExpectedActive1 = ""
+)
+
+// Valid indicates whether the value is a known member of the RollbackRegistrySnapshotJSONBodyExpectedActive1 enum.
+func (e RollbackRegistrySnapshotJSONBodyExpectedActive1) Valid() bool {
+	switch e {
+	case RollbackRegistrySnapshotJSONBodyExpectedActive1Empty:
+		return true
+	default:
+		return false
+	}
+}
+
+// Defines values for UnpublishRegistrySnapshotJSONBodyExpectedActive1.
+const (
+	UnpublishRegistrySnapshotJSONBodyExpectedActive1Empty UnpublishRegistrySnapshotJSONBodyExpectedActive1 = ""
+)
+
+// Valid indicates whether the value is a known member of the UnpublishRegistrySnapshotJSONBodyExpectedActive1 enum.
+func (e UnpublishRegistrySnapshotJSONBodyExpectedActive1) Valid() bool {
+	switch e {
+	case UnpublishRegistrySnapshotJSONBodyExpectedActive1Empty:
 		return true
 	default:
 		return false
@@ -9621,6 +9720,71 @@ type ReferralPolicy struct {
 	MaxHops *int `json:"maxHops,omitempty"`
 }
 
+// RegistrySelection defines model for RegistrySelection.
+type RegistrySelection struct {
+	Digest           *string             `json:"digest,omitempty"`
+	ListingId        openapi_types.UUID  `json:"listingId"`
+	ReleaseId        *openapi_types.UUID `json:"releaseId,omitempty"`
+	RepresentationId *openapi_types.UUID `json:"representationId,omitempty"`
+	Revision         int64               `json:"revision"`
+	Selected         bool                `json:"selected"`
+}
+
+// RegistrySelectionInput defines model for RegistrySelectionInput.
+type RegistrySelectionInput struct {
+	Digest           string             `json:"digest"`
+	ReleaseId        openapi_types.UUID `json:"releaseId"`
+	RepresentationId openapi_types.UUID `json:"representationId"`
+	Selected         bool               `json:"selected"`
+}
+
+// RegistrySelectionPreview defines model for RegistrySelectionPreview.
+type RegistrySelectionPreview struct {
+	Distribution struct {
+		Definition        map[string]interface{} `json:"definition"`
+		Digest            string                 `json:"digest"`
+		Identifier        string                 `json:"identifier"`
+		ListingId         openapi_types.UUID     `json:"listingId"`
+		ListingRevisionId openapi_types.UUID     `json:"listingRevisionId"`
+		Name              string                 `json:"name"`
+		ReleaseId         openapi_types.UUID     `json:"releaseId"`
+		RepresentationId  openapi_types.UUID     `json:"representationId"`
+		Version           string                 `json:"version"`
+		VersionRevisionId openapi_types.UUID     `json:"versionRevisionId"`
+	} `json:"distribution"`
+	Selection RegistrySelection `json:"selection"`
+}
+
+// RegistryServer defines model for RegistryServer.
+type RegistryServer struct {
+	UnderscoreMeta map[string]interface{} `json:"_meta"`
+	Server         map[string]interface{} `json:"server"`
+}
+
+// RegistryServerPage defines model for RegistryServerPage.
+type RegistryServerPage struct {
+	Metadata struct {
+		Count      int     `json:"count"`
+		NextCursor *string `json:"nextCursor,omitempty"`
+	} `json:"metadata"`
+	Servers []RegistryServer `json:"servers"`
+}
+
+// RegistrySnapshotReference defines model for RegistrySnapshotReference.
+type RegistrySnapshotReference struct {
+	Etag       string                         `json:"etag"`
+	Generation int64                          `json:"generation"`
+	Host       string                         `json:"host"`
+	Id         openapi_types.UUID             `json:"id"`
+	State      RegistrySnapshotReferenceState `json:"state"`
+}
+
+// RegistrySnapshotReferenceState defines model for RegistrySnapshotReference.State.
+type RegistrySnapshotReferenceState string
+
+// RegistryVersion defines model for RegistryVersion.
+type RegistryVersion = string
+
 // RelatedRelease defines model for RelatedRelease.
 type RelatedRelease struct {
 	DisplayName       string `json:"displayName"`
@@ -9692,15 +9856,19 @@ type ReleaseWithdrawalPreviewTransition string
 
 // ReleaseWithdrawalSnapshot defines model for ReleaseWithdrawalSnapshot.
 type ReleaseWithdrawalSnapshot struct {
-	Audience   ReleaseWithdrawalSnapshotAudience `json:"audience"`
-	Etag       string                            `json:"etag"`
-	Generation int64                             `json:"generation"`
-	Host       string                            `json:"host"`
-	SnapshotId UUID                              `json:"snapshotId"`
+	Audience       ReleaseWithdrawalSnapshotAudience       `json:"audience"`
+	DocumentFamily ReleaseWithdrawalSnapshotDocumentFamily `json:"documentFamily"`
+	Etag           string                                  `json:"etag"`
+	Generation     int64                                   `json:"generation"`
+	Host           string                                  `json:"host"`
+	SnapshotId     UUID                                    `json:"snapshotId"`
 }
 
 // ReleaseWithdrawalSnapshotAudience defines model for ReleaseWithdrawalSnapshot.Audience.
 type ReleaseWithdrawalSnapshotAudience string
+
+// ReleaseWithdrawalSnapshotDocumentFamily defines model for ReleaseWithdrawalSnapshot.DocumentFamily.
+type ReleaseWithdrawalSnapshotDocumentFamily string
 
 // ReleasedRelationship defines model for ReleasedRelationship.
 type ReleasedRelationship struct {
@@ -10870,6 +11038,9 @@ type ObservationId = UUID
 // PublisherId defines model for PublisherId.
 type PublisherId = UUID
 
+// RegistryHost defines model for RegistryHost.
+type RegistryHost = string
+
 // ReleaseId defines model for ReleaseId.
 type ReleaseId = UUID
 
@@ -11074,6 +11245,17 @@ type PublisherPageResponse = PublisherPage
 // PublisherUpdated Examples: {"approvedPublicationDomains":["catalog.example.com"],"createdAt":"2026-08-30T10:00:00Z","displayName":"Example","domains":["catalog.example.com"],"id":"00000000-0000-7000-8000-000000000011","revision":2,"tenantId":"00000000-0000-7000-8000-000000000001","updatedAt":"2026-08-30T10:01:00Z"}
 type PublisherUpdated = Publisher
 
+// RegistryError defines model for RegistryError.
+type RegistryError struct {
+	Error string `json:"error"`
+}
+
+// RegistrySnapshotReferenceResponse defines model for RegistrySnapshotReference.
+type RegistrySnapshotReferenceResponse = RegistrySnapshotReference
+
+// RegistrySnapshotUpdated defines model for RegistrySnapshotUpdated.
+type RegistrySnapshotUpdated = RegistrySnapshotReference
+
 // ResourceResponse defines model for Resource.
 type ResourceResponse = Resource
 
@@ -11233,6 +11415,24 @@ type PublishListingRequestBody = PublishListing
 
 // ReasonRequestBody defines model for Reason.
 type ReasonRequestBody = Reason
+
+// RegistryTransition defines model for RegistryTransition.
+type RegistryTransition struct {
+	// ExpectedActive Observed active snapshot ID, or an empty string if there is none.
+	ExpectedActive RegistryTransition_ExpectedActive `json:"expectedActive"`
+	Reason         string                            `json:"reason"`
+}
+
+// RegistryTransitionExpectedActive0 defines model for RegistryTransition.ExpectedActive.0.
+type RegistryTransitionExpectedActive0 = openapi_types.UUID
+
+// RegistryTransitionExpectedActive1 defines model for RegistryTransition.ExpectedActive.1.
+type RegistryTransitionExpectedActive1 string
+
+// RegistryTransition_ExpectedActive Observed active snapshot ID, or an empty string if there is none.
+type RegistryTransition_ExpectedActive struct {
+	union json.RawMessage
+}
 
 // ReleaseTransitionRequestBody defines model for ReleaseTransition.
 type ReleaseTransitionRequestBody = ReleaseTransition
@@ -12163,6 +12363,138 @@ type UpdatePersonalItemParams struct {
 // ResolvePersonalItemJSONBody defines parameters for ResolvePersonalItem.
 type ResolvePersonalItemJSONBody = map[string]interface{}
 
+// PreviewRegistrySelectionParams defines parameters for PreviewRegistrySelection.
+type PreviewRegistrySelectionParams struct {
+	ReleaseId        openapi_types.UUID `form:"releaseId" json:"releaseId"`
+	RepresentationId openapi_types.UUID `form:"representationId" json:"representationId"`
+	Host             string             `form:"host" json:"host"`
+}
+
+// SaveRegistrySelectionParams defines parameters for SaveRegistrySelection.
+type SaveRegistrySelectionParams struct {
+	Host string `form:"host" json:"host"`
+
+	// IdempotencyKey Scopes one mutating command to its authenticated tenant, actor, route, request, and current authorization. An identical completed retry returns the retained response with Idempotency-Replayed, while an active or interrupted pending command fails closed with Retry-After. A response completed by the current command protocol has a fixed 24-hour replay window measured from the original reservation. After that window the key may be reclaimed or reused as a new command. Pending reservations do not become safe to discard merely because that window elapsed.
+	IdempotencyKey IdempotencyKey `json:"Idempotency-Key"`
+
+	// IfMatch Selection revision returned by preview or save. The initial revision is rev-0.
+	IfMatch string `json:"If-Match"`
+}
+
+// BuildRegistrySnapshotJSONBody defines parameters for BuildRegistrySnapshot.
+type BuildRegistrySnapshotJSONBody = map[string]interface{}
+
+// BuildRegistrySnapshotParams defines parameters for BuildRegistrySnapshot.
+type BuildRegistrySnapshotParams struct {
+	// Host Exact Registry-enabled hostname in the current tenant.
+	Host RegistryHost `form:"host" json:"host"`
+
+	// IdempotencyKey Scopes one mutating command to its authenticated tenant, actor, route, request, and current authorization. An identical completed retry returns the retained response with Idempotency-Replayed, while an active or interrupted pending command fails closed with Retry-After. A response completed by the current command protocol has a fixed 24-hour replay window measured from the original reservation. After that window the key may be reclaimed or reused as a new command. Pending reservations do not become safe to discard merely because that window elapsed.
+	IdempotencyKey IdempotencyKey `json:"Idempotency-Key"`
+}
+
+// GetActiveRegistrySnapshotParams defines parameters for GetActiveRegistrySnapshot.
+type GetActiveRegistrySnapshotParams struct {
+	// Host Exact Registry-enabled hostname in the current tenant.
+	Host RegistryHost `form:"host" json:"host"`
+}
+
+// GetRegistrySnapshotParams defines parameters for GetRegistrySnapshot.
+type GetRegistrySnapshotParams struct {
+	// Host Exact Registry-enabled hostname in the current tenant.
+	Host RegistryHost `form:"host" json:"host"`
+}
+
+// ActivateRegistrySnapshotJSONBody defines parameters for ActivateRegistrySnapshot.
+type ActivateRegistrySnapshotJSONBody struct {
+	// ExpectedActive Observed active snapshot ID, or an empty string if there is none.
+	ExpectedActive ActivateRegistrySnapshotJSONBody_ExpectedActive `json:"expectedActive"`
+	Reason         string                                          `json:"reason"`
+}
+
+// ActivateRegistrySnapshotParams defines parameters for ActivateRegistrySnapshot.
+type ActivateRegistrySnapshotParams struct {
+	// Host Exact Registry-enabled hostname in the current tenant.
+	Host RegistryHost `form:"host" json:"host"`
+
+	// IdempotencyKey Scopes one mutating command to its authenticated tenant, actor, route, request, and current authorization. An identical completed retry returns the retained response with Idempotency-Replayed, while an active or interrupted pending command fails closed with Retry-After. A response completed by the current command protocol has a fixed 24-hour replay window measured from the original reservation. After that window the key may be reclaimed or reused as a new command. Pending reservations do not become safe to discard merely because that window elapsed.
+	IdempotencyKey IdempotencyKey `json:"Idempotency-Key"`
+
+	// IfMatch Exact ETag returned by the selected publication snapshot read.
+	IfMatch SnapshotIfMatch `json:"If-Match"`
+}
+
+// ActivateRegistrySnapshotJSONBodyExpectedActive0 defines parameters for ActivateRegistrySnapshot.
+type ActivateRegistrySnapshotJSONBodyExpectedActive0 = openapi_types.UUID
+
+// ActivateRegistrySnapshotJSONBodyExpectedActive1 defines parameters for ActivateRegistrySnapshot.
+type ActivateRegistrySnapshotJSONBodyExpectedActive1 string
+
+// ActivateRegistrySnapshotJSONBody_ExpectedActive defines parameters for ActivateRegistrySnapshot.
+type ActivateRegistrySnapshotJSONBody_ExpectedActive struct {
+	union json.RawMessage
+}
+
+// RollbackRegistrySnapshotJSONBody defines parameters for RollbackRegistrySnapshot.
+type RollbackRegistrySnapshotJSONBody struct {
+	// ExpectedActive Observed active snapshot ID, or an empty string if there is none.
+	ExpectedActive RollbackRegistrySnapshotJSONBody_ExpectedActive `json:"expectedActive"`
+	Reason         string                                          `json:"reason"`
+}
+
+// RollbackRegistrySnapshotParams defines parameters for RollbackRegistrySnapshot.
+type RollbackRegistrySnapshotParams struct {
+	// Host Exact Registry-enabled hostname in the current tenant.
+	Host RegistryHost `form:"host" json:"host"`
+
+	// IdempotencyKey Scopes one mutating command to its authenticated tenant, actor, route, request, and current authorization. An identical completed retry returns the retained response with Idempotency-Replayed, while an active or interrupted pending command fails closed with Retry-After. A response completed by the current command protocol has a fixed 24-hour replay window measured from the original reservation. After that window the key may be reclaimed or reused as a new command. Pending reservations do not become safe to discard merely because that window elapsed.
+	IdempotencyKey IdempotencyKey `json:"Idempotency-Key"`
+
+	// IfMatch Exact ETag returned by the selected publication snapshot read.
+	IfMatch SnapshotIfMatch `json:"If-Match"`
+}
+
+// RollbackRegistrySnapshotJSONBodyExpectedActive0 defines parameters for RollbackRegistrySnapshot.
+type RollbackRegistrySnapshotJSONBodyExpectedActive0 = openapi_types.UUID
+
+// RollbackRegistrySnapshotJSONBodyExpectedActive1 defines parameters for RollbackRegistrySnapshot.
+type RollbackRegistrySnapshotJSONBodyExpectedActive1 string
+
+// RollbackRegistrySnapshotJSONBody_ExpectedActive defines parameters for RollbackRegistrySnapshot.
+type RollbackRegistrySnapshotJSONBody_ExpectedActive struct {
+	union json.RawMessage
+}
+
+// UnpublishRegistrySnapshotJSONBody defines parameters for UnpublishRegistrySnapshot.
+type UnpublishRegistrySnapshotJSONBody struct {
+	// ExpectedActive Observed active snapshot ID, or an empty string if there is none.
+	ExpectedActive UnpublishRegistrySnapshotJSONBody_ExpectedActive `json:"expectedActive"`
+	Reason         string                                           `json:"reason"`
+}
+
+// UnpublishRegistrySnapshotParams defines parameters for UnpublishRegistrySnapshot.
+type UnpublishRegistrySnapshotParams struct {
+	// Host Exact Registry-enabled hostname in the current tenant.
+	Host RegistryHost `form:"host" json:"host"`
+
+	// IdempotencyKey Scopes one mutating command to its authenticated tenant, actor, route, request, and current authorization. An identical completed retry returns the retained response with Idempotency-Replayed, while an active or interrupted pending command fails closed with Retry-After. A response completed by the current command protocol has a fixed 24-hour replay window measured from the original reservation. After that window the key may be reclaimed or reused as a new command. Pending reservations do not become safe to discard merely because that window elapsed.
+	IdempotencyKey IdempotencyKey `json:"Idempotency-Key"`
+
+	// IfMatch Exact ETag returned by the selected publication snapshot read.
+	IfMatch SnapshotIfMatch `json:"If-Match"`
+}
+
+// UnpublishRegistrySnapshotJSONBodyExpectedActive0 defines parameters for UnpublishRegistrySnapshot.
+type UnpublishRegistrySnapshotJSONBodyExpectedActive0 = openapi_types.UUID
+
+// UnpublishRegistrySnapshotJSONBodyExpectedActive1 defines parameters for UnpublishRegistrySnapshot.
+type UnpublishRegistrySnapshotJSONBodyExpectedActive1 string
+
+// UnpublishRegistrySnapshotJSONBody_ExpectedActive defines parameters for UnpublishRegistrySnapshot.
+type UnpublishRegistrySnapshotJSONBody_ExpectedActive struct {
+	union json.RawMessage
+}
+
 // ListPublicationSnapshotsParams defines parameters for ListPublicationSnapshots.
 type ListPublicationSnapshotsParams struct {
 	// Host Exact configured discovery hostname or IP address whose isolated snapshot is being administered.
@@ -12732,6 +13064,36 @@ type GetPublicArtifactParams struct {
 	IfNoneMatch *IfNoneMatch `json:"If-None-Match,omitempty"`
 }
 
+// ListPublicRegistryServersParams defines parameters for ListPublicRegistryServers.
+type ListPublicRegistryServersParams struct {
+	// Search ASCII substring of the native name.
+	Search *string `form:"search,omitempty" json:"search,omitempty"`
+
+	// Version The latest alias or an exact active version.
+	Version *RegistryVersion `form:"version,omitempty" json:"version,omitempty"`
+
+	// Limit Page size. The server caps the effective limit at 25.
+	Limit *int `form:"limit,omitempty" json:"limit,omitempty"`
+
+	// Cursor Continuation from the prior page.
+	Cursor *string `form:"cursor,omitempty" json:"cursor,omitempty"`
+}
+
+// PreflightPublicRegistryListParams defines parameters for PreflightPublicRegistryList.
+type PreflightPublicRegistryListParams struct {
+	// Search ASCII substring of the native name.
+	Search *string `form:"search,omitempty" json:"search,omitempty"`
+
+	// Version The latest alias or an exact active version.
+	Version *RegistryVersion `form:"version,omitempty" json:"version,omitempty"`
+
+	// Limit Page size. The server caps the effective limit at 25.
+	Limit *int `form:"limit,omitempty" json:"limit,omitempty"`
+
+	// Cursor Continuation from the prior page.
+	Cursor *string `form:"cursor,omitempty" json:"cursor,omitempty"`
+}
+
 // GrantAccessAssignmentJSONRequestBody defines body for GrantAccessAssignment for application/json ContentType.
 type GrantAccessAssignmentJSONRequestBody = AccessAssignmentInput
 
@@ -12908,6 +13270,21 @@ type UpdatePersonalItemJSONRequestBody = PersonalInput
 
 // ResolvePersonalItemJSONRequestBody defines body for ResolvePersonalItem for application/json ContentType.
 type ResolvePersonalItemJSONRequestBody = ResolvePersonalItemJSONBody
+
+// SaveRegistrySelectionJSONRequestBody defines body for SaveRegistrySelection for application/json ContentType.
+type SaveRegistrySelectionJSONRequestBody = RegistrySelectionInput
+
+// BuildRegistrySnapshotJSONRequestBody defines body for BuildRegistrySnapshot for application/json ContentType.
+type BuildRegistrySnapshotJSONRequestBody = BuildRegistrySnapshotJSONBody
+
+// ActivateRegistrySnapshotJSONRequestBody defines body for ActivateRegistrySnapshot for application/json ContentType.
+type ActivateRegistrySnapshotJSONRequestBody ActivateRegistrySnapshotJSONBody
+
+// RollbackRegistrySnapshotJSONRequestBody defines body for RollbackRegistrySnapshot for application/json ContentType.
+type RollbackRegistrySnapshotJSONRequestBody RollbackRegistrySnapshotJSONBody
+
+// UnpublishRegistrySnapshotJSONRequestBody defines body for UnpublishRegistrySnapshot for application/json ContentType.
+type UnpublishRegistrySnapshotJSONRequestBody UnpublishRegistrySnapshotJSONBody
 
 // BuildPublicationSnapshotJSONRequestBody defines body for BuildPublicationSnapshot for application/json ContentType.
 type BuildPublicationSnapshotJSONRequestBody = PublicationTarget
@@ -18141,6 +18518,254 @@ func (t *WebhookEventSelector) UnmarshalJSON(b []byte) error {
 	return err
 }
 
+// AsRegistryTransitionExpectedActive0 returns the union data inside the RegistryTransition_ExpectedActive as a RegistryTransitionExpectedActive0
+func (t RegistryTransition_ExpectedActive) AsRegistryTransitionExpectedActive0() (RegistryTransitionExpectedActive0, error) {
+	var body RegistryTransitionExpectedActive0
+	err := json.Unmarshal(t.union, &body)
+	return body, err
+}
+
+// FromRegistryTransitionExpectedActive0 overwrites any union data inside the RegistryTransition_ExpectedActive as the provided RegistryTransitionExpectedActive0
+func (t *RegistryTransition_ExpectedActive) FromRegistryTransitionExpectedActive0(v RegistryTransitionExpectedActive0) error {
+	b, err := json.Marshal(v)
+	t.union = b
+	return err
+}
+
+// MergeRegistryTransitionExpectedActive0 performs a merge with any union data inside the RegistryTransition_ExpectedActive, using the provided RegistryTransitionExpectedActive0
+func (t *RegistryTransition_ExpectedActive) MergeRegistryTransitionExpectedActive0(v RegistryTransitionExpectedActive0) error {
+	b, err := json.Marshal(v)
+	if err != nil {
+		return err
+	}
+
+	merged, err := runtime.JSONMerge(t.union, b)
+	t.union = merged
+	return err
+}
+
+// AsRegistryTransitionExpectedActive1 returns the union data inside the RegistryTransition_ExpectedActive as a RegistryTransitionExpectedActive1
+func (t RegistryTransition_ExpectedActive) AsRegistryTransitionExpectedActive1() (RegistryTransitionExpectedActive1, error) {
+	var body RegistryTransitionExpectedActive1
+	err := json.Unmarshal(t.union, &body)
+	return body, err
+}
+
+// FromRegistryTransitionExpectedActive1 overwrites any union data inside the RegistryTransition_ExpectedActive as the provided RegistryTransitionExpectedActive1
+func (t *RegistryTransition_ExpectedActive) FromRegistryTransitionExpectedActive1(v RegistryTransitionExpectedActive1) error {
+	b, err := json.Marshal(v)
+	t.union = b
+	return err
+}
+
+// MergeRegistryTransitionExpectedActive1 performs a merge with any union data inside the RegistryTransition_ExpectedActive, using the provided RegistryTransitionExpectedActive1
+func (t *RegistryTransition_ExpectedActive) MergeRegistryTransitionExpectedActive1(v RegistryTransitionExpectedActive1) error {
+	b, err := json.Marshal(v)
+	if err != nil {
+		return err
+	}
+
+	merged, err := runtime.JSONMerge(t.union, b)
+	t.union = merged
+	return err
+}
+
+func (t RegistryTransition_ExpectedActive) MarshalJSON() ([]byte, error) {
+	b, err := t.union.MarshalJSON()
+	return b, err
+}
+
+func (t *RegistryTransition_ExpectedActive) UnmarshalJSON(b []byte) error {
+	err := t.union.UnmarshalJSON(b)
+	return err
+}
+
+// AsActivateRegistrySnapshotJSONBodyExpectedActive0 returns the union data inside the ActivateRegistrySnapshotJSONBody_ExpectedActive as a ActivateRegistrySnapshotJSONBodyExpectedActive0
+func (t ActivateRegistrySnapshotJSONBody_ExpectedActive) AsActivateRegistrySnapshotJSONBodyExpectedActive0() (ActivateRegistrySnapshotJSONBodyExpectedActive0, error) {
+	var body ActivateRegistrySnapshotJSONBodyExpectedActive0
+	err := json.Unmarshal(t.union, &body)
+	return body, err
+}
+
+// FromActivateRegistrySnapshotJSONBodyExpectedActive0 overwrites any union data inside the ActivateRegistrySnapshotJSONBody_ExpectedActive as the provided ActivateRegistrySnapshotJSONBodyExpectedActive0
+func (t *ActivateRegistrySnapshotJSONBody_ExpectedActive) FromActivateRegistrySnapshotJSONBodyExpectedActive0(v ActivateRegistrySnapshotJSONBodyExpectedActive0) error {
+	b, err := json.Marshal(v)
+	t.union = b
+	return err
+}
+
+// MergeActivateRegistrySnapshotJSONBodyExpectedActive0 performs a merge with any union data inside the ActivateRegistrySnapshotJSONBody_ExpectedActive, using the provided ActivateRegistrySnapshotJSONBodyExpectedActive0
+func (t *ActivateRegistrySnapshotJSONBody_ExpectedActive) MergeActivateRegistrySnapshotJSONBodyExpectedActive0(v ActivateRegistrySnapshotJSONBodyExpectedActive0) error {
+	b, err := json.Marshal(v)
+	if err != nil {
+		return err
+	}
+
+	merged, err := runtime.JSONMerge(t.union, b)
+	t.union = merged
+	return err
+}
+
+// AsActivateRegistrySnapshotJSONBodyExpectedActive1 returns the union data inside the ActivateRegistrySnapshotJSONBody_ExpectedActive as a ActivateRegistrySnapshotJSONBodyExpectedActive1
+func (t ActivateRegistrySnapshotJSONBody_ExpectedActive) AsActivateRegistrySnapshotJSONBodyExpectedActive1() (ActivateRegistrySnapshotJSONBodyExpectedActive1, error) {
+	var body ActivateRegistrySnapshotJSONBodyExpectedActive1
+	err := json.Unmarshal(t.union, &body)
+	return body, err
+}
+
+// FromActivateRegistrySnapshotJSONBodyExpectedActive1 overwrites any union data inside the ActivateRegistrySnapshotJSONBody_ExpectedActive as the provided ActivateRegistrySnapshotJSONBodyExpectedActive1
+func (t *ActivateRegistrySnapshotJSONBody_ExpectedActive) FromActivateRegistrySnapshotJSONBodyExpectedActive1(v ActivateRegistrySnapshotJSONBodyExpectedActive1) error {
+	b, err := json.Marshal(v)
+	t.union = b
+	return err
+}
+
+// MergeActivateRegistrySnapshotJSONBodyExpectedActive1 performs a merge with any union data inside the ActivateRegistrySnapshotJSONBody_ExpectedActive, using the provided ActivateRegistrySnapshotJSONBodyExpectedActive1
+func (t *ActivateRegistrySnapshotJSONBody_ExpectedActive) MergeActivateRegistrySnapshotJSONBodyExpectedActive1(v ActivateRegistrySnapshotJSONBodyExpectedActive1) error {
+	b, err := json.Marshal(v)
+	if err != nil {
+		return err
+	}
+
+	merged, err := runtime.JSONMerge(t.union, b)
+	t.union = merged
+	return err
+}
+
+func (t ActivateRegistrySnapshotJSONBody_ExpectedActive) MarshalJSON() ([]byte, error) {
+	b, err := t.union.MarshalJSON()
+	return b, err
+}
+
+func (t *ActivateRegistrySnapshotJSONBody_ExpectedActive) UnmarshalJSON(b []byte) error {
+	err := t.union.UnmarshalJSON(b)
+	return err
+}
+
+// AsRollbackRegistrySnapshotJSONBodyExpectedActive0 returns the union data inside the RollbackRegistrySnapshotJSONBody_ExpectedActive as a RollbackRegistrySnapshotJSONBodyExpectedActive0
+func (t RollbackRegistrySnapshotJSONBody_ExpectedActive) AsRollbackRegistrySnapshotJSONBodyExpectedActive0() (RollbackRegistrySnapshotJSONBodyExpectedActive0, error) {
+	var body RollbackRegistrySnapshotJSONBodyExpectedActive0
+	err := json.Unmarshal(t.union, &body)
+	return body, err
+}
+
+// FromRollbackRegistrySnapshotJSONBodyExpectedActive0 overwrites any union data inside the RollbackRegistrySnapshotJSONBody_ExpectedActive as the provided RollbackRegistrySnapshotJSONBodyExpectedActive0
+func (t *RollbackRegistrySnapshotJSONBody_ExpectedActive) FromRollbackRegistrySnapshotJSONBodyExpectedActive0(v RollbackRegistrySnapshotJSONBodyExpectedActive0) error {
+	b, err := json.Marshal(v)
+	t.union = b
+	return err
+}
+
+// MergeRollbackRegistrySnapshotJSONBodyExpectedActive0 performs a merge with any union data inside the RollbackRegistrySnapshotJSONBody_ExpectedActive, using the provided RollbackRegistrySnapshotJSONBodyExpectedActive0
+func (t *RollbackRegistrySnapshotJSONBody_ExpectedActive) MergeRollbackRegistrySnapshotJSONBodyExpectedActive0(v RollbackRegistrySnapshotJSONBodyExpectedActive0) error {
+	b, err := json.Marshal(v)
+	if err != nil {
+		return err
+	}
+
+	merged, err := runtime.JSONMerge(t.union, b)
+	t.union = merged
+	return err
+}
+
+// AsRollbackRegistrySnapshotJSONBodyExpectedActive1 returns the union data inside the RollbackRegistrySnapshotJSONBody_ExpectedActive as a RollbackRegistrySnapshotJSONBodyExpectedActive1
+func (t RollbackRegistrySnapshotJSONBody_ExpectedActive) AsRollbackRegistrySnapshotJSONBodyExpectedActive1() (RollbackRegistrySnapshotJSONBodyExpectedActive1, error) {
+	var body RollbackRegistrySnapshotJSONBodyExpectedActive1
+	err := json.Unmarshal(t.union, &body)
+	return body, err
+}
+
+// FromRollbackRegistrySnapshotJSONBodyExpectedActive1 overwrites any union data inside the RollbackRegistrySnapshotJSONBody_ExpectedActive as the provided RollbackRegistrySnapshotJSONBodyExpectedActive1
+func (t *RollbackRegistrySnapshotJSONBody_ExpectedActive) FromRollbackRegistrySnapshotJSONBodyExpectedActive1(v RollbackRegistrySnapshotJSONBodyExpectedActive1) error {
+	b, err := json.Marshal(v)
+	t.union = b
+	return err
+}
+
+// MergeRollbackRegistrySnapshotJSONBodyExpectedActive1 performs a merge with any union data inside the RollbackRegistrySnapshotJSONBody_ExpectedActive, using the provided RollbackRegistrySnapshotJSONBodyExpectedActive1
+func (t *RollbackRegistrySnapshotJSONBody_ExpectedActive) MergeRollbackRegistrySnapshotJSONBodyExpectedActive1(v RollbackRegistrySnapshotJSONBodyExpectedActive1) error {
+	b, err := json.Marshal(v)
+	if err != nil {
+		return err
+	}
+
+	merged, err := runtime.JSONMerge(t.union, b)
+	t.union = merged
+	return err
+}
+
+func (t RollbackRegistrySnapshotJSONBody_ExpectedActive) MarshalJSON() ([]byte, error) {
+	b, err := t.union.MarshalJSON()
+	return b, err
+}
+
+func (t *RollbackRegistrySnapshotJSONBody_ExpectedActive) UnmarshalJSON(b []byte) error {
+	err := t.union.UnmarshalJSON(b)
+	return err
+}
+
+// AsUnpublishRegistrySnapshotJSONBodyExpectedActive0 returns the union data inside the UnpublishRegistrySnapshotJSONBody_ExpectedActive as a UnpublishRegistrySnapshotJSONBodyExpectedActive0
+func (t UnpublishRegistrySnapshotJSONBody_ExpectedActive) AsUnpublishRegistrySnapshotJSONBodyExpectedActive0() (UnpublishRegistrySnapshotJSONBodyExpectedActive0, error) {
+	var body UnpublishRegistrySnapshotJSONBodyExpectedActive0
+	err := json.Unmarshal(t.union, &body)
+	return body, err
+}
+
+// FromUnpublishRegistrySnapshotJSONBodyExpectedActive0 overwrites any union data inside the UnpublishRegistrySnapshotJSONBody_ExpectedActive as the provided UnpublishRegistrySnapshotJSONBodyExpectedActive0
+func (t *UnpublishRegistrySnapshotJSONBody_ExpectedActive) FromUnpublishRegistrySnapshotJSONBodyExpectedActive0(v UnpublishRegistrySnapshotJSONBodyExpectedActive0) error {
+	b, err := json.Marshal(v)
+	t.union = b
+	return err
+}
+
+// MergeUnpublishRegistrySnapshotJSONBodyExpectedActive0 performs a merge with any union data inside the UnpublishRegistrySnapshotJSONBody_ExpectedActive, using the provided UnpublishRegistrySnapshotJSONBodyExpectedActive0
+func (t *UnpublishRegistrySnapshotJSONBody_ExpectedActive) MergeUnpublishRegistrySnapshotJSONBodyExpectedActive0(v UnpublishRegistrySnapshotJSONBodyExpectedActive0) error {
+	b, err := json.Marshal(v)
+	if err != nil {
+		return err
+	}
+
+	merged, err := runtime.JSONMerge(t.union, b)
+	t.union = merged
+	return err
+}
+
+// AsUnpublishRegistrySnapshotJSONBodyExpectedActive1 returns the union data inside the UnpublishRegistrySnapshotJSONBody_ExpectedActive as a UnpublishRegistrySnapshotJSONBodyExpectedActive1
+func (t UnpublishRegistrySnapshotJSONBody_ExpectedActive) AsUnpublishRegistrySnapshotJSONBodyExpectedActive1() (UnpublishRegistrySnapshotJSONBodyExpectedActive1, error) {
+	var body UnpublishRegistrySnapshotJSONBodyExpectedActive1
+	err := json.Unmarshal(t.union, &body)
+	return body, err
+}
+
+// FromUnpublishRegistrySnapshotJSONBodyExpectedActive1 overwrites any union data inside the UnpublishRegistrySnapshotJSONBody_ExpectedActive as the provided UnpublishRegistrySnapshotJSONBodyExpectedActive1
+func (t *UnpublishRegistrySnapshotJSONBody_ExpectedActive) FromUnpublishRegistrySnapshotJSONBodyExpectedActive1(v UnpublishRegistrySnapshotJSONBodyExpectedActive1) error {
+	b, err := json.Marshal(v)
+	t.union = b
+	return err
+}
+
+// MergeUnpublishRegistrySnapshotJSONBodyExpectedActive1 performs a merge with any union data inside the UnpublishRegistrySnapshotJSONBody_ExpectedActive, using the provided UnpublishRegistrySnapshotJSONBodyExpectedActive1
+func (t *UnpublishRegistrySnapshotJSONBody_ExpectedActive) MergeUnpublishRegistrySnapshotJSONBodyExpectedActive1(v UnpublishRegistrySnapshotJSONBodyExpectedActive1) error {
+	b, err := json.Marshal(v)
+	if err != nil {
+		return err
+	}
+
+	merged, err := runtime.JSONMerge(t.union, b)
+	t.union = merged
+	return err
+}
+
+func (t UnpublishRegistrySnapshotJSONBody_ExpectedActive) MarshalJSON() ([]byte, error) {
+	b, err := t.union.MarshalJSON()
+	return b, err
+}
+
+func (t *UnpublishRegistrySnapshotJSONBody_ExpectedActive) UnmarshalJSON(b []byte) error {
+	err := t.union.UnmarshalJSON(b)
+	return err
+}
+
 // Override default JSON handling for MCPReply to handle AdditionalProperties and union
 func (a *MCPReply) UnmarshalJSON(b []byte) error {
 	err := a.union.UnmarshalJSON(b)
@@ -19473,7 +20098,7 @@ type ClientInterface interface {
 
 	// PreviewListingReleaseWithdrawal Preview discovery snapshots affected by release withdrawal
 	//
-	// Requires resource.read_history for the release's namespace and tenant-wide publication.read. Returns complete observed references to active configured-host snapshots that the selected release transition would withdraw as whole bundles. Both ARD and AI Catalog membership are checked. Invalid or unavailable evidence and aggregate work-limit exhaustion refuse the preview, never a partial or false zero. The read starts no Job, sends no notification and changes no release or publication state. This advisory observation does not reserve active pointers, authorize a transition, validate replacement guidance or create a replacement publication. Explicitly refresh before preparing confirmation. The later command independently checks current authority, If-Match, idempotency and transition eligibility. Deprecation does not withdraw discovery and is not supported by this preview.
+	// Requires resource.read_history for the release's namespace and tenant-wide publication.read. Returns references to the active snapshots that the transition would withdraw. It checks ARD and AI Catalog bundles on configured hosts. It also checks retained Registry membership, including hosts absent from configuration. Invalid or unavailable evidence and aggregate work-limit exhaustion refuse the preview, never a partial or false zero. The read starts no Job, sends no notification and changes no release or publication state. This advisory observation does not reserve active pointers, authorize a transition, validate replacement guidance or create a replacement publication. Explicitly refresh before preparing confirmation. The later command independently checks current authority, If-Match, idempotency and transition eligibility. Deprecation does not withdraw discovery and is not supported by this preview.
 	//
 	// Corresponds with GET /api/v1/listing-releases/{releaseId}/withdrawal-preview (the `PreviewListingReleaseWithdrawal` operationId).
 	PreviewListingReleaseWithdrawal(ctx context.Context, releaseId ReleaseId, params *PreviewListingReleaseWithdrawalParams, reqEditors ...RequestEditorFn) (*http.Response, error)
@@ -19946,6 +20571,117 @@ type ClientInterface interface {
 	//
 	// Corresponds with GET /api/v1/publication/hosts (the `ListPublicationHosts` operationId).
 	ListPublicationHosts(ctx context.Context, reqEditors ...RequestEditorFn) (*http.Response, error)
+
+	// PreviewRegistrySelection Preview an exact distribution for Registry publication
+	//
+	// Requires tenant publication.generate and catalog.read when OAuth scopes are enforced. Returns only the selected eligible public release and its sealed distribution for an enabled Registry host. The preview does not publish or change the selection.
+	//
+	// Corresponds with GET /api/v1/publication/registry/selections/{listingId} (the `PreviewRegistrySelection` operationId).
+	PreviewRegistrySelection(ctx context.Context, listingId openapi_types.UUID, params *PreviewRegistrySelectionParams, reqEditors ...RequestEditorFn) (*http.Response, error)
+
+	// SaveRegistrySelectionWithBody Select or remove an exact Registry distribution
+	//
+	// Requires tenant publication.generate and catalog.publish when OAuth scopes are enforced. Selecting requires a current eligible release. Removing requires its exact retained binding. Neither action publishes a distribution.
+	//
+	// Takes any type of body and a specified content type.
+	//
+	// Corresponds with POST /api/v1/publication/registry/selections/{listingId} (the `SaveRegistrySelection` operationId).
+	SaveRegistrySelectionWithBody(ctx context.Context, listingId openapi_types.UUID, params *SaveRegistrySelectionParams, contentType string, body io.Reader, reqEditors ...RequestEditorFn) (*http.Response, error)
+
+	// SaveRegistrySelection Select or remove an exact Registry distribution
+	//
+	// Requires tenant publication.generate and catalog.publish when OAuth scopes are enforced. Selecting requires a current eligible release. Removing requires its exact retained binding. Neither action publishes a distribution.
+	//
+	// Takes a body of the `application/json` content type.
+	//
+	// Corresponds with POST /api/v1/publication/registry/selections/{listingId} (the `SaveRegistrySelection` operationId).
+	SaveRegistrySelection(ctx context.Context, listingId openapi_types.UUID, params *SaveRegistrySelectionParams, body SaveRegistrySelectionJSONRequestBody, reqEditors ...RequestEditorFn) (*http.Response, error)
+
+	// BuildRegistrySnapshotWithBody Queue a Registry candidate build
+	//
+	// Requires tenant publication.generate and catalog.publish when OAuth scopes are enforced.
+	//
+	// Takes any type of body and a specified content type.
+	//
+	// Corresponds with POST /api/v1/publication/registry/snapshots (the `BuildRegistrySnapshot` operationId).
+	BuildRegistrySnapshotWithBody(ctx context.Context, params *BuildRegistrySnapshotParams, contentType string, body io.Reader, reqEditors ...RequestEditorFn) (*http.Response, error)
+
+	// BuildRegistrySnapshot Queue a Registry candidate build
+	//
+	// Requires tenant publication.generate and catalog.publish when OAuth scopes are enforced.
+	//
+	// Takes a body of the `application/json` content type.
+	//
+	// Corresponds with POST /api/v1/publication/registry/snapshots (the `BuildRegistrySnapshot` operationId).
+	BuildRegistrySnapshot(ctx context.Context, params *BuildRegistrySnapshotParams, body BuildRegistrySnapshotJSONRequestBody, reqEditors ...RequestEditorFn) (*http.Response, error)
+
+	// GetActiveRegistrySnapshot Read the active Registry snapshot reference
+	//
+	// Requires tenant publication.read and catalog.read when OAuth scopes are enforced.
+	//
+	// Corresponds with GET /api/v1/publication/registry/snapshots/active (the `GetActiveRegistrySnapshot` operationId).
+	GetActiveRegistrySnapshot(ctx context.Context, params *GetActiveRegistrySnapshotParams, reqEditors ...RequestEditorFn) (*http.Response, error)
+
+	// GetRegistrySnapshot Read a retained Registry snapshot reference
+	//
+	// Requires tenant publication.read and catalog.read when OAuth scopes are enforced.
+	//
+	// Corresponds with GET /api/v1/publication/registry/snapshots/{snapshotId} (the `GetRegistrySnapshot` operationId).
+	GetRegistrySnapshot(ctx context.Context, snapshotId SnapshotId, params *GetRegistrySnapshotParams, reqEditors ...RequestEditorFn) (*http.Response, error)
+
+	// ActivateRegistrySnapshotWithBody Activate an eligible Registry candidate
+	//
+	// Requires tenant publication.activate and catalog.publish when OAuth scopes are enforced.
+	//
+	// Takes any type of body and a specified content type.
+	//
+	// Corresponds with POST /api/v1/publication/registry/snapshots/{snapshotId}/activate (the `ActivateRegistrySnapshot` operationId).
+	ActivateRegistrySnapshotWithBody(ctx context.Context, snapshotId SnapshotId, params *ActivateRegistrySnapshotParams, contentType string, body io.Reader, reqEditors ...RequestEditorFn) (*http.Response, error)
+
+	// ActivateRegistrySnapshot Activate an eligible Registry candidate
+	//
+	// Requires tenant publication.activate and catalog.publish when OAuth scopes are enforced.
+	//
+	// Takes a body of the `application/json` content type.
+	//
+	// Corresponds with POST /api/v1/publication/registry/snapshots/{snapshotId}/activate (the `ActivateRegistrySnapshot` operationId).
+	ActivateRegistrySnapshot(ctx context.Context, snapshotId SnapshotId, params *ActivateRegistrySnapshotParams, body ActivateRegistrySnapshotJSONRequestBody, reqEditors ...RequestEditorFn) (*http.Response, error)
+
+	// RollbackRegistrySnapshotWithBody Restore an eligible retired Registry snapshot
+	//
+	// Requires tenant publication.rollback and catalog.publish when OAuth scopes are enforced.
+	//
+	// Takes any type of body and a specified content type.
+	//
+	// Corresponds with POST /api/v1/publication/registry/snapshots/{snapshotId}/rollback (the `RollbackRegistrySnapshot` operationId).
+	RollbackRegistrySnapshotWithBody(ctx context.Context, snapshotId SnapshotId, params *RollbackRegistrySnapshotParams, contentType string, body io.Reader, reqEditors ...RequestEditorFn) (*http.Response, error)
+
+	// RollbackRegistrySnapshot Restore an eligible retired Registry snapshot
+	//
+	// Requires tenant publication.rollback and catalog.publish when OAuth scopes are enforced.
+	//
+	// Takes a body of the `application/json` content type.
+	//
+	// Corresponds with POST /api/v1/publication/registry/snapshots/{snapshotId}/rollback (the `RollbackRegistrySnapshot` operationId).
+	RollbackRegistrySnapshot(ctx context.Context, snapshotId SnapshotId, params *RollbackRegistrySnapshotParams, body RollbackRegistrySnapshotJSONRequestBody, reqEditors ...RequestEditorFn) (*http.Response, error)
+
+	// UnpublishRegistrySnapshotWithBody Retire the exact active Registry snapshot
+	//
+	// Requires tenant publication.unpublish and catalog.publish when OAuth scopes are enforced.
+	//
+	// Takes any type of body and a specified content type.
+	//
+	// Corresponds with POST /api/v1/publication/registry/snapshots/{snapshotId}/unpublish (the `UnpublishRegistrySnapshot` operationId).
+	UnpublishRegistrySnapshotWithBody(ctx context.Context, snapshotId SnapshotId, params *UnpublishRegistrySnapshotParams, contentType string, body io.Reader, reqEditors ...RequestEditorFn) (*http.Response, error)
+
+	// UnpublishRegistrySnapshot Retire the exact active Registry snapshot
+	//
+	// Requires tenant publication.unpublish and catalog.publish when OAuth scopes are enforced.
+	//
+	// Takes a body of the `application/json` content type.
+	//
+	// Corresponds with POST /api/v1/publication/registry/snapshots/{snapshotId}/unpublish (the `UnpublishRegistrySnapshot` operationId).
+	UnpublishRegistrySnapshot(ctx context.Context, snapshotId SnapshotId, params *UnpublishRegistrySnapshotParams, body UnpublishRegistrySnapshotJSONRequestBody, reqEditors ...RequestEditorFn) (*http.Response, error)
 
 	// ListPublicationSnapshots List publication snapshots
 	//
@@ -20912,6 +21648,30 @@ type ClientInterface interface {
 	//
 	// Corresponds with GET /readyz (the `GetReadiness` operationId).
 	GetReadiness(ctx context.Context, reqEditors ...RequestEditorFn) (*http.Response, error)
+
+	// ListPublicRegistryServers List active Registry definitions
+	//
+	// Returns one page from the active anonymous Registry publication for the exact enabled host.
+	//
+	// Corresponds with GET /v0.1/servers (the `ListPublicRegistryServers` operationId).
+	ListPublicRegistryServers(ctx context.Context, params *ListPublicRegistryServersParams, reqEditors ...RequestEditorFn) (*http.Response, error)
+
+	// PreflightPublicRegistryList Check anonymous Registry CORS access
+	//
+	// Corresponds with OPTIONS /v0.1/servers (the `PreflightPublicRegistryList` operationId).
+	PreflightPublicRegistryList(ctx context.Context, params *PreflightPublicRegistryListParams, reqEditors ...RequestEditorFn) (*http.Response, error)
+
+	// GetPublicRegistryServer Read the latest or exact active Registry definition
+	//
+	// The latest alias resolves only against the active publication. It does not search history.
+	//
+	// Corresponds with GET /v0.1/servers/{serverName}/versions/{version} (the `GetPublicRegistryServer` operationId).
+	GetPublicRegistryServer(ctx context.Context, serverName string, version RegistryVersion, reqEditors ...RequestEditorFn) (*http.Response, error)
+
+	// PreflightPublicRegistryServer Check anonymous Registry CORS access
+	//
+	// Corresponds with OPTIONS /v0.1/servers/{serverName}/versions/{version} (the `PreflightPublicRegistryServer` operationId).
+	PreflightPublicRegistryServer(ctx context.Context, serverName string, version RegistryVersion, reqEditors ...RequestEditorFn) (*http.Response, error)
 
 	// GetVersion Get service and profile versions
 	//
@@ -23475,7 +24235,7 @@ func (c *Client) ListReleaseRelationships(ctx context.Context, releaseId Release
 
 // PreviewListingReleaseWithdrawal Preview discovery snapshots affected by release withdrawal
 //
-// Requires resource.read_history for the release's namespace and tenant-wide publication.read. Returns complete observed references to active configured-host snapshots that the selected release transition would withdraw as whole bundles. Both ARD and AI Catalog membership are checked. Invalid or unavailable evidence and aggregate work-limit exhaustion refuse the preview, never a partial or false zero. The read starts no Job, sends no notification and changes no release or publication state. This advisory observation does not reserve active pointers, authorize a transition, validate replacement guidance or create a replacement publication. Explicitly refresh before preparing confirmation. The later command independently checks current authority, If-Match, idempotency and transition eligibility. Deprecation does not withdraw discovery and is not supported by this preview.
+// Requires resource.read_history for the release's namespace and tenant-wide publication.read. Returns references to the active snapshots that the transition would withdraw. It checks ARD and AI Catalog bundles on configured hosts. It also checks retained Registry membership, including hosts absent from configuration. Invalid or unavailable evidence and aggregate work-limit exhaustion refuse the preview, never a partial or false zero. The read starts no Job, sends no notification and changes no release or publication state. This advisory observation does not reserve active pointers, authorize a transition, validate replacement guidance or create a replacement publication. Explicitly refresh before preparing confirmation. The later command independently checks current authority, If-Match, idempotency and transition eligibility. Deprecation does not withdraw discovery and is not supported by this preview.
 //
 // Corresponds with GET /api/v1/listing-releases/{releaseId}/withdrawal-preview (the `PreviewListingReleaseWithdrawal` operationId).
 func (c *Client) PreviewListingReleaseWithdrawal(ctx context.Context, releaseId ReleaseId, params *PreviewListingReleaseWithdrawalParams, reqEditors ...RequestEditorFn) (*http.Response, error) {
@@ -24539,6 +25299,247 @@ func (c *Client) ResolvePersonalItem(ctx context.Context, itemId UUID, body Reso
 // Corresponds with GET /api/v1/publication/hosts (the `ListPublicationHosts` operationId).
 func (c *Client) ListPublicationHosts(ctx context.Context, reqEditors ...RequestEditorFn) (*http.Response, error) {
 	req, err := NewListPublicationHostsRequest(c.Server)
+	if err != nil {
+		return nil, safeError(err)
+	}
+	req = req.WithContext(ctx)
+	if err := c.applyEditors(ctx, req, reqEditors); err != nil {
+		return nil, safeError(err)
+	}
+	return c.Client.Do(req)
+}
+
+// PreviewRegistrySelection Preview an exact distribution for Registry publication
+//
+// Requires tenant publication.generate and catalog.read when OAuth scopes are enforced. Returns only the selected eligible public release and its sealed distribution for an enabled Registry host. The preview does not publish or change the selection.
+//
+// Corresponds with GET /api/v1/publication/registry/selections/{listingId} (the `PreviewRegistrySelection` operationId).
+func (c *Client) PreviewRegistrySelection(ctx context.Context, listingId openapi_types.UUID, params *PreviewRegistrySelectionParams, reqEditors ...RequestEditorFn) (*http.Response, error) {
+	req, err := NewPreviewRegistrySelectionRequest(c.Server, listingId, params)
+	if err != nil {
+		return nil, safeError(err)
+	}
+	req = req.WithContext(ctx)
+	if err := c.applyEditors(ctx, req, reqEditors); err != nil {
+		return nil, safeError(err)
+	}
+	return c.Client.Do(req)
+}
+
+// SaveRegistrySelectionWithBody Select or remove an exact Registry distribution
+//
+// Requires tenant publication.generate and catalog.publish when OAuth scopes are enforced. Selecting requires a current eligible release. Removing requires its exact retained binding. Neither action publishes a distribution.
+//
+// Takes any type of body and a specified content type.
+//
+// Corresponds with POST /api/v1/publication/registry/selections/{listingId} (the `SaveRegistrySelection` operationId).
+func (c *Client) SaveRegistrySelectionWithBody(ctx context.Context, listingId openapi_types.UUID, params *SaveRegistrySelectionParams, contentType string, body io.Reader, reqEditors ...RequestEditorFn) (*http.Response, error) {
+	req, err := NewSaveRegistrySelectionRequestWithBody(c.Server, listingId, params, contentType, body)
+	if err != nil {
+		return nil, safeError(err)
+	}
+	req = req.WithContext(ctx)
+	if err := c.applyEditors(ctx, req, reqEditors); err != nil {
+		return nil, safeError(err)
+	}
+	return c.Client.Do(req)
+}
+
+// SaveRegistrySelection Select or remove an exact Registry distribution
+//
+// Requires tenant publication.generate and catalog.publish when OAuth scopes are enforced. Selecting requires a current eligible release. Removing requires its exact retained binding. Neither action publishes a distribution.
+//
+// Takes a body of the `application/json` content type.
+//
+// Corresponds with POST /api/v1/publication/registry/selections/{listingId} (the `SaveRegistrySelection` operationId).
+func (c *Client) SaveRegistrySelection(ctx context.Context, listingId openapi_types.UUID, params *SaveRegistrySelectionParams, body SaveRegistrySelectionJSONRequestBody, reqEditors ...RequestEditorFn) (*http.Response, error) {
+	req, err := NewSaveRegistrySelectionRequest(c.Server, listingId, params, body)
+	if err != nil {
+		return nil, safeError(err)
+	}
+	req = req.WithContext(ctx)
+	if err := c.applyEditors(ctx, req, reqEditors); err != nil {
+		return nil, safeError(err)
+	}
+	return c.Client.Do(req)
+}
+
+// BuildRegistrySnapshotWithBody Queue a Registry candidate build
+//
+// Requires tenant publication.generate and catalog.publish when OAuth scopes are enforced.
+//
+// Takes any type of body and a specified content type.
+//
+// Corresponds with POST /api/v1/publication/registry/snapshots (the `BuildRegistrySnapshot` operationId).
+func (c *Client) BuildRegistrySnapshotWithBody(ctx context.Context, params *BuildRegistrySnapshotParams, contentType string, body io.Reader, reqEditors ...RequestEditorFn) (*http.Response, error) {
+	req, err := NewBuildRegistrySnapshotRequestWithBody(c.Server, params, contentType, body)
+	if err != nil {
+		return nil, safeError(err)
+	}
+	req = req.WithContext(ctx)
+	if err := c.applyEditors(ctx, req, reqEditors); err != nil {
+		return nil, safeError(err)
+	}
+	return c.Client.Do(req)
+}
+
+// BuildRegistrySnapshot Queue a Registry candidate build
+//
+// Requires tenant publication.generate and catalog.publish when OAuth scopes are enforced.
+//
+// Takes a body of the `application/json` content type.
+//
+// Corresponds with POST /api/v1/publication/registry/snapshots (the `BuildRegistrySnapshot` operationId).
+func (c *Client) BuildRegistrySnapshot(ctx context.Context, params *BuildRegistrySnapshotParams, body BuildRegistrySnapshotJSONRequestBody, reqEditors ...RequestEditorFn) (*http.Response, error) {
+	req, err := NewBuildRegistrySnapshotRequest(c.Server, params, body)
+	if err != nil {
+		return nil, safeError(err)
+	}
+	req = req.WithContext(ctx)
+	if err := c.applyEditors(ctx, req, reqEditors); err != nil {
+		return nil, safeError(err)
+	}
+	return c.Client.Do(req)
+}
+
+// GetActiveRegistrySnapshot Read the active Registry snapshot reference
+//
+// Requires tenant publication.read and catalog.read when OAuth scopes are enforced.
+//
+// Corresponds with GET /api/v1/publication/registry/snapshots/active (the `GetActiveRegistrySnapshot` operationId).
+func (c *Client) GetActiveRegistrySnapshot(ctx context.Context, params *GetActiveRegistrySnapshotParams, reqEditors ...RequestEditorFn) (*http.Response, error) {
+	req, err := NewGetActiveRegistrySnapshotRequest(c.Server, params)
+	if err != nil {
+		return nil, safeError(err)
+	}
+	req = req.WithContext(ctx)
+	if err := c.applyEditors(ctx, req, reqEditors); err != nil {
+		return nil, safeError(err)
+	}
+	return c.Client.Do(req)
+}
+
+// GetRegistrySnapshot Read a retained Registry snapshot reference
+//
+// Requires tenant publication.read and catalog.read when OAuth scopes are enforced.
+//
+// Corresponds with GET /api/v1/publication/registry/snapshots/{snapshotId} (the `GetRegistrySnapshot` operationId).
+func (c *Client) GetRegistrySnapshot(ctx context.Context, snapshotId SnapshotId, params *GetRegistrySnapshotParams, reqEditors ...RequestEditorFn) (*http.Response, error) {
+	req, err := NewGetRegistrySnapshotRequest(c.Server, snapshotId, params)
+	if err != nil {
+		return nil, safeError(err)
+	}
+	req = req.WithContext(ctx)
+	if err := c.applyEditors(ctx, req, reqEditors); err != nil {
+		return nil, safeError(err)
+	}
+	return c.Client.Do(req)
+}
+
+// ActivateRegistrySnapshotWithBody Activate an eligible Registry candidate
+//
+// Requires tenant publication.activate and catalog.publish when OAuth scopes are enforced.
+//
+// Takes any type of body and a specified content type.
+//
+// Corresponds with POST /api/v1/publication/registry/snapshots/{snapshotId}/activate (the `ActivateRegistrySnapshot` operationId).
+func (c *Client) ActivateRegistrySnapshotWithBody(ctx context.Context, snapshotId SnapshotId, params *ActivateRegistrySnapshotParams, contentType string, body io.Reader, reqEditors ...RequestEditorFn) (*http.Response, error) {
+	req, err := NewActivateRegistrySnapshotRequestWithBody(c.Server, snapshotId, params, contentType, body)
+	if err != nil {
+		return nil, safeError(err)
+	}
+	req = req.WithContext(ctx)
+	if err := c.applyEditors(ctx, req, reqEditors); err != nil {
+		return nil, safeError(err)
+	}
+	return c.Client.Do(req)
+}
+
+// ActivateRegistrySnapshot Activate an eligible Registry candidate
+//
+// Requires tenant publication.activate and catalog.publish when OAuth scopes are enforced.
+//
+// Takes a body of the `application/json` content type.
+//
+// Corresponds with POST /api/v1/publication/registry/snapshots/{snapshotId}/activate (the `ActivateRegistrySnapshot` operationId).
+func (c *Client) ActivateRegistrySnapshot(ctx context.Context, snapshotId SnapshotId, params *ActivateRegistrySnapshotParams, body ActivateRegistrySnapshotJSONRequestBody, reqEditors ...RequestEditorFn) (*http.Response, error) {
+	req, err := NewActivateRegistrySnapshotRequest(c.Server, snapshotId, params, body)
+	if err != nil {
+		return nil, safeError(err)
+	}
+	req = req.WithContext(ctx)
+	if err := c.applyEditors(ctx, req, reqEditors); err != nil {
+		return nil, safeError(err)
+	}
+	return c.Client.Do(req)
+}
+
+// RollbackRegistrySnapshotWithBody Restore an eligible retired Registry snapshot
+//
+// Requires tenant publication.rollback and catalog.publish when OAuth scopes are enforced.
+//
+// Takes any type of body and a specified content type.
+//
+// Corresponds with POST /api/v1/publication/registry/snapshots/{snapshotId}/rollback (the `RollbackRegistrySnapshot` operationId).
+func (c *Client) RollbackRegistrySnapshotWithBody(ctx context.Context, snapshotId SnapshotId, params *RollbackRegistrySnapshotParams, contentType string, body io.Reader, reqEditors ...RequestEditorFn) (*http.Response, error) {
+	req, err := NewRollbackRegistrySnapshotRequestWithBody(c.Server, snapshotId, params, contentType, body)
+	if err != nil {
+		return nil, safeError(err)
+	}
+	req = req.WithContext(ctx)
+	if err := c.applyEditors(ctx, req, reqEditors); err != nil {
+		return nil, safeError(err)
+	}
+	return c.Client.Do(req)
+}
+
+// RollbackRegistrySnapshot Restore an eligible retired Registry snapshot
+//
+// Requires tenant publication.rollback and catalog.publish when OAuth scopes are enforced.
+//
+// Takes a body of the `application/json` content type.
+//
+// Corresponds with POST /api/v1/publication/registry/snapshots/{snapshotId}/rollback (the `RollbackRegistrySnapshot` operationId).
+func (c *Client) RollbackRegistrySnapshot(ctx context.Context, snapshotId SnapshotId, params *RollbackRegistrySnapshotParams, body RollbackRegistrySnapshotJSONRequestBody, reqEditors ...RequestEditorFn) (*http.Response, error) {
+	req, err := NewRollbackRegistrySnapshotRequest(c.Server, snapshotId, params, body)
+	if err != nil {
+		return nil, safeError(err)
+	}
+	req = req.WithContext(ctx)
+	if err := c.applyEditors(ctx, req, reqEditors); err != nil {
+		return nil, safeError(err)
+	}
+	return c.Client.Do(req)
+}
+
+// UnpublishRegistrySnapshotWithBody Retire the exact active Registry snapshot
+//
+// Requires tenant publication.unpublish and catalog.publish when OAuth scopes are enforced.
+//
+// Takes any type of body and a specified content type.
+//
+// Corresponds with POST /api/v1/publication/registry/snapshots/{snapshotId}/unpublish (the `UnpublishRegistrySnapshot` operationId).
+func (c *Client) UnpublishRegistrySnapshotWithBody(ctx context.Context, snapshotId SnapshotId, params *UnpublishRegistrySnapshotParams, contentType string, body io.Reader, reqEditors ...RequestEditorFn) (*http.Response, error) {
+	req, err := NewUnpublishRegistrySnapshotRequestWithBody(c.Server, snapshotId, params, contentType, body)
+	if err != nil {
+		return nil, safeError(err)
+	}
+	req = req.WithContext(ctx)
+	if err := c.applyEditors(ctx, req, reqEditors); err != nil {
+		return nil, safeError(err)
+	}
+	return c.Client.Do(req)
+}
+
+// UnpublishRegistrySnapshot Retire the exact active Registry snapshot
+//
+// Requires tenant publication.unpublish and catalog.publish when OAuth scopes are enforced.
+//
+// Takes a body of the `application/json` content type.
+//
+// Corresponds with POST /api/v1/publication/registry/snapshots/{snapshotId}/unpublish (the `UnpublishRegistrySnapshot` operationId).
+func (c *Client) UnpublishRegistrySnapshot(ctx context.Context, snapshotId SnapshotId, params *UnpublishRegistrySnapshotParams, body UnpublishRegistrySnapshotJSONRequestBody, reqEditors ...RequestEditorFn) (*http.Response, error) {
+	req, err := NewUnpublishRegistrySnapshotRequest(c.Server, snapshotId, params, body)
 	if err != nil {
 		return nil, safeError(err)
 	}
@@ -26685,6 +27686,70 @@ func (c *Client) GetPublicArtifact(ctx context.Context, artifactId ArtifactId, p
 // Corresponds with GET /readyz (the `GetReadiness` operationId).
 func (c *Client) GetReadiness(ctx context.Context, reqEditors ...RequestEditorFn) (*http.Response, error) {
 	req, err := NewGetReadinessRequest(c.Server)
+	if err != nil {
+		return nil, safeError(err)
+	}
+	req = req.WithContext(ctx)
+	if err := c.applyEditors(ctx, req, reqEditors); err != nil {
+		return nil, safeError(err)
+	}
+	return c.Client.Do(req)
+}
+
+// ListPublicRegistryServers List active Registry definitions
+//
+// Returns one page from the active anonymous Registry publication for the exact enabled host.
+//
+// Corresponds with GET /v0.1/servers (the `ListPublicRegistryServers` operationId).
+func (c *Client) ListPublicRegistryServers(ctx context.Context, params *ListPublicRegistryServersParams, reqEditors ...RequestEditorFn) (*http.Response, error) {
+	req, err := NewListPublicRegistryServersRequest(c.Server, params)
+	if err != nil {
+		return nil, safeError(err)
+	}
+	req = req.WithContext(ctx)
+	if err := c.applyEditors(ctx, req, reqEditors); err != nil {
+		return nil, safeError(err)
+	}
+	return c.Client.Do(req)
+}
+
+// PreflightPublicRegistryList Check anonymous Registry CORS access
+//
+// Corresponds with OPTIONS /v0.1/servers (the `PreflightPublicRegistryList` operationId).
+func (c *Client) PreflightPublicRegistryList(ctx context.Context, params *PreflightPublicRegistryListParams, reqEditors ...RequestEditorFn) (*http.Response, error) {
+	req, err := NewPreflightPublicRegistryListRequest(c.Server, params)
+	if err != nil {
+		return nil, safeError(err)
+	}
+	req = req.WithContext(ctx)
+	if err := c.applyEditors(ctx, req, reqEditors); err != nil {
+		return nil, safeError(err)
+	}
+	return c.Client.Do(req)
+}
+
+// GetPublicRegistryServer Read the latest or exact active Registry definition
+//
+// The latest alias resolves only against the active publication. It does not search history.
+//
+// Corresponds with GET /v0.1/servers/{serverName}/versions/{version} (the `GetPublicRegistryServer` operationId).
+func (c *Client) GetPublicRegistryServer(ctx context.Context, serverName string, version RegistryVersion, reqEditors ...RequestEditorFn) (*http.Response, error) {
+	req, err := NewGetPublicRegistryServerRequest(c.Server, serverName, version)
+	if err != nil {
+		return nil, safeError(err)
+	}
+	req = req.WithContext(ctx)
+	if err := c.applyEditors(ctx, req, reqEditors); err != nil {
+		return nil, safeError(err)
+	}
+	return c.Client.Do(req)
+}
+
+// PreflightPublicRegistryServer Check anonymous Registry CORS access
+//
+// Corresponds with OPTIONS /v0.1/servers/{serverName}/versions/{version} (the `PreflightPublicRegistryServer` operationId).
+func (c *Client) PreflightPublicRegistryServer(ctx context.Context, serverName string, version RegistryVersion, reqEditors ...RequestEditorFn) (*http.Response, error) {
+	req, err := NewPreflightPublicRegistryServerRequest(c.Server, serverName, version)
 	if err != nil {
 		return nil, safeError(err)
 	}
@@ -34981,6 +36046,630 @@ func NewListPublicationHostsRequest(server string) (*http.Request, error) {
 	return req, nil
 }
 
+// NewPreviewRegistrySelectionRequest constructs an http.Request for the PreviewRegistrySelection method
+func NewPreviewRegistrySelectionRequest(server string, listingId openapi_types.UUID, params *PreviewRegistrySelectionParams) (*http.Request, error) {
+	var err error
+
+	var pathParam0 string
+
+	pathParam0, err = runtime.StyleParamWithOptions("simple", false, "listingId", listingId, runtime.StyleParamOptions{ParamLocation: runtime.ParamLocationPath, Type: "string", Format: "uuid"})
+	if err != nil {
+		return nil, safeError(err)
+	}
+
+	serverURL, err := url.Parse(server)
+	if err != nil {
+		return nil, safeError(err)
+	}
+
+	operationPath := fmt.Sprintf("/api/v1/publication/registry/selections/%s", pathParam0)
+	if operationPath[0] == '/' {
+		operationPath = "." + operationPath
+	}
+
+	queryURL, err := serverURL.Parse(operationPath)
+	if err != nil {
+		return nil, safeError(err)
+	}
+
+	if params != nil {
+		// queryValues collects non-styled parameters (passthrough, JSON)
+		// that are safe to round-trip through url.Values.Encode().
+		queryValues := queryURL.Query()
+		// rawQueryFragments collects pre-encoded query fragments from
+		// styled parameters, preserving literal commas as delimiters
+		// per the OpenAPI spec (e.g. "color=blue,black,brown").
+		var rawQueryFragments []string
+
+		if queryFrag, err := runtime.StyleParamWithOptions("form", true, "releaseId", params.ReleaseId, runtime.StyleParamOptions{ParamLocation: runtime.ParamLocationQuery, Type: "string", Format: "uuid"}); err != nil {
+			return nil, safeError(err)
+		} else {
+			for _, qp := range strings.Split(queryFrag, "&") {
+				rawQueryFragments = append(rawQueryFragments, qp)
+			}
+		}
+
+		if queryFrag, err := runtime.StyleParamWithOptions("form", true, "representationId", params.RepresentationId, runtime.StyleParamOptions{ParamLocation: runtime.ParamLocationQuery, Type: "string", Format: "uuid"}); err != nil {
+			return nil, safeError(err)
+		} else {
+			for _, qp := range strings.Split(queryFrag, "&") {
+				rawQueryFragments = append(rawQueryFragments, qp)
+			}
+		}
+
+		if queryFrag, err := runtime.StyleParamWithOptions("form", true, "host", params.Host, runtime.StyleParamOptions{ParamLocation: runtime.ParamLocationQuery, Type: "string", Format: ""}); err != nil {
+			return nil, safeError(err)
+		} else {
+			for _, qp := range strings.Split(queryFrag, "&") {
+				rawQueryFragments = append(rawQueryFragments, qp)
+			}
+		}
+
+		if encoded := queryValues.Encode(); encoded != "" {
+			rawQueryFragments = append(rawQueryFragments, encoded)
+		}
+		queryURL.RawQuery = strings.Join(rawQueryFragments, "&")
+	}
+
+	req, err := http.NewRequest(http.MethodGet, queryURL.String(), nil)
+	if err != nil {
+		return nil, safeError(err)
+	}
+
+	return req, nil
+}
+
+// NewSaveRegistrySelectionRequest calls the generic SaveRegistrySelection builder with application/json body
+func NewSaveRegistrySelectionRequest(server string, listingId openapi_types.UUID, params *SaveRegistrySelectionParams, body SaveRegistrySelectionJSONRequestBody) (*http.Request, error) {
+	var bodyReader io.Reader
+	buf, err := json.Marshal(body)
+	if err != nil {
+		return nil, safeError(err)
+	}
+	bodyReader = bytes.NewReader(buf)
+	return NewSaveRegistrySelectionRequestWithBody(server, listingId, params, "application/json", bodyReader)
+}
+
+// NewSaveRegistrySelectionRequestWithBody constructs an http.Request for the SaveRegistrySelection method, with any body, and a specified content type
+func NewSaveRegistrySelectionRequestWithBody(server string, listingId openapi_types.UUID, params *SaveRegistrySelectionParams, contentType string, body io.Reader) (*http.Request, error) {
+	var err error
+
+	var pathParam0 string
+
+	pathParam0, err = runtime.StyleParamWithOptions("simple", false, "listingId", listingId, runtime.StyleParamOptions{ParamLocation: runtime.ParamLocationPath, Type: "string", Format: "uuid"})
+	if err != nil {
+		return nil, safeError(err)
+	}
+
+	serverURL, err := url.Parse(server)
+	if err != nil {
+		return nil, safeError(err)
+	}
+
+	operationPath := fmt.Sprintf("/api/v1/publication/registry/selections/%s", pathParam0)
+	if operationPath[0] == '/' {
+		operationPath = "." + operationPath
+	}
+
+	queryURL, err := serverURL.Parse(operationPath)
+	if err != nil {
+		return nil, safeError(err)
+	}
+
+	if params != nil {
+		// queryValues collects non-styled parameters (passthrough, JSON)
+		// that are safe to round-trip through url.Values.Encode().
+		queryValues := queryURL.Query()
+		// rawQueryFragments collects pre-encoded query fragments from
+		// styled parameters, preserving literal commas as delimiters
+		// per the OpenAPI spec (e.g. "color=blue,black,brown").
+		var rawQueryFragments []string
+
+		if queryFrag, err := runtime.StyleParamWithOptions("form", true, "host", params.Host, runtime.StyleParamOptions{ParamLocation: runtime.ParamLocationQuery, Type: "string", Format: ""}); err != nil {
+			return nil, safeError(err)
+		} else {
+			for _, qp := range strings.Split(queryFrag, "&") {
+				rawQueryFragments = append(rawQueryFragments, qp)
+			}
+		}
+
+		if encoded := queryValues.Encode(); encoded != "" {
+			rawQueryFragments = append(rawQueryFragments, encoded)
+		}
+		queryURL.RawQuery = strings.Join(rawQueryFragments, "&")
+	}
+
+	req, err := http.NewRequest(http.MethodPost, queryURL.String(), body)
+	if err != nil {
+		return nil, safeError(err)
+	}
+
+	req.Header.Add("Content-Type", contentType)
+
+	if params != nil {
+
+		var headerParam0 string
+
+		headerParam0, err = runtime.StyleParamWithOptions("simple", false, "Idempotency-Key", params.IdempotencyKey, runtime.StyleParamOptions{ParamLocation: runtime.ParamLocationHeader, Type: "string", Format: ""})
+		if err != nil {
+			return nil, safeError(err)
+		}
+
+		req.Header.Set("Idempotency-Key", headerParam0)
+
+		var headerParam1 string
+
+		headerParam1, err = runtime.StyleParamWithOptions("simple", false, "If-Match", params.IfMatch, runtime.StyleParamOptions{ParamLocation: runtime.ParamLocationHeader, Type: "string", Format: ""})
+		if err != nil {
+			return nil, safeError(err)
+		}
+
+		req.Header.Set("If-Match", headerParam1)
+
+	}
+
+	return req, nil
+}
+
+// NewBuildRegistrySnapshotRequest calls the generic BuildRegistrySnapshot builder with application/json body
+func NewBuildRegistrySnapshotRequest(server string, params *BuildRegistrySnapshotParams, body BuildRegistrySnapshotJSONRequestBody) (*http.Request, error) {
+	var bodyReader io.Reader
+	buf, err := json.Marshal(body)
+	if err != nil {
+		return nil, safeError(err)
+	}
+	bodyReader = bytes.NewReader(buf)
+	return NewBuildRegistrySnapshotRequestWithBody(server, params, "application/json", bodyReader)
+}
+
+// NewBuildRegistrySnapshotRequestWithBody constructs an http.Request for the BuildRegistrySnapshot method, with any body, and a specified content type
+func NewBuildRegistrySnapshotRequestWithBody(server string, params *BuildRegistrySnapshotParams, contentType string, body io.Reader) (*http.Request, error) {
+	var err error
+
+	serverURL, err := url.Parse(server)
+	if err != nil {
+		return nil, safeError(err)
+	}
+
+	operationPath := fmt.Sprintf("/api/v1/publication/registry/snapshots")
+	if operationPath[0] == '/' {
+		operationPath = "." + operationPath
+	}
+
+	queryURL, err := serverURL.Parse(operationPath)
+	if err != nil {
+		return nil, safeError(err)
+	}
+
+	if params != nil {
+		// queryValues collects non-styled parameters (passthrough, JSON)
+		// that are safe to round-trip through url.Values.Encode().
+		queryValues := queryURL.Query()
+		// rawQueryFragments collects pre-encoded query fragments from
+		// styled parameters, preserving literal commas as delimiters
+		// per the OpenAPI spec (e.g. "color=blue,black,brown").
+		var rawQueryFragments []string
+
+		if queryFrag, err := runtime.StyleParamWithOptions("form", true, "host", params.Host, runtime.StyleParamOptions{ParamLocation: runtime.ParamLocationQuery, Type: "string", Format: ""}); err != nil {
+			return nil, safeError(err)
+		} else {
+			for _, qp := range strings.Split(queryFrag, "&") {
+				rawQueryFragments = append(rawQueryFragments, qp)
+			}
+		}
+
+		if encoded := queryValues.Encode(); encoded != "" {
+			rawQueryFragments = append(rawQueryFragments, encoded)
+		}
+		queryURL.RawQuery = strings.Join(rawQueryFragments, "&")
+	}
+
+	req, err := http.NewRequest(http.MethodPost, queryURL.String(), body)
+	if err != nil {
+		return nil, safeError(err)
+	}
+
+	req.Header.Add("Content-Type", contentType)
+
+	if params != nil {
+
+		var headerParam0 string
+
+		headerParam0, err = runtime.StyleParamWithOptions("simple", false, "Idempotency-Key", params.IdempotencyKey, runtime.StyleParamOptions{ParamLocation: runtime.ParamLocationHeader, Type: "string", Format: ""})
+		if err != nil {
+			return nil, safeError(err)
+		}
+
+		req.Header.Set("Idempotency-Key", headerParam0)
+
+	}
+
+	return req, nil
+}
+
+// NewGetActiveRegistrySnapshotRequest constructs an http.Request for the GetActiveRegistrySnapshot method
+func NewGetActiveRegistrySnapshotRequest(server string, params *GetActiveRegistrySnapshotParams) (*http.Request, error) {
+	var err error
+
+	serverURL, err := url.Parse(server)
+	if err != nil {
+		return nil, safeError(err)
+	}
+
+	operationPath := fmt.Sprintf("/api/v1/publication/registry/snapshots/active")
+	if operationPath[0] == '/' {
+		operationPath = "." + operationPath
+	}
+
+	queryURL, err := serverURL.Parse(operationPath)
+	if err != nil {
+		return nil, safeError(err)
+	}
+
+	if params != nil {
+		// queryValues collects non-styled parameters (passthrough, JSON)
+		// that are safe to round-trip through url.Values.Encode().
+		queryValues := queryURL.Query()
+		// rawQueryFragments collects pre-encoded query fragments from
+		// styled parameters, preserving literal commas as delimiters
+		// per the OpenAPI spec (e.g. "color=blue,black,brown").
+		var rawQueryFragments []string
+
+		if queryFrag, err := runtime.StyleParamWithOptions("form", true, "host", params.Host, runtime.StyleParamOptions{ParamLocation: runtime.ParamLocationQuery, Type: "string", Format: ""}); err != nil {
+			return nil, safeError(err)
+		} else {
+			for _, qp := range strings.Split(queryFrag, "&") {
+				rawQueryFragments = append(rawQueryFragments, qp)
+			}
+		}
+
+		if encoded := queryValues.Encode(); encoded != "" {
+			rawQueryFragments = append(rawQueryFragments, encoded)
+		}
+		queryURL.RawQuery = strings.Join(rawQueryFragments, "&")
+	}
+
+	req, err := http.NewRequest(http.MethodGet, queryURL.String(), nil)
+	if err != nil {
+		return nil, safeError(err)
+	}
+
+	return req, nil
+}
+
+// NewGetRegistrySnapshotRequest constructs an http.Request for the GetRegistrySnapshot method
+func NewGetRegistrySnapshotRequest(server string, snapshotId SnapshotId, params *GetRegistrySnapshotParams) (*http.Request, error) {
+	var err error
+
+	var pathParam0 string
+
+	pathParam0, err = runtime.StyleParamWithOptions("simple", false, "snapshotId", snapshotId, runtime.StyleParamOptions{ParamLocation: runtime.ParamLocationPath, Type: "string", Format: "uuid"})
+	if err != nil {
+		return nil, safeError(err)
+	}
+
+	serverURL, err := url.Parse(server)
+	if err != nil {
+		return nil, safeError(err)
+	}
+
+	operationPath := fmt.Sprintf("/api/v1/publication/registry/snapshots/%s", pathParam0)
+	if operationPath[0] == '/' {
+		operationPath = "." + operationPath
+	}
+
+	queryURL, err := serverURL.Parse(operationPath)
+	if err != nil {
+		return nil, safeError(err)
+	}
+
+	if params != nil {
+		// queryValues collects non-styled parameters (passthrough, JSON)
+		// that are safe to round-trip through url.Values.Encode().
+		queryValues := queryURL.Query()
+		// rawQueryFragments collects pre-encoded query fragments from
+		// styled parameters, preserving literal commas as delimiters
+		// per the OpenAPI spec (e.g. "color=blue,black,brown").
+		var rawQueryFragments []string
+
+		if queryFrag, err := runtime.StyleParamWithOptions("form", true, "host", params.Host, runtime.StyleParamOptions{ParamLocation: runtime.ParamLocationQuery, Type: "string", Format: ""}); err != nil {
+			return nil, safeError(err)
+		} else {
+			for _, qp := range strings.Split(queryFrag, "&") {
+				rawQueryFragments = append(rawQueryFragments, qp)
+			}
+		}
+
+		if encoded := queryValues.Encode(); encoded != "" {
+			rawQueryFragments = append(rawQueryFragments, encoded)
+		}
+		queryURL.RawQuery = strings.Join(rawQueryFragments, "&")
+	}
+
+	req, err := http.NewRequest(http.MethodGet, queryURL.String(), nil)
+	if err != nil {
+		return nil, safeError(err)
+	}
+
+	return req, nil
+}
+
+// NewActivateRegistrySnapshotRequest calls the generic ActivateRegistrySnapshot builder with application/json body
+func NewActivateRegistrySnapshotRequest(server string, snapshotId SnapshotId, params *ActivateRegistrySnapshotParams, body ActivateRegistrySnapshotJSONRequestBody) (*http.Request, error) {
+	var bodyReader io.Reader
+	buf, err := json.Marshal(body)
+	if err != nil {
+		return nil, safeError(err)
+	}
+	bodyReader = bytes.NewReader(buf)
+	return NewActivateRegistrySnapshotRequestWithBody(server, snapshotId, params, "application/json", bodyReader)
+}
+
+// NewActivateRegistrySnapshotRequestWithBody constructs an http.Request for the ActivateRegistrySnapshot method, with any body, and a specified content type
+func NewActivateRegistrySnapshotRequestWithBody(server string, snapshotId SnapshotId, params *ActivateRegistrySnapshotParams, contentType string, body io.Reader) (*http.Request, error) {
+	var err error
+
+	var pathParam0 string
+
+	pathParam0, err = runtime.StyleParamWithOptions("simple", false, "snapshotId", snapshotId, runtime.StyleParamOptions{ParamLocation: runtime.ParamLocationPath, Type: "string", Format: "uuid"})
+	if err != nil {
+		return nil, safeError(err)
+	}
+
+	serverURL, err := url.Parse(server)
+	if err != nil {
+		return nil, safeError(err)
+	}
+
+	operationPath := fmt.Sprintf("/api/v1/publication/registry/snapshots/%s/activate", pathParam0)
+	if operationPath[0] == '/' {
+		operationPath = "." + operationPath
+	}
+
+	queryURL, err := serverURL.Parse(operationPath)
+	if err != nil {
+		return nil, safeError(err)
+	}
+
+	if params != nil {
+		// queryValues collects non-styled parameters (passthrough, JSON)
+		// that are safe to round-trip through url.Values.Encode().
+		queryValues := queryURL.Query()
+		// rawQueryFragments collects pre-encoded query fragments from
+		// styled parameters, preserving literal commas as delimiters
+		// per the OpenAPI spec (e.g. "color=blue,black,brown").
+		var rawQueryFragments []string
+
+		if queryFrag, err := runtime.StyleParamWithOptions("form", true, "host", params.Host, runtime.StyleParamOptions{ParamLocation: runtime.ParamLocationQuery, Type: "string", Format: ""}); err != nil {
+			return nil, safeError(err)
+		} else {
+			for _, qp := range strings.Split(queryFrag, "&") {
+				rawQueryFragments = append(rawQueryFragments, qp)
+			}
+		}
+
+		if encoded := queryValues.Encode(); encoded != "" {
+			rawQueryFragments = append(rawQueryFragments, encoded)
+		}
+		queryURL.RawQuery = strings.Join(rawQueryFragments, "&")
+	}
+
+	req, err := http.NewRequest(http.MethodPost, queryURL.String(), body)
+	if err != nil {
+		return nil, safeError(err)
+	}
+
+	req.Header.Add("Content-Type", contentType)
+
+	if params != nil {
+
+		var headerParam0 string
+
+		headerParam0, err = runtime.StyleParamWithOptions("simple", false, "Idempotency-Key", params.IdempotencyKey, runtime.StyleParamOptions{ParamLocation: runtime.ParamLocationHeader, Type: "string", Format: ""})
+		if err != nil {
+			return nil, safeError(err)
+		}
+
+		req.Header.Set("Idempotency-Key", headerParam0)
+
+		var headerParam1 string
+
+		headerParam1, err = runtime.StyleParamWithOptions("simple", false, "If-Match", params.IfMatch, runtime.StyleParamOptions{ParamLocation: runtime.ParamLocationHeader, Type: "string", Format: ""})
+		if err != nil {
+			return nil, safeError(err)
+		}
+
+		req.Header.Set("If-Match", headerParam1)
+
+	}
+
+	return req, nil
+}
+
+// NewRollbackRegistrySnapshotRequest calls the generic RollbackRegistrySnapshot builder with application/json body
+func NewRollbackRegistrySnapshotRequest(server string, snapshotId SnapshotId, params *RollbackRegistrySnapshotParams, body RollbackRegistrySnapshotJSONRequestBody) (*http.Request, error) {
+	var bodyReader io.Reader
+	buf, err := json.Marshal(body)
+	if err != nil {
+		return nil, safeError(err)
+	}
+	bodyReader = bytes.NewReader(buf)
+	return NewRollbackRegistrySnapshotRequestWithBody(server, snapshotId, params, "application/json", bodyReader)
+}
+
+// NewRollbackRegistrySnapshotRequestWithBody constructs an http.Request for the RollbackRegistrySnapshot method, with any body, and a specified content type
+func NewRollbackRegistrySnapshotRequestWithBody(server string, snapshotId SnapshotId, params *RollbackRegistrySnapshotParams, contentType string, body io.Reader) (*http.Request, error) {
+	var err error
+
+	var pathParam0 string
+
+	pathParam0, err = runtime.StyleParamWithOptions("simple", false, "snapshotId", snapshotId, runtime.StyleParamOptions{ParamLocation: runtime.ParamLocationPath, Type: "string", Format: "uuid"})
+	if err != nil {
+		return nil, safeError(err)
+	}
+
+	serverURL, err := url.Parse(server)
+	if err != nil {
+		return nil, safeError(err)
+	}
+
+	operationPath := fmt.Sprintf("/api/v1/publication/registry/snapshots/%s/rollback", pathParam0)
+	if operationPath[0] == '/' {
+		operationPath = "." + operationPath
+	}
+
+	queryURL, err := serverURL.Parse(operationPath)
+	if err != nil {
+		return nil, safeError(err)
+	}
+
+	if params != nil {
+		// queryValues collects non-styled parameters (passthrough, JSON)
+		// that are safe to round-trip through url.Values.Encode().
+		queryValues := queryURL.Query()
+		// rawQueryFragments collects pre-encoded query fragments from
+		// styled parameters, preserving literal commas as delimiters
+		// per the OpenAPI spec (e.g. "color=blue,black,brown").
+		var rawQueryFragments []string
+
+		if queryFrag, err := runtime.StyleParamWithOptions("form", true, "host", params.Host, runtime.StyleParamOptions{ParamLocation: runtime.ParamLocationQuery, Type: "string", Format: ""}); err != nil {
+			return nil, safeError(err)
+		} else {
+			for _, qp := range strings.Split(queryFrag, "&") {
+				rawQueryFragments = append(rawQueryFragments, qp)
+			}
+		}
+
+		if encoded := queryValues.Encode(); encoded != "" {
+			rawQueryFragments = append(rawQueryFragments, encoded)
+		}
+		queryURL.RawQuery = strings.Join(rawQueryFragments, "&")
+	}
+
+	req, err := http.NewRequest(http.MethodPost, queryURL.String(), body)
+	if err != nil {
+		return nil, safeError(err)
+	}
+
+	req.Header.Add("Content-Type", contentType)
+
+	if params != nil {
+
+		var headerParam0 string
+
+		headerParam0, err = runtime.StyleParamWithOptions("simple", false, "Idempotency-Key", params.IdempotencyKey, runtime.StyleParamOptions{ParamLocation: runtime.ParamLocationHeader, Type: "string", Format: ""})
+		if err != nil {
+			return nil, safeError(err)
+		}
+
+		req.Header.Set("Idempotency-Key", headerParam0)
+
+		var headerParam1 string
+
+		headerParam1, err = runtime.StyleParamWithOptions("simple", false, "If-Match", params.IfMatch, runtime.StyleParamOptions{ParamLocation: runtime.ParamLocationHeader, Type: "string", Format: ""})
+		if err != nil {
+			return nil, safeError(err)
+		}
+
+		req.Header.Set("If-Match", headerParam1)
+
+	}
+
+	return req, nil
+}
+
+// NewUnpublishRegistrySnapshotRequest calls the generic UnpublishRegistrySnapshot builder with application/json body
+func NewUnpublishRegistrySnapshotRequest(server string, snapshotId SnapshotId, params *UnpublishRegistrySnapshotParams, body UnpublishRegistrySnapshotJSONRequestBody) (*http.Request, error) {
+	var bodyReader io.Reader
+	buf, err := json.Marshal(body)
+	if err != nil {
+		return nil, safeError(err)
+	}
+	bodyReader = bytes.NewReader(buf)
+	return NewUnpublishRegistrySnapshotRequestWithBody(server, snapshotId, params, "application/json", bodyReader)
+}
+
+// NewUnpublishRegistrySnapshotRequestWithBody constructs an http.Request for the UnpublishRegistrySnapshot method, with any body, and a specified content type
+func NewUnpublishRegistrySnapshotRequestWithBody(server string, snapshotId SnapshotId, params *UnpublishRegistrySnapshotParams, contentType string, body io.Reader) (*http.Request, error) {
+	var err error
+
+	var pathParam0 string
+
+	pathParam0, err = runtime.StyleParamWithOptions("simple", false, "snapshotId", snapshotId, runtime.StyleParamOptions{ParamLocation: runtime.ParamLocationPath, Type: "string", Format: "uuid"})
+	if err != nil {
+		return nil, safeError(err)
+	}
+
+	serverURL, err := url.Parse(server)
+	if err != nil {
+		return nil, safeError(err)
+	}
+
+	operationPath := fmt.Sprintf("/api/v1/publication/registry/snapshots/%s/unpublish", pathParam0)
+	if operationPath[0] == '/' {
+		operationPath = "." + operationPath
+	}
+
+	queryURL, err := serverURL.Parse(operationPath)
+	if err != nil {
+		return nil, safeError(err)
+	}
+
+	if params != nil {
+		// queryValues collects non-styled parameters (passthrough, JSON)
+		// that are safe to round-trip through url.Values.Encode().
+		queryValues := queryURL.Query()
+		// rawQueryFragments collects pre-encoded query fragments from
+		// styled parameters, preserving literal commas as delimiters
+		// per the OpenAPI spec (e.g. "color=blue,black,brown").
+		var rawQueryFragments []string
+
+		if queryFrag, err := runtime.StyleParamWithOptions("form", true, "host", params.Host, runtime.StyleParamOptions{ParamLocation: runtime.ParamLocationQuery, Type: "string", Format: ""}); err != nil {
+			return nil, safeError(err)
+		} else {
+			for _, qp := range strings.Split(queryFrag, "&") {
+				rawQueryFragments = append(rawQueryFragments, qp)
+			}
+		}
+
+		if encoded := queryValues.Encode(); encoded != "" {
+			rawQueryFragments = append(rawQueryFragments, encoded)
+		}
+		queryURL.RawQuery = strings.Join(rawQueryFragments, "&")
+	}
+
+	req, err := http.NewRequest(http.MethodPost, queryURL.String(), body)
+	if err != nil {
+		return nil, safeError(err)
+	}
+
+	req.Header.Add("Content-Type", contentType)
+
+	if params != nil {
+
+		var headerParam0 string
+
+		headerParam0, err = runtime.StyleParamWithOptions("simple", false, "Idempotency-Key", params.IdempotencyKey, runtime.StyleParamOptions{ParamLocation: runtime.ParamLocationHeader, Type: "string", Format: ""})
+		if err != nil {
+			return nil, safeError(err)
+		}
+
+		req.Header.Set("Idempotency-Key", headerParam0)
+
+		var headerParam1 string
+
+		headerParam1, err = runtime.StyleParamWithOptions("simple", false, "If-Match", params.IfMatch, runtime.StyleParamOptions{ParamLocation: runtime.ParamLocationHeader, Type: "string", Format: ""})
+		if err != nil {
+			return nil, safeError(err)
+		}
+
+		req.Header.Set("If-Match", headerParam1)
+
+	}
+
+	return req, nil
+}
+
 // NewListPublicationSnapshotsRequest constructs an http.Request for the ListPublicationSnapshots method
 func NewListPublicationSnapshotsRequest(server string, params *ListPublicationSnapshotsParams) (*http.Request, error) {
 	var err error
@@ -39734,6 +41423,268 @@ func NewGetReadinessRequest(server string) (*http.Request, error) {
 	return req, nil
 }
 
+// NewListPublicRegistryServersRequest constructs an http.Request for the ListPublicRegistryServers method
+func NewListPublicRegistryServersRequest(server string, params *ListPublicRegistryServersParams) (*http.Request, error) {
+	var err error
+
+	serverURL, err := url.Parse(server)
+	if err != nil {
+		return nil, safeError(err)
+	}
+
+	operationPath := fmt.Sprintf("/v0.1/servers")
+	if operationPath[0] == '/' {
+		operationPath = "." + operationPath
+	}
+
+	queryURL, err := serverURL.Parse(operationPath)
+	if err != nil {
+		return nil, safeError(err)
+	}
+
+	if params != nil {
+		// queryValues collects non-styled parameters (passthrough, JSON)
+		// that are safe to round-trip through url.Values.Encode().
+		queryValues := queryURL.Query()
+		// rawQueryFragments collects pre-encoded query fragments from
+		// styled parameters, preserving literal commas as delimiters
+		// per the OpenAPI spec (e.g. "color=blue,black,brown").
+		var rawQueryFragments []string
+
+		if params.Search != nil {
+
+			if queryFrag, err := runtime.StyleParamWithOptions("form", true, "search", *params.Search, runtime.StyleParamOptions{ParamLocation: runtime.ParamLocationQuery, Type: "string", Format: ""}); err != nil {
+				return nil, safeError(err)
+			} else {
+				for _, qp := range strings.Split(queryFrag, "&") {
+					rawQueryFragments = append(rawQueryFragments, qp)
+				}
+			}
+
+		}
+
+		if params.Version != nil {
+
+			if queryFrag, err := runtime.StyleParamWithOptions("form", true, "version", *params.Version, runtime.StyleParamOptions{ParamLocation: runtime.ParamLocationQuery, Type: "string", Format: ""}); err != nil {
+				return nil, safeError(err)
+			} else {
+				for _, qp := range strings.Split(queryFrag, "&") {
+					rawQueryFragments = append(rawQueryFragments, qp)
+				}
+			}
+
+		}
+
+		if params.Limit != nil {
+
+			if queryFrag, err := runtime.StyleParamWithOptions("form", true, "limit", *params.Limit, runtime.StyleParamOptions{ParamLocation: runtime.ParamLocationQuery, Type: "integer", Format: ""}); err != nil {
+				return nil, safeError(err)
+			} else {
+				for _, qp := range strings.Split(queryFrag, "&") {
+					rawQueryFragments = append(rawQueryFragments, qp)
+				}
+			}
+
+		}
+
+		if params.Cursor != nil {
+
+			if queryFrag, err := runtime.StyleParamWithOptions("form", true, "cursor", *params.Cursor, runtime.StyleParamOptions{ParamLocation: runtime.ParamLocationQuery, Type: "string", Format: ""}); err != nil {
+				return nil, safeError(err)
+			} else {
+				for _, qp := range strings.Split(queryFrag, "&") {
+					rawQueryFragments = append(rawQueryFragments, qp)
+				}
+			}
+
+		}
+
+		if encoded := queryValues.Encode(); encoded != "" {
+			rawQueryFragments = append(rawQueryFragments, encoded)
+		}
+		queryURL.RawQuery = strings.Join(rawQueryFragments, "&")
+	}
+
+	req, err := http.NewRequest(http.MethodGet, queryURL.String(), nil)
+	if err != nil {
+		return nil, safeError(err)
+	}
+
+	return req, nil
+}
+
+// NewPreflightPublicRegistryListRequest constructs an http.Request for the PreflightPublicRegistryList method
+func NewPreflightPublicRegistryListRequest(server string, params *PreflightPublicRegistryListParams) (*http.Request, error) {
+	var err error
+
+	serverURL, err := url.Parse(server)
+	if err != nil {
+		return nil, safeError(err)
+	}
+
+	operationPath := fmt.Sprintf("/v0.1/servers")
+	if operationPath[0] == '/' {
+		operationPath = "." + operationPath
+	}
+
+	queryURL, err := serverURL.Parse(operationPath)
+	if err != nil {
+		return nil, safeError(err)
+	}
+
+	if params != nil {
+		// queryValues collects non-styled parameters (passthrough, JSON)
+		// that are safe to round-trip through url.Values.Encode().
+		queryValues := queryURL.Query()
+		// rawQueryFragments collects pre-encoded query fragments from
+		// styled parameters, preserving literal commas as delimiters
+		// per the OpenAPI spec (e.g. "color=blue,black,brown").
+		var rawQueryFragments []string
+
+		if params.Search != nil {
+
+			if queryFrag, err := runtime.StyleParamWithOptions("form", true, "search", *params.Search, runtime.StyleParamOptions{ParamLocation: runtime.ParamLocationQuery, Type: "string", Format: ""}); err != nil {
+				return nil, safeError(err)
+			} else {
+				for _, qp := range strings.Split(queryFrag, "&") {
+					rawQueryFragments = append(rawQueryFragments, qp)
+				}
+			}
+
+		}
+
+		if params.Version != nil {
+
+			if queryFrag, err := runtime.StyleParamWithOptions("form", true, "version", *params.Version, runtime.StyleParamOptions{ParamLocation: runtime.ParamLocationQuery, Type: "string", Format: ""}); err != nil {
+				return nil, safeError(err)
+			} else {
+				for _, qp := range strings.Split(queryFrag, "&") {
+					rawQueryFragments = append(rawQueryFragments, qp)
+				}
+			}
+
+		}
+
+		if params.Limit != nil {
+
+			if queryFrag, err := runtime.StyleParamWithOptions("form", true, "limit", *params.Limit, runtime.StyleParamOptions{ParamLocation: runtime.ParamLocationQuery, Type: "integer", Format: ""}); err != nil {
+				return nil, safeError(err)
+			} else {
+				for _, qp := range strings.Split(queryFrag, "&") {
+					rawQueryFragments = append(rawQueryFragments, qp)
+				}
+			}
+
+		}
+
+		if params.Cursor != nil {
+
+			if queryFrag, err := runtime.StyleParamWithOptions("form", true, "cursor", *params.Cursor, runtime.StyleParamOptions{ParamLocation: runtime.ParamLocationQuery, Type: "string", Format: ""}); err != nil {
+				return nil, safeError(err)
+			} else {
+				for _, qp := range strings.Split(queryFrag, "&") {
+					rawQueryFragments = append(rawQueryFragments, qp)
+				}
+			}
+
+		}
+
+		if encoded := queryValues.Encode(); encoded != "" {
+			rawQueryFragments = append(rawQueryFragments, encoded)
+		}
+		queryURL.RawQuery = strings.Join(rawQueryFragments, "&")
+	}
+
+	req, err := http.NewRequest(http.MethodOptions, queryURL.String(), nil)
+	if err != nil {
+		return nil, safeError(err)
+	}
+
+	return req, nil
+}
+
+// NewGetPublicRegistryServerRequest constructs an http.Request for the GetPublicRegistryServer method
+func NewGetPublicRegistryServerRequest(server string, serverName string, version RegistryVersion) (*http.Request, error) {
+	var err error
+
+	var pathParam0 string
+
+	pathParam0, err = runtime.StyleParamWithOptions("simple", false, "serverName", serverName, runtime.StyleParamOptions{ParamLocation: runtime.ParamLocationPath, Type: "string", Format: ""})
+	if err != nil {
+		return nil, safeError(err)
+	}
+
+	var pathParam1 string
+
+	pathParam1, err = runtime.StyleParamWithOptions("simple", false, "version", version, runtime.StyleParamOptions{ParamLocation: runtime.ParamLocationPath, Type: "string", Format: ""})
+	if err != nil {
+		return nil, safeError(err)
+	}
+
+	serverURL, err := url.Parse(server)
+	if err != nil {
+		return nil, safeError(err)
+	}
+
+	operationPath := fmt.Sprintf("/v0.1/servers/%s/versions/%s", pathParam0, pathParam1)
+	if operationPath[0] == '/' {
+		operationPath = "." + operationPath
+	}
+
+	queryURL, err := serverURL.Parse(operationPath)
+	if err != nil {
+		return nil, safeError(err)
+	}
+
+	req, err := http.NewRequest(http.MethodGet, queryURL.String(), nil)
+	if err != nil {
+		return nil, safeError(err)
+	}
+
+	return req, nil
+}
+
+// NewPreflightPublicRegistryServerRequest constructs an http.Request for the PreflightPublicRegistryServer method
+func NewPreflightPublicRegistryServerRequest(server string, serverName string, version RegistryVersion) (*http.Request, error) {
+	var err error
+
+	var pathParam0 string
+
+	pathParam0, err = runtime.StyleParamWithOptions("simple", false, "serverName", serverName, runtime.StyleParamOptions{ParamLocation: runtime.ParamLocationPath, Type: "string", Format: ""})
+	if err != nil {
+		return nil, safeError(err)
+	}
+
+	var pathParam1 string
+
+	pathParam1, err = runtime.StyleParamWithOptions("simple", false, "version", version, runtime.StyleParamOptions{ParamLocation: runtime.ParamLocationPath, Type: "string", Format: ""})
+	if err != nil {
+		return nil, safeError(err)
+	}
+
+	serverURL, err := url.Parse(server)
+	if err != nil {
+		return nil, safeError(err)
+	}
+
+	operationPath := fmt.Sprintf("/v0.1/servers/%s/versions/%s", pathParam0, pathParam1)
+	if operationPath[0] == '/' {
+		operationPath = "." + operationPath
+	}
+
+	queryURL, err := serverURL.Parse(operationPath)
+	if err != nil {
+		return nil, safeError(err)
+	}
+
+	req, err := http.NewRequest(http.MethodOptions, queryURL.String(), nil)
+	if err != nil {
+		return nil, safeError(err)
+	}
+
+	return req, nil
+}
+
 // NewGetVersionRequest constructs an http.Request for the GetVersion method
 func NewGetVersionRequest(server string) (*http.Request, error) {
 	var err error
@@ -41059,7 +43010,7 @@ type ClientWithResponsesInterface interface {
 
 	// PreviewListingReleaseWithdrawalWithResponse Preview discovery snapshots affected by release withdrawal
 	//
-	// Requires resource.read_history for the release's namespace and tenant-wide publication.read. Returns complete observed references to active configured-host snapshots that the selected release transition would withdraw as whole bundles. Both ARD and AI Catalog membership are checked. Invalid or unavailable evidence and aggregate work-limit exhaustion refuse the preview, never a partial or false zero. The read starts no Job, sends no notification and changes no release or publication state. This advisory observation does not reserve active pointers, authorize a transition, validate replacement guidance or create a replacement publication. Explicitly refresh before preparing confirmation. The later command independently checks current authority, If-Match, idempotency and transition eligibility. Deprecation does not withdraw discovery and is not supported by this preview.
+	// Requires resource.read_history for the release's namespace and tenant-wide publication.read. Returns references to the active snapshots that the transition would withdraw. It checks ARD and AI Catalog bundles on configured hosts. It also checks retained Registry membership, including hosts absent from configuration. Invalid or unavailable evidence and aggregate work-limit exhaustion refuse the preview, never a partial or false zero. The read starts no Job, sends no notification and changes no release or publication state. This advisory observation does not reserve active pointers, authorize a transition, validate replacement guidance or create a replacement publication. Explicitly refresh before preparing confirmation. The later command independently checks current authority, If-Match, idempotency and transition eligibility. Deprecation does not withdraw discovery and is not supported by this preview.
 	//
 	// Returns a wrapper object for the known response body format(s).
 	//
@@ -41596,6 +43547,123 @@ type ClientWithResponsesInterface interface {
 	//
 	// Corresponds with GET /api/v1/publication/hosts (the `ListPublicationHosts` operationId).
 	ListPublicationHostsWithResponse(ctx context.Context, reqEditors ...RequestEditorFn) (*ListPublicationHostsResponse, error)
+
+	// PreviewRegistrySelectionWithResponse Preview an exact distribution for Registry publication
+	//
+	// Requires tenant publication.generate and catalog.read when OAuth scopes are enforced. Returns only the selected eligible public release and its sealed distribution for an enabled Registry host. The preview does not publish or change the selection.
+	//
+	// Returns a wrapper object for the known response body format(s).
+	//
+	// Corresponds with GET /api/v1/publication/registry/selections/{listingId} (the `PreviewRegistrySelection` operationId).
+	PreviewRegistrySelectionWithResponse(ctx context.Context, listingId openapi_types.UUID, params *PreviewRegistrySelectionParams, reqEditors ...RequestEditorFn) (*PreviewRegistrySelectionResponse, error)
+
+	// SaveRegistrySelectionWithBodyWithResponse Select or remove an exact Registry distribution
+	//
+	// Requires tenant publication.generate and catalog.publish when OAuth scopes are enforced. Selecting requires a current eligible release. Removing requires its exact retained binding. Neither action publishes a distribution.
+	//
+	// Takes any type of body and a specified content type, and returns a wrapper object for the known response body format(s).
+	//
+	// Corresponds with POST /api/v1/publication/registry/selections/{listingId} (the `SaveRegistrySelection` operationId).
+	SaveRegistrySelectionWithBodyWithResponse(ctx context.Context, listingId openapi_types.UUID, params *SaveRegistrySelectionParams, contentType string, body io.Reader, reqEditors ...RequestEditorFn) (*SaveRegistrySelectionResponse, error)
+
+	// SaveRegistrySelectionWithResponse Select or remove an exact Registry distribution
+	//
+	// Requires tenant publication.generate and catalog.publish when OAuth scopes are enforced. Selecting requires a current eligible release. Removing requires its exact retained binding. Neither action publishes a distribution.
+	//
+	// Takes a body of the `application/json` content type, and returns a wrapper object for the known response body format(s).
+	//
+	// Corresponds with POST /api/v1/publication/registry/selections/{listingId} (the `SaveRegistrySelection` operationId).
+	SaveRegistrySelectionWithResponse(ctx context.Context, listingId openapi_types.UUID, params *SaveRegistrySelectionParams, body SaveRegistrySelectionJSONRequestBody, reqEditors ...RequestEditorFn) (*SaveRegistrySelectionResponse, error)
+
+	// BuildRegistrySnapshotWithBodyWithResponse Queue a Registry candidate build
+	//
+	// Requires tenant publication.generate and catalog.publish when OAuth scopes are enforced.
+	//
+	// Takes any type of body and a specified content type, and returns a wrapper object for the known response body format(s).
+	//
+	// Corresponds with POST /api/v1/publication/registry/snapshots (the `BuildRegistrySnapshot` operationId).
+	BuildRegistrySnapshotWithBodyWithResponse(ctx context.Context, params *BuildRegistrySnapshotParams, contentType string, body io.Reader, reqEditors ...RequestEditorFn) (*BuildRegistrySnapshotResponse, error)
+
+	// BuildRegistrySnapshotWithResponse Queue a Registry candidate build
+	//
+	// Requires tenant publication.generate and catalog.publish when OAuth scopes are enforced.
+	//
+	// Takes a body of the `application/json` content type, and returns a wrapper object for the known response body format(s).
+	//
+	// Corresponds with POST /api/v1/publication/registry/snapshots (the `BuildRegistrySnapshot` operationId).
+	BuildRegistrySnapshotWithResponse(ctx context.Context, params *BuildRegistrySnapshotParams, body BuildRegistrySnapshotJSONRequestBody, reqEditors ...RequestEditorFn) (*BuildRegistrySnapshotResponse, error)
+
+	// GetActiveRegistrySnapshotWithResponse Read the active Registry snapshot reference
+	//
+	// Requires tenant publication.read and catalog.read when OAuth scopes are enforced.
+	//
+	// Returns a wrapper object for the known response body format(s).
+	//
+	// Corresponds with GET /api/v1/publication/registry/snapshots/active (the `GetActiveRegistrySnapshot` operationId).
+	GetActiveRegistrySnapshotWithResponse(ctx context.Context, params *GetActiveRegistrySnapshotParams, reqEditors ...RequestEditorFn) (*GetActiveRegistrySnapshotResponse, error)
+
+	// GetRegistrySnapshotWithResponse Read a retained Registry snapshot reference
+	//
+	// Requires tenant publication.read and catalog.read when OAuth scopes are enforced.
+	//
+	// Returns a wrapper object for the known response body format(s).
+	//
+	// Corresponds with GET /api/v1/publication/registry/snapshots/{snapshotId} (the `GetRegistrySnapshot` operationId).
+	GetRegistrySnapshotWithResponse(ctx context.Context, snapshotId SnapshotId, params *GetRegistrySnapshotParams, reqEditors ...RequestEditorFn) (*GetRegistrySnapshotResponse, error)
+
+	// ActivateRegistrySnapshotWithBodyWithResponse Activate an eligible Registry candidate
+	//
+	// Requires tenant publication.activate and catalog.publish when OAuth scopes are enforced.
+	//
+	// Takes any type of body and a specified content type, and returns a wrapper object for the known response body format(s).
+	//
+	// Corresponds with POST /api/v1/publication/registry/snapshots/{snapshotId}/activate (the `ActivateRegistrySnapshot` operationId).
+	ActivateRegistrySnapshotWithBodyWithResponse(ctx context.Context, snapshotId SnapshotId, params *ActivateRegistrySnapshotParams, contentType string, body io.Reader, reqEditors ...RequestEditorFn) (*ActivateRegistrySnapshotResponse, error)
+
+	// ActivateRegistrySnapshotWithResponse Activate an eligible Registry candidate
+	//
+	// Requires tenant publication.activate and catalog.publish when OAuth scopes are enforced.
+	//
+	// Takes a body of the `application/json` content type, and returns a wrapper object for the known response body format(s).
+	//
+	// Corresponds with POST /api/v1/publication/registry/snapshots/{snapshotId}/activate (the `ActivateRegistrySnapshot` operationId).
+	ActivateRegistrySnapshotWithResponse(ctx context.Context, snapshotId SnapshotId, params *ActivateRegistrySnapshotParams, body ActivateRegistrySnapshotJSONRequestBody, reqEditors ...RequestEditorFn) (*ActivateRegistrySnapshotResponse, error)
+
+	// RollbackRegistrySnapshotWithBodyWithResponse Restore an eligible retired Registry snapshot
+	//
+	// Requires tenant publication.rollback and catalog.publish when OAuth scopes are enforced.
+	//
+	// Takes any type of body and a specified content type, and returns a wrapper object for the known response body format(s).
+	//
+	// Corresponds with POST /api/v1/publication/registry/snapshots/{snapshotId}/rollback (the `RollbackRegistrySnapshot` operationId).
+	RollbackRegistrySnapshotWithBodyWithResponse(ctx context.Context, snapshotId SnapshotId, params *RollbackRegistrySnapshotParams, contentType string, body io.Reader, reqEditors ...RequestEditorFn) (*RollbackRegistrySnapshotResponse, error)
+
+	// RollbackRegistrySnapshotWithResponse Restore an eligible retired Registry snapshot
+	//
+	// Requires tenant publication.rollback and catalog.publish when OAuth scopes are enforced.
+	//
+	// Takes a body of the `application/json` content type, and returns a wrapper object for the known response body format(s).
+	//
+	// Corresponds with POST /api/v1/publication/registry/snapshots/{snapshotId}/rollback (the `RollbackRegistrySnapshot` operationId).
+	RollbackRegistrySnapshotWithResponse(ctx context.Context, snapshotId SnapshotId, params *RollbackRegistrySnapshotParams, body RollbackRegistrySnapshotJSONRequestBody, reqEditors ...RequestEditorFn) (*RollbackRegistrySnapshotResponse, error)
+
+	// UnpublishRegistrySnapshotWithBodyWithResponse Retire the exact active Registry snapshot
+	//
+	// Requires tenant publication.unpublish and catalog.publish when OAuth scopes are enforced.
+	//
+	// Takes any type of body and a specified content type, and returns a wrapper object for the known response body format(s).
+	//
+	// Corresponds with POST /api/v1/publication/registry/snapshots/{snapshotId}/unpublish (the `UnpublishRegistrySnapshot` operationId).
+	UnpublishRegistrySnapshotWithBodyWithResponse(ctx context.Context, snapshotId SnapshotId, params *UnpublishRegistrySnapshotParams, contentType string, body io.Reader, reqEditors ...RequestEditorFn) (*UnpublishRegistrySnapshotResponse, error)
+
+	// UnpublishRegistrySnapshotWithResponse Retire the exact active Registry snapshot
+	//
+	// Requires tenant publication.unpublish and catalog.publish when OAuth scopes are enforced.
+	//
+	// Takes a body of the `application/json` content type, and returns a wrapper object for the known response body format(s).
+	//
+	// Corresponds with POST /api/v1/publication/registry/snapshots/{snapshotId}/unpublish (the `UnpublishRegistrySnapshot` operationId).
+	UnpublishRegistrySnapshotWithResponse(ctx context.Context, snapshotId SnapshotId, params *UnpublishRegistrySnapshotParams, body UnpublishRegistrySnapshotJSONRequestBody, reqEditors ...RequestEditorFn) (*UnpublishRegistrySnapshotResponse, error)
 
 	// ListPublicationSnapshotsWithResponse List publication snapshots
 	//
@@ -42650,6 +44718,38 @@ type ClientWithResponsesInterface interface {
 	//
 	// Corresponds with GET /readyz (the `GetReadiness` operationId).
 	GetReadinessWithResponse(ctx context.Context, reqEditors ...RequestEditorFn) (*GetReadinessResponse, error)
+
+	// ListPublicRegistryServersWithResponse List active Registry definitions
+	//
+	// Returns one page from the active anonymous Registry publication for the exact enabled host.
+	//
+	// Returns a wrapper object for the known response body format(s).
+	//
+	// Corresponds with GET /v0.1/servers (the `ListPublicRegistryServers` operationId).
+	ListPublicRegistryServersWithResponse(ctx context.Context, params *ListPublicRegistryServersParams, reqEditors ...RequestEditorFn) (*ListPublicRegistryServersResponse, error)
+
+	// PreflightPublicRegistryListWithResponse Check anonymous Registry CORS access
+	//
+	// Returns a wrapper object for the known response body format(s).
+	//
+	// Corresponds with OPTIONS /v0.1/servers (the `PreflightPublicRegistryList` operationId).
+	PreflightPublicRegistryListWithResponse(ctx context.Context, params *PreflightPublicRegistryListParams, reqEditors ...RequestEditorFn) (*PreflightPublicRegistryListResponse, error)
+
+	// GetPublicRegistryServerWithResponse Read the latest or exact active Registry definition
+	//
+	// The latest alias resolves only against the active publication. It does not search history.
+	//
+	// Returns a wrapper object for the known response body format(s).
+	//
+	// Corresponds with GET /v0.1/servers/{serverName}/versions/{version} (the `GetPublicRegistryServer` operationId).
+	GetPublicRegistryServerWithResponse(ctx context.Context, serverName string, version RegistryVersion, reqEditors ...RequestEditorFn) (*GetPublicRegistryServerResponse, error)
+
+	// PreflightPublicRegistryServerWithResponse Check anonymous Registry CORS access
+	//
+	// Returns a wrapper object for the known response body format(s).
+	//
+	// Corresponds with OPTIONS /v0.1/servers/{serverName}/versions/{version} (the `PreflightPublicRegistryServer` operationId).
+	PreflightPublicRegistryServerWithResponse(ctx context.Context, serverName string, version RegistryVersion, reqEditors ...RequestEditorFn) (*PreflightPublicRegistryServerResponse, error)
 
 	// GetVersionWithResponse Get service and profile versions
 	//
@@ -52164,6 +54264,533 @@ func (r ListPublicationHostsResponse) ContentType() string {
 	return ""
 }
 
+// PreviewRegistrySelectionResponse200Headers the declared response headers of an HTTP 200 response for PreviewRegistrySelection
+type PreviewRegistrySelectionResponse200Headers struct {
+	CacheControl *string
+	ETag         *string
+	XRequestID   *string
+}
+
+// PreviewRegistrySelectionResponseDefaultHeaders the declared response headers of an HTTP default response for PreviewRegistrySelection
+type PreviewRegistrySelectionResponseDefaultHeaders struct {
+	IdempotencyReplayed *string
+	RetryAfter          *string
+	XRequestID          *string
+}
+
+type PreviewRegistrySelectionResponse struct {
+	Body         []byte
+	HTTPResponse *http.Response
+	// JSON200 the response for an HTTP 200 `application/json` response
+	JSON200 *RegistrySelectionPreview
+	// ApplicationproblemJSONDefault the response for an HTTP default `application/problem+json` response
+	ApplicationproblemJSONDefault *ProblemResponse
+	// Headers200 the parsed response headers for an HTTP 200 response
+	Headers200 *PreviewRegistrySelectionResponse200Headers
+	// HeadersDefault the parsed response headers for an HTTP default response
+	HeadersDefault *PreviewRegistrySelectionResponseDefaultHeaders
+}
+
+// GetJSON200 returns the response for an HTTP 200 `application/json` response
+func (r PreviewRegistrySelectionResponse) GetJSON200() *RegistrySelectionPreview {
+	return r.JSON200
+}
+
+// GetApplicationproblemJSONDefault returns the response for an HTTP default `application/problem+json` response
+func (r PreviewRegistrySelectionResponse) GetApplicationproblemJSONDefault() *ProblemResponse {
+	return r.ApplicationproblemJSONDefault
+}
+
+// GetBody returns the raw response body bytes
+func (r PreviewRegistrySelectionResponse) GetBody() []byte {
+	return r.Body
+}
+
+// Status returns HTTPResponse.Status
+func (r PreviewRegistrySelectionResponse) Status() string {
+	if r.HTTPResponse != nil {
+		return r.HTTPResponse.Status
+	}
+	return http.StatusText(0)
+}
+
+// StatusCode returns HTTPResponse.StatusCode
+func (r PreviewRegistrySelectionResponse) StatusCode() int {
+	if r.HTTPResponse != nil {
+		return r.HTTPResponse.StatusCode
+	}
+	return 0
+}
+
+// ContentType is a convenience method to retrieve the Content-Type value from the HTTP response headers
+func (r PreviewRegistrySelectionResponse) ContentType() string {
+	if r.HTTPResponse != nil {
+		return r.HTTPResponse.Header.Get("Content-Type")
+	}
+	return ""
+}
+
+// SaveRegistrySelectionResponse200Headers the declared response headers of an HTTP 200 response for SaveRegistrySelection
+type SaveRegistrySelectionResponse200Headers struct {
+	CacheControl        *string
+	ETag                *string
+	IdempotencyReplayed *string
+	XRequestID          *string
+}
+
+// SaveRegistrySelectionResponseDefaultHeaders the declared response headers of an HTTP default response for SaveRegistrySelection
+type SaveRegistrySelectionResponseDefaultHeaders struct {
+	IdempotencyReplayed *string
+	RetryAfter          *string
+	XRequestID          *string
+}
+
+type SaveRegistrySelectionResponse struct {
+	Body         []byte
+	HTTPResponse *http.Response
+	// JSON200 the response for an HTTP 200 `application/json` response
+	JSON200 *RegistrySelection
+	// ApplicationproblemJSONDefault the response for an HTTP default `application/problem+json` response
+	ApplicationproblemJSONDefault *ProblemResponse
+	// Headers200 the parsed response headers for an HTTP 200 response
+	Headers200 *SaveRegistrySelectionResponse200Headers
+	// HeadersDefault the parsed response headers for an HTTP default response
+	HeadersDefault *SaveRegistrySelectionResponseDefaultHeaders
+}
+
+// GetJSON200 returns the response for an HTTP 200 `application/json` response
+func (r SaveRegistrySelectionResponse) GetJSON200() *RegistrySelection {
+	return r.JSON200
+}
+
+// GetApplicationproblemJSONDefault returns the response for an HTTP default `application/problem+json` response
+func (r SaveRegistrySelectionResponse) GetApplicationproblemJSONDefault() *ProblemResponse {
+	return r.ApplicationproblemJSONDefault
+}
+
+// GetBody returns the raw response body bytes
+func (r SaveRegistrySelectionResponse) GetBody() []byte {
+	return r.Body
+}
+
+// Status returns HTTPResponse.Status
+func (r SaveRegistrySelectionResponse) Status() string {
+	if r.HTTPResponse != nil {
+		return r.HTTPResponse.Status
+	}
+	return http.StatusText(0)
+}
+
+// StatusCode returns HTTPResponse.StatusCode
+func (r SaveRegistrySelectionResponse) StatusCode() int {
+	if r.HTTPResponse != nil {
+		return r.HTTPResponse.StatusCode
+	}
+	return 0
+}
+
+// ContentType is a convenience method to retrieve the Content-Type value from the HTTP response headers
+func (r SaveRegistrySelectionResponse) ContentType() string {
+	if r.HTTPResponse != nil {
+		return r.HTTPResponse.Header.Get("Content-Type")
+	}
+	return ""
+}
+
+// BuildRegistrySnapshotResponse202Headers the declared response headers of an HTTP 202 response for BuildRegistrySnapshot
+type BuildRegistrySnapshotResponse202Headers struct {
+	IdempotencyReplayed *string
+	Location            *string
+	XRequestID          *string
+}
+
+// BuildRegistrySnapshotResponseDefaultHeaders the declared response headers of an HTTP default response for BuildRegistrySnapshot
+type BuildRegistrySnapshotResponseDefaultHeaders struct {
+	IdempotencyReplayed *string
+	RetryAfter          *string
+	XRequestID          *string
+}
+
+type BuildRegistrySnapshotResponse struct {
+	Body         []byte
+	HTTPResponse *http.Response
+	// JSON202 the response for an HTTP 202 `application/json` response
+	JSON202 *JobAccepted
+	// ApplicationproblemJSONDefault the response for an HTTP default `application/problem+json` response
+	ApplicationproblemJSONDefault *ProblemResponse
+	// Headers202 the parsed response headers for an HTTP 202 response
+	Headers202 *BuildRegistrySnapshotResponse202Headers
+	// HeadersDefault the parsed response headers for an HTTP default response
+	HeadersDefault *BuildRegistrySnapshotResponseDefaultHeaders
+}
+
+// GetJSON202 returns the response for an HTTP 202 `application/json` response
+func (r BuildRegistrySnapshotResponse) GetJSON202() *JobAccepted {
+	return r.JSON202
+}
+
+// GetApplicationproblemJSONDefault returns the response for an HTTP default `application/problem+json` response
+func (r BuildRegistrySnapshotResponse) GetApplicationproblemJSONDefault() *ProblemResponse {
+	return r.ApplicationproblemJSONDefault
+}
+
+// GetBody returns the raw response body bytes
+func (r BuildRegistrySnapshotResponse) GetBody() []byte {
+	return r.Body
+}
+
+// Status returns HTTPResponse.Status
+func (r BuildRegistrySnapshotResponse) Status() string {
+	if r.HTTPResponse != nil {
+		return r.HTTPResponse.Status
+	}
+	return http.StatusText(0)
+}
+
+// StatusCode returns HTTPResponse.StatusCode
+func (r BuildRegistrySnapshotResponse) StatusCode() int {
+	if r.HTTPResponse != nil {
+		return r.HTTPResponse.StatusCode
+	}
+	return 0
+}
+
+// ContentType is a convenience method to retrieve the Content-Type value from the HTTP response headers
+func (r BuildRegistrySnapshotResponse) ContentType() string {
+	if r.HTTPResponse != nil {
+		return r.HTTPResponse.Header.Get("Content-Type")
+	}
+	return ""
+}
+
+// GetActiveRegistrySnapshotResponse200Headers the declared response headers of an HTTP 200 response for GetActiveRegistrySnapshot
+type GetActiveRegistrySnapshotResponse200Headers struct {
+	ETag       *string
+	XRequestID *string
+}
+
+// GetActiveRegistrySnapshotResponseDefaultHeaders the declared response headers of an HTTP default response for GetActiveRegistrySnapshot
+type GetActiveRegistrySnapshotResponseDefaultHeaders struct {
+	IdempotencyReplayed *string
+	RetryAfter          *string
+	XRequestID          *string
+}
+
+type GetActiveRegistrySnapshotResponse struct {
+	Body         []byte
+	HTTPResponse *http.Response
+	// JSON200 the response for an HTTP 200 `application/json` response
+	JSON200 *RegistrySnapshotReferenceResponse
+	// ApplicationproblemJSONDefault the response for an HTTP default `application/problem+json` response
+	ApplicationproblemJSONDefault *ProblemResponse
+	// Headers200 the parsed response headers for an HTTP 200 response
+	Headers200 *GetActiveRegistrySnapshotResponse200Headers
+	// HeadersDefault the parsed response headers for an HTTP default response
+	HeadersDefault *GetActiveRegistrySnapshotResponseDefaultHeaders
+}
+
+// GetJSON200 returns the response for an HTTP 200 `application/json` response
+func (r GetActiveRegistrySnapshotResponse) GetJSON200() *RegistrySnapshotReferenceResponse {
+	return r.JSON200
+}
+
+// GetApplicationproblemJSONDefault returns the response for an HTTP default `application/problem+json` response
+func (r GetActiveRegistrySnapshotResponse) GetApplicationproblemJSONDefault() *ProblemResponse {
+	return r.ApplicationproblemJSONDefault
+}
+
+// GetBody returns the raw response body bytes
+func (r GetActiveRegistrySnapshotResponse) GetBody() []byte {
+	return r.Body
+}
+
+// Status returns HTTPResponse.Status
+func (r GetActiveRegistrySnapshotResponse) Status() string {
+	if r.HTTPResponse != nil {
+		return r.HTTPResponse.Status
+	}
+	return http.StatusText(0)
+}
+
+// StatusCode returns HTTPResponse.StatusCode
+func (r GetActiveRegistrySnapshotResponse) StatusCode() int {
+	if r.HTTPResponse != nil {
+		return r.HTTPResponse.StatusCode
+	}
+	return 0
+}
+
+// ContentType is a convenience method to retrieve the Content-Type value from the HTTP response headers
+func (r GetActiveRegistrySnapshotResponse) ContentType() string {
+	if r.HTTPResponse != nil {
+		return r.HTTPResponse.Header.Get("Content-Type")
+	}
+	return ""
+}
+
+// GetRegistrySnapshotResponse200Headers the declared response headers of an HTTP 200 response for GetRegistrySnapshot
+type GetRegistrySnapshotResponse200Headers struct {
+	ETag       *string
+	XRequestID *string
+}
+
+// GetRegistrySnapshotResponseDefaultHeaders the declared response headers of an HTTP default response for GetRegistrySnapshot
+type GetRegistrySnapshotResponseDefaultHeaders struct {
+	IdempotencyReplayed *string
+	RetryAfter          *string
+	XRequestID          *string
+}
+
+type GetRegistrySnapshotResponse struct {
+	Body         []byte
+	HTTPResponse *http.Response
+	// JSON200 the response for an HTTP 200 `application/json` response
+	JSON200 *RegistrySnapshotReferenceResponse
+	// ApplicationproblemJSONDefault the response for an HTTP default `application/problem+json` response
+	ApplicationproblemJSONDefault *ProblemResponse
+	// Headers200 the parsed response headers for an HTTP 200 response
+	Headers200 *GetRegistrySnapshotResponse200Headers
+	// HeadersDefault the parsed response headers for an HTTP default response
+	HeadersDefault *GetRegistrySnapshotResponseDefaultHeaders
+}
+
+// GetJSON200 returns the response for an HTTP 200 `application/json` response
+func (r GetRegistrySnapshotResponse) GetJSON200() *RegistrySnapshotReferenceResponse {
+	return r.JSON200
+}
+
+// GetApplicationproblemJSONDefault returns the response for an HTTP default `application/problem+json` response
+func (r GetRegistrySnapshotResponse) GetApplicationproblemJSONDefault() *ProblemResponse {
+	return r.ApplicationproblemJSONDefault
+}
+
+// GetBody returns the raw response body bytes
+func (r GetRegistrySnapshotResponse) GetBody() []byte {
+	return r.Body
+}
+
+// Status returns HTTPResponse.Status
+func (r GetRegistrySnapshotResponse) Status() string {
+	if r.HTTPResponse != nil {
+		return r.HTTPResponse.Status
+	}
+	return http.StatusText(0)
+}
+
+// StatusCode returns HTTPResponse.StatusCode
+func (r GetRegistrySnapshotResponse) StatusCode() int {
+	if r.HTTPResponse != nil {
+		return r.HTTPResponse.StatusCode
+	}
+	return 0
+}
+
+// ContentType is a convenience method to retrieve the Content-Type value from the HTTP response headers
+func (r GetRegistrySnapshotResponse) ContentType() string {
+	if r.HTTPResponse != nil {
+		return r.HTTPResponse.Header.Get("Content-Type")
+	}
+	return ""
+}
+
+// ActivateRegistrySnapshotResponse200Headers the declared response headers of an HTTP 200 response for ActivateRegistrySnapshot
+type ActivateRegistrySnapshotResponse200Headers struct {
+	ETag                *string
+	IdempotencyReplayed *string
+	XRequestID          *string
+}
+
+// ActivateRegistrySnapshotResponseDefaultHeaders the declared response headers of an HTTP default response for ActivateRegistrySnapshot
+type ActivateRegistrySnapshotResponseDefaultHeaders struct {
+	IdempotencyReplayed *string
+	RetryAfter          *string
+	XRequestID          *string
+}
+
+type ActivateRegistrySnapshotResponse struct {
+	Body         []byte
+	HTTPResponse *http.Response
+	// JSON200 the response for an HTTP 200 `application/json` response
+	JSON200 *RegistrySnapshotUpdated
+	// ApplicationproblemJSONDefault the response for an HTTP default `application/problem+json` response
+	ApplicationproblemJSONDefault *ProblemResponse
+	// Headers200 the parsed response headers for an HTTP 200 response
+	Headers200 *ActivateRegistrySnapshotResponse200Headers
+	// HeadersDefault the parsed response headers for an HTTP default response
+	HeadersDefault *ActivateRegistrySnapshotResponseDefaultHeaders
+}
+
+// GetJSON200 returns the response for an HTTP 200 `application/json` response
+func (r ActivateRegistrySnapshotResponse) GetJSON200() *RegistrySnapshotUpdated {
+	return r.JSON200
+}
+
+// GetApplicationproblemJSONDefault returns the response for an HTTP default `application/problem+json` response
+func (r ActivateRegistrySnapshotResponse) GetApplicationproblemJSONDefault() *ProblemResponse {
+	return r.ApplicationproblemJSONDefault
+}
+
+// GetBody returns the raw response body bytes
+func (r ActivateRegistrySnapshotResponse) GetBody() []byte {
+	return r.Body
+}
+
+// Status returns HTTPResponse.Status
+func (r ActivateRegistrySnapshotResponse) Status() string {
+	if r.HTTPResponse != nil {
+		return r.HTTPResponse.Status
+	}
+	return http.StatusText(0)
+}
+
+// StatusCode returns HTTPResponse.StatusCode
+func (r ActivateRegistrySnapshotResponse) StatusCode() int {
+	if r.HTTPResponse != nil {
+		return r.HTTPResponse.StatusCode
+	}
+	return 0
+}
+
+// ContentType is a convenience method to retrieve the Content-Type value from the HTTP response headers
+func (r ActivateRegistrySnapshotResponse) ContentType() string {
+	if r.HTTPResponse != nil {
+		return r.HTTPResponse.Header.Get("Content-Type")
+	}
+	return ""
+}
+
+// RollbackRegistrySnapshotResponse200Headers the declared response headers of an HTTP 200 response for RollbackRegistrySnapshot
+type RollbackRegistrySnapshotResponse200Headers struct {
+	ETag                *string
+	IdempotencyReplayed *string
+	XRequestID          *string
+}
+
+// RollbackRegistrySnapshotResponseDefaultHeaders the declared response headers of an HTTP default response for RollbackRegistrySnapshot
+type RollbackRegistrySnapshotResponseDefaultHeaders struct {
+	IdempotencyReplayed *string
+	RetryAfter          *string
+	XRequestID          *string
+}
+
+type RollbackRegistrySnapshotResponse struct {
+	Body         []byte
+	HTTPResponse *http.Response
+	// JSON200 the response for an HTTP 200 `application/json` response
+	JSON200 *RegistrySnapshotUpdated
+	// ApplicationproblemJSONDefault the response for an HTTP default `application/problem+json` response
+	ApplicationproblemJSONDefault *ProblemResponse
+	// Headers200 the parsed response headers for an HTTP 200 response
+	Headers200 *RollbackRegistrySnapshotResponse200Headers
+	// HeadersDefault the parsed response headers for an HTTP default response
+	HeadersDefault *RollbackRegistrySnapshotResponseDefaultHeaders
+}
+
+// GetJSON200 returns the response for an HTTP 200 `application/json` response
+func (r RollbackRegistrySnapshotResponse) GetJSON200() *RegistrySnapshotUpdated {
+	return r.JSON200
+}
+
+// GetApplicationproblemJSONDefault returns the response for an HTTP default `application/problem+json` response
+func (r RollbackRegistrySnapshotResponse) GetApplicationproblemJSONDefault() *ProblemResponse {
+	return r.ApplicationproblemJSONDefault
+}
+
+// GetBody returns the raw response body bytes
+func (r RollbackRegistrySnapshotResponse) GetBody() []byte {
+	return r.Body
+}
+
+// Status returns HTTPResponse.Status
+func (r RollbackRegistrySnapshotResponse) Status() string {
+	if r.HTTPResponse != nil {
+		return r.HTTPResponse.Status
+	}
+	return http.StatusText(0)
+}
+
+// StatusCode returns HTTPResponse.StatusCode
+func (r RollbackRegistrySnapshotResponse) StatusCode() int {
+	if r.HTTPResponse != nil {
+		return r.HTTPResponse.StatusCode
+	}
+	return 0
+}
+
+// ContentType is a convenience method to retrieve the Content-Type value from the HTTP response headers
+func (r RollbackRegistrySnapshotResponse) ContentType() string {
+	if r.HTTPResponse != nil {
+		return r.HTTPResponse.Header.Get("Content-Type")
+	}
+	return ""
+}
+
+// UnpublishRegistrySnapshotResponse200Headers the declared response headers of an HTTP 200 response for UnpublishRegistrySnapshot
+type UnpublishRegistrySnapshotResponse200Headers struct {
+	ETag                *string
+	IdempotencyReplayed *string
+	XRequestID          *string
+}
+
+// UnpublishRegistrySnapshotResponseDefaultHeaders the declared response headers of an HTTP default response for UnpublishRegistrySnapshot
+type UnpublishRegistrySnapshotResponseDefaultHeaders struct {
+	IdempotencyReplayed *string
+	RetryAfter          *string
+	XRequestID          *string
+}
+
+type UnpublishRegistrySnapshotResponse struct {
+	Body         []byte
+	HTTPResponse *http.Response
+	// JSON200 the response for an HTTP 200 `application/json` response
+	JSON200 *RegistrySnapshotUpdated
+	// ApplicationproblemJSONDefault the response for an HTTP default `application/problem+json` response
+	ApplicationproblemJSONDefault *ProblemResponse
+	// Headers200 the parsed response headers for an HTTP 200 response
+	Headers200 *UnpublishRegistrySnapshotResponse200Headers
+	// HeadersDefault the parsed response headers for an HTTP default response
+	HeadersDefault *UnpublishRegistrySnapshotResponseDefaultHeaders
+}
+
+// GetJSON200 returns the response for an HTTP 200 `application/json` response
+func (r UnpublishRegistrySnapshotResponse) GetJSON200() *RegistrySnapshotUpdated {
+	return r.JSON200
+}
+
+// GetApplicationproblemJSONDefault returns the response for an HTTP default `application/problem+json` response
+func (r UnpublishRegistrySnapshotResponse) GetApplicationproblemJSONDefault() *ProblemResponse {
+	return r.ApplicationproblemJSONDefault
+}
+
+// GetBody returns the raw response body bytes
+func (r UnpublishRegistrySnapshotResponse) GetBody() []byte {
+	return r.Body
+}
+
+// Status returns HTTPResponse.Status
+func (r UnpublishRegistrySnapshotResponse) Status() string {
+	if r.HTTPResponse != nil {
+		return r.HTTPResponse.Status
+	}
+	return http.StatusText(0)
+}
+
+// StatusCode returns HTTPResponse.StatusCode
+func (r UnpublishRegistrySnapshotResponse) StatusCode() int {
+	if r.HTTPResponse != nil {
+		return r.HTTPResponse.StatusCode
+	}
+	return 0
+}
+
+// ContentType is a convenience method to retrieve the Content-Type value from the HTTP response headers
+func (r UnpublishRegistrySnapshotResponse) ContentType() string {
+	if r.HTTPResponse != nil {
+		return r.HTTPResponse.Header.Get("Content-Type")
+	}
+	return ""
+}
+
 // ListPublicationSnapshotsResponse200Headers the declared response headers of an HTTP 200 response for ListPublicationSnapshots
 type ListPublicationSnapshotsResponse200Headers struct {
 	XRequestID *string
@@ -58019,6 +60646,324 @@ func (r GetReadinessResponse) ContentType() string {
 	return ""
 }
 
+// ListPublicRegistryServersResponse200Headers the declared response headers of an HTTP 200 response for ListPublicRegistryServers
+type ListPublicRegistryServersResponse200Headers struct {
+	CacheControl *string
+}
+
+// ListPublicRegistryServersResponse400Headers the declared response headers of an HTTP 400 response for ListPublicRegistryServers
+type ListPublicRegistryServersResponse400Headers struct {
+	CacheControl *string
+}
+
+// ListPublicRegistryServersResponse404Headers the declared response headers of an HTTP 404 response for ListPublicRegistryServers
+type ListPublicRegistryServersResponse404Headers struct {
+	CacheControl *string
+}
+
+// ListPublicRegistryServersResponse409Headers the declared response headers of an HTTP 409 response for ListPublicRegistryServers
+type ListPublicRegistryServersResponse409Headers struct {
+	CacheControl *string
+}
+
+// ListPublicRegistryServersResponse503Headers the declared response headers of an HTTP 503 response for ListPublicRegistryServers
+type ListPublicRegistryServersResponse503Headers struct {
+	CacheControl *string
+}
+
+type ListPublicRegistryServersResponse struct {
+	Body         []byte
+	HTTPResponse *http.Response
+	// JSON200 the response for an HTTP 200 `application/json` response
+	JSON200 *RegistryServerPage
+	// JSON400 the response for an HTTP 400 `application/json` response
+	JSON400 *RegistryError
+	// JSON404 the response for an HTTP 404 `application/json` response
+	JSON404 *RegistryError
+	// JSON409 the response for an HTTP 409 `application/json` response
+	JSON409 *RegistryError
+	// JSON503 the response for an HTTP 503 `application/json` response
+	JSON503 *RegistryError
+	// Headers200 the parsed response headers for an HTTP 200 response
+	Headers200 *ListPublicRegistryServersResponse200Headers
+	// Headers400 the parsed response headers for an HTTP 400 response
+	Headers400 *ListPublicRegistryServersResponse400Headers
+	// Headers404 the parsed response headers for an HTTP 404 response
+	Headers404 *ListPublicRegistryServersResponse404Headers
+	// Headers409 the parsed response headers for an HTTP 409 response
+	Headers409 *ListPublicRegistryServersResponse409Headers
+	// Headers503 the parsed response headers for an HTTP 503 response
+	Headers503 *ListPublicRegistryServersResponse503Headers
+}
+
+// GetJSON200 returns the response for an HTTP 200 `application/json` response
+func (r ListPublicRegistryServersResponse) GetJSON200() *RegistryServerPage {
+	return r.JSON200
+}
+
+// GetJSON400 returns the response for an HTTP 400 `application/json` response
+func (r ListPublicRegistryServersResponse) GetJSON400() *RegistryError {
+	return r.JSON400
+}
+
+// GetJSON404 returns the response for an HTTP 404 `application/json` response
+func (r ListPublicRegistryServersResponse) GetJSON404() *RegistryError {
+	return r.JSON404
+}
+
+// GetJSON409 returns the response for an HTTP 409 `application/json` response
+func (r ListPublicRegistryServersResponse) GetJSON409() *RegistryError {
+	return r.JSON409
+}
+
+// GetJSON503 returns the response for an HTTP 503 `application/json` response
+func (r ListPublicRegistryServersResponse) GetJSON503() *RegistryError {
+	return r.JSON503
+}
+
+// GetBody returns the raw response body bytes
+func (r ListPublicRegistryServersResponse) GetBody() []byte {
+	return r.Body
+}
+
+// Status returns HTTPResponse.Status
+func (r ListPublicRegistryServersResponse) Status() string {
+	if r.HTTPResponse != nil {
+		return r.HTTPResponse.Status
+	}
+	return http.StatusText(0)
+}
+
+// StatusCode returns HTTPResponse.StatusCode
+func (r ListPublicRegistryServersResponse) StatusCode() int {
+	if r.HTTPResponse != nil {
+		return r.HTTPResponse.StatusCode
+	}
+	return 0
+}
+
+// ContentType is a convenience method to retrieve the Content-Type value from the HTTP response headers
+func (r ListPublicRegistryServersResponse) ContentType() string {
+	if r.HTTPResponse != nil {
+		return r.HTTPResponse.Header.Get("Content-Type")
+	}
+	return ""
+}
+
+// PreflightPublicRegistryListResponse400Headers the declared response headers of an HTTP 400 response for PreflightPublicRegistryList
+type PreflightPublicRegistryListResponse400Headers struct {
+	CacheControl *string
+}
+
+// PreflightPublicRegistryListResponse404Headers the declared response headers of an HTTP 404 response for PreflightPublicRegistryList
+type PreflightPublicRegistryListResponse404Headers struct {
+	CacheControl *string
+}
+
+type PreflightPublicRegistryListResponse struct {
+	Body         []byte
+	HTTPResponse *http.Response
+	// JSON400 the response for an HTTP 400 `application/json` response
+	JSON400 *RegistryError
+	// JSON404 the response for an HTTP 404 `application/json` response
+	JSON404 *RegistryError
+	// Headers400 the parsed response headers for an HTTP 400 response
+	Headers400 *PreflightPublicRegistryListResponse400Headers
+	// Headers404 the parsed response headers for an HTTP 404 response
+	Headers404 *PreflightPublicRegistryListResponse404Headers
+}
+
+// GetJSON400 returns the response for an HTTP 400 `application/json` response
+func (r PreflightPublicRegistryListResponse) GetJSON400() *RegistryError {
+	return r.JSON400
+}
+
+// GetJSON404 returns the response for an HTTP 404 `application/json` response
+func (r PreflightPublicRegistryListResponse) GetJSON404() *RegistryError {
+	return r.JSON404
+}
+
+// GetBody returns the raw response body bytes
+func (r PreflightPublicRegistryListResponse) GetBody() []byte {
+	return r.Body
+}
+
+// Status returns HTTPResponse.Status
+func (r PreflightPublicRegistryListResponse) Status() string {
+	if r.HTTPResponse != nil {
+		return r.HTTPResponse.Status
+	}
+	return http.StatusText(0)
+}
+
+// StatusCode returns HTTPResponse.StatusCode
+func (r PreflightPublicRegistryListResponse) StatusCode() int {
+	if r.HTTPResponse != nil {
+		return r.HTTPResponse.StatusCode
+	}
+	return 0
+}
+
+// ContentType is a convenience method to retrieve the Content-Type value from the HTTP response headers
+func (r PreflightPublicRegistryListResponse) ContentType() string {
+	if r.HTTPResponse != nil {
+		return r.HTTPResponse.Header.Get("Content-Type")
+	}
+	return ""
+}
+
+// GetPublicRegistryServerResponse200Headers the declared response headers of an HTTP 200 response for GetPublicRegistryServer
+type GetPublicRegistryServerResponse200Headers struct {
+	CacheControl *string
+}
+
+// GetPublicRegistryServerResponse400Headers the declared response headers of an HTTP 400 response for GetPublicRegistryServer
+type GetPublicRegistryServerResponse400Headers struct {
+	CacheControl *string
+}
+
+// GetPublicRegistryServerResponse404Headers the declared response headers of an HTTP 404 response for GetPublicRegistryServer
+type GetPublicRegistryServerResponse404Headers struct {
+	CacheControl *string
+}
+
+// GetPublicRegistryServerResponse503Headers the declared response headers of an HTTP 503 response for GetPublicRegistryServer
+type GetPublicRegistryServerResponse503Headers struct {
+	CacheControl *string
+}
+
+type GetPublicRegistryServerResponse struct {
+	Body         []byte
+	HTTPResponse *http.Response
+	// JSON200 the response for an HTTP 200 `application/json` response
+	JSON200 *RegistryServer
+	// JSON400 the response for an HTTP 400 `application/json` response
+	JSON400 *RegistryError
+	// JSON404 the response for an HTTP 404 `application/json` response
+	JSON404 *RegistryError
+	// JSON503 the response for an HTTP 503 `application/json` response
+	JSON503 *RegistryError
+	// Headers200 the parsed response headers for an HTTP 200 response
+	Headers200 *GetPublicRegistryServerResponse200Headers
+	// Headers400 the parsed response headers for an HTTP 400 response
+	Headers400 *GetPublicRegistryServerResponse400Headers
+	// Headers404 the parsed response headers for an HTTP 404 response
+	Headers404 *GetPublicRegistryServerResponse404Headers
+	// Headers503 the parsed response headers for an HTTP 503 response
+	Headers503 *GetPublicRegistryServerResponse503Headers
+}
+
+// GetJSON200 returns the response for an HTTP 200 `application/json` response
+func (r GetPublicRegistryServerResponse) GetJSON200() *RegistryServer {
+	return r.JSON200
+}
+
+// GetJSON400 returns the response for an HTTP 400 `application/json` response
+func (r GetPublicRegistryServerResponse) GetJSON400() *RegistryError {
+	return r.JSON400
+}
+
+// GetJSON404 returns the response for an HTTP 404 `application/json` response
+func (r GetPublicRegistryServerResponse) GetJSON404() *RegistryError {
+	return r.JSON404
+}
+
+// GetJSON503 returns the response for an HTTP 503 `application/json` response
+func (r GetPublicRegistryServerResponse) GetJSON503() *RegistryError {
+	return r.JSON503
+}
+
+// GetBody returns the raw response body bytes
+func (r GetPublicRegistryServerResponse) GetBody() []byte {
+	return r.Body
+}
+
+// Status returns HTTPResponse.Status
+func (r GetPublicRegistryServerResponse) Status() string {
+	if r.HTTPResponse != nil {
+		return r.HTTPResponse.Status
+	}
+	return http.StatusText(0)
+}
+
+// StatusCode returns HTTPResponse.StatusCode
+func (r GetPublicRegistryServerResponse) StatusCode() int {
+	if r.HTTPResponse != nil {
+		return r.HTTPResponse.StatusCode
+	}
+	return 0
+}
+
+// ContentType is a convenience method to retrieve the Content-Type value from the HTTP response headers
+func (r GetPublicRegistryServerResponse) ContentType() string {
+	if r.HTTPResponse != nil {
+		return r.HTTPResponse.Header.Get("Content-Type")
+	}
+	return ""
+}
+
+// PreflightPublicRegistryServerResponse400Headers the declared response headers of an HTTP 400 response for PreflightPublicRegistryServer
+type PreflightPublicRegistryServerResponse400Headers struct {
+	CacheControl *string
+}
+
+// PreflightPublicRegistryServerResponse404Headers the declared response headers of an HTTP 404 response for PreflightPublicRegistryServer
+type PreflightPublicRegistryServerResponse404Headers struct {
+	CacheControl *string
+}
+
+type PreflightPublicRegistryServerResponse struct {
+	Body         []byte
+	HTTPResponse *http.Response
+	// JSON400 the response for an HTTP 400 `application/json` response
+	JSON400 *RegistryError
+	// JSON404 the response for an HTTP 404 `application/json` response
+	JSON404 *RegistryError
+	// Headers400 the parsed response headers for an HTTP 400 response
+	Headers400 *PreflightPublicRegistryServerResponse400Headers
+	// Headers404 the parsed response headers for an HTTP 404 response
+	Headers404 *PreflightPublicRegistryServerResponse404Headers
+}
+
+// GetJSON400 returns the response for an HTTP 400 `application/json` response
+func (r PreflightPublicRegistryServerResponse) GetJSON400() *RegistryError {
+	return r.JSON400
+}
+
+// GetJSON404 returns the response for an HTTP 404 `application/json` response
+func (r PreflightPublicRegistryServerResponse) GetJSON404() *RegistryError {
+	return r.JSON404
+}
+
+// GetBody returns the raw response body bytes
+func (r PreflightPublicRegistryServerResponse) GetBody() []byte {
+	return r.Body
+}
+
+// Status returns HTTPResponse.Status
+func (r PreflightPublicRegistryServerResponse) Status() string {
+	if r.HTTPResponse != nil {
+		return r.HTTPResponse.Status
+	}
+	return http.StatusText(0)
+}
+
+// StatusCode returns HTTPResponse.StatusCode
+func (r PreflightPublicRegistryServerResponse) StatusCode() int {
+	if r.HTTPResponse != nil {
+		return r.HTTPResponse.StatusCode
+	}
+	return 0
+}
+
+// ContentType is a convenience method to retrieve the Content-Type value from the HTTP response headers
+func (r PreflightPublicRegistryServerResponse) ContentType() string {
+	if r.HTTPResponse != nil {
+		return r.HTTPResponse.Header.Get("Content-Type")
+	}
+	return ""
+}
+
 type GetVersionResponse struct {
 	Body         []byte
 	HTTPResponse *http.Response
@@ -60154,7 +63099,7 @@ func (c *ClientWithResponses) ListReleaseRelationshipsWithResponse(ctx context.C
 
 // PreviewListingReleaseWithdrawalWithResponse Preview discovery snapshots affected by release withdrawal
 //
-// Requires resource.read_history for the release's namespace and tenant-wide publication.read. Returns complete observed references to active configured-host snapshots that the selected release transition would withdraw as whole bundles. Both ARD and AI Catalog membership are checked. Invalid or unavailable evidence and aggregate work-limit exhaustion refuse the preview, never a partial or false zero. The read starts no Job, sends no notification and changes no release or publication state. This advisory observation does not reserve active pointers, authorize a transition, validate replacement guidance or create a replacement publication. Explicitly refresh before preparing confirmation. The later command independently checks current authority, If-Match, idempotency and transition eligibility. Deprecation does not withdraw discovery and is not supported by this preview.
+// Requires resource.read_history for the release's namespace and tenant-wide publication.read. Returns references to the active snapshots that the transition would withdraw. It checks ARD and AI Catalog bundles on configured hosts. It also checks retained Registry membership, including hosts absent from configuration. Invalid or unavailable evidence and aggregate work-limit exhaustion refuse the preview, never a partial or false zero. The read starts no Job, sends no notification and changes no release or publication state. This advisory observation does not reserve active pointers, authorize a transition, validate replacement guidance or create a replacement publication. Explicitly refresh before preparing confirmation. The later command independently checks current authority, If-Match, idempotency and transition eligibility. Deprecation does not withdraw discovery and is not supported by this preview.
 //
 // Returns a wrapper object for the known response body format(s).
 //
@@ -61050,6 +63995,201 @@ func (c *ClientWithResponses) ListPublicationHostsWithResponse(ctx context.Conte
 		return nil, safeError(err)
 	}
 	return ParseListPublicationHostsResponse(rsp)
+}
+
+// PreviewRegistrySelectionWithResponse Preview an exact distribution for Registry publication
+//
+// Requires tenant publication.generate and catalog.read when OAuth scopes are enforced. Returns only the selected eligible public release and its sealed distribution for an enabled Registry host. The preview does not publish or change the selection.
+//
+// Returns a wrapper object for the known response body format(s).
+//
+// Corresponds with GET /api/v1/publication/registry/selections/{listingId} (the `PreviewRegistrySelection` operationId).
+func (c *ClientWithResponses) PreviewRegistrySelectionWithResponse(ctx context.Context, listingId openapi_types.UUID, params *PreviewRegistrySelectionParams, reqEditors ...RequestEditorFn) (*PreviewRegistrySelectionResponse, error) {
+	rsp, err := c.PreviewRegistrySelection(ctx, listingId, params, reqEditors...)
+	if err != nil {
+		return nil, safeError(err)
+	}
+	return ParsePreviewRegistrySelectionResponse(rsp)
+}
+
+// SaveRegistrySelectionWithBodyWithResponse Select or remove an exact Registry distribution
+//
+// Requires tenant publication.generate and catalog.publish when OAuth scopes are enforced. Selecting requires a current eligible release. Removing requires its exact retained binding. Neither action publishes a distribution.
+//
+// Takes any type of body and a specified content type, and returns a wrapper object for the known response body format(s).
+//
+// Corresponds with POST /api/v1/publication/registry/selections/{listingId} (the `SaveRegistrySelection` operationId).
+func (c *ClientWithResponses) SaveRegistrySelectionWithBodyWithResponse(ctx context.Context, listingId openapi_types.UUID, params *SaveRegistrySelectionParams, contentType string, body io.Reader, reqEditors ...RequestEditorFn) (*SaveRegistrySelectionResponse, error) {
+	rsp, err := c.SaveRegistrySelectionWithBody(ctx, listingId, params, contentType, body, reqEditors...)
+	if err != nil {
+		return nil, safeError(err)
+	}
+	return ParseSaveRegistrySelectionResponse(rsp)
+}
+
+// SaveRegistrySelectionWithResponse Select or remove an exact Registry distribution
+//
+// Requires tenant publication.generate and catalog.publish when OAuth scopes are enforced. Selecting requires a current eligible release. Removing requires its exact retained binding. Neither action publishes a distribution.
+//
+// Takes a body of the `application/json` content type, and returns a wrapper object for the known response body format(s).
+//
+// Corresponds with POST /api/v1/publication/registry/selections/{listingId} (the `SaveRegistrySelection` operationId).
+func (c *ClientWithResponses) SaveRegistrySelectionWithResponse(ctx context.Context, listingId openapi_types.UUID, params *SaveRegistrySelectionParams, body SaveRegistrySelectionJSONRequestBody, reqEditors ...RequestEditorFn) (*SaveRegistrySelectionResponse, error) {
+	rsp, err := c.SaveRegistrySelection(ctx, listingId, params, body, reqEditors...)
+	if err != nil {
+		return nil, safeError(err)
+	}
+	return ParseSaveRegistrySelectionResponse(rsp)
+}
+
+// BuildRegistrySnapshotWithBodyWithResponse Queue a Registry candidate build
+//
+// Requires tenant publication.generate and catalog.publish when OAuth scopes are enforced.
+//
+// Takes any type of body and a specified content type, and returns a wrapper object for the known response body format(s).
+//
+// Corresponds with POST /api/v1/publication/registry/snapshots (the `BuildRegistrySnapshot` operationId).
+func (c *ClientWithResponses) BuildRegistrySnapshotWithBodyWithResponse(ctx context.Context, params *BuildRegistrySnapshotParams, contentType string, body io.Reader, reqEditors ...RequestEditorFn) (*BuildRegistrySnapshotResponse, error) {
+	rsp, err := c.BuildRegistrySnapshotWithBody(ctx, params, contentType, body, reqEditors...)
+	if err != nil {
+		return nil, safeError(err)
+	}
+	return ParseBuildRegistrySnapshotResponse(rsp)
+}
+
+// BuildRegistrySnapshotWithResponse Queue a Registry candidate build
+//
+// Requires tenant publication.generate and catalog.publish when OAuth scopes are enforced.
+//
+// Takes a body of the `application/json` content type, and returns a wrapper object for the known response body format(s).
+//
+// Corresponds with POST /api/v1/publication/registry/snapshots (the `BuildRegistrySnapshot` operationId).
+func (c *ClientWithResponses) BuildRegistrySnapshotWithResponse(ctx context.Context, params *BuildRegistrySnapshotParams, body BuildRegistrySnapshotJSONRequestBody, reqEditors ...RequestEditorFn) (*BuildRegistrySnapshotResponse, error) {
+	rsp, err := c.BuildRegistrySnapshot(ctx, params, body, reqEditors...)
+	if err != nil {
+		return nil, safeError(err)
+	}
+	return ParseBuildRegistrySnapshotResponse(rsp)
+}
+
+// GetActiveRegistrySnapshotWithResponse Read the active Registry snapshot reference
+//
+// Requires tenant publication.read and catalog.read when OAuth scopes are enforced.
+//
+// Returns a wrapper object for the known response body format(s).
+//
+// Corresponds with GET /api/v1/publication/registry/snapshots/active (the `GetActiveRegistrySnapshot` operationId).
+func (c *ClientWithResponses) GetActiveRegistrySnapshotWithResponse(ctx context.Context, params *GetActiveRegistrySnapshotParams, reqEditors ...RequestEditorFn) (*GetActiveRegistrySnapshotResponse, error) {
+	rsp, err := c.GetActiveRegistrySnapshot(ctx, params, reqEditors...)
+	if err != nil {
+		return nil, safeError(err)
+	}
+	return ParseGetActiveRegistrySnapshotResponse(rsp)
+}
+
+// GetRegistrySnapshotWithResponse Read a retained Registry snapshot reference
+//
+// Requires tenant publication.read and catalog.read when OAuth scopes are enforced.
+//
+// Returns a wrapper object for the known response body format(s).
+//
+// Corresponds with GET /api/v1/publication/registry/snapshots/{snapshotId} (the `GetRegistrySnapshot` operationId).
+func (c *ClientWithResponses) GetRegistrySnapshotWithResponse(ctx context.Context, snapshotId SnapshotId, params *GetRegistrySnapshotParams, reqEditors ...RequestEditorFn) (*GetRegistrySnapshotResponse, error) {
+	rsp, err := c.GetRegistrySnapshot(ctx, snapshotId, params, reqEditors...)
+	if err != nil {
+		return nil, safeError(err)
+	}
+	return ParseGetRegistrySnapshotResponse(rsp)
+}
+
+// ActivateRegistrySnapshotWithBodyWithResponse Activate an eligible Registry candidate
+//
+// Requires tenant publication.activate and catalog.publish when OAuth scopes are enforced.
+//
+// Takes any type of body and a specified content type, and returns a wrapper object for the known response body format(s).
+//
+// Corresponds with POST /api/v1/publication/registry/snapshots/{snapshotId}/activate (the `ActivateRegistrySnapshot` operationId).
+func (c *ClientWithResponses) ActivateRegistrySnapshotWithBodyWithResponse(ctx context.Context, snapshotId SnapshotId, params *ActivateRegistrySnapshotParams, contentType string, body io.Reader, reqEditors ...RequestEditorFn) (*ActivateRegistrySnapshotResponse, error) {
+	rsp, err := c.ActivateRegistrySnapshotWithBody(ctx, snapshotId, params, contentType, body, reqEditors...)
+	if err != nil {
+		return nil, safeError(err)
+	}
+	return ParseActivateRegistrySnapshotResponse(rsp)
+}
+
+// ActivateRegistrySnapshotWithResponse Activate an eligible Registry candidate
+//
+// Requires tenant publication.activate and catalog.publish when OAuth scopes are enforced.
+//
+// Takes a body of the `application/json` content type, and returns a wrapper object for the known response body format(s).
+//
+// Corresponds with POST /api/v1/publication/registry/snapshots/{snapshotId}/activate (the `ActivateRegistrySnapshot` operationId).
+func (c *ClientWithResponses) ActivateRegistrySnapshotWithResponse(ctx context.Context, snapshotId SnapshotId, params *ActivateRegistrySnapshotParams, body ActivateRegistrySnapshotJSONRequestBody, reqEditors ...RequestEditorFn) (*ActivateRegistrySnapshotResponse, error) {
+	rsp, err := c.ActivateRegistrySnapshot(ctx, snapshotId, params, body, reqEditors...)
+	if err != nil {
+		return nil, safeError(err)
+	}
+	return ParseActivateRegistrySnapshotResponse(rsp)
+}
+
+// RollbackRegistrySnapshotWithBodyWithResponse Restore an eligible retired Registry snapshot
+//
+// Requires tenant publication.rollback and catalog.publish when OAuth scopes are enforced.
+//
+// Takes any type of body and a specified content type, and returns a wrapper object for the known response body format(s).
+//
+// Corresponds with POST /api/v1/publication/registry/snapshots/{snapshotId}/rollback (the `RollbackRegistrySnapshot` operationId).
+func (c *ClientWithResponses) RollbackRegistrySnapshotWithBodyWithResponse(ctx context.Context, snapshotId SnapshotId, params *RollbackRegistrySnapshotParams, contentType string, body io.Reader, reqEditors ...RequestEditorFn) (*RollbackRegistrySnapshotResponse, error) {
+	rsp, err := c.RollbackRegistrySnapshotWithBody(ctx, snapshotId, params, contentType, body, reqEditors...)
+	if err != nil {
+		return nil, safeError(err)
+	}
+	return ParseRollbackRegistrySnapshotResponse(rsp)
+}
+
+// RollbackRegistrySnapshotWithResponse Restore an eligible retired Registry snapshot
+//
+// Requires tenant publication.rollback and catalog.publish when OAuth scopes are enforced.
+//
+// Takes a body of the `application/json` content type, and returns a wrapper object for the known response body format(s).
+//
+// Corresponds with POST /api/v1/publication/registry/snapshots/{snapshotId}/rollback (the `RollbackRegistrySnapshot` operationId).
+func (c *ClientWithResponses) RollbackRegistrySnapshotWithResponse(ctx context.Context, snapshotId SnapshotId, params *RollbackRegistrySnapshotParams, body RollbackRegistrySnapshotJSONRequestBody, reqEditors ...RequestEditorFn) (*RollbackRegistrySnapshotResponse, error) {
+	rsp, err := c.RollbackRegistrySnapshot(ctx, snapshotId, params, body, reqEditors...)
+	if err != nil {
+		return nil, safeError(err)
+	}
+	return ParseRollbackRegistrySnapshotResponse(rsp)
+}
+
+// UnpublishRegistrySnapshotWithBodyWithResponse Retire the exact active Registry snapshot
+//
+// Requires tenant publication.unpublish and catalog.publish when OAuth scopes are enforced.
+//
+// Takes any type of body and a specified content type, and returns a wrapper object for the known response body format(s).
+//
+// Corresponds with POST /api/v1/publication/registry/snapshots/{snapshotId}/unpublish (the `UnpublishRegistrySnapshot` operationId).
+func (c *ClientWithResponses) UnpublishRegistrySnapshotWithBodyWithResponse(ctx context.Context, snapshotId SnapshotId, params *UnpublishRegistrySnapshotParams, contentType string, body io.Reader, reqEditors ...RequestEditorFn) (*UnpublishRegistrySnapshotResponse, error) {
+	rsp, err := c.UnpublishRegistrySnapshotWithBody(ctx, snapshotId, params, contentType, body, reqEditors...)
+	if err != nil {
+		return nil, safeError(err)
+	}
+	return ParseUnpublishRegistrySnapshotResponse(rsp)
+}
+
+// UnpublishRegistrySnapshotWithResponse Retire the exact active Registry snapshot
+//
+// Requires tenant publication.unpublish and catalog.publish when OAuth scopes are enforced.
+//
+// Takes a body of the `application/json` content type, and returns a wrapper object for the known response body format(s).
+//
+// Corresponds with POST /api/v1/publication/registry/snapshots/{snapshotId}/unpublish (the `UnpublishRegistrySnapshot` operationId).
+func (c *ClientWithResponses) UnpublishRegistrySnapshotWithResponse(ctx context.Context, snapshotId SnapshotId, params *UnpublishRegistrySnapshotParams, body UnpublishRegistrySnapshotJSONRequestBody, reqEditors ...RequestEditorFn) (*UnpublishRegistrySnapshotResponse, error) {
+	rsp, err := c.UnpublishRegistrySnapshot(ctx, snapshotId, params, body, reqEditors...)
+	if err != nil {
+		return nil, safeError(err)
+	}
+	return ParseUnpublishRegistrySnapshotResponse(rsp)
 }
 
 // ListPublicationSnapshotsWithResponse List publication snapshots
@@ -62812,6 +65952,62 @@ func (c *ClientWithResponses) GetReadinessWithResponse(ctx context.Context, reqE
 		return nil, safeError(err)
 	}
 	return ParseGetReadinessResponse(rsp)
+}
+
+// ListPublicRegistryServersWithResponse List active Registry definitions
+//
+// Returns one page from the active anonymous Registry publication for the exact enabled host.
+//
+// Returns a wrapper object for the known response body format(s).
+//
+// Corresponds with GET /v0.1/servers (the `ListPublicRegistryServers` operationId).
+func (c *ClientWithResponses) ListPublicRegistryServersWithResponse(ctx context.Context, params *ListPublicRegistryServersParams, reqEditors ...RequestEditorFn) (*ListPublicRegistryServersResponse, error) {
+	rsp, err := c.ListPublicRegistryServers(ctx, params, reqEditors...)
+	if err != nil {
+		return nil, safeError(err)
+	}
+	return ParseListPublicRegistryServersResponse(rsp)
+}
+
+// PreflightPublicRegistryListWithResponse Check anonymous Registry CORS access
+//
+// Returns a wrapper object for the known response body format(s).
+//
+// Corresponds with OPTIONS /v0.1/servers (the `PreflightPublicRegistryList` operationId).
+func (c *ClientWithResponses) PreflightPublicRegistryListWithResponse(ctx context.Context, params *PreflightPublicRegistryListParams, reqEditors ...RequestEditorFn) (*PreflightPublicRegistryListResponse, error) {
+	rsp, err := c.PreflightPublicRegistryList(ctx, params, reqEditors...)
+	if err != nil {
+		return nil, safeError(err)
+	}
+	return ParsePreflightPublicRegistryListResponse(rsp)
+}
+
+// GetPublicRegistryServerWithResponse Read the latest or exact active Registry definition
+//
+// The latest alias resolves only against the active publication. It does not search history.
+//
+// Returns a wrapper object for the known response body format(s).
+//
+// Corresponds with GET /v0.1/servers/{serverName}/versions/{version} (the `GetPublicRegistryServer` operationId).
+func (c *ClientWithResponses) GetPublicRegistryServerWithResponse(ctx context.Context, serverName string, version RegistryVersion, reqEditors ...RequestEditorFn) (*GetPublicRegistryServerResponse, error) {
+	rsp, err := c.GetPublicRegistryServer(ctx, serverName, version, reqEditors...)
+	if err != nil {
+		return nil, safeError(err)
+	}
+	return ParseGetPublicRegistryServerResponse(rsp)
+}
+
+// PreflightPublicRegistryServerWithResponse Check anonymous Registry CORS access
+//
+// Returns a wrapper object for the known response body format(s).
+//
+// Corresponds with OPTIONS /v0.1/servers/{serverName}/versions/{version} (the `PreflightPublicRegistryServer` operationId).
+func (c *ClientWithResponses) PreflightPublicRegistryServerWithResponse(ctx context.Context, serverName string, version RegistryVersion, reqEditors ...RequestEditorFn) (*PreflightPublicRegistryServerResponse, error) {
+	rsp, err := c.PreflightPublicRegistryServer(ctx, serverName, version, reqEditors...)
+	if err != nil {
+		return nil, safeError(err)
+	}
+	return ParsePreflightPublicRegistryServerResponse(rsp)
 }
 
 // GetVersionWithResponse Get service and profile versions
@@ -74563,6 +77759,679 @@ func ParseListPublicationHostsResponse(rsp *http.Response) (result *ListPublicat
 	return response, nil
 }
 
+// ParsePreviewRegistrySelectionResponse parses an HTTP response from a PreviewRegistrySelectionWithResponse call
+func ParsePreviewRegistrySelectionResponse(rsp *http.Response) (result *PreviewRegistrySelectionResponse, err error) {
+	defer func() { err = safeResponseError(err, rsp) }()
+	bodyBytes, err := io.ReadAll(rsp.Body)
+	defer func() { _ = rsp.Body.Close() }()
+	if err != nil {
+		return nil, safeError(err)
+	}
+
+	response := &PreviewRegistrySelectionResponse{
+		Body:         bodyBytes,
+		HTTPResponse: rsp,
+	}
+
+	switch {
+	case strings.Contains(rsp.Header.Get("Content-Type"), "json") && rsp.StatusCode == 200:
+		var dest RegistrySelectionPreview
+		if err := json.Unmarshal(bodyBytes, &dest); err != nil {
+			return nil, err
+		}
+		response.JSON200 = &dest
+
+	case strings.Contains(rsp.Header.Get("Content-Type"), "json") && true:
+		var dest ProblemResponse
+		if err := json.Unmarshal(bodyBytes, &dest); err != nil {
+			return nil, err
+		}
+		response.ApplicationproblemJSONDefault = &dest
+
+	}
+
+	switch {
+	case rsp.StatusCode == 200:
+		var headers PreviewRegistrySelectionResponse200Headers
+		if values := rsp.Header.Values("Cache-Control"); len(values) > 0 {
+			var value string
+			if err := runtime.BindStyledParameterWithOptions("simple", "Cache-Control", values[0], &value, runtime.BindStyledParameterOptions{ParamLocation: runtime.ParamLocationHeader, Explode: false, Required: false, Type: "string", Format: ""}); err != nil {
+				return nil, safeError(err)
+			}
+			headers.CacheControl = &value
+		}
+		if values := rsp.Header.Values("ETag"); len(values) > 0 {
+			var value string
+			if err := runtime.BindStyledParameterWithOptions("simple", "ETag", values[0], &value, runtime.BindStyledParameterOptions{ParamLocation: runtime.ParamLocationHeader, Explode: false, Required: false, Type: "string", Format: ""}); err != nil {
+				return nil, safeError(err)
+			}
+			headers.ETag = &value
+		}
+		if values := rsp.Header.Values("X-Request-ID"); len(values) > 0 {
+			var value string
+			if err := runtime.BindStyledParameterWithOptions("simple", "X-Request-ID", values[0], &value, runtime.BindStyledParameterOptions{ParamLocation: runtime.ParamLocationHeader, Explode: false, Required: false, Type: "string", Format: ""}); err != nil {
+				return nil, safeError(err)
+			}
+			headers.XRequestID = &value
+		}
+		response.Headers200 = &headers
+	case true:
+		var headers PreviewRegistrySelectionResponseDefaultHeaders
+		if values := rsp.Header.Values("Idempotency-Replayed"); len(values) > 0 {
+			var value string
+			if err := runtime.BindStyledParameterWithOptions("simple", "Idempotency-Replayed", values[0], &value, runtime.BindStyledParameterOptions{ParamLocation: runtime.ParamLocationHeader, Explode: false, Required: false, Type: "string", Format: ""}); err != nil {
+				return nil, safeError(err)
+			}
+			headers.IdempotencyReplayed = &value
+		}
+		if values := rsp.Header.Values("Retry-After"); len(values) > 0 {
+			var value string
+			if err := runtime.BindStyledParameterWithOptions("simple", "Retry-After", values[0], &value, runtime.BindStyledParameterOptions{ParamLocation: runtime.ParamLocationHeader, Explode: false, Required: false, Type: "string", Format: ""}); err != nil {
+				return nil, safeError(err)
+			}
+			headers.RetryAfter = &value
+		}
+		if values := rsp.Header.Values("X-Request-ID"); len(values) > 0 {
+			var value string
+			if err := runtime.BindStyledParameterWithOptions("simple", "X-Request-ID", values[0], &value, runtime.BindStyledParameterOptions{ParamLocation: runtime.ParamLocationHeader, Explode: false, Required: false, Type: "string", Format: ""}); err != nil {
+				return nil, safeError(err)
+			}
+			headers.XRequestID = &value
+		}
+		response.HeadersDefault = &headers
+	}
+
+	return response, nil
+}
+
+// ParseSaveRegistrySelectionResponse parses an HTTP response from a SaveRegistrySelectionWithResponse call
+func ParseSaveRegistrySelectionResponse(rsp *http.Response) (result *SaveRegistrySelectionResponse, err error) {
+	defer func() { err = safeResponseError(err, rsp) }()
+	bodyBytes, err := io.ReadAll(rsp.Body)
+	defer func() { _ = rsp.Body.Close() }()
+	if err != nil {
+		return nil, safeError(err)
+	}
+
+	response := &SaveRegistrySelectionResponse{
+		Body:         bodyBytes,
+		HTTPResponse: rsp,
+	}
+
+	switch {
+	case strings.Contains(rsp.Header.Get("Content-Type"), "json") && rsp.StatusCode == 200:
+		var dest RegistrySelection
+		if err := json.Unmarshal(bodyBytes, &dest); err != nil {
+			return nil, err
+		}
+		response.JSON200 = &dest
+
+	case strings.Contains(rsp.Header.Get("Content-Type"), "json") && true:
+		var dest ProblemResponse
+		if err := json.Unmarshal(bodyBytes, &dest); err != nil {
+			return nil, err
+		}
+		response.ApplicationproblemJSONDefault = &dest
+
+	}
+
+	switch {
+	case rsp.StatusCode == 200:
+		var headers SaveRegistrySelectionResponse200Headers
+		if values := rsp.Header.Values("Cache-Control"); len(values) > 0 {
+			var value string
+			if err := runtime.BindStyledParameterWithOptions("simple", "Cache-Control", values[0], &value, runtime.BindStyledParameterOptions{ParamLocation: runtime.ParamLocationHeader, Explode: false, Required: false, Type: "string", Format: ""}); err != nil {
+				return nil, safeError(err)
+			}
+			headers.CacheControl = &value
+		}
+		if values := rsp.Header.Values("ETag"); len(values) > 0 {
+			var value string
+			if err := runtime.BindStyledParameterWithOptions("simple", "ETag", values[0], &value, runtime.BindStyledParameterOptions{ParamLocation: runtime.ParamLocationHeader, Explode: false, Required: false, Type: "string", Format: ""}); err != nil {
+				return nil, safeError(err)
+			}
+			headers.ETag = &value
+		}
+		if values := rsp.Header.Values("Idempotency-Replayed"); len(values) > 0 {
+			var value string
+			if err := runtime.BindStyledParameterWithOptions("simple", "Idempotency-Replayed", values[0], &value, runtime.BindStyledParameterOptions{ParamLocation: runtime.ParamLocationHeader, Explode: false, Required: false, Type: "string", Format: ""}); err != nil {
+				return nil, safeError(err)
+			}
+			headers.IdempotencyReplayed = &value
+		}
+		if values := rsp.Header.Values("X-Request-ID"); len(values) > 0 {
+			var value string
+			if err := runtime.BindStyledParameterWithOptions("simple", "X-Request-ID", values[0], &value, runtime.BindStyledParameterOptions{ParamLocation: runtime.ParamLocationHeader, Explode: false, Required: false, Type: "string", Format: ""}); err != nil {
+				return nil, safeError(err)
+			}
+			headers.XRequestID = &value
+		}
+		response.Headers200 = &headers
+	case true:
+		var headers SaveRegistrySelectionResponseDefaultHeaders
+		if values := rsp.Header.Values("Idempotency-Replayed"); len(values) > 0 {
+			var value string
+			if err := runtime.BindStyledParameterWithOptions("simple", "Idempotency-Replayed", values[0], &value, runtime.BindStyledParameterOptions{ParamLocation: runtime.ParamLocationHeader, Explode: false, Required: false, Type: "string", Format: ""}); err != nil {
+				return nil, safeError(err)
+			}
+			headers.IdempotencyReplayed = &value
+		}
+		if values := rsp.Header.Values("Retry-After"); len(values) > 0 {
+			var value string
+			if err := runtime.BindStyledParameterWithOptions("simple", "Retry-After", values[0], &value, runtime.BindStyledParameterOptions{ParamLocation: runtime.ParamLocationHeader, Explode: false, Required: false, Type: "string", Format: ""}); err != nil {
+				return nil, safeError(err)
+			}
+			headers.RetryAfter = &value
+		}
+		if values := rsp.Header.Values("X-Request-ID"); len(values) > 0 {
+			var value string
+			if err := runtime.BindStyledParameterWithOptions("simple", "X-Request-ID", values[0], &value, runtime.BindStyledParameterOptions{ParamLocation: runtime.ParamLocationHeader, Explode: false, Required: false, Type: "string", Format: ""}); err != nil {
+				return nil, safeError(err)
+			}
+			headers.XRequestID = &value
+		}
+		response.HeadersDefault = &headers
+	}
+
+	return response, nil
+}
+
+// ParseBuildRegistrySnapshotResponse parses an HTTP response from a BuildRegistrySnapshotWithResponse call
+func ParseBuildRegistrySnapshotResponse(rsp *http.Response) (result *BuildRegistrySnapshotResponse, err error) {
+	defer func() { err = safeResponseError(err, rsp) }()
+	bodyBytes, err := io.ReadAll(rsp.Body)
+	defer func() { _ = rsp.Body.Close() }()
+	if err != nil {
+		return nil, safeError(err)
+	}
+
+	response := &BuildRegistrySnapshotResponse{
+		Body:         bodyBytes,
+		HTTPResponse: rsp,
+	}
+
+	switch {
+	case strings.Contains(rsp.Header.Get("Content-Type"), "json") && rsp.StatusCode == 202:
+		var dest JobAccepted
+		if err := json.Unmarshal(bodyBytes, &dest); err != nil {
+			return nil, err
+		}
+		response.JSON202 = &dest
+
+	case strings.Contains(rsp.Header.Get("Content-Type"), "json") && true:
+		var dest ProblemResponse
+		if err := json.Unmarshal(bodyBytes, &dest); err != nil {
+			return nil, err
+		}
+		response.ApplicationproblemJSONDefault = &dest
+
+	}
+
+	switch {
+	case rsp.StatusCode == 202:
+		var headers BuildRegistrySnapshotResponse202Headers
+		if values := rsp.Header.Values("Idempotency-Replayed"); len(values) > 0 {
+			var value string
+			if err := runtime.BindStyledParameterWithOptions("simple", "Idempotency-Replayed", values[0], &value, runtime.BindStyledParameterOptions{ParamLocation: runtime.ParamLocationHeader, Explode: false, Required: false, Type: "string", Format: ""}); err != nil {
+				return nil, safeError(err)
+			}
+			headers.IdempotencyReplayed = &value
+		}
+		if values := rsp.Header.Values("Location"); len(values) > 0 {
+			var value string
+			if err := runtime.BindStyledParameterWithOptions("simple", "Location", values[0], &value, runtime.BindStyledParameterOptions{ParamLocation: runtime.ParamLocationHeader, Explode: false, Required: false, Type: "string", Format: ""}); err != nil {
+				return nil, safeError(err)
+			}
+			headers.Location = &value
+		}
+		if values := rsp.Header.Values("X-Request-ID"); len(values) > 0 {
+			var value string
+			if err := runtime.BindStyledParameterWithOptions("simple", "X-Request-ID", values[0], &value, runtime.BindStyledParameterOptions{ParamLocation: runtime.ParamLocationHeader, Explode: false, Required: false, Type: "string", Format: ""}); err != nil {
+				return nil, safeError(err)
+			}
+			headers.XRequestID = &value
+		}
+		response.Headers202 = &headers
+	case true:
+		var headers BuildRegistrySnapshotResponseDefaultHeaders
+		if values := rsp.Header.Values("Idempotency-Replayed"); len(values) > 0 {
+			var value string
+			if err := runtime.BindStyledParameterWithOptions("simple", "Idempotency-Replayed", values[0], &value, runtime.BindStyledParameterOptions{ParamLocation: runtime.ParamLocationHeader, Explode: false, Required: false, Type: "string", Format: ""}); err != nil {
+				return nil, safeError(err)
+			}
+			headers.IdempotencyReplayed = &value
+		}
+		if values := rsp.Header.Values("Retry-After"); len(values) > 0 {
+			var value string
+			if err := runtime.BindStyledParameterWithOptions("simple", "Retry-After", values[0], &value, runtime.BindStyledParameterOptions{ParamLocation: runtime.ParamLocationHeader, Explode: false, Required: false, Type: "string", Format: ""}); err != nil {
+				return nil, safeError(err)
+			}
+			headers.RetryAfter = &value
+		}
+		if values := rsp.Header.Values("X-Request-ID"); len(values) > 0 {
+			var value string
+			if err := runtime.BindStyledParameterWithOptions("simple", "X-Request-ID", values[0], &value, runtime.BindStyledParameterOptions{ParamLocation: runtime.ParamLocationHeader, Explode: false, Required: false, Type: "string", Format: ""}); err != nil {
+				return nil, safeError(err)
+			}
+			headers.XRequestID = &value
+		}
+		response.HeadersDefault = &headers
+	}
+
+	return response, nil
+}
+
+// ParseGetActiveRegistrySnapshotResponse parses an HTTP response from a GetActiveRegistrySnapshotWithResponse call
+func ParseGetActiveRegistrySnapshotResponse(rsp *http.Response) (result *GetActiveRegistrySnapshotResponse, err error) {
+	defer func() { err = safeResponseError(err, rsp) }()
+	bodyBytes, err := io.ReadAll(rsp.Body)
+	defer func() { _ = rsp.Body.Close() }()
+	if err != nil {
+		return nil, safeError(err)
+	}
+
+	response := &GetActiveRegistrySnapshotResponse{
+		Body:         bodyBytes,
+		HTTPResponse: rsp,
+	}
+
+	switch {
+	case strings.Contains(rsp.Header.Get("Content-Type"), "json") && rsp.StatusCode == 200:
+		var dest RegistrySnapshotReferenceResponse
+		if err := json.Unmarshal(bodyBytes, &dest); err != nil {
+			return nil, err
+		}
+		response.JSON200 = &dest
+
+	case strings.Contains(rsp.Header.Get("Content-Type"), "json") && true:
+		var dest ProblemResponse
+		if err := json.Unmarshal(bodyBytes, &dest); err != nil {
+			return nil, err
+		}
+		response.ApplicationproblemJSONDefault = &dest
+
+	}
+
+	switch {
+	case rsp.StatusCode == 200:
+		var headers GetActiveRegistrySnapshotResponse200Headers
+		if values := rsp.Header.Values("ETag"); len(values) > 0 {
+			var value string
+			if err := runtime.BindStyledParameterWithOptions("simple", "ETag", values[0], &value, runtime.BindStyledParameterOptions{ParamLocation: runtime.ParamLocationHeader, Explode: false, Required: false, Type: "string", Format: ""}); err != nil {
+				return nil, safeError(err)
+			}
+			headers.ETag = &value
+		}
+		if values := rsp.Header.Values("X-Request-ID"); len(values) > 0 {
+			var value string
+			if err := runtime.BindStyledParameterWithOptions("simple", "X-Request-ID", values[0], &value, runtime.BindStyledParameterOptions{ParamLocation: runtime.ParamLocationHeader, Explode: false, Required: false, Type: "string", Format: ""}); err != nil {
+				return nil, safeError(err)
+			}
+			headers.XRequestID = &value
+		}
+		response.Headers200 = &headers
+	case true:
+		var headers GetActiveRegistrySnapshotResponseDefaultHeaders
+		if values := rsp.Header.Values("Idempotency-Replayed"); len(values) > 0 {
+			var value string
+			if err := runtime.BindStyledParameterWithOptions("simple", "Idempotency-Replayed", values[0], &value, runtime.BindStyledParameterOptions{ParamLocation: runtime.ParamLocationHeader, Explode: false, Required: false, Type: "string", Format: ""}); err != nil {
+				return nil, safeError(err)
+			}
+			headers.IdempotencyReplayed = &value
+		}
+		if values := rsp.Header.Values("Retry-After"); len(values) > 0 {
+			var value string
+			if err := runtime.BindStyledParameterWithOptions("simple", "Retry-After", values[0], &value, runtime.BindStyledParameterOptions{ParamLocation: runtime.ParamLocationHeader, Explode: false, Required: false, Type: "string", Format: ""}); err != nil {
+				return nil, safeError(err)
+			}
+			headers.RetryAfter = &value
+		}
+		if values := rsp.Header.Values("X-Request-ID"); len(values) > 0 {
+			var value string
+			if err := runtime.BindStyledParameterWithOptions("simple", "X-Request-ID", values[0], &value, runtime.BindStyledParameterOptions{ParamLocation: runtime.ParamLocationHeader, Explode: false, Required: false, Type: "string", Format: ""}); err != nil {
+				return nil, safeError(err)
+			}
+			headers.XRequestID = &value
+		}
+		response.HeadersDefault = &headers
+	}
+
+	return response, nil
+}
+
+// ParseGetRegistrySnapshotResponse parses an HTTP response from a GetRegistrySnapshotWithResponse call
+func ParseGetRegistrySnapshotResponse(rsp *http.Response) (result *GetRegistrySnapshotResponse, err error) {
+	defer func() { err = safeResponseError(err, rsp) }()
+	bodyBytes, err := io.ReadAll(rsp.Body)
+	defer func() { _ = rsp.Body.Close() }()
+	if err != nil {
+		return nil, safeError(err)
+	}
+
+	response := &GetRegistrySnapshotResponse{
+		Body:         bodyBytes,
+		HTTPResponse: rsp,
+	}
+
+	switch {
+	case strings.Contains(rsp.Header.Get("Content-Type"), "json") && rsp.StatusCode == 200:
+		var dest RegistrySnapshotReferenceResponse
+		if err := json.Unmarshal(bodyBytes, &dest); err != nil {
+			return nil, err
+		}
+		response.JSON200 = &dest
+
+	case strings.Contains(rsp.Header.Get("Content-Type"), "json") && true:
+		var dest ProblemResponse
+		if err := json.Unmarshal(bodyBytes, &dest); err != nil {
+			return nil, err
+		}
+		response.ApplicationproblemJSONDefault = &dest
+
+	}
+
+	switch {
+	case rsp.StatusCode == 200:
+		var headers GetRegistrySnapshotResponse200Headers
+		if values := rsp.Header.Values("ETag"); len(values) > 0 {
+			var value string
+			if err := runtime.BindStyledParameterWithOptions("simple", "ETag", values[0], &value, runtime.BindStyledParameterOptions{ParamLocation: runtime.ParamLocationHeader, Explode: false, Required: false, Type: "string", Format: ""}); err != nil {
+				return nil, safeError(err)
+			}
+			headers.ETag = &value
+		}
+		if values := rsp.Header.Values("X-Request-ID"); len(values) > 0 {
+			var value string
+			if err := runtime.BindStyledParameterWithOptions("simple", "X-Request-ID", values[0], &value, runtime.BindStyledParameterOptions{ParamLocation: runtime.ParamLocationHeader, Explode: false, Required: false, Type: "string", Format: ""}); err != nil {
+				return nil, safeError(err)
+			}
+			headers.XRequestID = &value
+		}
+		response.Headers200 = &headers
+	case true:
+		var headers GetRegistrySnapshotResponseDefaultHeaders
+		if values := rsp.Header.Values("Idempotency-Replayed"); len(values) > 0 {
+			var value string
+			if err := runtime.BindStyledParameterWithOptions("simple", "Idempotency-Replayed", values[0], &value, runtime.BindStyledParameterOptions{ParamLocation: runtime.ParamLocationHeader, Explode: false, Required: false, Type: "string", Format: ""}); err != nil {
+				return nil, safeError(err)
+			}
+			headers.IdempotencyReplayed = &value
+		}
+		if values := rsp.Header.Values("Retry-After"); len(values) > 0 {
+			var value string
+			if err := runtime.BindStyledParameterWithOptions("simple", "Retry-After", values[0], &value, runtime.BindStyledParameterOptions{ParamLocation: runtime.ParamLocationHeader, Explode: false, Required: false, Type: "string", Format: ""}); err != nil {
+				return nil, safeError(err)
+			}
+			headers.RetryAfter = &value
+		}
+		if values := rsp.Header.Values("X-Request-ID"); len(values) > 0 {
+			var value string
+			if err := runtime.BindStyledParameterWithOptions("simple", "X-Request-ID", values[0], &value, runtime.BindStyledParameterOptions{ParamLocation: runtime.ParamLocationHeader, Explode: false, Required: false, Type: "string", Format: ""}); err != nil {
+				return nil, safeError(err)
+			}
+			headers.XRequestID = &value
+		}
+		response.HeadersDefault = &headers
+	}
+
+	return response, nil
+}
+
+// ParseActivateRegistrySnapshotResponse parses an HTTP response from a ActivateRegistrySnapshotWithResponse call
+func ParseActivateRegistrySnapshotResponse(rsp *http.Response) (result *ActivateRegistrySnapshotResponse, err error) {
+	defer func() { err = safeResponseError(err, rsp) }()
+	bodyBytes, err := io.ReadAll(rsp.Body)
+	defer func() { _ = rsp.Body.Close() }()
+	if err != nil {
+		return nil, safeError(err)
+	}
+
+	response := &ActivateRegistrySnapshotResponse{
+		Body:         bodyBytes,
+		HTTPResponse: rsp,
+	}
+
+	switch {
+	case strings.Contains(rsp.Header.Get("Content-Type"), "json") && rsp.StatusCode == 200:
+		var dest RegistrySnapshotUpdated
+		if err := json.Unmarshal(bodyBytes, &dest); err != nil {
+			return nil, err
+		}
+		response.JSON200 = &dest
+
+	case strings.Contains(rsp.Header.Get("Content-Type"), "json") && true:
+		var dest ProblemResponse
+		if err := json.Unmarshal(bodyBytes, &dest); err != nil {
+			return nil, err
+		}
+		response.ApplicationproblemJSONDefault = &dest
+
+	}
+
+	switch {
+	case rsp.StatusCode == 200:
+		var headers ActivateRegistrySnapshotResponse200Headers
+		if values := rsp.Header.Values("ETag"); len(values) > 0 {
+			var value string
+			if err := runtime.BindStyledParameterWithOptions("simple", "ETag", values[0], &value, runtime.BindStyledParameterOptions{ParamLocation: runtime.ParamLocationHeader, Explode: false, Required: false, Type: "string", Format: ""}); err != nil {
+				return nil, safeError(err)
+			}
+			headers.ETag = &value
+		}
+		if values := rsp.Header.Values("Idempotency-Replayed"); len(values) > 0 {
+			var value string
+			if err := runtime.BindStyledParameterWithOptions("simple", "Idempotency-Replayed", values[0], &value, runtime.BindStyledParameterOptions{ParamLocation: runtime.ParamLocationHeader, Explode: false, Required: false, Type: "string", Format: ""}); err != nil {
+				return nil, safeError(err)
+			}
+			headers.IdempotencyReplayed = &value
+		}
+		if values := rsp.Header.Values("X-Request-ID"); len(values) > 0 {
+			var value string
+			if err := runtime.BindStyledParameterWithOptions("simple", "X-Request-ID", values[0], &value, runtime.BindStyledParameterOptions{ParamLocation: runtime.ParamLocationHeader, Explode: false, Required: false, Type: "string", Format: ""}); err != nil {
+				return nil, safeError(err)
+			}
+			headers.XRequestID = &value
+		}
+		response.Headers200 = &headers
+	case true:
+		var headers ActivateRegistrySnapshotResponseDefaultHeaders
+		if values := rsp.Header.Values("Idempotency-Replayed"); len(values) > 0 {
+			var value string
+			if err := runtime.BindStyledParameterWithOptions("simple", "Idempotency-Replayed", values[0], &value, runtime.BindStyledParameterOptions{ParamLocation: runtime.ParamLocationHeader, Explode: false, Required: false, Type: "string", Format: ""}); err != nil {
+				return nil, safeError(err)
+			}
+			headers.IdempotencyReplayed = &value
+		}
+		if values := rsp.Header.Values("Retry-After"); len(values) > 0 {
+			var value string
+			if err := runtime.BindStyledParameterWithOptions("simple", "Retry-After", values[0], &value, runtime.BindStyledParameterOptions{ParamLocation: runtime.ParamLocationHeader, Explode: false, Required: false, Type: "string", Format: ""}); err != nil {
+				return nil, safeError(err)
+			}
+			headers.RetryAfter = &value
+		}
+		if values := rsp.Header.Values("X-Request-ID"); len(values) > 0 {
+			var value string
+			if err := runtime.BindStyledParameterWithOptions("simple", "X-Request-ID", values[0], &value, runtime.BindStyledParameterOptions{ParamLocation: runtime.ParamLocationHeader, Explode: false, Required: false, Type: "string", Format: ""}); err != nil {
+				return nil, safeError(err)
+			}
+			headers.XRequestID = &value
+		}
+		response.HeadersDefault = &headers
+	}
+
+	return response, nil
+}
+
+// ParseRollbackRegistrySnapshotResponse parses an HTTP response from a RollbackRegistrySnapshotWithResponse call
+func ParseRollbackRegistrySnapshotResponse(rsp *http.Response) (result *RollbackRegistrySnapshotResponse, err error) {
+	defer func() { err = safeResponseError(err, rsp) }()
+	bodyBytes, err := io.ReadAll(rsp.Body)
+	defer func() { _ = rsp.Body.Close() }()
+	if err != nil {
+		return nil, safeError(err)
+	}
+
+	response := &RollbackRegistrySnapshotResponse{
+		Body:         bodyBytes,
+		HTTPResponse: rsp,
+	}
+
+	switch {
+	case strings.Contains(rsp.Header.Get("Content-Type"), "json") && rsp.StatusCode == 200:
+		var dest RegistrySnapshotUpdated
+		if err := json.Unmarshal(bodyBytes, &dest); err != nil {
+			return nil, err
+		}
+		response.JSON200 = &dest
+
+	case strings.Contains(rsp.Header.Get("Content-Type"), "json") && true:
+		var dest ProblemResponse
+		if err := json.Unmarshal(bodyBytes, &dest); err != nil {
+			return nil, err
+		}
+		response.ApplicationproblemJSONDefault = &dest
+
+	}
+
+	switch {
+	case rsp.StatusCode == 200:
+		var headers RollbackRegistrySnapshotResponse200Headers
+		if values := rsp.Header.Values("ETag"); len(values) > 0 {
+			var value string
+			if err := runtime.BindStyledParameterWithOptions("simple", "ETag", values[0], &value, runtime.BindStyledParameterOptions{ParamLocation: runtime.ParamLocationHeader, Explode: false, Required: false, Type: "string", Format: ""}); err != nil {
+				return nil, safeError(err)
+			}
+			headers.ETag = &value
+		}
+		if values := rsp.Header.Values("Idempotency-Replayed"); len(values) > 0 {
+			var value string
+			if err := runtime.BindStyledParameterWithOptions("simple", "Idempotency-Replayed", values[0], &value, runtime.BindStyledParameterOptions{ParamLocation: runtime.ParamLocationHeader, Explode: false, Required: false, Type: "string", Format: ""}); err != nil {
+				return nil, safeError(err)
+			}
+			headers.IdempotencyReplayed = &value
+		}
+		if values := rsp.Header.Values("X-Request-ID"); len(values) > 0 {
+			var value string
+			if err := runtime.BindStyledParameterWithOptions("simple", "X-Request-ID", values[0], &value, runtime.BindStyledParameterOptions{ParamLocation: runtime.ParamLocationHeader, Explode: false, Required: false, Type: "string", Format: ""}); err != nil {
+				return nil, safeError(err)
+			}
+			headers.XRequestID = &value
+		}
+		response.Headers200 = &headers
+	case true:
+		var headers RollbackRegistrySnapshotResponseDefaultHeaders
+		if values := rsp.Header.Values("Idempotency-Replayed"); len(values) > 0 {
+			var value string
+			if err := runtime.BindStyledParameterWithOptions("simple", "Idempotency-Replayed", values[0], &value, runtime.BindStyledParameterOptions{ParamLocation: runtime.ParamLocationHeader, Explode: false, Required: false, Type: "string", Format: ""}); err != nil {
+				return nil, safeError(err)
+			}
+			headers.IdempotencyReplayed = &value
+		}
+		if values := rsp.Header.Values("Retry-After"); len(values) > 0 {
+			var value string
+			if err := runtime.BindStyledParameterWithOptions("simple", "Retry-After", values[0], &value, runtime.BindStyledParameterOptions{ParamLocation: runtime.ParamLocationHeader, Explode: false, Required: false, Type: "string", Format: ""}); err != nil {
+				return nil, safeError(err)
+			}
+			headers.RetryAfter = &value
+		}
+		if values := rsp.Header.Values("X-Request-ID"); len(values) > 0 {
+			var value string
+			if err := runtime.BindStyledParameterWithOptions("simple", "X-Request-ID", values[0], &value, runtime.BindStyledParameterOptions{ParamLocation: runtime.ParamLocationHeader, Explode: false, Required: false, Type: "string", Format: ""}); err != nil {
+				return nil, safeError(err)
+			}
+			headers.XRequestID = &value
+		}
+		response.HeadersDefault = &headers
+	}
+
+	return response, nil
+}
+
+// ParseUnpublishRegistrySnapshotResponse parses an HTTP response from a UnpublishRegistrySnapshotWithResponse call
+func ParseUnpublishRegistrySnapshotResponse(rsp *http.Response) (result *UnpublishRegistrySnapshotResponse, err error) {
+	defer func() { err = safeResponseError(err, rsp) }()
+	bodyBytes, err := io.ReadAll(rsp.Body)
+	defer func() { _ = rsp.Body.Close() }()
+	if err != nil {
+		return nil, safeError(err)
+	}
+
+	response := &UnpublishRegistrySnapshotResponse{
+		Body:         bodyBytes,
+		HTTPResponse: rsp,
+	}
+
+	switch {
+	case strings.Contains(rsp.Header.Get("Content-Type"), "json") && rsp.StatusCode == 200:
+		var dest RegistrySnapshotUpdated
+		if err := json.Unmarshal(bodyBytes, &dest); err != nil {
+			return nil, err
+		}
+		response.JSON200 = &dest
+
+	case strings.Contains(rsp.Header.Get("Content-Type"), "json") && true:
+		var dest ProblemResponse
+		if err := json.Unmarshal(bodyBytes, &dest); err != nil {
+			return nil, err
+		}
+		response.ApplicationproblemJSONDefault = &dest
+
+	}
+
+	switch {
+	case rsp.StatusCode == 200:
+		var headers UnpublishRegistrySnapshotResponse200Headers
+		if values := rsp.Header.Values("ETag"); len(values) > 0 {
+			var value string
+			if err := runtime.BindStyledParameterWithOptions("simple", "ETag", values[0], &value, runtime.BindStyledParameterOptions{ParamLocation: runtime.ParamLocationHeader, Explode: false, Required: false, Type: "string", Format: ""}); err != nil {
+				return nil, safeError(err)
+			}
+			headers.ETag = &value
+		}
+		if values := rsp.Header.Values("Idempotency-Replayed"); len(values) > 0 {
+			var value string
+			if err := runtime.BindStyledParameterWithOptions("simple", "Idempotency-Replayed", values[0], &value, runtime.BindStyledParameterOptions{ParamLocation: runtime.ParamLocationHeader, Explode: false, Required: false, Type: "string", Format: ""}); err != nil {
+				return nil, safeError(err)
+			}
+			headers.IdempotencyReplayed = &value
+		}
+		if values := rsp.Header.Values("X-Request-ID"); len(values) > 0 {
+			var value string
+			if err := runtime.BindStyledParameterWithOptions("simple", "X-Request-ID", values[0], &value, runtime.BindStyledParameterOptions{ParamLocation: runtime.ParamLocationHeader, Explode: false, Required: false, Type: "string", Format: ""}); err != nil {
+				return nil, safeError(err)
+			}
+			headers.XRequestID = &value
+		}
+		response.Headers200 = &headers
+	case true:
+		var headers UnpublishRegistrySnapshotResponseDefaultHeaders
+		if values := rsp.Header.Values("Idempotency-Replayed"); len(values) > 0 {
+			var value string
+			if err := runtime.BindStyledParameterWithOptions("simple", "Idempotency-Replayed", values[0], &value, runtime.BindStyledParameterOptions{ParamLocation: runtime.ParamLocationHeader, Explode: false, Required: false, Type: "string", Format: ""}); err != nil {
+				return nil, safeError(err)
+			}
+			headers.IdempotencyReplayed = &value
+		}
+		if values := rsp.Header.Values("Retry-After"); len(values) > 0 {
+			var value string
+			if err := runtime.BindStyledParameterWithOptions("simple", "Retry-After", values[0], &value, runtime.BindStyledParameterOptions{ParamLocation: runtime.ParamLocationHeader, Explode: false, Required: false, Type: "string", Format: ""}); err != nil {
+				return nil, safeError(err)
+			}
+			headers.RetryAfter = &value
+		}
+		if values := rsp.Header.Values("X-Request-ID"); len(values) > 0 {
+			var value string
+			if err := runtime.BindStyledParameterWithOptions("simple", "X-Request-ID", values[0], &value, runtime.BindStyledParameterOptions{ParamLocation: runtime.ParamLocationHeader, Explode: false, Required: false, Type: "string", Format: ""}); err != nil {
+				return nil, safeError(err)
+			}
+			headers.XRequestID = &value
+		}
+		response.HeadersDefault = &headers
+	}
+
+	return response, nil
+}
+
 // ParseListPublicationSnapshotsResponse parses an HTTP response from a ListPublicationSnapshotsWithResponse call
 func ParseListPublicationSnapshotsResponse(rsp *http.Response) (result *ListPublicationSnapshotsResponse, err error) {
 	defer func() { err = safeResponseError(err, rsp) }()
@@ -82375,6 +86244,325 @@ func ParseGetReadinessResponse(rsp *http.Response) (result *GetReadinessResponse
 			headers.XRequestID = &value
 		}
 		response.Headers503 = &headers
+	}
+
+	return response, nil
+}
+
+// ParseListPublicRegistryServersResponse parses an HTTP response from a ListPublicRegistryServersWithResponse call
+func ParseListPublicRegistryServersResponse(rsp *http.Response) (result *ListPublicRegistryServersResponse, err error) {
+	defer func() { err = safeResponseError(err, rsp) }()
+	bodyBytes, err := io.ReadAll(rsp.Body)
+	defer func() { _ = rsp.Body.Close() }()
+	if err != nil {
+		return nil, safeError(err)
+	}
+
+	response := &ListPublicRegistryServersResponse{
+		Body:         bodyBytes,
+		HTTPResponse: rsp,
+	}
+
+	switch {
+	case strings.Contains(rsp.Header.Get("Content-Type"), "json") && rsp.StatusCode == 200:
+		var dest RegistryServerPage
+		if err := json.Unmarshal(bodyBytes, &dest); err != nil {
+			return nil, err
+		}
+		response.JSON200 = &dest
+
+	case strings.Contains(rsp.Header.Get("Content-Type"), "json") && rsp.StatusCode == 400:
+		var dest RegistryError
+		if err := json.Unmarshal(bodyBytes, &dest); err != nil {
+			return nil, err
+		}
+		response.JSON400 = &dest
+
+	case strings.Contains(rsp.Header.Get("Content-Type"), "json") && rsp.StatusCode == 404:
+		var dest RegistryError
+		if err := json.Unmarshal(bodyBytes, &dest); err != nil {
+			return nil, err
+		}
+		response.JSON404 = &dest
+
+	case strings.Contains(rsp.Header.Get("Content-Type"), "json") && rsp.StatusCode == 409:
+		var dest RegistryError
+		if err := json.Unmarshal(bodyBytes, &dest); err != nil {
+			return nil, err
+		}
+		response.JSON409 = &dest
+
+	case strings.Contains(rsp.Header.Get("Content-Type"), "json") && rsp.StatusCode == 503:
+		var dest RegistryError
+		if err := json.Unmarshal(bodyBytes, &dest); err != nil {
+			return nil, err
+		}
+		response.JSON503 = &dest
+
+	}
+
+	switch {
+	case rsp.StatusCode == 200:
+		var headers ListPublicRegistryServersResponse200Headers
+		if values := rsp.Header.Values("Cache-Control"); len(values) > 0 {
+			var value string
+			if err := runtime.BindStyledParameterWithOptions("simple", "Cache-Control", values[0], &value, runtime.BindStyledParameterOptions{ParamLocation: runtime.ParamLocationHeader, Explode: false, Required: false, Type: "string", Format: ""}); err != nil {
+				return nil, safeError(err)
+			}
+			headers.CacheControl = &value
+		}
+		response.Headers200 = &headers
+	case rsp.StatusCode == 400:
+		var headers ListPublicRegistryServersResponse400Headers
+		if values := rsp.Header.Values("Cache-Control"); len(values) > 0 {
+			var value string
+			if err := runtime.BindStyledParameterWithOptions("simple", "Cache-Control", values[0], &value, runtime.BindStyledParameterOptions{ParamLocation: runtime.ParamLocationHeader, Explode: false, Required: false, Type: "string", Format: ""}); err != nil {
+				return nil, safeError(err)
+			}
+			headers.CacheControl = &value
+		}
+		response.Headers400 = &headers
+	case rsp.StatusCode == 404:
+		var headers ListPublicRegistryServersResponse404Headers
+		if values := rsp.Header.Values("Cache-Control"); len(values) > 0 {
+			var value string
+			if err := runtime.BindStyledParameterWithOptions("simple", "Cache-Control", values[0], &value, runtime.BindStyledParameterOptions{ParamLocation: runtime.ParamLocationHeader, Explode: false, Required: false, Type: "string", Format: ""}); err != nil {
+				return nil, safeError(err)
+			}
+			headers.CacheControl = &value
+		}
+		response.Headers404 = &headers
+	case rsp.StatusCode == 409:
+		var headers ListPublicRegistryServersResponse409Headers
+		if values := rsp.Header.Values("Cache-Control"); len(values) > 0 {
+			var value string
+			if err := runtime.BindStyledParameterWithOptions("simple", "Cache-Control", values[0], &value, runtime.BindStyledParameterOptions{ParamLocation: runtime.ParamLocationHeader, Explode: false, Required: false, Type: "string", Format: ""}); err != nil {
+				return nil, safeError(err)
+			}
+			headers.CacheControl = &value
+		}
+		response.Headers409 = &headers
+	case rsp.StatusCode == 503:
+		var headers ListPublicRegistryServersResponse503Headers
+		if values := rsp.Header.Values("Cache-Control"); len(values) > 0 {
+			var value string
+			if err := runtime.BindStyledParameterWithOptions("simple", "Cache-Control", values[0], &value, runtime.BindStyledParameterOptions{ParamLocation: runtime.ParamLocationHeader, Explode: false, Required: false, Type: "string", Format: ""}); err != nil {
+				return nil, safeError(err)
+			}
+			headers.CacheControl = &value
+		}
+		response.Headers503 = &headers
+	}
+
+	return response, nil
+}
+
+// ParsePreflightPublicRegistryListResponse parses an HTTP response from a PreflightPublicRegistryListWithResponse call
+func ParsePreflightPublicRegistryListResponse(rsp *http.Response) (result *PreflightPublicRegistryListResponse, err error) {
+	defer func() { err = safeResponseError(err, rsp) }()
+	bodyBytes, err := io.ReadAll(rsp.Body)
+	defer func() { _ = rsp.Body.Close() }()
+	if err != nil {
+		return nil, safeError(err)
+	}
+
+	response := &PreflightPublicRegistryListResponse{
+		Body:         bodyBytes,
+		HTTPResponse: rsp,
+	}
+
+	switch {
+	case rsp.StatusCode == 204:
+		break // No content-type
+
+	case strings.Contains(rsp.Header.Get("Content-Type"), "json") && rsp.StatusCode == 400:
+		var dest RegistryError
+		if err := json.Unmarshal(bodyBytes, &dest); err != nil {
+			return nil, err
+		}
+		response.JSON400 = &dest
+
+	case strings.Contains(rsp.Header.Get("Content-Type"), "json") && rsp.StatusCode == 404:
+		var dest RegistryError
+		if err := json.Unmarshal(bodyBytes, &dest); err != nil {
+			return nil, err
+		}
+		response.JSON404 = &dest
+
+	}
+
+	switch {
+	case rsp.StatusCode == 400:
+		var headers PreflightPublicRegistryListResponse400Headers
+		if values := rsp.Header.Values("Cache-Control"); len(values) > 0 {
+			var value string
+			if err := runtime.BindStyledParameterWithOptions("simple", "Cache-Control", values[0], &value, runtime.BindStyledParameterOptions{ParamLocation: runtime.ParamLocationHeader, Explode: false, Required: false, Type: "string", Format: ""}); err != nil {
+				return nil, safeError(err)
+			}
+			headers.CacheControl = &value
+		}
+		response.Headers400 = &headers
+	case rsp.StatusCode == 404:
+		var headers PreflightPublicRegistryListResponse404Headers
+		if values := rsp.Header.Values("Cache-Control"); len(values) > 0 {
+			var value string
+			if err := runtime.BindStyledParameterWithOptions("simple", "Cache-Control", values[0], &value, runtime.BindStyledParameterOptions{ParamLocation: runtime.ParamLocationHeader, Explode: false, Required: false, Type: "string", Format: ""}); err != nil {
+				return nil, safeError(err)
+			}
+			headers.CacheControl = &value
+		}
+		response.Headers404 = &headers
+	}
+
+	return response, nil
+}
+
+// ParseGetPublicRegistryServerResponse parses an HTTP response from a GetPublicRegistryServerWithResponse call
+func ParseGetPublicRegistryServerResponse(rsp *http.Response) (result *GetPublicRegistryServerResponse, err error) {
+	defer func() { err = safeResponseError(err, rsp) }()
+	bodyBytes, err := io.ReadAll(rsp.Body)
+	defer func() { _ = rsp.Body.Close() }()
+	if err != nil {
+		return nil, safeError(err)
+	}
+
+	response := &GetPublicRegistryServerResponse{
+		Body:         bodyBytes,
+		HTTPResponse: rsp,
+	}
+
+	switch {
+	case strings.Contains(rsp.Header.Get("Content-Type"), "json") && rsp.StatusCode == 200:
+		var dest RegistryServer
+		if err := json.Unmarshal(bodyBytes, &dest); err != nil {
+			return nil, err
+		}
+		response.JSON200 = &dest
+
+	case strings.Contains(rsp.Header.Get("Content-Type"), "json") && rsp.StatusCode == 400:
+		var dest RegistryError
+		if err := json.Unmarshal(bodyBytes, &dest); err != nil {
+			return nil, err
+		}
+		response.JSON400 = &dest
+
+	case strings.Contains(rsp.Header.Get("Content-Type"), "json") && rsp.StatusCode == 404:
+		var dest RegistryError
+		if err := json.Unmarshal(bodyBytes, &dest); err != nil {
+			return nil, err
+		}
+		response.JSON404 = &dest
+
+	case strings.Contains(rsp.Header.Get("Content-Type"), "json") && rsp.StatusCode == 503:
+		var dest RegistryError
+		if err := json.Unmarshal(bodyBytes, &dest); err != nil {
+			return nil, err
+		}
+		response.JSON503 = &dest
+
+	}
+
+	switch {
+	case rsp.StatusCode == 200:
+		var headers GetPublicRegistryServerResponse200Headers
+		if values := rsp.Header.Values("Cache-Control"); len(values) > 0 {
+			var value string
+			if err := runtime.BindStyledParameterWithOptions("simple", "Cache-Control", values[0], &value, runtime.BindStyledParameterOptions{ParamLocation: runtime.ParamLocationHeader, Explode: false, Required: false, Type: "string", Format: ""}); err != nil {
+				return nil, safeError(err)
+			}
+			headers.CacheControl = &value
+		}
+		response.Headers200 = &headers
+	case rsp.StatusCode == 400:
+		var headers GetPublicRegistryServerResponse400Headers
+		if values := rsp.Header.Values("Cache-Control"); len(values) > 0 {
+			var value string
+			if err := runtime.BindStyledParameterWithOptions("simple", "Cache-Control", values[0], &value, runtime.BindStyledParameterOptions{ParamLocation: runtime.ParamLocationHeader, Explode: false, Required: false, Type: "string", Format: ""}); err != nil {
+				return nil, safeError(err)
+			}
+			headers.CacheControl = &value
+		}
+		response.Headers400 = &headers
+	case rsp.StatusCode == 404:
+		var headers GetPublicRegistryServerResponse404Headers
+		if values := rsp.Header.Values("Cache-Control"); len(values) > 0 {
+			var value string
+			if err := runtime.BindStyledParameterWithOptions("simple", "Cache-Control", values[0], &value, runtime.BindStyledParameterOptions{ParamLocation: runtime.ParamLocationHeader, Explode: false, Required: false, Type: "string", Format: ""}); err != nil {
+				return nil, safeError(err)
+			}
+			headers.CacheControl = &value
+		}
+		response.Headers404 = &headers
+	case rsp.StatusCode == 503:
+		var headers GetPublicRegistryServerResponse503Headers
+		if values := rsp.Header.Values("Cache-Control"); len(values) > 0 {
+			var value string
+			if err := runtime.BindStyledParameterWithOptions("simple", "Cache-Control", values[0], &value, runtime.BindStyledParameterOptions{ParamLocation: runtime.ParamLocationHeader, Explode: false, Required: false, Type: "string", Format: ""}); err != nil {
+				return nil, safeError(err)
+			}
+			headers.CacheControl = &value
+		}
+		response.Headers503 = &headers
+	}
+
+	return response, nil
+}
+
+// ParsePreflightPublicRegistryServerResponse parses an HTTP response from a PreflightPublicRegistryServerWithResponse call
+func ParsePreflightPublicRegistryServerResponse(rsp *http.Response) (result *PreflightPublicRegistryServerResponse, err error) {
+	defer func() { err = safeResponseError(err, rsp) }()
+	bodyBytes, err := io.ReadAll(rsp.Body)
+	defer func() { _ = rsp.Body.Close() }()
+	if err != nil {
+		return nil, safeError(err)
+	}
+
+	response := &PreflightPublicRegistryServerResponse{
+		Body:         bodyBytes,
+		HTTPResponse: rsp,
+	}
+
+	switch {
+	case rsp.StatusCode == 204:
+		break // No content-type
+
+	case strings.Contains(rsp.Header.Get("Content-Type"), "json") && rsp.StatusCode == 400:
+		var dest RegistryError
+		if err := json.Unmarshal(bodyBytes, &dest); err != nil {
+			return nil, err
+		}
+		response.JSON400 = &dest
+
+	case strings.Contains(rsp.Header.Get("Content-Type"), "json") && rsp.StatusCode == 404:
+		var dest RegistryError
+		if err := json.Unmarshal(bodyBytes, &dest); err != nil {
+			return nil, err
+		}
+		response.JSON404 = &dest
+
+	}
+
+	switch {
+	case rsp.StatusCode == 400:
+		var headers PreflightPublicRegistryServerResponse400Headers
+		if values := rsp.Header.Values("Cache-Control"); len(values) > 0 {
+			var value string
+			if err := runtime.BindStyledParameterWithOptions("simple", "Cache-Control", values[0], &value, runtime.BindStyledParameterOptions{ParamLocation: runtime.ParamLocationHeader, Explode: false, Required: false, Type: "string", Format: ""}); err != nil {
+				return nil, safeError(err)
+			}
+			headers.CacheControl = &value
+		}
+		response.Headers400 = &headers
+	case rsp.StatusCode == 404:
+		var headers PreflightPublicRegistryServerResponse404Headers
+		if values := rsp.Header.Values("Cache-Control"); len(values) > 0 {
+			var value string
+			if err := runtime.BindStyledParameterWithOptions("simple", "Cache-Control", values[0], &value, runtime.BindStyledParameterOptions{ParamLocation: runtime.ParamLocationHeader, Explode: false, Required: false, Type: "string", Format: ""}); err != nil {
+				return nil, safeError(err)
+			}
+			headers.CacheControl = &value
+		}
+		response.Headers404 = &headers
 	}
 
 	return response, nil

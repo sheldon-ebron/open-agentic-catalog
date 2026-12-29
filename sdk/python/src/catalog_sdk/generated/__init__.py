@@ -77,6 +77,8 @@ __all__ = [
     "AccessGroupMemberInput",
     "AccessGroupMemberPage",
     "AccessGroupPage",
+    "ActivateRegistrySnapshotRequest",
+    "ActivateRegistrySnapshotRequestExpectedActive",
     "ActivityFamily",
     "ActivityMCPOutcome",
     "ActivityMethodCount",
@@ -234,6 +236,7 @@ __all__ = [
     "IndexedOverview",
     "InlineObject",
     "InlineObject1",
+    "InlineObject2",
     "InspectSource",
     "Job",
     "JobOverview",
@@ -358,6 +361,14 @@ __all__ = [
     "RatingView",
     "Reason",
     "ReferralPolicy",
+    "RegistrySelection",
+    "RegistrySelectionInput",
+    "RegistrySelectionPreview",
+    "RegistrySelectionPreviewDistribution",
+    "RegistryServer",
+    "RegistryServerPage",
+    "RegistryServerPageMetadata",
+    "RegistrySnapshotReference",
     "ReindexCatalogRequest",
     "RelatedRelease",
     "Relationship",
@@ -580,6 +591,12 @@ from catalog_sdk.generated.models.access_group_member_page import (
 )
 from catalog_sdk.generated.models.access_group_page import (
     AccessGroupPage as AccessGroupPage,
+)
+from catalog_sdk.generated.models.activate_registry_snapshot_request import (
+    ActivateRegistrySnapshotRequest as ActivateRegistrySnapshotRequest,
+)
+from catalog_sdk.generated.models.activate_registry_snapshot_request_expected_active import (
+    ActivateRegistrySnapshotRequestExpectedActive as ActivateRegistrySnapshotRequestExpectedActive,
 )
 from catalog_sdk.generated.models.activity_family import (
     ActivityFamily as ActivityFamily,
@@ -996,6 +1013,7 @@ from catalog_sdk.generated.models.indexed_overview import (
 )
 from catalog_sdk.generated.models.inline_object import InlineObject as InlineObject
 from catalog_sdk.generated.models.inline_object1 import InlineObject1 as InlineObject1
+from catalog_sdk.generated.models.inline_object2 import InlineObject2 as InlineObject2
 from catalog_sdk.generated.models.inspect_source import InspectSource as InspectSource
 from catalog_sdk.generated.models.job import Job as Job
 from catalog_sdk.generated.models.job_overview import JobOverview as JobOverview
@@ -1299,6 +1317,30 @@ from catalog_sdk.generated.models.rating_view import RatingView as RatingView
 from catalog_sdk.generated.models.reason import Reason as Reason
 from catalog_sdk.generated.models.referral_policy import (
     ReferralPolicy as ReferralPolicy,
+)
+from catalog_sdk.generated.models.registry_selection import (
+    RegistrySelection as RegistrySelection,
+)
+from catalog_sdk.generated.models.registry_selection_input import (
+    RegistrySelectionInput as RegistrySelectionInput,
+)
+from catalog_sdk.generated.models.registry_selection_preview import (
+    RegistrySelectionPreview as RegistrySelectionPreview,
+)
+from catalog_sdk.generated.models.registry_selection_preview_distribution import (
+    RegistrySelectionPreviewDistribution as RegistrySelectionPreviewDistribution,
+)
+from catalog_sdk.generated.models.registry_server import (
+    RegistryServer as RegistryServer,
+)
+from catalog_sdk.generated.models.registry_server_page import (
+    RegistryServerPage as RegistryServerPage,
+)
+from catalog_sdk.generated.models.registry_server_page_metadata import (
+    RegistryServerPageMetadata as RegistryServerPageMetadata,
+)
+from catalog_sdk.generated.models.registry_snapshot_reference import (
+    RegistrySnapshotReference as RegistrySnapshotReference,
 )
 from catalog_sdk.generated.models.reindex_catalog_request import (
     ReindexCatalogRequest as ReindexCatalogRequest,

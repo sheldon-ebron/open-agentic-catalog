@@ -809,6 +809,20 @@ To restore an eligible retired snapshot, send the same host/reason shape to `POS
 
 Release and snapshot withdrawal do not stop an external Agent, revoke its runtime credentials or delete retained governance history. Clients must obtain separate runtime authorization. Follow [review and release in the UI](#review-and-release-in-the-ui) and [discovery snapshot management](#manage-discovery-snapshots-in-the-ui) for the same guarded operations through the UI.
 
+## Publish an anonymous MCP Registry
+
+Use an anonymous discovery host with PostgreSQL and an HTTPS public URL. Set `mcpRegistryEnabled: true` in the exact host mapping. If a reverse proxy serves this origin, preserve the original `Host` and escaped path segments. Do not expose the Control API through the public Registry route. The chart's MCP-specific Ingress does not route Registry requests.
+
+Use a tenant Publication Administrator for the Control requests below. Pass the exact Registry hostname in `host` for each request. Send the current `Idempotency-Key` for each command. To replay a command, reuse the same key and unchanged request.
+
+1. Release a public MCP Server Listing with an eligible sealed `application/vnd.mcp.server+json` distribution. Record the Listing, release and representation IDs.
+2. Get `/api/v1/publication/registry/selections/{listingId}` with `releaseId` and `representationId`. Review the returned definition and digest. Save with `POST` to the same resource. Supply `releaseId`, `representationId`, `digest`, and `selected: true` in the body. Use the preview ETag in `If-Match`.
+3. Post `{}` to `/api/v1/publication/registry/snapshots`. Follow the returned Job location. When the Job succeeds, read the reference with `GET /api/v1/publication/registry/snapshots/{snapshotId}` and record its ETag.
+4. Read `/api/v1/publication/registry/snapshots/active`. Post to `/api/v1/publication/registry/snapshots/{snapshotId}/activate` with the candidate ETag in `If-Match`. Supply a `reason` and the observed active snapshot ID as `expectedActive`. If the active read returns `404`, send an empty `expectedActive` string.
+5. Verify `GET /v0.1/servers` at the HTTPS origin. Check `GET /v0.1/servers/{serverName}/versions/latest` and the exact native version at the same path. Encode the slash in each server name as `%2F` within one segment. A published definition does not grant trust or permission to install or invoke it.
+
+To remove one selected distribution, save the exact prior binding with `selected: false` and its current selection ETag. This withdraws the affected active Registry generation. To retire an entire generation directly, use its `/unpublish` command with the active reference and a reason. Build and activate a new eligible generation to reopen the Registry. For rollback, use `/rollback` with a retained snapshot ETag and the current `expectedActive`. A previously withdrawn exact version cannot return with different bytes at the same origin.
+
 ## Optional rating summaries
 
 Publication can include consented local rating aggregates. Deployment enablement, audience opt-in and the minimum count must all permit sharing. Generate a normal candidate after changing ratings. Activation and rollback reject stale consented totals. See [resource ratings](ratings.mdx#share-aggregate-summaries).

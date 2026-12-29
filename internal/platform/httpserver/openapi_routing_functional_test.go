@@ -206,6 +206,11 @@ func TestEveryDocumentedOperationRejectsUndeclaredQueryParameters(t *testing.T) 
 	defer server.Close()
 	sequence := 0
 	for path, item := range document.Paths.Map() {
+		// The memory fixture has no PostgreSQL Registry host. The exact-host Registry
+		// routing test checks unknown query parameters on its configured host.
+		if path == registryListPath || path == "/v0.1/servers/{serverName}/versions/{version}" {
+			continue
+		}
 		for method := range item.Operations() {
 			sequence++
 			method := strings.ToUpper(method)

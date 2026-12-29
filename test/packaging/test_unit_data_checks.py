@@ -59,8 +59,11 @@ class DataSyntaxTests(unittest.TestCase):
                      'deployments/helm/open-agentic-catalog-monitoring/templates/configmap.yaml',
                      'api/openapi/control-v1.yaml'):
             self.assertIsNone(data_checks.yaml_scope(name))
-        self.assertEqual(data_checks.yaml_scope('schemas/upstream/profile/spec.yaml'), 'upstream')
+        for name in ('schemas/upstream/profile/spec.yaml',
+                     'test/interoperability/mcp-registry-gallery/upstream/v0.1-f52dc85/openapi.yaml'):
+            self.assertEqual(data_checks.yaml_scope(name), 'upstream')
         for name in ('.yamllint.yml', 'test/clientcompat/generate.yaml',
+                     'test/interoperability/mcp-registry-gallery/cases.yaml',
                      'deployments/helm/open-agentic-catalog/ci/semantic-values.yaml',
                      'test/templates/real.yaml'):
             self.assertEqual(data_checks.yaml_scope(name), 'maintained')

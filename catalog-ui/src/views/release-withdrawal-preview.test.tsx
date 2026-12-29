@@ -29,6 +29,7 @@ const release = { ...releaseSeed, id: "00000000-0000-7000-8000-000000000101" };
 const path = "/api/v1/listing-releases/{releaseId}/withdrawal-preview";
 const snapshot = {
   snapshotId: "00000000-0000-7000-8000-000000000201",
+  documentFamily: "catalog_bundle",
   host: "public.example.com",
   audience: "anonymous",
   generation: 4,

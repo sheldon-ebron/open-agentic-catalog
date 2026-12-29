@@ -64,6 +64,7 @@ func TestReleaseTransitionRepositoryPreservesHistoryAndBindsCurrentPointer(t *te
 			// A non-current historical release can legitimately affect zero listings.
 			if pair[1] != catalog.ReleaseDeprecated {
 				tx.execTags = []pgconn.CommandTag{pgconn.NewCommandTag("UPDATE 1"), pgconn.NewCommandTag("UPDATE 0")}
+				tx.queryResults = []identityQueryResult{{rows: &identityScriptedRows{}}}
 			}
 			pool := &pgxpool.Pool{}
 			repo, err := NewPostgresRepository(pool)

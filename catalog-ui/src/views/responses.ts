@@ -1284,6 +1284,7 @@ export function ReleaseWithdrawalPreview(value: unknown): boolean {
       (row) =>
         object(row) &&
         identifier(row.snapshotId) &&
+        choice(row.documentFamily, ["catalog_bundle", "mcp_registry"]) &&
         text(row.host) &&
         row.host.length > 0 &&
         row.host.length <= 253 &&
@@ -1293,11 +1294,16 @@ export function ReleaseWithdrawalPreview(value: unknown): boolean {
         row.etag.length > 0 &&
         row.etag.length <= 256,
     ) &&
-    snapshots.length <= 64 &&
+    snapshots.length <= 128 &&
     new Set(snapshots.map((row) => (object(row) ? row.snapshotId : undefined)))
       .size === snapshots.length &&
-    new Set(snapshots.map((row) => (object(row) ? row.host : undefined)))
-      .size === snapshots.length
+    new Set(
+      snapshots.map((row) =>
+        object(row)
+          ? JSON.stringify([row.host, row.documentFamily])
+          : undefined,
+      ),
+    ).size === snapshots.length
   );
 }
 

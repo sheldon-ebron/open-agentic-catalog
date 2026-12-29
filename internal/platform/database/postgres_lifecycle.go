@@ -409,6 +409,11 @@ func (p *PostgresRepository) Publish(ctx context.Context, params catalog.Publish
 		if err := insertEvidence(ctx, tx, params.Audit, params.Outbox, expectEvidence(params.TenantID, "listing_release", params.Release.ID, "listing_release.published")); err != nil {
 			return publicationBundle{}, err
 		}
+		if prior != nil {
+			if err := retireRegistryPublications(ctx, tx, params.Audit, prior.ID); err != nil {
+				return publicationBundle{}, err
+			}
+		}
 		return publicationBundle{listing: listing, release: params.Release, prior: prior}, nil
 	})
 	return bundle.listing, bundle.release, bundle.prior, err
@@ -491,6 +496,11 @@ func (p *PostgresRepository) TransitionRelease(ctx context.Context, params catal
 		}
 		if err := insertEvidence(ctx, tx, params.Audit, params.Outbox, expectEvidence(params.TenantID, "listing_release", params.ReleaseID, "listing_release."+string(params.TargetState))); err != nil {
 			return catalog.ListingRelease{}, err
+		}
+		if params.TargetState != catalog.ReleaseDeprecated {
+			if err := retireRegistryPublications(ctx, tx, params.Audit, ""); err != nil {
+				return catalog.ListingRelease{}, err
+			}
 		}
 		return release, nil
 	})
